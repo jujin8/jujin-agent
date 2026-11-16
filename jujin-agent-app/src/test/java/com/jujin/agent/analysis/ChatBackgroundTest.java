@@ -128,4 +128,19 @@ class ChatBackgroundTest {
             new AgentMemoryStore(home), FIXED, extractor, true, true);
         assertNotSame(com.jujin.agent.harness.memory.TurnMemoryHook.NONE, bg.memoryHook());
     }
+    @Test
+    void indexModeUsesBoundedSummariesAndMemoryReadHint(@TempDir Path home) {
+        var memories = new AgentMemoryStore(home);
+        String longText = "用户只做中线且单票不超过 20%，不碰 ST 股，回撤超过 15% 就减仓；"
+            + "另外还要优先高股息低波动的蓝筹，避免追高，所有建议必须给止损位。".repeat(3);
+        memories.remember("local", "preference", longText, "tool");
+        var bg = new ChatBackground(new AccountStore(home), new UserProfileStore(home),
+            memories, FIXED, null, true, false, true);
+
+        String rendered = bg.forTurn("local", "s1").memories();
+        assertTrue(rendered.contains("memory_read(id)"), rendered);
+        assertTrue(rendered.contains("…"), "索引行必须截断正文: " + rendered);
+        assertFalse(rendered.contains(longText), "完整正文不能整段进索引: " + rendered);
+    }
+
 }

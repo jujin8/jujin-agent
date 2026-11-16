@@ -99,4 +99,25 @@ class MemoryExtractorTest {
             "local", "s1", List.of(AgentMessage.user("记住：我今天看到茅台涨了，能不能买？"))));
         assertTrue(store.all("local").isEmpty());
     }
+    @Test
+    void stockFactsAreWrittenToSymbolScope(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        var llm = new Capture();
+        llm.response = JsonUtils.parseObject(
+            "{\"memories\":[{\"kind\":\"fact\",\"text\":\"用户持有贵州茅台（600519）\"}]}");
+
+        assertEquals(1, new MemoryExtractor(llm, store).extract("local", "s1",
+            List.of(AgentMessage.user("记住：我持有贵州茅台 600519"))));
+        var e = store.all("local").get(0);
+        assertEquals("symbol", e.scope());
+        assertEquals("600519", e.symbol());
+        assertFalse(e.observedAt().isBlank());
+    }
+
+    @Test
+    void multipleCodesStayAccountScoped() {
+        assertEquals("", MemoryExtractor.singleCode("用户同时关注 600519 和 000858"));
+        assertEquals("600519", MemoryExtractor.singleCode("用户持有贵州茅台（600519）"));
+    }
+
 }

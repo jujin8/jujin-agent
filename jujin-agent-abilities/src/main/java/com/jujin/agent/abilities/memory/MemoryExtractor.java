@@ -3,6 +3,7 @@ package com.jujin.agent.abilities.memory;
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.storage.memory.AgentMemoryPort;
+import com.jujin.agent.storage.memory.MemoryEntryScope;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -61,6 +62,10 @@ public final class MemoryExtractor {
 
     /** 用户发言低于这个长度、又没有信号词 → 跳过（省一次模型调用）。 */
     private static final int SHORT_TURN_CHARS = 40;
+
+    /** A 股/港股常见 6 位代码；用于把"某只票的事实"自动归到 symbol scope。 */
+    private static final java.util.regex.Pattern CODE =
+        java.util.regex.Pattern.compile("(?<!\\d)\\d{6}(?!\\d)");
 
     /**
      * 长期信号词 —— 出现任意一个才值得花一次模型调用。
@@ -158,9 +163,14 @@ public final class MemoryExtractor {
                     continue;
                 }
                 String kind = o.getString("kind");
-                if (store.remember(accountId, kind, clean, "turn-end") != null) {
+                String symbol = singleCode(clean);
+                MemoryEntryScope scope = symbol.isBlank()
+                    ? MemoryEntryScope.ACCOUNT : MemoryEntryScope.SYMBOL;
+                String observedAt = java.time.Instant.now().toString();
+                if (store.remember(accountId, kind, clean, "turn-end",
+                        scope, symbol, observedAt, "") != null) {
                     written++;
-                    LOG.info("[memory] 记住一条（{}）: {}", sessionId, clean);
+                    LOG.info("[memory] 记住一条（{}，{}）: {}", sessionId, scope.wire(), clean);
                 }
             }
             return written;
@@ -169,6 +179,15 @@ public final class MemoryExtractor {
             LOG.debug("[memory] 抽取失败（本轮不沉淀）session={}: {}", sessionId, e.getMessage());
             return 0;
         }
+    }
+
+    /** 正文里恰好一个 6 位代码时返回它；多个标的故意不归 symbol（避免张冠李戴）。 */
+    static String singleCode(String text) {
+        if (text == null) return "";
+        var m = CODE.matcher(text);
+        if (!m.find()) return "";
+        String first = m.group();
+        return m.find() ? "" : first;
     }
 
     /** 有没有"长期信号词"。 */

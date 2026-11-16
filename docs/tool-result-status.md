@@ -60,7 +60,7 @@
 | `doc_search` | ✅ | 0 命中 `OK`；索引读失败 / 未配置 `FAILED` |
 | `read_document` | ✅ | 成功 `OK`；文件名非法 / 格式不支持 / IO 失败 `FAILED` |
 | `get_daily_briefing` | ✅ | 有“本节跳过/取不到” → `PARTIAL`；完整 `OK` |
-| `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `run_result` / `portfolio_risk` | 默认 | 查询成功即 `OK`（空结果也 `OK`）；源异常由循环 `FAILED` |
+| `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `memory_read` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `run_result` / `portfolio_risk` | 默认 | 查询成功即 `OK`（空结果也 `OK`）；源异常由循环 `FAILED` |
 | `run_backtest` | ⏳ | 提交与完成是否分开待定；至少不能把“已提交”说成“已完成” |
 
 ## 迁移与守卫顺序

@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -48,6 +49,8 @@ import java.util.regex.Pattern;
  *
  * <h2>作用域</h2>
  * {@code accounts/<id>/agent-memory/memory.json} —— 换账户即换记忆。
+ * 单条记忆还有 {@code account / portfolio / symbol / session} 的角色（见
+ * {@link MemoryEntryScope}），以及来源观察时间与可选过期时间。
  * 已在 {@link MemoryCatalog} 登记（{@code agent-memory}），漏登记会被
  * {@code MemoryCatalogTest} 点名。
  */
@@ -88,6 +91,11 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     /** 注入提示词时，**近期事实/记录**（fact/note）的条数与字符上限。 */
     public static final int INJECT_RECENT_ENTRIES = 6;
     public static final int INJECT_RECENT_CHARS = 600;
+
+    /** 索引注入的行数/单行/总字符上限（正文按需 memory_read）。 */
+    public static final int INDEX_MAX_LINES = 18;
+    public static final int INDEX_LINE_CHARS = 80;
+    public static final int INDEX_MAX_CHARS = 1_600;
 
     /** 单字在打分里的权重（二元组是 1.0）：召回更宽，但精度低，只在二元组全空时兜底。 */
     private static final double UNIGRAM_WEIGHT = 0.3;
@@ -162,11 +170,37 @@ public final class AgentMemoryStore implements AgentMemoryPort {
      * @param source    谁写的：{@code tool} / {@code turn-end} / {@code manual}
      */
     public record Entry(String id, String kind, String text,
-                        String createdAt, String updatedAt, String source) {
+                        String createdAt, String updatedAt, String source,
+                        String scope, String symbol, String observedAt, String expiresAt) {
+
+        /** 兼容旧数据/旧测试：默认账户级、无标的、无时效。 */
+        public Entry(String id, String kind, String text,
+                     String createdAt, String updatedAt, String source) {
+            this(id, kind, text, createdAt, updatedAt, source, "account", "", "", "");
+        }
 
         public Entry {
             if (kind == null || kind.isBlank()) kind = KIND_NOTE;
             if (source == null) source = "manual";
+            scope = MemoryEntryScope.normalize(scope);
+            symbol = symbol == null ? "" : symbol.strip().toUpperCase(Locale.ROOT);
+            observedAt = observedAt == null ? "" : observedAt.strip();
+            expiresAt = expiresAt == null ? "" : expiresAt.strip();
+        }
+
+        public MemoryEntryScope scopeType() {
+            return MemoryEntryScope.from(scope);
+        }
+
+        /** 是否已过时效；旧条目（无 expiresAt）永远不过期。 */
+        public boolean expired(Instant now) {
+            if (expiresAt == null || expiresAt.isBlank()) return false;
+            try {
+                return !Instant.parse(expiresAt).isAfter(now);
+            } catch (RuntimeException e) {
+                // 坏时间戳不能把一条记忆变成永久有效；按过期处理并留痕由调用方决定
+                return true;
+            }
         }
 
         /** 序列化字段的唯一实现 — 文件/Postgres 两个仓储共用，避免 schema 漂移。 */
@@ -177,6 +211,10 @@ public final class AgentMemoryStore implements AgentMemoryPort {
             o.put("createdAt", createdAt);
             o.put("updatedAt", updatedAt);
             o.put("source", source);
+            o.put("scope", scope);
+            if (symbol != null && !symbol.isBlank()) o.put("symbol", symbol);
+            if (observedAt != null && !observedAt.isBlank()) o.put("observedAt", observedAt);
+            if (expiresAt != null && !expiresAt.isBlank()) o.put("expiresAt", expiresAt);
         }
     }
 
@@ -236,6 +274,12 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         return List.copyOf(list);
     }
 
+    /** 未过期条目（检索/注入只看这批；过期条目仍可由 memory_read 审计）。 */
+    private List<Entry> active(String accountId) {
+        Instant now = Instant.now();
+        return load(accountId).stream().filter(e -> !e.expired(now)).toList();
+    }
+
     @Override
     public int count(String accountId) {
         return load(accountId).size();
@@ -272,8 +316,14 @@ public final class AgentMemoryStore implements AgentMemoryPort {
      */
     @Override
     public List<Entry> search(String accountId, String query, int limit) {
+        return search(accountId, query, limit, null, null);
+    }
+
+    /** 带 scope/symbol 过滤的检索；scope=null 表示全部（过期条目永不返回）。 */
+    public List<Entry> search(String accountId, String query, int limit,
+                              MemoryEntryScope scope, String symbol) {
         int cap = limit > 0 ? limit : 8;
-        var entries = all(accountId);
+        var entries = active(accountId).stream().filter(e -> matchScope(e, scope, symbol)).toList();
         if (query == null || query.isBlank()) {
             return entries.stream().limit(cap).toList();
         }
@@ -306,7 +356,7 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     public String digest(String accountId, int maxEntries, int maxChars) {
         int cap = maxEntries > 0 ? maxEntries : DIGEST_ENTRIES;
         int budget = maxChars > 0 ? maxChars : DIGEST_MAX_CHARS;
-        var entries = all(accountId);
+        var entries = active(accountId);
         if (entries.isEmpty()) return "";
 
         var sb = new StringBuilder();
@@ -334,7 +384,7 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     @Override
     public List<Entry> rerankCandidates(String accountId, String query, int cap) {
         int n = cap > 0 ? cap : 20;
-        var entries = all(accountId);
+        var entries = active(accountId);
         if (entries.isEmpty()) return List.of();
         if (query == null || query.isBlank()) return entries.size() <= n ? entries : entries.subList(0, n);
 
@@ -387,7 +437,7 @@ public final class AgentMemoryStore implements AgentMemoryPort {
      */
     @Override
     public String injectForPrompt(String accountId) {
-        var entries = load(accountId);
+        var entries = active(accountId);
         if (entries.isEmpty()) return "";
 
         var core = new ArrayList<Entry>();
@@ -436,6 +486,86 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         return sb.toString();
     }
 
+    /**
+     * 只读索引：system prompt 里不贴全文，只列"有哪些记忆 + id + 一行摘要"。
+     *
+     * <p>正文由 {@code memory_read(id)} 按需取回；这样核心约束仍有可见的一行，
+     * 但 240 字的正文不会每轮重复烧 token。索引同样是有界的，并明确告诉模型
+     * "还有 N 条未列出" —— 截断可以是能力边界，不能是静默的。
+     */
+    public String injectIndexForPrompt(String accountId) {
+        var entries = active(accountId);
+        if (entries.isEmpty()) return "";
+
+        var core = new ArrayList<Entry>();
+        var symbols = new ArrayList<Entry>();
+        var recent = new ArrayList<Entry>();
+        for (var e : entries) {
+            if (e.scopeType() == MemoryEntryScope.SYMBOL) symbols.add(e);
+            else if (KIND_PREFERENCE.equals(e.kind()) || KIND_DECISION.equals(e.kind())) core.add(e);
+            else recent.add(e);
+        }
+        // 与全文注入同一套"最早 founding + 最新修正"的选法。
+        var chosen = new ArrayList<Entry>();
+        if (core.size() <= INJECT_CORE_ENTRIES) chosen.addAll(core);
+        else {
+            chosen.addAll(core.subList(0, INJECT_FOUNDING));
+            int keep = INJECT_CORE_ENTRIES - INJECT_FOUNDING;
+            chosen.addAll(core.subList(core.size() - keep, core.size()));
+        }
+        int hidden = entries.size() - chosen.size();
+        // symbol 记忆放核心之后；再补最近事实，让"最近聊过什么"仍有一行。
+        int symbolBudget = Math.min(6, Math.max(0, INDEX_MAX_LINES - chosen.size()));
+        for (int i = symbols.size() - 1; i >= 0 && symbolBudget > 0; i--, symbolBudget--) {
+            chosen.add(symbols.get(i));
+        }
+        int recentBudget = Math.min(4, Math.max(0, INDEX_MAX_LINES - chosen.size()));
+        for (int i = recent.size() - 1; i >= 0 && recentBudget > 0; i--, recentBudget--) {
+            chosen.add(recent.get(i));
+        }
+        hidden = Math.max(0, entries.size() - chosen.size());
+
+        var sb = new StringBuilder("### 记忆索引（共 ").append(entries.size())
+            .append(" 条；正文用 memory_read(id) 取，未列出的不要假设）\n");
+        int used = sb.length();
+        int rendered = 0;
+        for (; rendered < chosen.size(); rendered++) {
+            String line = indexLine(chosen.get(rendered));
+            if (used + line.length() > INDEX_MAX_CHARS) break;
+            sb.append(line);
+            used += line.length();
+        }
+        hidden += chosen.size() - rendered;
+        if (hidden > 0) {
+            sb.append("（另有 ").append(hidden)
+                .append(" 条未列出，需要时用 memory_search 查）\n");
+        }
+        return sb.toString();
+    }
+
+    /** 单条记忆的索引行；正文截断，id/scope 保留，供 memory_read 定位。 */
+    private static String indexLine(Entry e) {
+        String scope = e.scopeType() == MemoryEntryScope.SYMBOL && !e.symbol().isBlank()
+            ? "个股 " + e.symbol() : "账户";
+        String text = e.text() == null ? "" : e.text();
+        if (text.length() > INDEX_LINE_CHARS) text = text.substring(0, INDEX_LINE_CHARS) + "…";
+        return "- [" + kindLabel(e.kind()) + "|" + scope + "] " + text
+            + "（id " + e.id() + "）\n";
+    }
+
+    /** 按 id 取一条（不过滤过期：审计/删除需要看到它；调用方展示时标注过期）。 */
+    public java.util.Optional<Entry> find(String accountId, String id) {
+        if (id == null || id.isBlank()) return java.util.Optional.empty();
+        return load(accountId).stream().filter(e -> id.equals(e.id())).findFirst();
+    }
+
+    private static boolean matchScope(Entry e, MemoryEntryScope scope, String symbol) {
+        if (scope != null && e.scopeType() != scope) return false;
+        if (symbol != null && !symbol.isBlank()
+            && !symbol.strip().equalsIgnoreCase(e.symbol())) return false;
+        return true;
+    }
+
     /** 补漏只认 decision：用户明确"定下来"的规则，补错的空间最小。 */
     private static boolean isDecision(Entry e) {
         return KIND_DECISION.equals(e.kind());
@@ -476,23 +606,47 @@ public final class AgentMemoryStore implements AgentMemoryPort {
      */
     @Override
     public Entry remember(String accountId, String kind, String text, String source) {
+        return remember(accountId, kind, text, source, MemoryEntryScope.ACCOUNT,
+            "", "", "");
+    }
+
+    /**
+     * 带 scope/来源时效的写入。
+     *
+     * @param scope     account / portfolio / symbol / session
+     * @param symbol    symbol scope 的标的代码（其它 scope 可为空）
+     * @param observedAt 数据观察时间（ISO-8601，空 = 当前）；不是写入时间
+     * @param expiresAt  过期时间（ISO-8601，空 = 不过期）
+     */
+    public Entry remember(String accountId, String kind, String text, String source,
+                          MemoryEntryScope scope, String symbol,
+                          String observedAt, String expiresAt) {
         String clean = clean(text);
         if (clean.isEmpty()) return null;
         String k = normalizeKind(kind);
         String src = source == null || source.isBlank() ? "manual" : source.strip();
+        MemoryEntryScope sc = scope == null ? MemoryEntryScope.ACCOUNT : scope;
+        String sym = symbol == null ? "" : symbol.strip().toUpperCase(Locale.ROOT);
+        if (sc == MemoryEntryScope.SYMBOL && sym.isBlank()) sc = MemoryEntryScope.ACCOUNT;
+        String observed = observedAt == null || observedAt.isBlank()
+            ? Instant.now().toString() : observedAt.strip();
+        String expires = expiresAt == null ? "" : expiresAt.strip();
+        Instant nowInstant = Instant.now();
 
         synchronized (lock) {
             var list = new ArrayList<>(load(accountId));
             String norm = normalizeForCompare(clean);
             for (var existing : list) {
+                if (existing.expired(nowInstant)) continue;
+                if (!sameSubject(existing, sc, sym)) continue;
                 if (normalizeForCompare(existing.text()).equals(norm)) {
-                    return null;   // 已经记住了
+                    return null;   // 同一 scope+标的的相同正文已经记住了
                 }
             }
             String now = LocalDateTime.now().format(TS);
             // 数字修正：同一句式、不同数值（"上限 20%" → "上限 10%"）是**改主意**，不是两条约束。
             // 不覆盖的话，注入会同时带上 20% 和 10%，模型可能引用旧值。
-            var corrected = supersedeNumeric(list, clean, k, src, now);
+            var corrected = supersedeNumeric(list, clean, k, src, now, sc, sym, observed, expires);
             if (corrected != null) {
                 save(accountId, list);
                 return corrected;
@@ -501,15 +655,16 @@ public final class AgentMemoryStore implements AgentMemoryPort {
             // 并进已有条目，保留较长的那份正文（信息更全），id/createdAt 不变。
             for (int i = 0; i < list.size(); i++) {
                 var existing = list.get(i);
+                if (existing.expired(nowInstant) || !sameSubject(existing, sc, sym)) continue;
                 if (!nearDuplicate(existing.text(), clean)) continue;
-                var merged = mergeEntries(existing, clean, k, src, now);
+                var merged = mergeEntries(existing, clean, k, src, now, observed, expires);
                 list.set(i, merged);
                 save(accountId, list);
                 LOG.info("[memory] 近义条目合并：{} ← {}", existing.text(), clean);
                 return merged;
             }
             var entry = new Entry("m-" + UUID.randomUUID().toString().substring(0, 8),
-                k, clean, now, now, src);
+                k, clean, now, now, src, sc.wire(), sym, observed, expires);
             list.add(entry);
             if (list.size() > MAX_ENTRIES) {
                 // 文件是 append-only：删除"最前面"的一段 = 删最旧的。不按时间戳排，
@@ -536,7 +691,8 @@ public final class AgentMemoryStore implements AgentMemoryPort {
             for (var e : list) {
                 int at = -1;
                 for (int i = 0; i < kept.size(); i++) {
-                    if (nearDuplicate(kept.get(i).text(), e.text())) {
+                    if (sameSubject(kept.get(i), e.scopeType(), e.symbol())
+                        && nearDuplicate(kept.get(i).text(), e.text())) {
                         at = i;
                         break;
                     }
@@ -556,7 +712,8 @@ public final class AgentMemoryStore implements AgentMemoryPort {
                 if (!isConstraintKind(e.kind())) continue;
                 String canon = canonicalForSupersede(e.text());
                 if (numbers(canon).isEmpty()) continue;
-                byMask.computeIfAbsent(maskNumbers(canon), k -> new ArrayList<>()).add(i);
+                String key = e.scope() + "|" + e.symbol() + "|" + maskNumbers(canon);
+                byMask.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
             }
             var superseded = new HashSet<Integer>();
             for (var group : byMask.values()) {
@@ -744,7 +901,9 @@ public final class AgentMemoryStore implements AgentMemoryPort {
      * @return 覆盖后的条目；不是数字修正时返回 null（继续走近义合并/新增）
      */
     private static Entry supersedeNumeric(List<Entry> list, String clean,
-                                          String kind, String source, String now) {
+                                          String kind, String source, String now,
+                                          MemoryEntryScope scope, String symbol,
+                                          String observedAt, String expiresAt) {
         if (!isConstraintKind(kind)) return null;
         String canonical = canonicalForSupersede(clean);
         var newNumbers = numbers(canonical);
@@ -755,7 +914,8 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         boolean anyDifferent = false;
         for (int i = 0; i < list.size(); i++) {
             var e = list.get(i);
-            if (!isConstraintKind(e.kind())) continue;
+            if (e.expired(Instant.now())) continue;
+            if (!isConstraintKind(e.kind()) || !sameSubject(e, scope, symbol)) continue;
             String existing = canonicalForSupersede(e.text());
             if (!maskNumbers(existing).equals(mask)) continue;
             matches.add(i);
@@ -772,7 +932,8 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         }
         String stored = stripAnnotations(clean);
         if (stored.isEmpty()) stored = clean;
-        var updated = new Entry(base.id(), kind, stored, base.createdAt(), now, source);
+        var updated = new Entry(base.id(), kind, stored, base.createdAt(), now, source,
+            scope.wire(), symbol, observedAt, expiresAt);
         remaining.add(updated);
         list.clear();
         list.addAll(remaining);
@@ -788,14 +949,19 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     }
 
     /** 合并两条：保留较长正文（信息更全），id/createdAt 用 base 的。 */
-    private static Entry mergeEntries(Entry base, String text, String kind, String source, String now) {
+    private static Entry mergeEntries(Entry base, String text, String kind, String source,
+                                      String now, String observedAt, String expiresAt) {
         boolean useNew = text.length() >= base.text().length();
         return new Entry(base.id(),
             useNew ? kind : base.kind(),
             useNew ? text : base.text(),
             base.createdAt(),
             now,
-            source);
+            source,
+            base.scope(),
+            base.symbol(),
+            observedAt == null || observedAt.isBlank() ? base.observedAt() : observedAt,
+            expiresAt == null || expiresAt.isBlank() ? base.expiresAt() : expiresAt);
     }
 
     /** 存量合并用：两条已有条目的合并（updatedAt 取较新、source 取后者）。 */
@@ -808,7 +974,19 @@ public final class AgentMemoryStore implements AgentMemoryPort {
             useOther ? other.text() : base.text(),
             base.createdAt(),
             updated,
-            other.source());
+            other.source(),
+            base.scope(),
+            base.symbol(),
+            other.observedAt().isBlank() ? base.observedAt() : other.observedAt(),
+            other.expiresAt().isBlank() ? base.expiresAt() : other.expiresAt());
+    }
+
+    /** 同一 scope + 同一标的的记忆才允许去重/合并/数字修正。 */
+    private static boolean sameSubject(Entry e, MemoryEntryScope scope, String symbol) {
+        if (e.scopeType() != scope) return false;
+        String a = e.symbol() == null ? "" : e.symbol();
+        String b = symbol == null ? "" : symbol;
+        return a.equalsIgnoreCase(b);
     }
 
     /** 空白/标点差异不算新记忆 —— "我偏好高股息" 与 "我偏好高股息。" 是同一条。 */

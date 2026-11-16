@@ -578,7 +578,7 @@ public final class ActionGrounding {
      */
     private static final Set<String> STRUCTURED_TOOLS = Set.of(
         // Phase 2a：副作用
-        "memory_write", "memory_forget", "add_to_watchlist", "remove_from_watchlist",
+        "memory_write", "memory_forget", "memory_read", "add_to_watchlist", "remove_from_watchlist",
         "setup_profile", "schedule_create", "schedule_cancel", "save_report", "run_cancel",
         // Phase 2b：批量
         "refresh_data", "holding_review", "recompute_factors",

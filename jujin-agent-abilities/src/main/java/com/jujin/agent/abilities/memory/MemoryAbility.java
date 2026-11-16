@@ -8,6 +8,7 @@ import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.storage.memory.AgentMemoryPort;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.storage.memory.MemoryEntryScope;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
@@ -95,7 +96,7 @@ public final class MemoryAbility implements Ability {
 
     @Override
     public List<Tool> toolsFor(AbilityContext ctx) {
-        return List.of(search(ctx), write(ctx), forget(ctx));
+        return List.of(search(ctx), read(ctx), write(ctx), forget(ctx));
     }
 
     /**
@@ -130,7 +131,11 @@ public final class MemoryAbility implements Ability {
                     "query", Map.of("type", "string",
                         "description", "关键词，如「高股息」「止损」「ST」；留空返回最近的记忆"),
                     "limit", Map.of("type", "integer",
-                        "description", "最多返回几条，默认 8")));
+                        "description", "最多返回几条，默认 8"),
+                    "scope", Map.of("type", "string",
+                        "description", "可选：account / portfolio / symbol / session；不传搜全部"),
+                    "symbol", Map.of("type", "string",
+                        "description", "可选：只搜某只票的 symbol 记忆，如 600519")));
             }
             @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
                 return ToolResult.ok(invokeText(args));
@@ -139,9 +144,16 @@ public final class MemoryAbility implements Ability {
             private String invokeText(Map<String, Object> args) {
                 String query = args.get("query") == null ? "" : String.valueOf(args.get("query"));
                 int limit = intArg(args.get("limit"), 8);
+                Object rawScope = args.get("scope");
+                if (rawScope != null && !String.valueOf(rawScope).isBlank()
+                    && scopeArg(rawScope) == null) {
+                    return "scope 只支持 account / portfolio / symbol / session。";
+                }
+                MemoryEntryScope scope = scopeArg(rawScope);
+                String symbol = args.get("symbol") == null ? "" : String.valueOf(args.get("symbol")).strip();
                 // 实体链接："茅台" → 补 600519；通用后缀（银行/集团/时代）有歧义不补
                 var expanded = linker().expand(query);
-                var hits = store.search(actx.accountId(), expanded, limit);
+                var hits = store.search(actx.accountId(), expanded, limit, scope, symbol);
                 // 语义补漏：只在"词法命中了一些、但不够"时追加 1 条；不替换、不重排
                 if (reranker != null && reranker.enabled()
                     && MemoryReranker.isConstraintQuery(query)
@@ -166,13 +178,57 @@ public final class MemoryAbility implements Ability {
                 }
                 var sb = new StringBuilder("匹配 ").append(hits.size()).append(" 条记忆：\n");
                 for (var e : hits) {
-                    sb.append("- [").append(AgentMemoryStore.kindLabel(e.kind())).append("] ")
-                        .append(e.text())
+                    sb.append("- [").append(AgentMemoryStore.kindLabel(e.kind()))
+                        .append("|").append(e.scope());
+                    if (!e.symbol().isBlank()) sb.append(" ").append(e.symbol());
+                    sb.append("] ").append(e.text())
                         .append("（id ").append(e.id())
-                        .append("，更新于 ").append(e.updatedAt()).append("）\n");
+                        .append("，更新于 ").append(e.updatedAt());
+                    if (!e.expiresAt().isBlank()) sb.append("，过期于 ").append(e.expiresAt());
+                    sb.append("）\n");
                 }
                 sb.append("\n共 ").append(store.count(actx.accountId())).append(" 条长期记忆。");
                 return sb.toString();
+            }
+        };
+    }
+
+    private Tool read(AbilityContext actx) {
+        return new Tool() {
+            @Override public String name() { return "memory_read"; }
+            @Override public String description() {
+                return "按 id 读取一条长期记忆的完整正文与来源/时效。"
+                    + "索引里只有截断摘要，摘要不足时用它；过期条目会标注但不会自动重新注入。";
+            }
+            @Override public String whenToUse() {
+                return "记忆索引里的摘要不够（需要原文/完整约束）时；先用 memory_search 找 id";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "id", Map.of("type", "string", "description", "记忆 id，形如 m-1a2b3c4d")),
+                    "required", List.of("id"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                String id = args.get("id") == null ? "" : String.valueOf(args.get("id")).strip();
+                if (id.isEmpty()) return ToolResult.failed("缺少 id。");
+                var found = store.find(actx.accountId(), id);
+                if (found.isEmpty()) return ToolResult.failed("没有找到 id 为 " + id + " 的记忆。");
+                var e = found.get();
+                var sb = new StringBuilder();
+                sb.append("id: ").append(e.id()).append("\n")
+                  .append("kind: ").append(e.kind()).append("\n")
+                  .append("scope: ").append(e.scope());
+                if (!e.symbol().isBlank()) sb.append(" ").append(e.symbol());
+                sb.append("\n来源: ").append(e.source())
+                  .append("\n观察时间: ").append(e.observedAt().isBlank() ? "未知" : e.observedAt());
+                if (!e.expiresAt().isBlank()) {
+                    sb.append("\n过期时间: ").append(e.expiresAt());
+                    if (e.expired(java.time.Instant.now())) sb.append("（已过期，不再自动注入）");
+                }
+                sb.append("\n更新于: ").append(e.updatedAt())
+                  .append("\n\n").append(e.text());
+                return ToolResult.ok(sb.toString());
             }
         };
     }
@@ -199,7 +255,13 @@ public final class MemoryAbility implements Ability {
                         "text", Map.of("type", "string",
                             "description", "一句话，陈述句，不超过 120 字"),
                         "kind", Map.of("type", "string",
-                            "description", "种类：preference（偏好）/ fact（事实）/ decision（决策）/ note（记录）")),
+                            "description", "种类：preference（偏好）/ fact（事实）/ decision（决策）/ note（记录）"),
+                        "scope", Map.of("type", "string",
+                            "description", "归属：account（默认）/ portfolio / symbol / session"),
+                        "symbol", Map.of("type", "string",
+                            "description", "scope=symbol 时必填的标的代码，如 600519"),
+                        "ttl_days", Map.of("type", "integer",
+                            "description", "可选时效：多少天后过期（1–3650）；不传=不过期")),
                     "required", List.of("text"));
             }
 
@@ -210,7 +272,27 @@ public final class MemoryAbility implements Ability {
                 }
                 String kind = args.get("kind") == null ? AgentMemoryStore.KIND_NOTE
                     : String.valueOf(args.get("kind"));
-                var saved = store.remember(actx.accountId(), kind, text, "tool");
+                String rawScope = args.get("scope") == null ? "account"
+                    : String.valueOf(args.get("scope")).strip();
+                if (!rawScope.equalsIgnoreCase("account") && !rawScope.equalsIgnoreCase("portfolio")
+                    && !rawScope.equalsIgnoreCase("symbol") && !rawScope.equalsIgnoreCase("session")) {
+                    return ToolResult.failed("scope 只支持 account / portfolio / symbol / session。");
+                }
+                MemoryEntryScope scope = MemoryEntryScope.from(rawScope);
+                String symbol = args.get("symbol") == null ? ""
+                    : String.valueOf(args.get("symbol")).strip();
+                if (scope == MemoryEntryScope.SYMBOL && symbol.isBlank()) {
+                    return ToolResult.failed("scope=symbol 时必须提供 symbol（如 600519）。");
+                }
+                int ttlDays = intArg(args.get("ttl_days"), 0);
+                if (ttlDays < 0 || ttlDays > 3650) {
+                    return ToolResult.failed("ttl_days 必须在 0–3650 之间（0 = 不过期）。");
+                }
+                String now = java.time.Instant.now().toString();
+                String expires = ttlDays == 0 ? ""
+                    : java.time.Instant.now().plus(ttlDays, java.time.temporal.ChronoUnit.DAYS).toString();
+                var saved = store.remember(actx.accountId(), kind, text, "tool",
+                    scope, symbol, now, expires);
                 if (saved == null) {
                     // 内容完全相同 → 目标状态已成立，是幂等成功，不是失败
                     return ToolResult.ok("没有写入：这条记忆已经存在（完全相同的内容只存一次）。");
@@ -249,6 +331,16 @@ public final class MemoryAbility implements Ability {
                 return ToolResult.failed("没有找到 id 为 " + id + " 的记忆。先用 memory_search 确认 id。");
             }
         };
+    }
+
+    private static MemoryEntryScope scopeArg(Object raw) {
+        if (raw == null || String.valueOf(raw).isBlank()) return null;
+        String s = String.valueOf(raw).strip();
+        if (!s.equalsIgnoreCase("account") && !s.equalsIgnoreCase("portfolio")
+            && !s.equalsIgnoreCase("symbol") && !s.equalsIgnoreCase("session")) {
+            return null;
+        }
+        return MemoryEntryScope.from(s);
     }
 
     private static int intArg(Object v, int fallback) {

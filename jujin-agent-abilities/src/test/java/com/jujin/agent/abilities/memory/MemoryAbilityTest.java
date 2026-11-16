@@ -30,10 +30,12 @@ class MemoryAbilityTest {
     }
 
     @Test
-    void declaresThreeTools(@TempDir Path home) {
+    void declaresFourTools(@TempDir Path home) {
         var t = tools(home);
-        assertEquals(java.util.Set.of("memory_search", "memory_write", "memory_forget"), t.keySet());
+        assertEquals(java.util.Set.of("memory_search", "memory_read",
+            "memory_write", "memory_forget"), t.keySet());
         assertEquals(Sensitivity.READ, t.get("memory_search").sensitivity());
+        assertEquals(Sensitivity.READ, t.get("memory_read").sensitivity());
         assertEquals(Sensitivity.WRITE, t.get("memory_write").sensitivity());
         assertEquals(Sensitivity.WRITE, t.get("memory_forget").sensitivity());
     }
@@ -228,4 +230,32 @@ class MemoryAbilityTest {
         assertFalse(MemoryExtractor.looksDurable("这只票能买吗？"));
         assertTrue(MemoryExtractor.looksDurable("用户只做中线，持仓 1–3 个月"));
     }
+    @Test
+    void writeSymbolScopeAndReadByMemoryRead(@TempDir Path home) throws Exception {
+        var t = tools(home);
+        var saved = t.get("memory_write").invoke(Map.of(
+            "text", "用户持有贵州茅台（600519），成本 1400",
+            "kind", "fact", "scope", "symbol", "symbol", "600519")).text();
+        assertTrue(saved.contains("已记住"), saved);
+
+        var found = t.get("memory_search").invoke(Map.of(
+            "query", "茅台", "scope", "symbol", "symbol", "600519")).text();
+        assertTrue(found.contains("symbol 600519"), found);
+        String id = found.replaceAll("(?s).*id (m-[0-9a-f]+).*", "$1");
+        var read = t.get("memory_read").invoke(Map.of("id", id));
+        assertEquals(ToolStatus.OK, read.status());
+        assertTrue(read.text().contains("scope: symbol 600519"), read.text());
+        assertTrue(read.text().contains("用户持有贵州茅台"), read.text());
+    }
+
+    @Test
+    void symbolScopeRequiresSymbolAndTtlIsValidated(@TempDir Path home) throws Exception {
+        var t = tools(home);
+        assertEquals(ToolStatus.FAILED, t.get("memory_write").invoke(Map.of(
+            "text", "用户持有 600519", "scope", "symbol")).status());
+        assertEquals(ToolStatus.FAILED, t.get("memory_write").invoke(Map.of(
+            "text", "用户持有 600519", "ttl_days", 9999)).status());
+        assertEquals(ToolStatus.FAILED, t.get("memory_read").invoke(Map.of("id", "m-nope")).status());
+    }
+
 }

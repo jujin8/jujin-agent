@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -381,4 +382,57 @@ class AgentMemoryStoreTest {
         assertEquals("事实编号 " + (AgentMemoryStore.MAX_ENTRIES + 24) + " 的正文内容",
             new AgentMemoryStore(home).all(ACC).get(0).text(), "最新一条必须还在");
     }
+    /** symbol scope：同一条文字在账户/个股下可以不同；检索可按标的过滤。 */
+    @Test
+    void symbolScopeIsSeparateAndFilterable(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        var account = store.remember(ACC, "fact", "用户关注高股息", "tool");
+        var symbol = store.remember(ACC, "fact", "用户持有贵州茅台（600519）", "tool",
+            MemoryEntryScope.SYMBOL, "600519", Instant.now().toString(), "");
+
+        assertEquals("account", account.scope());
+        assertEquals("symbol", symbol.scope());
+        assertEquals("600519", symbol.symbol());
+        var hits = store.search(ACC, "贵州茅台", 8, MemoryEntryScope.SYMBOL, "600519");
+        assertEquals(1, hits.size());
+        assertEquals(symbol.id(), hits.get(0).id());
+        assertTrue(store.search(ACC, "高股息", 8,
+            MemoryEntryScope.SYMBOL, "600519").isEmpty(), "账户级记忆不能冒充个股记忆");
+    }
+
+    @Test
+    void expiredEntriesAreHiddenFromInjectionAndSearchButReadableForAudit(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        var expired = store.remember(ACC, "fact", "用户短线关注某消息", "tool",
+            MemoryEntryScope.ACCOUNT, "", Instant.now().minusSeconds(60).toString(),
+            Instant.now().minusSeconds(1).toString());
+        store.remember(ACC, "preference", "用户不碰 ST 股", "tool");
+
+        assertTrue(store.search(ACC, "短线", 8).isEmpty(), "过期记忆不再参与检索");
+        assertFalse(store.injectForPrompt(ACC).contains("短线"),
+            "过期记忆不再注入 system prompt");
+        assertFalse(store.injectIndexForPrompt(ACC).contains("短线"),
+            "过期记忆不在索引里");
+        assertEquals("用户短线关注某消息", store.find(ACC, expired.id()).orElseThrow().text(),
+            "memory_read 仍可审计原文");
+    }
+
+    @Test
+    void indexIsBoundedAndPointsToReadTool(@TempDir Path home) {
+        var store = new AgentMemoryStore(home);
+        for (int i = 0; i < 30; i++) {
+            store.remember(ACC, "fact", "记录编号 " + i + "：用户的一条长期约定", "tool");
+        }
+        store.remember(ACC, "fact", "用户持有贵州茅台（600519）", "tool",
+            MemoryEntryScope.SYMBOL, "600519", Instant.now().toString(), "");
+
+        String index = store.injectIndexForPrompt(ACC);
+        assertTrue(index.contains("memory_read(id)"), index);
+        assertTrue(index.contains("个股 600519"), "symbol 记忆必须出现在索引: " + index);
+        assertTrue(index.contains("另有 "), "截断必须明说: " + index);
+        assertTrue(index.length() <= AgentMemoryStore.INDEX_MAX_CHARS + 200,
+            "索引超预算: " + index.length());
+        assertFalse(index.contains("记录编号 10："), "中间段应让位: " + index);
+    }
+
 }

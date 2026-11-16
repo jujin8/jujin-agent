@@ -46,10 +46,19 @@ public final class ChatBackground implements ChatContextSource {
     private final boolean inject;
     /** 回合末自动抽取（花一次快档模型调用；关掉不影响工具）。 */
     private final boolean extract;
+    /** 注入索引而非全文：正文留给 memory_read，降低每轮 system prompt。 */
+    private final boolean index;
 
     public ChatBackground(AccountDirectoryPort accounts, UserProfilePort profiles,
                           AgentMemoryPort memories, Clock clock,
                           MemoryExtractor extractor, boolean inject, boolean extract) {
+        this(accounts, profiles, memories, clock, extractor, inject, extract, false);
+    }
+
+    public ChatBackground(AccountDirectoryPort accounts, UserProfilePort profiles,
+                          AgentMemoryPort memories, Clock clock,
+                          MemoryExtractor extractor, boolean inject, boolean extract,
+                          boolean index) {
         this.accounts = accounts;
         this.profiles = profiles;
         this.memories = memories;
@@ -57,6 +66,7 @@ public final class ChatBackground implements ChatContextSource {
         this.extractor = extractor;
         this.inject = inject;
         this.extract = extract;
+        this.index = index;
     }
 
     @Override
@@ -80,8 +90,10 @@ public final class ChatBackground implements ChatContextSource {
 
         String rendered = "";
         try {
-            // **不是"最近 12 条"**：核心约束常驻，详见 AgentMemoryStore.injectForPrompt
-            rendered = (!inject || memories == null) ? "" : memories.injectForPrompt(accountId);
+            // 索引模式只给一行摘要 + id，正文按需 memory_read；全文模式保留旧行为。
+            rendered = (!inject || memories == null) ? ""
+                : index ? memories.injectIndexForPrompt(accountId)
+                        : memories.injectForPrompt(accountId);
         } catch (RuntimeException e) {
             LOG.debug("长期记忆读取失败: {}", e.getMessage());
         }

@@ -37,7 +37,11 @@ public final class PostgresMemoryRepository implements AgentMemoryRepository {
                     o.getString("id"), AgentMemoryStore.normalizeKind(o.getString("kind")), text,
                     o.getString("createdAt") == null ? "" : o.getString("createdAt"),
                     o.getString("updatedAt") == null ? "" : o.getString("updatedAt"),
-                    o.getString("source") == null ? "manual" : o.getString("source")));
+                    o.getString("source") == null ? "manual" : o.getString("source"),
+                    o.getString("scope") == null ? "account" : o.getString("scope"),
+                    o.getString("symbol") == null ? "" : o.getString("symbol"),
+                    o.getString("observedAt") == null ? "" : o.getString("observedAt"),
+                    o.getString("expiresAt") == null ? "" : o.getString("expiresAt")));
             }
             return List.copyOf(out);
         } catch (RuntimeException e) {

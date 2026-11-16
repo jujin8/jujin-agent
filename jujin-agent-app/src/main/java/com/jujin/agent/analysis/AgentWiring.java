@@ -45,6 +45,8 @@ final class AgentWiring {
                 cfg.resolve("agent.memory.inject", "true").trim());
             boolean memoryExtract = Boolean.parseBoolean(
                 cfg.resolve("agent.memory.extract", "true").trim());
+            boolean memoryIndex = Boolean.parseBoolean(
+                cfg.resolve("agent.memory.inject.index", "true").trim());
             boolean autoContinue = Boolean.parseBoolean(
                 cfg.resolve("agent.auto-continue", "true").trim());
             String billingJson = cfg.resolve("agent.billing.prices", "");
@@ -66,7 +68,7 @@ final class AgentWiring {
                 c.get(com.jujin.agent.storage.memory.AgentMemoryPort.class),
                 c.get(java.time.Clock.class),
                 c.get(com.jujin.agent.abilities.memory.MemoryExtractor.class),
-                memoryInject, memoryExtract);
+                memoryInject, memoryExtract, memoryIndex);
 
             return new com.jujin.agent.harness.loop.TurnExecution(
                 c.get(com.jujin.agent.harness.ability.AbilityCatalog.class), model,

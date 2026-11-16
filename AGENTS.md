@@ -120,6 +120,10 @@ cli 只经 HTTP 访问后端
   结构化表达归宿，UNKNOWN 不自动重发；BFF 聊天不自动重试已派发请求。
 - HITL：ASK 批次在**执行前**暂停为 `HITL_PENDING`；只执行用户批准的精确 call，不重放原 prompt；
   待审批期间拒绝新输入；整批决策才 resume；过期卡不得续流。
+- 记忆：每条有 scope（account/portfolio/symbol/session）与来源/时效；去重、数字修正、
+  近义合并只在同 scope+同标的进行。默认 system prompt 只注入有界索引，正文用
+  `memory_read(id)`；过期条目不得参与检索/注入，但可读审计。新增 symbol 事实时写清
+  6 位代码，不要引入向量库/embedding。
 - 事件盯盘：内部事件只当不可信线索，先合并/去重/限流再复核；复核轮只读
   （读/联网放行，写与 ask_user/deep_diagnosis 拒绝），事件 JSON 只进 user 消息的
   untrusted 边界，不进 system prompt。不要恢复公网 webhook 入口；单账户最小间隔 5 分钟、

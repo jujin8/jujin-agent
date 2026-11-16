@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R25 记忆 scope 与索引注入（2026-11-16）
+
+- 记忆条目新增 scope/symbol/observedAt/expiresAt；旧数据默认账户级；
+- 账户/组合/个股/会话四种 scope，去重与数字修正只在同 scope+标的内发生；
+- memory_write 支持 scope/symbol/ttl_days；新增 memory_read；搜索可按 scope/symbol 过滤；
+- 默认只注入有界索引（18 行/80 字/1600 字），正文按需 memory_read；
+- 回合末抽取在恰好一个 6 位代码时自动写 symbol scope；
+- 路由保持 146；测试 Agent 2079 → 2087。
+
+---
 ## R24 事件驱动盯盘（2026-11-16）
 
 - 新增内部 WatchEvent（价格/公告/财报/资金流）与账户级 watch 事件流；

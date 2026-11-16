@@ -87,7 +87,7 @@ public final class MemoryCatalog {
             "用户投喂文件；对象存储桶 accounts，键 <id>/inbox/<name>", null),
         new MemoryDomain("agent-memory", MemoryScope.ACCOUNT,
             "accounts/{id}/agent-memory", "storage",
-            "条数上限 " + AgentMemoryStore.MAX_ENTRIES + "，超限按更新时间淘汰最旧；用户可显式删除", null),
+            "条数上限 " + AgentMemoryStore.MAX_ENTRIES + "，超限按更新时间淘汰最旧；条目含 scope/symbol/observedAt/expiresAt，过期不注入；用户可显式删除", null),
 
         // ── PUBLIC：与谁在用无关 ─────────────────────────────────
         new MemoryDomain("market.quote-db", MemoryScope.PUBLIC, StoragePaths.DB_QUOTE, "storage",
