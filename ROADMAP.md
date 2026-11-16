@@ -57,6 +57,12 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 
 ## 后续方向
 
+### Scheduler 架构评估：内嵌选主 vs 独立服务（2026-11-16）
+
+> 结论：暂不把 scheduler 拆成独立网络服务；推荐 **Agent 内嵌 + PostgreSQL 租约选主 +
+> 任务级 run 锁**。当前 `AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED` 是短期手动开关。
+> 详细调研与方案见 [`docs/scheduler-architecture-evaluation.md`](docs/scheduler-architecture-evaluation.md)。
+
 ### P2 机制评估：能力手册 / 只读 research / 消息 rewind（2026-11-16）
 
 > 状态：**方案评估完成，未实现**。详细设计、边界与验收见

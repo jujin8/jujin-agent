@@ -50,6 +50,8 @@ LLM / 行情 / 公告 / 资金流 Provider
   AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false
   ```
   用户定时任务 `ScheduleLoop` 走数据库租约，不受该开关影响；
+  自动选主/任务级锁的方案见
+  [`docs/scheduler-architecture-evaluation.md`](scheduler-architecture-evaluation.md)；
 - Agent 仍只加载 `freeway-cloud` 的通用能力；`CloudModule` 不等于注册中心。
 
 Nginx 配置已落盘为可直接复用的真实文件：
