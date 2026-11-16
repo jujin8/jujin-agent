@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SchedulerSwitchTest {
 
-    private static final String KEY = "agent.scheduler.infrastructure.enabled";
+    private static final String KEY = "agent.scheduler.enabled";
 
     @AfterEach
     void clear() {

@@ -244,7 +244,7 @@ $JJ_HOME/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量
 | `freeway.data.warmup.skip` | false | 跳过启动数据采集（回测数据冻结） | sysprop / env / `FREEWAY_` 前缀 |
 | `freeway.http.cors.allowed-origins` | (空) | CORS 允许源 | `@Value` |
 | `freeway.db.pool.min-idle` | 2 | 旁路库连接池最小空闲（主库沿用框架默认） | `@Value` / config.json |
-| `agent.scheduler.infrastructure.enabled` | `true` | 基础设施调度总开关；多副本时仅一个实例设 `false` 以外的值 | sysprop / `AGENT_SCHEDULER_ENABLED` |
+| `agent.scheduler.enabled` | `true` | 基础设施调度总开关；多副本时仅一个实例设 `false` 以外的值 | sysprop / `AGENT_SCHEDULER_ENABLED` |
 | `agent.scheduler.collect` | (内置 cron) | 采集调度 cron | sysprop / `AGENT_SCHEDULER_COLLECT` 别名 |
 | `agent.scheduler.batch` | (内置 cron) | 批量评分调度 cron | sysprop / `AGENT_SCHEDULER_BATCH` 别名 |
 | `agent.scheduler.reflect` | (内置 cron) | 反思调度 cron | sysprop / `AGENT_SCHEDULER_REFLECT` 别名 |

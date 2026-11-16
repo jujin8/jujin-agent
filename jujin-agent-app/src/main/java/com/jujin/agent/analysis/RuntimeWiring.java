@@ -37,13 +37,13 @@ final class RuntimeWiring {
      */
     static boolean infrastructureSchedulerEnabled(
             com.jujin.freeway.ioc.symbol.SymbolSource cfg) {
-        String raw = System.getProperty("agent.scheduler.infrastructure.enabled");
+        String raw = System.getProperty("agent.scheduler.enabled");
         if (raw == null || raw.isBlank()) {
             raw = System.getenv("AGENT_SCHEDULER_ENABLED");
         }
         if (raw == null || raw.isBlank()) {
             raw = cfg == null ? "true"
-                : cfg.resolve("agent.scheduler.infrastructure.enabled", "true");
+                : cfg.resolve("agent.scheduler.enabled", "true");
         }
         return !"false".equalsIgnoreCase(raw == null ? "" : raw.trim());
     }
