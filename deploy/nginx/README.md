@@ -18,6 +18,8 @@ Agent :8082（仅私网） → Provider
 ```
 
 多副本先用静态 upstream；默认不启用 Fleet / 服务注册中心。
+双 BFF + 双 Agent 的本地 LB 冒烟与配置见
+[`deploy/multi-replica/README.md`](../multi-replica/README.md)。
 
 ## 安装
 

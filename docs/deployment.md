@@ -39,6 +39,7 @@ LLM / 行情 / 公告 / 资金流 Provider
 - 多 BFF 副本时，用 Nginx 的静态 `upstream` 列实例；
 - 多 Agent 副本时，在 BFF 与 Agent 之间放固定 upstream/负载均衡，把
   `BFF_AGENT_URL` 指向该固定入口；不要让 BFF 自己扫描或注册 Agent；
+  双副本 LB 冒烟步骤见 [`deploy/multi-replica/README.md`](../deploy/multi-replica/README.md)；
 - **默认不加载 Fleet / RegistrationModule**。只有出现动态扩缩容、跨机自动发现、
   注册中心治理等真实需求时，才增加 `freeway-ext` 与对应适配器，并单独评审；
 - Agent 仍只加载 `freeway-cloud` 的通用能力；`CloudModule` 不等于注册中心。
