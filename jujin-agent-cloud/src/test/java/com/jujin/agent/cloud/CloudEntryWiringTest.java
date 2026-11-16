@@ -37,8 +37,7 @@ class CloudEntryWiringTest {
     private static final List<String> SYS_PROPS = List.of(
         "freeway.http.server.port", "freeway.data.warmup.skip",
         "agent.cloud.jwt-secret", "agent.cloud.jwt-audience", "agent.profile",
-        "agent.cloud.postgres.url", "agent.cloud.postgres.username", "agent.cloud.postgres.password",
-        "freeway.fleet.nodes", "freeway.cloud.registry.service-id");
+        "agent.cloud.postgres.url", "agent.cloud.postgres.username", "agent.cloud.postgres.password");
     @AfterEach
     void cleanup() {
         SYS_PROPS.forEach(System::clearProperty);
@@ -104,12 +103,4 @@ class CloudEntryWiringTest {
         }
     }
 
-    /** 2.0 正式版把 Fleet 客户端移到 freeway-ext：配置了节点但缺依赖必须 fail-closed。 */
-    @Test
-    void registryConfiguredWithoutFleetExtFailsClosed() {
-        System.setProperty("freeway.fleet.nodes", "http://127.0.0.1:1");
-        System.setProperty("freeway.cloud.registry.service-id", "jujin-agent-cloud");
-        var ex = assertThrows(IllegalStateException.class, () -> FreewayApp.create(CloudApp.modules()));
-        assertTrue(ex.getMessage().contains("freeway-ext"), ex.getMessage());
-    }
 }

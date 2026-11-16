@@ -7,9 +7,9 @@
 - 根 POM / jujin-bff 从 2.0.0-SNAPSHOT 切到正式版 2.0.0，移除 snapshot 仓库；
 - EventBus 迁移到 publishEvent / subscribeEvent；DatabaseRegistry → DatabaseCatalog；
 - HTTP 测试 ResolvableHandler → PendingHandler；SPA withFallthrough → withRouteFallback；
-- cloud 多副本改用 RegistrationModule；Fleet 客户端移到 freeway-ext，CloudApp 反射加载，
-  缺依赖 fail-closed；
-- Agent 2095 tests / BFF 16 tests 全绿；重启真实 HTTP 健康检查、SPA、云入口装配通过。
+- cloud 固定 Nginx → BFF → Agent 拓扑；CloudApp 只加载 freeway-cloud 通用能力，
+  不启用 Fleet/注册中心，BFF 用 BFF_AGENT_URL 静态直连 Agent；
+- Agent 2093 tests / BFF 16 tests 全绿；重启真实 HTTP 健康检查、SPA、云入口装配通过。
 
 ---
 ## R26 会话状态快照与队列 claim（2026-11-16）

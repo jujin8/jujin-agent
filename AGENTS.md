@@ -5,6 +5,9 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
 
 ## 硬约束
 
+- **部署拓扑**：固定 **Nginx → BFF → Agent**；BFF 用 `BFF_AGENT_URL` 直连 Agent，
+  Agent 只加载 freeway-cloud 通用能力，不引入 Fleet/服务注册中心；多副本由 Nginx
+  静态 upstream 承担。
 - **Freeway**：自研 IoC/HTTP/Boot，非 Spring。只改本仓，框架能力通过升级获取；
   当前 `com.jujin8.freeway:*:2.0.0`。优先使用 `Route`、`RuntimeHook`、
   `freeway-logging.properties` 等原生机制，不另造路由/启动框架。

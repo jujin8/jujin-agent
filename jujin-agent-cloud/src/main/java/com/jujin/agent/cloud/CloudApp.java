@@ -5,7 +5,6 @@ import com.jujin.agent.app.AgentConfigLoader;
 import com.jujin.agent.market.wiring.DataModule;
 import com.jujin.agent.session.SessionModule;
 import com.jujin.freeway.boot.FreewayApp;
-import com.jujin.freeway.cloud.registration.RegistrationModule;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.ioc.ModuleEx;
@@ -22,11 +21,10 @@ import com.jujin.freeway.ioc.ModuleEx;
  *       username/password/pool 见 {@code CloudDatabase}。</li>
  * </ul>
  *
- * <p>单实例直接启动；配置 {@code JJ_CLOUD_REGISTRY_NODES} 时额外加载
- * freeway-cloud 的 RegistrationModule，并通过反射加载 freeway-ext 的
- * FleetModule（2.0 起 Fleet 客户端从 freeway-cloud 移到 freeway-ext），
- * 成为可注册/可发现的多副本实例。BFF 通过 {@code /internal/v1/*} 调用，
- * Postgres/对象存储适配器在端口绑定层替换。
+ * <p>部署形态是 **Nginx → BFF → Agent** 的固定拓扑：Nginx 负责入口/负载均衡，
+ * BFF 通过 {@code BFF_AGENT_URL} 直连 Agent，不引入服务注册中心或 Fleet。
+ * Agent 只加载 freeway-cloud 的通用能力，不启用动态注册/发现。
+ * BFF 通过 {@code /internal/v1/*} 调用，Postgres/对象存储适配器在端口绑定层替换。
  */
 public final class CloudApp {
 
@@ -37,9 +35,6 @@ public final class CloudApp {
         bridgeEnv("JJ_CLOUD_JWT_SECRET", "agent.cloud.jwt-secret");
         bridgeEnv("JJ_CLOUD_JWT_AUDIENCE", "agent.cloud.jwt-audience");
         bridgeEnv("JJ_CLOUD_JWT_ISSUER", "agent.cloud.jwt-issuer");
-        bridgeEnv("JJ_CLOUD_REGISTRY_NODES", "freeway.fleet.nodes");
-        bridgeEnv("JJ_CLOUD_REGISTRY_TOKEN", "freeway.fleet.token");
-        bridgeEnv("JJ_CLOUD_REGISTRY_SERVICE_ID", "freeway.cloud.registry.service-id");
         bridgeEnv(CloudPostgresConfig.ENV_URL, CloudPostgresConfig.URL);
         bridgeEnv(CloudPostgresConfig.ENV_USERNAME, CloudPostgresConfig.USERNAME);
         bridgeEnv(CloudPostgresConfig.ENV_PASSWORD, CloudPostgresConfig.PASSWORD);
@@ -70,45 +65,13 @@ public final class CloudApp {
         modules.add(new AnalysisModule());
         modules.add(new com.jujin.agent.web.HttpModule());
         modules.add(new FlowModule());
+        // Nginx → BFF → Agent 固定拓扑：只使用 freeway-cloud 的通用能力，
+        // 不做注册/发现；BFF 侧由 BFF_AGENT_URL 固定 Agent 地址。
+        modules.add(new com.jujin.freeway.cloud.CloudModule());
         modules.add(new com.jujin.freeway.http.HttpModule());
-        if (registryConfigured()) {
-            // 只有配置了注册节点才启用 freeway-cloud；单实例部署保持零依赖。
-            // 2.0 正式版把 Fleet 客户端移出 freeway-cloud：必须显式提供
-            // freeway-ext 的 FleetModule，否则宁可启动失败，也不静默变成单实例。
-            modules.add(new com.jujin.freeway.cloud.CloudModule());
-            modules.add(new RegistrationModule());
-            modules.add(fleetModule());
-        }
         return modules.toArray(ModuleEx[]::new);
     }
 
-    /** 是否配置了 freeway 注册节点；未配置时保持单实例/进程内行为。 */
-    private static boolean registryConfigured() {
-        String nodes = System.getProperty("freeway.fleet.nodes");
-        if (nodes == null || nodes.isBlank()) {
-            nodes = System.getenv("FREEWAY_CLOUD_REGISTRY_NODES");
-        }
-        return nodes != null && !nodes.isBlank();
-    }
-
-    /**
-     * freeway-ext 的 Fleet 客户端不能成为本仓编译期依赖（它不是 Central
-     * 发布的 freeway-core 模块）。配置了注册节点却缺少该 jar 时明确失败。
-     */
-    private static ModuleEx fleetModule() {
-        try {
-            Class<?> type = Class.forName("com.jujin.freeway.fleet.FleetModule");
-            return (ModuleEx) type.getDeclaredConstructor().newInstance();
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException(
-                "JJ_CLOUD_REGISTRY_NODES 已配置，但 classpath 缺少 freeway-ext 的 "
-                    + "freeway-fleet/FleetModule；请加入 freeway-ext 2.0.0 的 "
-                    + "freeway-fleet jar，或清空注册节点以单实例运行", e);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("无法实例化 freeway-ext FleetModule: "
-                + e.getMessage(), e);
-        }
-    }
 
     private static void bridgeEnv(String env, String property) {
         if (System.getProperty(property) == null) {

@@ -60,7 +60,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 # Freeway 2.0.0 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
 # 缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -DskipFrontend=true verify           # 全量：编译 + 2095 个测试 + 五道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 2093 个测试 + 五道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests
@@ -111,15 +111,15 @@ cloud profile 与其他 profile 一样，在 Agent 侧配置 `LLM_API_KEY` 与
 `LLM_BASE_URL`。provider key 不再经过 BFF/Gateway；
 Agent 自己调用上游、采集 usage、计价并生成账单。
 
-cloud profile 多副本注册（可选）：
-```bash
-export JJ_CLOUD_REGISTRY_NODES='http://registry-1:8060,http://registry-2:8060'
-export JJ_CLOUD_REGISTRY_TOKEN='...'          # 与注册节点一致
-export JJ_CLOUD_REGISTRY_SERVICE_ID='jujin-agent-cloud'
+cloud 部署拓扑固定为 **Nginx → BFF → Agent**：
+```text
+Nginx（入口/负载均衡）
+  └─ BFF（身份/账户/钱包，BFF_AGENT_URL 固定 Agent 地址）
+       └─ Agent（内部 JWT + 执行/计价）
 ```
-2.0 正式版把 Fleet 客户端移到 `freeway-ext`：除配置节点外，还需把
-`freeway-fleet` 2.0.0 jar 放入运行时 classpath；缺失时启动会 fail-closed，
-不会静默退回单实例。未配置 nodes 时保持单实例/进程内行为。
+Agent 只加载 freeway-cloud 的通用能力，不启用 Fleet 或服务注册中心；
+多副本时由 Nginx upstream 静态列 Agent 实例，BFF 侧继续使用固定 `BFF_AGENT_URL`。
+
 
 LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 

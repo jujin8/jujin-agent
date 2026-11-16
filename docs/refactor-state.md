@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **2095 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **2093 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -42,9 +42,9 @@
 - DB 多库端口 `DatabaseRegistry` → `DatabaseCatalog`；
 - HTTP 测试的 `ResolvableHandler` → `PendingHandler`；
 - SPA 静态资源 `withFallthrough(true)` → `withRouteFallback(true)`；
-- cloud 多副本改用 `RegistrationModule`；Fleet 客户端已移入 `freeway-ext`，
-  CloudApp 通过反射加载，缺依赖时 fail-closed（不静默退单实例）；
-- Agent 2095 tests / BFF 16 tests 全绿；重启后健康检查、SPA、云入口装配通过。
+- cloud profile 固定 Nginx → BFF → Agent；CloudApp 只加载 freeway-cloud 的通用能力，
+  不启用 Fleet/注册中心，BFF 用 `BFF_AGENT_URL` 静态直连 Agent；
+- Agent 2093 tests / BFF 16 tests 全绿；重启后健康检查、SPA、云入口装配通过。
 
 ### R26 会话状态快照与队列 claim（2026-11-16）
 
@@ -5420,15 +5420,15 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
   `tool_calls` 不再重试空正文；坏参数调用两条路径都保留；
 - 测试 1868 → 1913；gateway 集成测试 4 通过。
 
-### cloud 多副本注册接入（2026-11-14）
+### cloud 部署拓扑：Nginx → BFF → Agent（2026-11-14，R27 收敛）
 
-- `jujin-agent-cloud` 增加 `freeway-cloud` 依赖；配置 `JJ_CLOUD_REGISTRY_NODES`
-  时加载 freeway `CloudModule` + `RegistrationModule`，启动注册/心跳/摘除；
-  Fleet 客户端在 freeway-ext（CloudApp 反射加载，缺依赖 fail-closed）；
-  未配置时保持单实例/进程内行为；
+- `jujin-agent-cloud` 增加 `freeway-cloud` 依赖；当前部署只加载 freeway
+  `CloudModule` 的通用能力，不启用注册/发现；
+- 入口由 Nginx 承担，BFF 用 `BFF_AGENT_URL` 固定直连 Agent；多副本时由 Nginx
+  静态 upstream 配置，不引入 Fleet；
 - 原 jujin 云装配模块更名 `AgentCloudModule`，避免与 freeway `CloudModule`
   同名；`CloudApp.modules()` 为唯一组合根；
-- 新增 framework 注册桩测试与完整 cloud 入口注册测试；测试 1963 → 1965。
+- 完整 cloud 入口鉴权装配测试保留；注册中心相关测试随 Fleet 移除。
 
 ### P1 引用来源、max_tokens 未完成语义、可用轮次（2026-11-14）
 
