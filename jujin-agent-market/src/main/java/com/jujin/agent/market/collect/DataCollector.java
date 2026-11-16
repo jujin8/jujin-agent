@@ -100,13 +100,13 @@ public final class DataCollector {
         try {
             long startTime = System.currentTimeMillis();
             Set<String> stocks = watchlist(accountId);
-            if (eventBus != null) eventBus.publish(new NotifyEvent.DataCollectStarted(stocks.size()));
+            if (eventBus != null) eventBus.publishEvent(new NotifyEvent.DataCollectStarted(stocks.size()));
             int total = collectAllCodes(stocks, false, 0);
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Watchlist collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
             if (eventBus != null) {
-                eventBus.publish(new NotifyEvent.DataCollectDone(total, stocks.size()));
-                eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+                eventBus.publishEvent(new NotifyEvent.DataCollectDone(total, stocks.size()));
+                eventBus.publishEvent(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
             }
             return total;
         } finally {
@@ -127,8 +127,8 @@ public final class DataCollector {
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Watchlist stale collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
             if (eventBus != null) {
-                eventBus.publish(new NotifyEvent.DataCollectDone(total, stocks.size()));
-                eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+                eventBus.publishEvent(new NotifyEvent.DataCollectDone(total, stocks.size()));
+                eventBus.publishEvent(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
             }
             return total;
         } finally {
@@ -148,8 +148,8 @@ public final class DataCollector {
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Full market collect: {} bars from {} stocks in {}ms", total, codes.size(), durationMs);
             if (eventBus != null) {
-                eventBus.publish(new NotifyEvent.DataCollectDone(total, codes.size()));
-                eventBus.publish(new MetricEvent.DataCollectionComplete(codes.size(), durationMs));
+                eventBus.publishEvent(new NotifyEvent.DataCollectDone(total, codes.size()));
+                eventBus.publishEvent(new MetricEvent.DataCollectionComplete(codes.size(), durationMs));
             }
             return total;
         } finally {
@@ -170,8 +170,8 @@ public final class DataCollector {
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Full market stale collect: {} bars from {} stocks in {}ms", total, codes.size(), durationMs);
             if (eventBus != null) {
-                eventBus.publish(new NotifyEvent.DataCollectDone(total, codes.size()));
-                eventBus.publish(new MetricEvent.DataCollectionComplete(codes.size(), durationMs));
+                eventBus.publishEvent(new NotifyEvent.DataCollectDone(total, codes.size()));
+                eventBus.publishEvent(new MetricEvent.DataCollectionComplete(codes.size(), durationMs));
             }
             return total;
         } finally {
@@ -219,7 +219,7 @@ public final class DataCollector {
             }
             LOG.info("Drifted collect: {} bars from {} stocks", total, stale.size());
             if (eventBus != null)
-                eventBus.publish(new NotifyEvent.DataCollectDone(total, stale.size()));
+                eventBus.publishEvent(new NotifyEvent.DataCollectDone(total, stale.size()));
             return total;
         } finally {
             DiagnosticContext.remove("task");
@@ -251,13 +251,13 @@ public final class DataCollector {
                         else failed.add(c);
                         int i = counter.incrementAndGet();
                         if (eventBus != null)
-                            eventBus.publish(new NotifyEvent.DataCollectProgress(c, i, totalCount, null));
+                            eventBus.publishEvent(new NotifyEvent.DataCollectProgress(c, i, totalCount, null));
                         if (throttleEach) throttle();
                     } catch (Exception e) {
                         LOG.warn("Failed to collect K-line for {}", c, e);
                         failed.add(c);
                         if (eventBus != null)
-                            eventBus.publish(new NotifyEvent.DataCollectFailed(
+                            eventBus.publishEvent(new NotifyEvent.DataCollectFailed(
                                 "采集 " + c + " 失败: " + e.getMessage()));
                     } finally {
                         sem.release();
@@ -305,12 +305,12 @@ public final class DataCollector {
                 total += n;
                 i++;
                 if (eventBus != null)
-                    eventBus.publish(new NotifyEvent.DataCollectProgress(code, i, count, null));
+                    eventBus.publishEvent(new NotifyEvent.DataCollectProgress(code, i, count, null));
                 throttle();
             } catch (Exception e) {
                 LOG.warn("Failed to collect K-line for {}", code, e);
                 if (eventBus != null)
-                    eventBus.publish(new NotifyEvent.DataCollectFailed(
+                    eventBus.publishEvent(new NotifyEvent.DataCollectFailed(
                         "采集 " + code + " 失败: " + e.getMessage()));
             }
         }

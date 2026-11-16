@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * 预计算后台作业的提交语义。
  *
- * <p>缺陷形态与回测侧同源：{@code eventBus.publish(PrecomputeCompleted)} 写在 try 里，
+ * <p>缺陷形态与回测侧同源：{@code eventBus.publishEvent(PrecomputeCompleted)} 写在 try 里，
  * 它一抛（订阅方抛错、总线已关），就落进 catch 发出 {@code PrecomputeFailed} ——
  * 一次**跑完并已落库**的预计算被广播成失败，前端据此报错、用户重跑一遍。
  *

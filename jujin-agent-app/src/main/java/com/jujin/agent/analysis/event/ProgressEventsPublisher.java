@@ -54,7 +54,7 @@ public final class ProgressEventsPublisher implements AutoCloseable {
                         if (!key.equals(lastPrecompute.get(kind))) {
                             lastPrecompute.put(kind, key);
                             if (s.running) {
-                                bus.publish(new AnalysisEvents.PrecomputeProgress(kind, s.done, s.total));
+                                bus.publishEvent(new AnalysisEvents.PrecomputeProgress(kind, s.done, s.total));
                             }
                         }
                     }
@@ -65,7 +65,7 @@ public final class ProgressEventsPublisher implements AutoCloseable {
                         + (status != null ? status.totalScored() : 0);
                     if (!state.equals(lastBatch.get())) {
                         lastBatch.set(state);
-                        bus.publish(new AnalysisEvents.BatchStatusChanged(batchService.isRunning(),
+                        bus.publishEvent(new AnalysisEvents.BatchStatusChanged(batchService.isRunning(),
                             status != null ? status.status() : "idle",
                             status != null ? status.totalScored() : 0));
                     }

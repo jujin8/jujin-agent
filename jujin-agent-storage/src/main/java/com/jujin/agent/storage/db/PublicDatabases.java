@@ -89,14 +89,14 @@ public final class PublicDatabases implements AutoCloseable {
      * `fundamental` 是 freeway 主库（`freeway.db.url` 指向它）。
      * 本类只负责**建表迁移**，不再自己管连接池 —— 池归框架。
      */
-    private final com.jujin.freeway.db.DatabaseRegistry registry;
+    private final com.jujin.freeway.db.DatabaseCatalog registry;
     private final Map<String, Database> open = new ConcurrentHashMap<>();
     private final Set<String> migrated = ConcurrentHashMap.newKeySet();
 
     @Inject
     public PublicDatabases(SymbolSource symbols,
                            @com.jujin.freeway.ioc.annotation.Inject("dataDir") Path dataDir,
-                           com.jujin.freeway.db.DatabaseRegistry registry) {
+                           com.jujin.freeway.db.DatabaseCatalog registry) {
         this.symbols = symbols;
         this.dataDir = dataDir;
         this.registry = registry;
@@ -120,7 +120,7 @@ public final class PublicDatabases implements AutoCloseable {
             var shortName = shortName(name);
             Database named = registry == null ? null : registry.find(shortName).orElse(null);
             if (named != null) {
-                LOG.info("[db] {} 来自 DatabaseRegistry（{}）", name, shortName);
+                LOG.info("[db] {} 来自 DatabaseCatalog（{}）", name, shortName);
                 return named;
             }
             // fundamental.db 是 freeway 主库（freeway.db.url 指向它）→ 复用，别开第二个池

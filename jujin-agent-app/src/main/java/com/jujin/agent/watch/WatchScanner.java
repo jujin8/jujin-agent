@@ -106,7 +106,7 @@ public final class WatchScanner {
                 var a = fired.alert();
                 boolean fresh = watch.ingest(WatchEvent.price(fired, clock.instant()));
                 if (!fresh) continue;
-                bus.publish(new NotifyEvent.PriceAlert(a.code(), a.name(), a.direction(),
+                bus.publishEvent(new NotifyEvent.PriceAlert(a.code(), a.name(), a.direction(),
                     a.targetPrice(), "预警[" + fired.accountId() + "]: " + a.name()
                         + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice()));
                 webhook.send("价格预警[" + fired.accountId() + "]: " + a.name()

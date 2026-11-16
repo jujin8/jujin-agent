@@ -177,8 +177,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
             ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
             ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
 
-            if (eventBus != null) eventBus.publish(new NotifyEvent.DiagnosisStarted(code, market.name()));
-            if (eventBus != null) eventBus.publish(new MetricEvent.DiagnosisStarted(code, market.name(), mode));
+            if (eventBus != null) eventBus.publishEvent(new NotifyEvent.DiagnosisStarted(code, market.name()));
+            if (eventBus != null) eventBus.publishEvent(new MetricEvent.DiagnosisStarted(code, market.name(), mode));
 
             if (memories != null) memories.forAccount(accountId).getPending(code).ifPresent(pending -> {
                 try {
@@ -200,8 +200,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
                 long durationMs = System.currentTimeMillis() - t0;
                 LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
                 if (eventBus != null) {
-                    eventBus.publish(new NotifyEvent.DiagnosisFailed(code, e.getMessage()));
-                    eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
+                    eventBus.publishEvent(new NotifyEvent.DiagnosisFailed(code, e.getMessage()));
+                    eventBus.publishEvent(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
                 }
                 // Send error SSE event before returning (avoid SSE disconnect)
                 if (listener != null) {
@@ -219,8 +219,8 @@ public final class AnalyseGraph implements DiagnosisEngine {
             if (nodeErr != null) {
                 LOG.warn("Diagnosis aborted for {}: key node failed ({})", code, nodeErr);
                 if (eventBus != null) {
-                    eventBus.publish(new NotifyEvent.DiagnosisFailed(code, nodeErr));
-                    eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), nodeErr));
+                    eventBus.publishEvent(new NotifyEvent.DiagnosisFailed(code, nodeErr));
+                    eventBus.publishEvent(new MetricEvent.DiagnosisFailure(code, market.name(), nodeErr));
                 }
                 return DiagnosisResult.failed(code, market.name(), nodeErr);
             }
@@ -238,11 +238,11 @@ public final class AnalyseGraph implements DiagnosisEngine {
 
             long durationMs = System.currentTimeMillis() - t0;
             if (eventBus != null && result != null) {
-                eventBus.publish(new NotifyEvent.DiagnosisDone(code, market.name(),
+                eventBus.publishEvent(new NotifyEvent.DiagnosisDone(code, market.name(),
                     result.decision().name(),
                     result.confidence() != null ? result.confidence().intValue() : 0,
                     result.position() != null ? result.position().intValue() : 0));
-                eventBus.publish(new MetricEvent.DiagnosisSuccess(code, market.name(), durationMs));
+                eventBus.publishEvent(new MetricEvent.DiagnosisSuccess(code, market.name(), durationMs));
             }
             LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms",
                 code, result.decision(), result.confidence(), result.position(), durationMs);

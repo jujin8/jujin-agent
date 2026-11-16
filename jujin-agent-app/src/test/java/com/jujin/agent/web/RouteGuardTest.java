@@ -104,7 +104,7 @@ class RouteGuardTest {
     void everyHandlerClassIsInstantiable() {
         var broken = new ArrayList<String>();
         for (var r : routes()) {
-            if (!(r.handler() instanceof com.jujin.freeway.http.route.ResolvableHandler rh)) continue;
+            if (!(r.handler() instanceof com.jujin.freeway.http.route.PendingHandler rh)) continue;
             var type = rh.handlerType();
             if (java.lang.reflect.Modifier.isAbstract(type.getModifiers())) {
                 broken.add(r.method() + " " + r.path() + " → 抽象类 " + type.getSimpleName());

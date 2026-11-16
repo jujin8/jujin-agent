@@ -31,7 +31,7 @@ public final class AnalysisBatchRunHandlers {
             }
             var result = service.run();
             // 批量评分完成事件 → SSE/WebHook（替代消费方轮询/静态标志）
-            eventBus.publish(new com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady(
+            eventBus.publishEvent(new com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady(
                 result.date(), result.totalScored(), result.topCount()));
             ctx.sendJson(200, result.toJson());
         }

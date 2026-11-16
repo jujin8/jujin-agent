@@ -8,7 +8,6 @@ import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,9 +21,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.List;
 import java.util.Map;
 
@@ -42,13 +38,10 @@ class CloudEntryWiringTest {
         "freeway.http.server.port", "freeway.data.warmup.skip",
         "agent.cloud.jwt-secret", "agent.cloud.jwt-audience", "agent.profile",
         "agent.cloud.postgres.url", "agent.cloud.postgres.username", "agent.cloud.postgres.password",
-        "freeway.cloud.registry.nodes", "freeway.cloud.registry.service-id");
-    private HttpServer registry;
-
+        "freeway.fleet.nodes", "freeway.cloud.registry.service-id");
     @AfterEach
     void cleanup() {
         SYS_PROPS.forEach(System::clearProperty);
-        if (registry != null) registry.stop(0);
         PostgresTestSupport.clear();
     }
 
@@ -111,46 +104,12 @@ class CloudEntryWiringTest {
         }
     }
 
-    /** 配置 registry.nodes 时，完整 cloud 入口会向注册节点注册；未配置时不加载。 */
+    /** 2.0 正式版把 Fleet 客户端移到 freeway-ext：配置了节点但缺依赖必须 fail-closed。 */
     @Test
-    void cloudEntryRegistersWithFleetWhenConfigured() throws Exception {
-        var registered = new CountDownLatch(1);
-        var path = new AtomicReference<String>();
-        registry = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
-        registry.createContext("/registry", exchange -> {
-            String p = exchange.getRequestURI().getPath();
-            if (p.contains("/instances") && !p.contains("/renew")) {
-                path.set(p);
-                registered.countDown();
-            }
-            byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, body.length);
-            try (var out = exchange.getResponseBody()) { out.write(body); }
-        });
-        registry.start();
-
-        int port = freePort();
-        System.setProperty("freeway.http.server.port", String.valueOf(port));
-        System.setProperty("freeway.data.warmup.skip", "true");
-        System.setProperty("agent.cloud.jwt-secret", SECRET);
-        System.setProperty("agent.cloud.jwt-audience", "jujin-agent");
-        System.setProperty("agent.profile", "cloud");
-        System.setProperty("freeway.cloud.registry.nodes",
-            "http://127.0.0.1:" + registry.getAddress().getPort());
+    void registryConfiguredWithoutFleetExtFailsClosed() {
+        System.setProperty("freeway.fleet.nodes", "http://127.0.0.1:1");
         System.setProperty("freeway.cloud.registry.service-id", "jujin-agent-cloud");
-        PostgresTestSupport.configure();
-
-        var app = FreewayApp.create(CloudApp.modules())
-            .config(AgentConfigLoader.load(CloudEntryWiringTest.class.getClassLoader()))
-            .shutdownHook(false)
-            .start();
-        try {
-            assertTrue(registered.await(5, TimeUnit.SECONDS),
-                "完整 cloud 入口没有向注册节点注册");
-            assertTrue(path.get().contains("jujin-agent-cloud"), path.get());
-        } finally {
-            app.close();
-        }
+        var ex = assertThrows(IllegalStateException.class, () -> FreewayApp.create(CloudApp.modules()));
+        assertTrue(ex.getMessage().contains("freeway-ext"), ex.getMessage());
     }
 }

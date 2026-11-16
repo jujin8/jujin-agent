@@ -191,7 +191,7 @@ public final class WatchService implements AutoCloseable {
         recorder(accountId).progress(SessionEventType.WATCH_REVIEW.type(), data);
         if (bus != null) {
             String summary = result.ok() ? result.text() : result.error();
-            bus.publish(new NotifyEvent.WatchReview(accountId, SESSION_ID,
+            bus.publishEvent(new NotifyEvent.WatchReview(accountId, SESSION_ID,
                 batch.isEmpty() ? "" : batch.get(0).eventId(), truncate(summary, 500),
                 result.turnId(), result.ok()));
         }

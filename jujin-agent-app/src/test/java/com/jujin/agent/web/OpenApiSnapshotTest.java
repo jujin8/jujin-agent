@@ -1,6 +1,6 @@
 package com.jujin.agent.web;
 
-import com.jujin.freeway.http.route.ResolvableHandler;
+import com.jujin.freeway.http.route.PendingHandler;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;
@@ -55,7 +55,7 @@ class OpenApiSnapshotTest {
     static String render(List<Route> routes) {
         var byPath = new TreeMap<String, TreeMap<String, String>>();
         for (var r : routes) {
-            String op = r.handler() instanceof ResolvableHandler rh
+            String op = r.handler() instanceof PendingHandler rh
                 ? rh.handlerType().getSimpleName()
                 : r.handler().getClass().getSimpleName();
             byPath.computeIfAbsent(r.path(), k -> new TreeMap<>())

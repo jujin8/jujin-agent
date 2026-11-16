@@ -12,7 +12,7 @@ import com.jujin.agent.storage.TradingCalendar;
 import com.jujin.agent.storage.StoreFormat;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.DatabaseRegistry;
+import com.jujin.freeway.db.DatabaseCatalog;
 import com.jujin.freeway.db.schema.Column;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -81,7 +81,7 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
 
     private static final Logger LOG = LoggerFactory.getLogger(MarketDailyStore.class);
 
-    /** 数据库逻辑名（AppModule 注册到 DatabaseRegistry）。 */
+    /** 数据库逻辑名（AppModule 注册到 DatabaseCatalog）。 */
     public static final String DB_NAME = "market";
 
     private static final byte[] MAGIC = {'J', 'D', 'C'};
@@ -119,9 +119,9 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
         this.db = Objects.requireNonNull(db, "db");
     }
 
-    /** IoC 构造 — 从 DatabaseRegistry 取 "market" 命名库。 */
+    /** IoC 构造 — 从 DatabaseCatalog 取 "market" 命名库。 */
     @Inject
-    public MarketDailyStore(DatabaseRegistry hub) {
+    public MarketDailyStore(DatabaseCatalog hub) {
         this(hub.find(DB_NAME).orElseThrow(() -> new IllegalStateException(DB_NAME + " DB 未注册")));
     }
 

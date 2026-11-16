@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R27 Freeway 2.0.0 正式版适配（2026-11-16）
+
+- 根 POM / jujin-bff 从 2.0.0-SNAPSHOT 切到正式版 2.0.0，移除 snapshot 仓库；
+- EventBus 迁移到 publishEvent / subscribeEvent；DatabaseRegistry → DatabaseCatalog；
+- HTTP 测试 ResolvableHandler → PendingHandler；SPA withFallthrough → withRouteFallback；
+- cloud 多副本改用 RegistrationModule；Fleet 客户端移到 freeway-ext，CloudApp 反射加载，
+  缺依赖 fail-closed；
+- Agent 2095 tests / BFF 16 tests 全绿；重启真实 HTTP 健康检查、SPA、云入口装配通过。
+
+---
 ## R26 会话状态快照与队列 claim（2026-11-16）
 
 - 新增 GET /api/sessions/{id}/status：running/待审批/待问题/队列/插话/canAccept；

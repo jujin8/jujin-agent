@@ -150,9 +150,9 @@ public final class TopicDataResolver {
         var key = searchKey(code, investStyle, role, query, market, asOf, ttlMinutes);
         var result = searchCache.getIfPresent(key);
         if (result != null) {
-            eventBus.publish(new MetricEvent.CacheHit("search", key));
+            eventBus.publishEvent(new MetricEvent.CacheHit("search", key));
         } else {
-            eventBus.publish(new MetricEvent.CacheMiss("search", key));
+            eventBus.publishEvent(new MetricEvent.CacheMiss("search", key));
         }
         return result;
     }
@@ -191,7 +191,7 @@ public final class TopicDataResolver {
         // 1. Session cache hit?
         var cached = session.getResolved(spec.topic());
         if (cached != null) {
-            eventBus.publish(new MetricEvent.CacheHit("session", spec.topic().name()));
+            eventBus.publishEvent(new MetricEvent.CacheHit("session", spec.topic().name()));
             return cached;
         }
 
@@ -199,7 +199,7 @@ public final class TopicDataResolver {
         var cache = topicCaches.get(spec.topic());
         var local = cache != null ? cache.load(session, spec.topic()) : List.<DataItem>of();
         if (!local.isEmpty() && (cache == null || cache.isFresh(session, spec, local))) {
-            eventBus.publish(new MetricEvent.CacheHit("persistent", spec.topic().name()));
+            eventBus.publishEvent(new MetricEvent.CacheHit("persistent", spec.topic().name()));
             session.recordResolved(spec.topic(), local);
             return local;
         }
@@ -209,13 +209,13 @@ public final class TopicDataResolver {
         if (spec.allowFetch() && session.asOfDate() == null) {
             var live = liveCache.getIfPresent(liveKey(session, spec.topic(), spec.freshness()));
             if (live != null) {
-                eventBus.publish(new MetricEvent.CacheHit("live", spec.topic().name()));
+                eventBus.publishEvent(new MetricEvent.CacheHit("live", spec.topic().name()));
                 session.recordResolved(spec.topic(), live);
                 return live;
             }
         }
 
-        eventBus.publish(new MetricEvent.CacheMiss("persistent", spec.topic().name()));
+        eventBus.publishEvent(new MetricEvent.CacheMiss("persistent", spec.topic().name()));
 
         // 3. Not fresh or missing — fetch live if allowed。
         // 回测模式（asOfDate 非空）禁止 live fetch：19 个适配器中仅 DbKLineAdapter

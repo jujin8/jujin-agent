@@ -101,7 +101,7 @@ public final class SharedAppModule implements ModuleEx {
 
                 private void subscribeAgent(EventBus bus, java.util.function.Consumer<NotifyEvent> handler,
                                             Class<? extends NotifyEvent> type) {
-                    bus.subscribe(type, handler::accept);
+                    bus.subscribeEvent(type, handler::accept);
                 }
 
                 private String toNotify(NotifyEvent event) {
@@ -153,13 +153,13 @@ public final class SharedAppModule implements ModuleEx {
                     publisher = new com.jujin.agent.analysis.event.ProgressEventsPublisher(
                         bus, c.get(com.jujin.agent.quant.score.BatchScoringService.class));
                     publisher.start();
-                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Started.class,
+                    bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.Started.class,
                         e -> sse.broadcast(sseJson(e)));
-                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Progress.class,
+                    bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.Progress.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                         });
-                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Completed.class,
+                    bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.Completed.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "回测完成: " + e.strategyId() + " 收益 "
@@ -168,31 +168,31 @@ public final class SharedAppModule implements ModuleEx {
                             // 不需要等定时任务。today 给一个足够晚的日期，让每条都算"已到期"；
                             // 区间尾部的判断仍会因为"没有未来数据"写成 null（口径：数据不足绝不填 0）
                         });
-                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.Failed.class,
+                    bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.Failed.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "回测失败: " + e.runId() + " — " + e.error());
                         });
-                    bus.subscribe(com.jujin.agent.quant.backtest.BacktestEvents.OrderExecuted.class,
+                    bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.OrderExecuted.class,
                         e -> sse.broadcast(sseJson(e)));
-                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady.class,
+                    bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "批量评分完成: " + e.totalScored() + " 只");
                         });
-                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeCompleted.class,
+                    bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeCompleted.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "预计算完成(" + e.kind() + "): " + e.from() + " ~ " + e.to());
                         });
-                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeFailed.class,
+                    bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeFailed.class,
                         e -> {
                             sse.broadcast(sseJson(e));
                             notify(c, "预计算失败(" + e.kind() + "): " + e.error());
                         });
-                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeProgress.class,
+                    bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeProgress.class,
                         e -> sse.broadcast(sseJson(e)));
-                    bus.subscribe(com.jujin.agent.analysis.event.AnalysisEvents.BatchStatusChanged.class,
+                    bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.BatchStatusChanged.class,
                         e -> sse.broadcast(sseJson(e)));
                 }
 
@@ -293,7 +293,7 @@ public final class SharedAppModule implements ModuleEx {
         if (hasFrontendIndex) {
             frontend = frontend.withSpaFallback(true);
         } else {
-            frontend = frontend.withFallthrough(true);
+            frontend = frontend.withRouteFallback(true);
         }
         binder.contribute(StaticResourceMount.class).add(frontend);
         // /api/** 不是前端页面：用最具体的无资源 mount 挡住 SPA fallback，

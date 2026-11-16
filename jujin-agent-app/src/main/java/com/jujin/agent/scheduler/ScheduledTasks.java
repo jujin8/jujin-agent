@@ -176,7 +176,7 @@ public final class ScheduledTasks {
                 + summary.accounts() + "，问题 " + summary.issueCount() + " 条"
                 + "（" + top + "）；请检查账户库 document_index/report_index 与对象正文。";
             LOG.warn("[content-audit] {}", msg);
-            c.get(EventBus.class).publish(new NotifyEvent.ContentIndexAlert(
+            c.get(EventBus.class).publishEvent(new NotifyEvent.ContentIndexAlert(
                 summary.issueAccounts(), summary.issueCount(), msg));
             c.get(WebhookClient.class).send(msg);
         });

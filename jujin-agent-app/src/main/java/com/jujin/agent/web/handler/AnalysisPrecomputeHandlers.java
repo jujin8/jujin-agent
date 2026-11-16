@@ -113,8 +113,8 @@ public final class AnalysisPrecomputeHandlers {
             ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
             Thread.ofVirtual().name("precompute-factor").start(() ->
                 runJob(() -> precomputeService.precomputeAll(from, to),
-                    () -> eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "all")),
-                    e -> eventBus.publish(new AnalysisEvents.PrecomputeFailed(
+                    () -> eventBus.publishEvent(new AnalysisEvents.PrecomputeCompleted(from, to, "all")),
+                    e -> eventBus.publishEvent(new AnalysisEvents.PrecomputeFailed(
                         from, to, "all", e.getMessage()))));
         }
     }
@@ -138,8 +138,8 @@ public final class AnalysisPrecomputeHandlers {
             ctx.sendJson(202, Map.of("status","started","from",from.toString(),"to",to.toString()));
             Thread.ofVirtual().name("precompute-tech").start(() ->
                 runJob(() -> techPrecomputeService.precomputeAll(from, to),
-                    () -> eventBus.publish(new AnalysisEvents.PrecomputeCompleted(from, to, "tech")),
-                    e -> eventBus.publish(new AnalysisEvents.PrecomputeFailed(
+                    () -> eventBus.publishEvent(new AnalysisEvents.PrecomputeCompleted(from, to, "tech")),
+                    e -> eventBus.publishEvent(new AnalysisEvents.PrecomputeFailed(
                         from, to, "tech", e.getMessage()))));
         }
     }

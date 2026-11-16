@@ -19,7 +19,7 @@ import java.time.Duration;
  * 且 warmUp 预连接与启动期 SHUTDOWN COMPACT 撞车。</p>
  *
  * <p>生命周期：{@link #close()} 随容器 shutdown 关闭自持的池 — 旧形态把库
- * contribute 给 DatabaseRegistry 后无人 close（named DB 不在框架关闭清单）。</p>
+ * contribute 给 DatabaseCatalog 后无人 close（named DB 不在框架关闭清单）。</p>
  */
 public final class MarketDatabase implements AutoCloseable {
 

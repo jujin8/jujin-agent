@@ -66,7 +66,7 @@ final class StorageWiring {
         // 快照库：lazy provider（首次使用才建池；配置读框架级联 — 见 MarketDatabase）
         // provider 形态：freeway 不把 Container 作为可注入类型 — 它只作为
         // provider lambda 的参数出现（与框架 DbModule 同款）。
-        // ── 公开库：用 freeway 自己的多库机制（NamedDatabase + DatabaseRegistry）──
+        // ── 公开库：用 freeway 自己的多库机制（NamedDatabase + DatabaseCatalog）──
         // `fundamental` 是 freeway 主库（freeway.db.url 指向它），故不重复贡献。
         for (String dbFile : StoragePaths.PUBLIC_DBS) {
             String key = com.jujin.agent.storage.db.PublicDatabases.shortName(dbFile);

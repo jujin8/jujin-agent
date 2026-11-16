@@ -35,6 +35,17 @@
 
 ## 1. 已完成
 
+### R27 Freeway 2.0.0 正式版适配（2026-11-16）
+
+- 根 POM 与 jujin-bff 从 `2.0.0-SNAPSHOT` 切到正式版 `2.0.0`，移除 snapshot 仓库；
+- EventBus 迁移到 `publishEvent` / `subscribeEvent`（2.0 正式版移除旧 `publish`/`subscribe`）；
+- DB 多库端口 `DatabaseRegistry` → `DatabaseCatalog`；
+- HTTP 测试的 `ResolvableHandler` → `PendingHandler`；
+- SPA 静态资源 `withFallthrough(true)` → `withRouteFallback(true)`；
+- cloud 多副本改用 `RegistrationModule`；Fleet 客户端已移入 `freeway-ext`，
+  CloudApp 通过反射加载，缺依赖时 fail-closed（不静默退单实例）；
+- Agent 2095 tests / BFF 16 tests 全绿；重启后健康检查、SPA、云入口装配通过。
+
 ### R26 会话状态快照与队列 claim（2026-11-16）
 
 - 新增 `GET /api/sessions/{id}/status`：running / awaitingApproval / awaitingQuestion /
@@ -5412,7 +5423,8 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
 ### cloud 多副本注册接入（2026-11-14）
 
 - `jujin-agent-cloud` 增加 `freeway-cloud` 依赖；配置 `JJ_CLOUD_REGISTRY_NODES`
-  时加载 freeway `CloudModule` + `FleetRegistryModule`，启动注册/心跳/摘除；
+  时加载 freeway `CloudModule` + `RegistrationModule`，启动注册/心跳/摘除；
+  Fleet 客户端在 freeway-ext（CloudApp 反射加载，缺依赖 fail-closed）；
   未配置时保持单实例/进程内行为；
 - 原 jujin 云装配模块更名 `AgentCloudModule`，避免与 freeway `CloudModule`
   同名；`CloudApp.modules()` 为唯一组合根；

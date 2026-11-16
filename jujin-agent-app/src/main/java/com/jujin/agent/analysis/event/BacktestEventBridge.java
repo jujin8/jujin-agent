@@ -39,12 +39,12 @@ public final class BacktestEventBridge implements BacktestEventSink {
         long now = System.nanoTime();
         if (now - lastProgressNanos < PROGRESS_MIN_INTERVAL_NANOS) return;
         lastProgressNanos = now;
-        bus.publish(new BacktestEvents.Progress(runId, strategyId, currentDay, totalDays, date));
+        bus.publishEvent(new BacktestEvents.Progress(runId, strategyId, currentDay, totalDays, date));
     }
 
     /** 失败事件（由 handler 的 catch 调用，引擎异常保持上抛语义）。 */
     public void failed(String error) {
-        bus.publish(new BacktestEvents.Failed(runId, strategyId, error));
+        bus.publishEvent(new BacktestEvents.Failed(runId, strategyId, error));
     }
 
     /**
@@ -55,7 +55,7 @@ public final class BacktestEventBridge implements BacktestEventSink {
     public void publishCompleted() {
         var r = lastResult;
         if (r != null) {
-            bus.publish(new BacktestEvents.Completed(runId, r.strategyId(), r.metrics()));
+            bus.publishEvent(new BacktestEvents.Completed(runId, r.strategyId(), r.metrics()));
         }
     }
 
@@ -65,7 +65,7 @@ public final class BacktestEventBridge implements BacktestEventSink {
     public void onStarted(String strategyId, int totalDays, LocalDate start, LocalDate end) {
         this.strategyId = strategyId;
         this.totalDays = totalDays;
-        bus.publish(new BacktestEvents.Started(runId, strategyId, totalDays, start, end));
+        bus.publishEvent(new BacktestEvents.Started(runId, strategyId, totalDays, start, end));
     }
 
     @Override
@@ -78,7 +78,7 @@ public final class BacktestEventBridge implements BacktestEventSink {
     public void onOrderExecuted(LocalDate date, List<Order> executed,
                                 Map<String, PortfolioManager.ExitFill> exitFills, double nav,
                                 Map<String, Double> scores) {
-        bus.publish(new BacktestEvents.OrderExecuted(runId, date, executed, exitFills, nav, scores));
+        bus.publishEvent(new BacktestEvents.OrderExecuted(runId, date, executed, exitFills, nav, scores));
     }
 
     @Override

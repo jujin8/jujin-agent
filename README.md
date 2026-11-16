@@ -57,8 +57,8 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 ## 构建与运行
 
 ```bash
-# Freeway 2.0.0-SNAPSHOT 在 Maven Central snapshots 仓库（POM 已声明），
-# release 仓库只有正式版。首次构建需联网拉取快照；缓存齐全后可加 -o。
+# Freeway 2.0.0 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
+# 缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
 mvn -DskipFrontend=true verify           # 全量：编译 + 2095 个测试 + 五道架构断言
 
@@ -111,13 +111,15 @@ cloud profile 与其他 profile 一样，在 Agent 侧配置 `LLM_API_KEY` 与
 `LLM_BASE_URL`。provider key 不再经过 BFF/Gateway；
 Agent 自己调用上游、采集 usage、计价并生成账单。
 
-cloud profile 多副本注册（可选，配置后启用 freeway-cloud）：
+cloud profile 多副本注册（可选）：
 ```bash
 export JJ_CLOUD_REGISTRY_NODES='http://registry-1:8060,http://registry-2:8060'
 export JJ_CLOUD_REGISTRY_TOKEN='...'          # 与注册节点一致
 export JJ_CLOUD_REGISTRY_SERVICE_ID='jujin-agent-cloud'
 ```
-未配置 nodes 时保持单实例/进程内行为，不加载 FleetRegistryModule。
+2.0 正式版把 Fleet 客户端移到 `freeway-ext`：除配置节点外，还需把
+`freeway-fleet` 2.0.0 jar 放入运行时 classpath；缺失时启动会 fail-closed，
+不会静默退回单实例。未配置 nodes 时保持单实例/进程内行为。
 
 LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
