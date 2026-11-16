@@ -111,4 +111,14 @@ class TuiRendererTest {
             "state", "failed", "exhausted", true))).texts().get(0).contains("新会话"));
     }
 
+    @Test
+    void questionEventsAreVisible() {
+        assertTrue(TuiRenderer.render(f("question_requested", Map.of(
+            "questionId", "q_1", "text", "按哪种口径？"))).texts().get(0).contains("按哪种口径"));
+        assertTrue(TuiRenderer.render(f("question_answered", Map.of(
+            "questionId", "q_1", "answer", "估值"))).texts().get(0).contains("估值"));
+        assertTrue(TuiRenderer.render(f("question_withdrawn", Map.of("questionId", "q_1")))
+            .texts().get(0).contains("撤回"));
+    }
+
 }

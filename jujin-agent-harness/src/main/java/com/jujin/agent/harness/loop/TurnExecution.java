@@ -10,6 +10,7 @@ import com.jujin.agent.harness.guard.NumberGrounding;
 import com.jujin.agent.harness.prompt.ChatContext;
 import com.jujin.agent.harness.prompt.ChatContextSource;
 import com.jujin.agent.harness.prompt.ChatPrompt;
+import com.jujin.agent.harness.tool.AskUserTool;
 import com.jujin.agent.harness.tool.ToolEvidenceTool;
 import com.jujin.agent.runtime.ledger.ToolLedger;
 import com.jujin.agent.runtime.tool.AbilityContext;
@@ -387,6 +388,9 @@ public final class TurnExecution {
                                         AbilityContext.EventSink events,
                                         com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers) {
         return ctx -> {
+            // 账户/会话在工具注册之前就要定下来：ask_user 要把问题记到当前会话。
+            String accountId = account == null ? AccountContext.LOCAL_ID : account.accountId();
+            String sessionId = ctx == null ? "" : String.valueOf(ctx.sessionId());
             var evidenceLedger = new EvidenceLedger(ctx == null ? 0 : ctx.evidenceStartSeq());
             ToolLedger toolLedger = ctx == null ? ToolLedger.empty() : ctx.toolLedger();
             ToolRegistry tools = catalog.registryFor(new AbilityContext(
@@ -401,6 +405,10 @@ public final class TurnExecution {
             boolean hasCapabilities = !tools.specs().isEmpty();
             if (hasCapabilities && !tools.has(ToolEvidenceTool.NAME)) {
                 tools.register(new ToolEvidenceTool(toolLedger));
+            }
+            // 问题工具也必须常驻：会话中途不能因为“有没有待答问题”增删工具。
+            if (hasCapabilities && !tools.has(AskUserTool.NAME)) {
+                tools.register(new AskUserTool(events, sessionId));
             }
 
             if (tools.specs().isEmpty()) {
@@ -417,8 +425,6 @@ public final class TurnExecution {
             // ── 本轮系统提示：日期 / 账户 / 画像 / 长期记忆 ──────────────
             // 为什么在这里拼而不是构造期：TurnExecution 是单例，构造期拿到的日期
             // 跑过午夜就是错的，画像与记忆更是每轮都可能变。
-            String accountId = account == null ? AccountContext.LOCAL_ID : account.accountId();
-            String sessionId = ctx == null ? "" : String.valueOf(ctx.sessionId());
             emitFreshnessAlert(accountId, sessionId, toolLedger, events);
             ChatContext chatCtx;
             try {

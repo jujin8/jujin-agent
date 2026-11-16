@@ -4,7 +4,8 @@
 > 不照搬 Cindy 的多 harness 适配层，只吸收会话边界、恢复语义和输入状态机。
 >
 > 状态：**P0 已完成（2026-11-16，R13）**；**P1 上下文重建已完成（2026-11-16，R14）**；
-> **P1 输入接纳语义审计已完成（2026-11-16，R15）**；下一步是 P2 独立用户问题。
+> **P1 输入接纳语义审计已完成（2026-11-16，R15）**；**P2 独立用户问题已完成
+> （2026-11-16，R16）**；下一步是 P3 只读 fork/rewind 评估。
 
 ## 0. 结论先行
 
@@ -13,7 +14,7 @@
 | 工具可见面在会话内稳定 | P0 | **立即做**，当前 `get_tool_evidence` 条件注册是确定性问题 |
 | 上下文压缩失败后的重建状态 | P1 | **已完成（R14）**：`ContextRebuild` + 有界交接 + 失败上限 |
 | 输入接纳的 accepted/queued/unknown 语义 | P1 | **已完成（R15）**：审计 + 两个历史污染缺口修复 |
-| 用户问题独立于 turn | P2 | 产品确认后再做，不阻塞前两项 |
+| 用户问题独立于 turn | P2 | **已完成（R16）**：事件流问题卡 + 显式 continuation |
 | 会话 fork / rewind / branch | P3 | 暂缓，成本高，先做只读对照能力 |
 | 多引擎 prompt parity | 不做 | 当前只有一套 harness |
 
@@ -276,7 +277,7 @@ jujin-bff（chat proxy，仅审计 BFF 侧超时/重试）
 
 ---
 
-## 4. P2：独立用户问题（PendingQuestion）
+## 4. P2：独立用户问题（PendingQuestion）（已完成，R16）
 
 ### 为什么要做
 
@@ -349,6 +350,19 @@ question_withdrawn
 - SSE 事件顺序和恢复正确。
 
 工作量：**L**。产品确认后再排期。
+
+### 实施结果（R16）
+
+- 事件：`question_requested` / `question_answered` / `question_withdrawn`；
+  `PendingQuestions` 从事件流折叠，不新增表。
+- 工具：常驻 `ask_user`（`Sensitivity.READ`），只记录问题并返回 questionId；
+  不阻塞 AgentLoop，不进入审批，不改变 `TurnState`。
+- API：`GET /api/sessions/{id}/questions?status=pending`、
+  `POST .../{questionId}/answer`、`POST .../{questionId}/withdraw`；回答同时写
+  `[用户回答]` user 消息，下一轮模型可见。可选 `continue=true` 才显式启动下一轮，
+  Stop 不自动续跑。
+- UI：ChatView 问题卡支持选项/自由回答/回答并继续/忽略；TUI 渲染问题事件。
+- 路由 137 → 140，OpenAPI snapshot 同步；测试 Agent 2029 → 2038。
 
 ---
 

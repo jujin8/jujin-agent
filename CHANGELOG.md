@@ -2,6 +2,18 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R16 独立用户问题 PendingQuestion（2026-11-16）
+
+- 新增 `question_requested/question_answered/question_withdrawn` 事件与事件流折叠的
+  `PendingQuestions`；
+- 新增常驻 `ask_user` 工具：记录问题但不阻塞、不审批、不改变 `AWAITING_USER`；
+- 新增问题列表/回答/撤回 API；回答写入 user 消息供下一轮使用，`continue=true`
+  才显式启动下一轮；
+- Web 增加问题卡片，TUI 显示问题事件；
+- 路由 137 → 140，OpenAPI snapshot 同步；
+- 测试：Agent 2029 → 2038；`verify` 与前端构建通过。
+
+---
 ## R15 输入接纳语义审计（2026-11-16）
 
 - 同步聊天/队列 drain 改为抢到会话闸后才写 user 消息，忙时拒绝不再污染历史；

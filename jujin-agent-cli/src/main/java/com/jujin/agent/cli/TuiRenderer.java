@@ -86,6 +86,16 @@ public final class TuiRenderer {
                 long sec = num(data, "idleSeconds");
                 return line("⚠ 已经 " + sec + " 秒没有任何进展（可能卡住）—— Ctrl+C 可中止这一轮");
             }
+            case "question_requested" -> {
+                String text = strOr(data, "text", "");
+                String id = strOr(data, "questionId", "");
+                return line("❓ 待答问题" + (id.isBlank() ? "" : "（" + id + "）")
+                    + "：" + oneLine(text));
+            }
+            case "question_answered" -> {
+                return line("✓ 问题已回答：" + oneLine(strOr(data, "answer", "")));
+            }
+            case "question_withdrawn" -> { return line("问题已撤回"); }
             case "context_rebuild" -> {
                 String state = strOr(data, "state", "");
                 long attempt = num(data, "attempt");

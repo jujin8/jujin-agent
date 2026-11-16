@@ -52,6 +52,42 @@
         </div>
       </div>
 
+      <!-- 独立用户问题：不阻塞当前轮，也不伪装成审批 -->
+      <div v-if="visibleQuestions.length" class="question-cards">
+        <div v-for="q in visibleQuestions" :key="q.questionId" class="question-card">
+          <div class="question-head">
+            <span class="question-icon">❓</span>
+            <span class="question-label">需要你确认</span>
+            <span class="question-id">{{ q.questionId.slice(0, 10) }}</span>
+          </div>
+          <div class="question-text">{{ q.text }}</div>
+          <div v-if="q.status === 'pending'">
+            <div v-if="q.options?.length" class="question-options">
+              <NButton v-for="opt in q.options" :key="opt" size="tiny" secondary
+                :disabled="questionBusy[q.questionId]"
+                @click="answerQuestion(q, opt, false)">
+                {{ opt }}
+              </NButton>
+            </div>
+            <div class="question-answer-row">
+              <NInput v-model:value="questionDrafts[q.questionId]" size="small"
+                placeholder="输入回答，或点上面的选项" :disabled="questionBusy[q.questionId]" />
+              <NButton size="small" type="primary" :loading="questionBusy[q.questionId]"
+                :disabled="!questionDrafts[q.questionId]?.trim()"
+                @click="answerQuestion(q, undefined, false)">回答</NButton>
+              <NButton size="small" secondary :loading="questionBusy[q.questionId]"
+                :disabled="!questionDrafts[q.questionId]?.trim()"
+                @click="answerQuestion(q, undefined, true)">回答并继续</NButton>
+              <NButton size="small" text :disabled="questionBusy[q.questionId]"
+                @click="withdrawQuestion(q)">忽略</NButton>
+            </div>
+          </div>
+          <div v-else-if="q.status === 'answered'" class="question-answered">
+            ✅ 已回答：{{ q.answer }}
+          </div>
+        </div>
+      </div>
+
       <!-- Typing indicator -->
       <div v-if="thinking && !diagProgress.active" class="chat-msg assistant">
         <div class="chat-avatar">🤖</div>
@@ -121,7 +157,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
 
 interface ChatCitation {
@@ -148,6 +184,16 @@ interface ChatMsg {
   usable?: boolean
 }
 
+interface PendingQuestion {
+  questionId: string
+  sessionId?: string
+  text: string
+  options: string[]
+  status: 'pending' | 'answered' | 'withdrawn'
+  answer?: string
+  createdAt?: number
+}
+
 interface DiagProgress {
   active: boolean
   code: string
@@ -157,6 +203,11 @@ interface DiagProgress {
 }
 
 const messages = ref<ChatMsg[]>([])
+const pendingQuestions = ref<PendingQuestion[]>([])
+const questionDrafts = reactive<Record<string, string>>({})
+const questionBusy = reactive<Record<string, boolean>>({})
+const visibleQuestions = computed(() =>
+  pendingQuestions.value.filter(q => q.status !== 'withdrawn'))
 const inputText = ref('')
 const thinking = ref(false)
 const sessionId = ref(localStorage.getItem('chat_session') || '')
@@ -212,6 +263,7 @@ async function loadHistory() {
 
 onMounted(async () => {
   await loadHistory()
+  await loadPendingQuestions()
   if (!messages.value.length) {
     messages.value.push({
       role: 'assistant',
@@ -220,6 +272,91 @@ onMounted(async () => {
     })
   }
 })
+
+async function loadPendingQuestions() {
+  const sid = sessionId.value || 'main'
+  try {
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/questions?status=pending`)
+    if (!res.ok) return
+    const data = await res.json()
+    if (Array.isArray(data.questions)) {
+      pendingQuestions.value = data.questions
+    }
+  } catch (e) {
+    console.warn('读取待答问题失败', e)
+  }
+}
+
+function upsertQuestion(data: any) {
+  if (!data?.questionId) return
+  const q: PendingQuestion = {
+    questionId: String(data.questionId),
+    sessionId: data.sessionId,
+    text: String(data.text || ''),
+    options: Array.isArray(data.options) ? data.options.map(String) : [],
+    status: data.status === 'answered' ? 'answered'
+      : data.status === 'withdrawn' ? 'withdrawn' : 'pending',
+    answer: data.answer || '',
+    createdAt: data.createdAt,
+  }
+  const i = pendingQuestions.value.findIndex(x => x.questionId === q.questionId)
+  if (i >= 0) pendingQuestions.value[i] = { ...pendingQuestions.value[i], ...q }
+  else pendingQuestions.value.push(q)
+}
+
+async function answerQuestion(q: PendingQuestion, preset?: string, continueTurn = false) {
+  if (questionBusy[q.questionId]) return
+  const answer = (preset ?? questionDrafts[q.questionId] ?? '').trim()
+  if (!answer) { messageApi.warning('请先填写回答'); return }
+  questionBusy[q.questionId] = true
+  if (continueTurn) startSessionProgress()
+  try {
+    const sid = sessionId.value || 'main'
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/questions/`
+      + `${encodeURIComponent(q.questionId)}/answer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answer, continue: continueTurn }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    if (data.question) upsertQuestion(data.question)
+    delete questionDrafts[q.questionId]
+    if (continueTurn) {
+      if (data.continued) {
+        thinking.value = true
+        messageApi.success('回答已提交，正在继续')
+      } else {
+        diagProgress.active = false
+        messageApi.warning('回答已保存，但继续执行未受理：' + (data.continuationError || ''))
+      }
+    } else {
+      messageApi.success('回答已记录')
+    }
+  } catch (e: any) {
+    messageApi.error('回答提交失败：' + (e.message || '网络错误'))
+  } finally {
+    questionBusy[q.questionId] = false
+  }
+}
+
+async function withdrawQuestion(q: PendingQuestion) {
+  if (questionBusy[q.questionId]) return
+  questionBusy[q.questionId] = true
+  try {
+    const sid = sessionId.value || 'main'
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/questions/`
+      + `${encodeURIComponent(q.questionId)}/withdraw`, { method: 'POST' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    if (data.question) upsertQuestion(data.question)
+    else q.status = 'withdrawn'
+  } catch (e: any) {
+    messageApi.error('撤回失败：' + (e.message || '网络错误'))
+  } finally {
+    questionBusy[q.questionId] = false
+  }
+}
 
 function quickSend(text: string) {
   inputText.value = text
@@ -306,7 +443,8 @@ function startSessionProgress() {
   diagProgress.status = '思考中…'
   diagProgress.analysts = []
 
-  const es = new EventSource(`/api/sessions/main/events?after=${lastEventSeq}`)
+  const sid = sessionId.value || 'main'
+  const es = new EventSource(`/api/sessions/${encodeURIComponent(sid)}/events?after=${lastEventSeq}`)
   diagEventSource = es
 
   es.onmessage = (e) => {
@@ -339,6 +477,27 @@ function startSessionProgress() {
             diagProgress.status = '完成'
             diagProgress.active = false
           }
+          break
+        }
+        case 'question_requested': {
+          upsertQuestion(env.data || {})
+          break
+        }
+        case 'question_answered': {
+          const d = env.data || {}
+          const existing = pendingQuestions.value.find(x => x.questionId === d.questionId)
+          if (existing) {
+            existing.status = 'answered'
+            existing.answer = d.answer || ''
+          } else {
+            loadPendingQuestions()
+          }
+          break
+        }
+        case 'question_withdrawn': {
+          const d = env.data || {}
+          const existing = pendingQuestions.value.find(x => x.questionId === d.questionId)
+          if (existing) existing.status = 'withdrawn'
           break
         }
         case 'context_rebuild': {
@@ -492,6 +651,22 @@ function renderMarkdown(text: string): string {
 .pa-item.done { color: #18a058; }
 .pa-item.running { color: #2080f0; animation: pulse 1.5s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .6; } }
+
+/* 独立用户问题 */
+.question-cards { display: flex; flex-direction: column; gap: 10px; padding: 0 4px; }
+.question-card {
+  background: #25253a; border: 1px solid #4a4a72; border-left: 3px solid #f0a020;
+  border-radius: 8px; padding: 12px 14px;
+}
+.question-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.question-icon { font-size: 16px; }
+.question-label { color: #f0a020; font-weight: 600; font-size: 12px; }
+.question-id { margin-left: auto; color: #666; font-family: monospace; font-size: 10px; }
+.question-text { color: #ddd; font-size: 14px; line-height: 1.6; margin-bottom: 10px; }
+.question-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.question-answer-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.question-answer-row :deep(.n-input) { flex: 1; min-width: 160px; }
+.question-answered { color: #18a058; font-size: 13px; margin-top: 4px; }
 
 /* 推荐卡片 */
 .rec-cards { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }

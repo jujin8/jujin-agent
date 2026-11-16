@@ -3,6 +3,7 @@ package com.jujin.agent.harness.loop;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.session.SessionHub;
+import com.jujin.agent.harness.tool.AskUserTool;
 import com.jujin.agent.harness.tool.ToolEvidenceTool;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
@@ -165,6 +166,8 @@ class ToolLedgerWiringTest {
         assertEquals(seen.get(0), seen.get(1), "同一会话两轮的工具表必须一致");
         assertTrue(seen.get(0).contains(ToolEvidenceTool.NAME),
             "没有台账时 get_tool_evidence 也应常驻可见");
+        assertTrue(seen.get(0).contains(AskUserTool.NAME),
+            "ask_user 也必须常驻，不能等有待答问题才出现");
         assertTrue(store.events("local", "s1").stream()
             .noneMatch(e -> e.type().equals("tool_ledger")),
             "测试路径不应产生工具台账");

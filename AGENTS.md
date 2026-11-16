@@ -118,6 +118,9 @@ cli 只经 HTTP 访问后端
   连续失败 3 次后停止自动重建，提示开新会话。
 - 输入接纳：user 消息只能在抢到会话闸后写；steer 用 `STEERED/QUEUED/STARTED/REJECTED/UNKNOWN`
   结构化表达归宿，UNKNOWN 不自动重发；BFF 聊天不自动重试已派发请求。
+- 独立问题：`ask_user` 只记录 `question_requested`，不阻塞循环、不进入审批、
+  不把会话改成 `AWAITING_USER`；问题/回答状态从事件流折叠，回答写一条 user 消息，
+  只有显式 `continue=true` 才启动下一轮，Stop 不自动续跑。
 - 工具声明 `freshness()`：实时数据 TTL=0，过期后摘要不再进入默认台账，必须重新调用；
   台账与按需展开都显示 `freshness/ttl/age/state`。
 - 过期证据必须打 `tool_freshness_alert` 会话事件并记 WARN；同一 evidenceId 每个会话只告警一次。

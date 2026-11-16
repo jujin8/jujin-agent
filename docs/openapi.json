@@ -354,6 +354,15 @@
     "/api/sessions/{id}/interrupt": {
       "post": {"operationId": "Interrupt", "responses": {"200": {"description": "OK"}}, "x-handler": "Interrupt"}
     },
+    "/api/sessions/{id}/questions": {
+      "get": {"operationId": "ListQuestions", "responses": {"200": {"description": "OK"}}, "x-handler": "ListQuestions"}
+    },
+    "/api/sessions/{id}/questions/{questionId}/answer": {
+      "post": {"operationId": "AnswerQuestion", "responses": {"200": {"description": "OK"}}, "x-handler": "AnswerQuestion"}
+    },
+    "/api/sessions/{id}/questions/{questionId}/withdraw": {
+      "post": {"operationId": "WithdrawQuestion", "responses": {"200": {"description": "OK"}}, "x-handler": "WithdrawQuestion"}
+    },
     "/api/sessions/{id}/steer": {
       "post": {"operationId": "Steer", "responses": {"200": {"description": "OK"}}, "x-handler": "Steer"}
     },

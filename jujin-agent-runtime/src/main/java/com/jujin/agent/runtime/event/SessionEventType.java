@@ -70,6 +70,15 @@ public enum SessionEventType {
     /** 跨轮摘要更新（{@code coversUpTo} 之前的消息由 {@code text} 代表）。 */
     CONTEXT_DIGEST("context_digest", EventGroup.STEP, Phase.INFO),
 
+    /** 模型记录了一个独立于 turn 的用户问题（等待用户回答）。 */
+    QUESTION_REQUESTED("question_requested", EventGroup.STEP, Phase.INFO),
+
+    /** 用户回答了一个待答问题。 */
+    QUESTION_ANSWERED("question_answered", EventGroup.STEP, Phase.INFO),
+
+    /** 待答问题被撤回。 */
+    QUESTION_WITHDRAWN("question_withdrawn", EventGroup.STEP, Phase.INFO),
+
     /**
      * 压缩失败后的上下文恢复状态：required / rebuilding / completed / failed。
      *
@@ -116,7 +125,8 @@ public enum SessionEventType {
         if (type == null) return false;
         switch (type) {
             case "turn_started", "turn_state", "model_responded", "tool_started",
-                 "tool_finished", "message", "steer_applied", "finished" -> {
+                 "tool_finished", "message", "steer_applied", "question_requested",
+                 "question_answered", "question_withdrawn", "finished" -> {
                 return true;
             }
             case "model_delta" -> {
