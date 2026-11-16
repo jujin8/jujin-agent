@@ -143,6 +143,26 @@ public final class TurnRunner implements AutoCloseable {
         default ToolLedger toolLedger() {
             return ToolLedger.empty();
         }
+
+        /** 当前上下文恢复状态（默认健康，测试/无会话调用方不用实现）。 */
+        default com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus() {
+            return com.jujin.agent.runtime.context.ContextRebuild.Status.healthy();
+        }
+
+        /** 本轮是否带着“重建后的有界交接”启动。 */
+        default boolean rebuilding() {
+            return false;
+        }
+
+        /** 本次重建是第几次尝试（非重建轮为 0）。 */
+        default int rebuildAttempt() {
+            return 0;
+        }
+
+        /** 本次交接实际字符数（非重建轮为 0）。 */
+        default int rebuildHandoffChars() {
+            return 0;
+        }
     }
 
     private final SessionStorePort store;
@@ -298,11 +318,31 @@ public final class TurnRunner implements AutoCloseable {
         long t0 = System.currentTimeMillis();
         var recorder = recorderFor(accountId, sessionId, onEvent);
         int eventsBefore = recorder.history().size();
+        var rebuild = historyEnabled
+            ? com.jujin.agent.runtime.context.ContextRebuild.status(recorder.history())
+            : com.jujin.agent.runtime.context.ContextRebuild.Status.healthy();
         var historySnapshot = historyEnabled
             ? conversationHistory(recorder, historyMaxChars, digests, digestMinNewChars)
             : java.util.List.<com.jujin.agent.runtime.core.AgentMessage>of();
         var toolLedger = historyEnabled
             ? ToolLedger.fromEvents(recorder.history()) : ToolLedger.empty();
+
+        boolean rebuilding = false;
+        int handoffChars = 0;
+        // 先看状态再动历史：required/failed 的下一轮不能把旧 transcript 原样再发一遍。
+        // 连续失败达到上限时不自动重试，但也不假装这一轮正常结束。
+        if (historyEnabled && rebuild.needsRebuild()) {
+            historySnapshot = com.jujin.agent.runtime.context.ContextRebuild
+                .boundedHandoff(historySnapshot);
+            handoffChars = com.jujin.agent.runtime.context.ContextRebuild.chars(historySnapshot);
+            rebuild = rebuild.starting(handoffChars);
+            recorder.progress(
+                com.jujin.agent.runtime.event.SessionEventType.CONTEXT_REBUILD.type(),
+                com.jujin.agent.runtime.context.ContextRebuild.data(rebuild));
+            rebuilding = true;
+            LOG.info("会话 {} 进入上下文重建 attempt={} failures={} handoff={} 字符",
+                sessionId, rebuild.attempt(), rebuild.failures(), handoffChars);
+        }
 
         leases.clearCancel(key);
         if (preCancelled != null && preCancelled.getAsBoolean()) {
@@ -324,19 +364,27 @@ public final class TurnRunner implements AutoCloseable {
         boolean awaiting = false;
         boolean aborted = false;
         java.util.List<String> asked = java.util.List.of();
+        final boolean rebuildingTurn = rebuilding;
+        final com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus = rebuild;
         try {
-            var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot, toolLedger);
-            T value = body.run(ctx);
-            String businessError = failureOf == null ? null : failureOf.apply(value);
-            if (businessError != null) {
-                error = businessError;
-                LOG.warn("turn 业务失败 session={}: {}", sessionId, businessError);
+            if (rebuildStatus.blocked()) {
+                error = "上下文重建已连续失败 " + rebuildStatus.failures()
+                    + " 次，自动重建已停止；请开新会话或缩小范围";
             } else {
-                if (awaitingTools != null) {
-                    var tools = awaitingTools.apply(value);
-                    if (tools != null) asked = java.util.List.copyOf(tools);
+                var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot, toolLedger,
+                    rebuildStatus, rebuildingTurn, handoffChars);
+                T value = body.run(ctx);
+                String businessError = failureOf == null ? null : failureOf.apply(value);
+                if (businessError != null) {
+                    error = businessError;
+                    LOG.warn("turn 业务失败 session={}: {}", sessionId, businessError);
+                } else {
+                    if (awaitingTools != null) {
+                        var tools = awaitingTools.apply(value);
+                        if (tools != null) asked = java.util.List.copyOf(tools);
+                    }
+                    awaiting = !asked.isEmpty();
                 }
-                awaiting = !asked.isEmpty();
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -346,6 +394,19 @@ public final class TurnRunner implements AutoCloseable {
             LOG.warn("turn 执行失败 session={}: {}", sessionId, error);
         } finally {
             beat.cancel(false);
+            // body 可能不是 TurnExecution（定时任务/诊断）。重建轮如果没有任何收尾事件，
+            // 在这里按 error 记 completed/failed；否则下一次状态会永远停在 rebuilding。
+            if (rebuildingTurn) {
+                var after = com.jujin.agent.runtime.context.ContextRebuild.status(recorder.history());
+                if (after.state() == com.jujin.agent.runtime.context.ContextRebuild.State.REBUILDING) {
+                    var done = error == null
+                        ? after.completed(0, 0)
+                        : after.failed(error, 0, 0);
+                    recorder.progress(
+                        com.jujin.agent.runtime.event.SessionEventType.CONTEXT_REBUILD.type(),
+                        com.jujin.agent.runtime.context.ContextRebuild.data(done));
+                }
+            }
             // 停止标记要在这里读：下面会清掉它，而"这一轮是被停的"是结果的一部分
             aborted = isCancelled(accountId, sessionId);
             // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
@@ -648,15 +709,24 @@ public final class TurnRunner implements AutoCloseable {
         /** 进入本轮时就定下来的历史快照 —— 本轮产生的事件不能在读取中途混进来。 */
         private final java.util.List<com.jujin.agent.runtime.core.AgentMessage> history;
         private final ToolLedger toolLedger;
+        private final com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus;
+        private final boolean rebuilding;
+        private final int handoffChars;
 
         Ctx(String accountId, String sessionId, SessionRecorder recorder,
             java.util.List<com.jujin.agent.runtime.core.AgentMessage> history,
-            ToolLedger toolLedger) {
+            ToolLedger toolLedger,
+            com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus,
+            boolean rebuilding, int handoffChars) {
             this.accountId = accountId;
             this.sessionId = sessionId;
             this.recorder = recorder;
             this.history = history;
             this.toolLedger = toolLedger == null ? ToolLedger.empty() : toolLedger;
+            this.rebuildStatus = rebuildStatus == null
+                ? com.jujin.agent.runtime.context.ContextRebuild.Status.healthy() : rebuildStatus;
+            this.rebuilding = rebuilding;
+            this.handoffChars = Math.max(0, handoffChars);
         }
 
         @Override public java.util.List<com.jujin.agent.runtime.core.AgentMessage> history() {
@@ -665,6 +735,22 @@ public final class TurnRunner implements AutoCloseable {
 
         @Override public ToolLedger toolLedger() {
             return toolLedger;
+        }
+
+        @Override public com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus() {
+            return rebuildStatus;
+        }
+
+        @Override public boolean rebuilding() {
+            return rebuilding;
+        }
+
+        @Override public int rebuildAttempt() {
+            return rebuildStatus.attempt();
+        }
+
+        @Override public int rebuildHandoffChars() {
+            return handoffChars;
         }
 
         @Override public String accountId() { return accountId; }

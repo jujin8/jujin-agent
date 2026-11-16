@@ -300,6 +300,7 @@ public final class TurnExecution {
             // 压到极限仍放不下 —— 这是**失败**：缺了关键数字的结论比没有结论更危险，
             // 静默回一个"成功但内容残缺"的回答是最坏的结果
             case "CONTEXT_OVERFLOW" -> "上下文已到上限，请开新会话或缩小范围（更短的区间 / 更少的代码）";
+            case "COMPACT_ERROR" -> "上下文压缩失败，请开新会话或缩小范围";
             default -> null;
         };
     }
@@ -574,6 +575,7 @@ public final class TurnExecution {
                     LOG.debug("[agent-turn] 证据账本事件写入失败（不影响本轮）: {}", e.getMessage());
                 }
             }
+            recordContextRebuild(ctx, outcome, events);
             AgentBill bill = billing.quote(billingModel, turnUsage.get());
             LOG.info("[billing] model={} usage={} bill={}", billingModel, turnUsage.get(),
                 bill == null ? "none" : bill.amount());
@@ -581,6 +583,49 @@ public final class TurnExecution {
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
                 outcome.approvalsAsked(), citations.citations(), null, bill);
         };
+    }
+
+    /**
+     * 把本轮上下文失败/恢复结果写进会话事件流。
+     *
+     * <p>状态只描述上下文能否继续用，不改 {@code TurnState}。首次溢出写
+     * {@code required}；重建轮成功写 {@code completed}，再次溢出/压缩器报错写
+     * {@code failed}。TurnRunner 下一次发送会按最新状态决定是否做有界交接。
+     */
+    private static void recordContextRebuild(TurnRunner.Context ctx, AgentLoop.Outcome outcome,
+                                             AbilityContext.EventSink events) {
+        if (ctx == null || events == null) return;
+        var current = ctx.rebuildStatus();
+        boolean overflow = outcome.stop() == com.jujin.agent.runtime.core.StopReason.CONTEXT_OVERFLOW;
+        boolean compactError = outcome.stop() == com.jujin.agent.runtime.core.StopReason.COMPACT_ERROR;
+        int before = outcome.contextBefore();
+        int after = outcome.contextAfter();
+        if (after <= 0) after = com.jujin.agent.runtime.context.ContextCompressor
+            .totalChars(outcome.transcript());
+        if (before <= 0) before = after;
+
+        if (!overflow && !compactError) {
+            if (ctx.rebuilding()) {
+                emitRebuild(events, current.completed(before, after));
+            }
+            return;
+        }
+        String reason = overflow ? "overflow" : "compact-error";
+        if (ctx.rebuilding()) {
+            emitRebuild(events, current.failed(reason, before, after));
+        } else if (overflow) {
+            emitRebuild(events, com.jujin.agent.runtime.context.ContextRebuild.Status
+                .required(before, after));
+        } else {
+            emitRebuild(events, com.jujin.agent.runtime.context.ContextRebuild.Status
+                .compactFailed(before, after));
+        }
+    }
+
+    private static void emitRebuild(AbilityContext.EventSink events,
+                                    com.jujin.agent.runtime.context.ContextRebuild.Status status) {
+        events.accept(SessionEventType.CONTEXT_REBUILD.type(),
+            com.jujin.agent.runtime.context.ContextRebuild.data(status));
     }
 
     /** 本地证据 [E#] 在最终正文里的字符区间；未引用时返回 [-1,-1]。 */

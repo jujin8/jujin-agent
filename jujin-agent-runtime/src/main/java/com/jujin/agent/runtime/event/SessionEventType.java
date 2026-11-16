@@ -71,6 +71,14 @@ public enum SessionEventType {
     CONTEXT_DIGEST("context_digest", EventGroup.STEP, Phase.INFO),
 
     /**
+     * 压缩失败后的上下文恢复状态：required / rebuilding / completed / failed。
+     *
+     * <p>事件流是唯一真相；不新增会话元数据表。客户端看到 required 时应提示
+     * “下一次发送会重建上下文”，而不是静默继续。
+     */
+    CONTEXT_REBUILD("context_rebuild", EventGroup.STEP, Phase.INFO),
+
+    /**
      * 数字接地校验发现"没有出处的数字"（回答末尾已附脚注，这条是给监控的）。
      *
      * <p><b>刻意不算进展信号</b>（见 {@link #isProgressSignal}）：它在 {@code finished}

@@ -31,5 +31,13 @@ public enum StopReason {
      * <p>比"悄悄把中间那段吃掉、让模型基于半截事实下结论"诚实：对股票分析来说，
      * 缺了关键数字的结论比没有结论更危险。
      */
-    CONTEXT_OVERFLOW
+    CONTEXT_OVERFLOW,
+
+    /**
+     * 压缩器自身失败（不是“压完仍超预算”）。
+     *
+     * <p>与 {@link #CONTEXT_OVERFLOW} 分开：前者说明恢复还有希望（下次做有界交接），
+     * 后者说明是压缩实现/数据形态出了问题。把两者混成一个 stop 会让排障方向变模糊。
+     */
+    COMPACT_ERROR
 }

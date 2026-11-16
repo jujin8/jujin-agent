@@ -113,6 +113,9 @@ cli 只经 HTTP 访问后端
 - 跨轮工具台账：`tool_ledger` 内部事件持久化摘要 + evidenceId + 原始结果；
   下一轮只注入摘要，不把旧工具正文塞回历史；需要原文时调用 `get_tool_evidence`。
 - 工具表在会话内稳定：`get_tool_evidence` 常驻（能力池非空时），不要按台账空/非空动态增删。
+- 压缩后仍超预算/压缩器失败要写 `context_rebuild`（required/failed），下一轮只做
+  ≤12k 字符的有界交接（最近对话 + 摘要 + 关键数字）；不重放旧工具原文，不自动 replay；
+  连续失败 3 次后停止自动重建，提示开新会话。
 - 工具声明 `freshness()`：实时数据 TTL=0，过期后摘要不再进入默认台账，必须重新调用；
   台账与按需展开都显示 `freshness/ttl/age/state`。
 - 过期证据必须打 `tool_freshness_alert` 会话事件并记 WARN；同一 evidenceId 每个会话只告警一次。

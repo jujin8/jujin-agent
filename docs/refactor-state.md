@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **2015 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **2027 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -35,7 +35,22 @@
 
 ## 1. 已完成
 
+### R14 上下文压缩失败后的重建状态（2026-11-16）
+
+- 新增 `ContextRebuild` 状态机：`required → rebuilding → completed/failed`，事件
+  `context_rebuild` 落盘；状态只描述上下文恢复，不与 `TurnState` 混用；
+- `AgentLoop` 区分“压完仍超预算”（`CONTEXT_OVERFLOW`）与“压缩器自身失败”
+  （`COMPACT_ERROR`）；两者都显式终止，不静默发原样超预算上下文；
+- `TurnRunner` 下一轮读取状态，只把最近 4 条 user/assistant、已有摘要和旧对话关键数字
+  组成 ≤ 12k 字符的有界交接；旧工具原文/工具副作用不重放；
+- 连续失败上限 3 次；达到后不再自动重建，提示开新会话；
+- TUI / Web 显示 `context_rebuild` 状态；新增运行时、TurnRunner、TurnExecution 与
+  TUI 测试；
+- 测试：Agent 2015 → 2027；`mvn -o clean -DskipFrontend=true verify` 通过；
+  前端 `npm run build` 通过。
+
 ### R13 固定工具可见面（2026-11-16）
+
 
 - `TurnExecution` 在能力池非空时始终注册 `get_tool_evidence`，不再因台账从空变有而
   在会话中途改变工具表；

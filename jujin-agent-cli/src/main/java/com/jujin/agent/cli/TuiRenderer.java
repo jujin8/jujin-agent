@@ -86,6 +86,21 @@ public final class TuiRenderer {
                 long sec = num(data, "idleSeconds");
                 return line("⚠ 已经 " + sec + " 秒没有任何进展（可能卡住）—— Ctrl+C 可中止这一轮");
             }
+            case "context_rebuild" -> {
+                String state = strOr(data, "state", "");
+                long attempt = num(data, "attempt");
+                long handoff = num(data, "handoffChars");
+                return switch (state) {
+                    case "required" -> line("⤴ 上下文压缩后仍超预算；下一次发送会做有界重建");
+                    case "rebuilding" -> line("↻ 正在重建上下文（第 " + attempt + " 次"
+                        + (handoff > 0 ? "，交接 " + handoff + " 字符" : "") + "）");
+                    case "completed" -> line("✓ 上下文已重建，旧工具原文未重放");
+                    case "failed" -> line("⚠ 上下文重建失败"
+                        + (Boolean.TRUE.equals(data.get("exhausted"))
+                            ? "，自动重建已停止，请开新会话" : "（下一次发送再试）"));
+                    default -> NOTHING;
+                };
+            }
             case "context_compressed" -> {
                 long before = num(data, "before");
                 long after = num(data, "after");

@@ -294,6 +294,7 @@ final class ChatStreamEncoder {
             case "REFUSAL" -> "refusal";
             case "MAX_TURNS" -> "max_turns";
             case "CONTEXT_OVERFLOW" -> "context_overflow";
+            case "COMPACT_ERROR" -> "context_overflow";
             case "ABORTED" -> "aborted";
             default -> "end_turn";
         };

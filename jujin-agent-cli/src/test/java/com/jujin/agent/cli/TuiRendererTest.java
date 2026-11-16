@@ -96,4 +96,19 @@ class TuiRendererTest {
         assertNull(TuiMain.extractSessionId("{}"));
         assertNull(TuiMain.extractSessionId(null));
     }
+    /** 上下文恢复必须可见：既不能静默丢历史，也不能无限重试。 */
+    @Test
+    void contextRebuildShowsRecoveryState() {
+        assertTrue(TuiRenderer.render(f("context_rebuild", Map.of("state", "required")))
+            .texts().get(0).contains("有界重建"));
+        var rebuilding = TuiRenderer.render(f("context_rebuild", Map.of(
+            "state", "rebuilding", "attempt", 2, "handoffChars", 3000))).texts().get(0);
+        assertTrue(rebuilding.contains("第 2 次"), rebuilding);
+        assertTrue(rebuilding.contains("3000"), rebuilding);
+        assertTrue(TuiRenderer.render(f("context_rebuild", Map.of("state", "completed")))
+            .texts().get(0).contains("已重建"));
+        assertTrue(TuiRenderer.render(f("context_rebuild", Map.of(
+            "state", "failed", "exhausted", true))).texts().get(0).contains("新会话"));
+    }
+
 }

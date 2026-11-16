@@ -341,6 +341,18 @@ function startSessionProgress() {
           }
           break
         }
+        case 'context_rebuild': {
+          // 上下文恢复是可见状态：不能静默丢历史，也不能无限重试。
+          const d = env.data || {}
+          if (d.state === 'required') diagProgress.status = '上下文待重建…'
+          else if (d.state === 'rebuilding') {
+            diagProgress.status = `重建上下文（第 ${d.attempt || 1} 次）…`
+          } else if (d.state === 'completed') diagProgress.status = '上下文已重建'
+          else if (d.state === 'failed') {
+            diagProgress.status = d.exhausted ? '上下文重建失败，请开新会话' : '上下文重建失败'
+          }
+          break
+        }
         case 'resync':
           // 服务端说"你落后了，重连" —— 带自己的 seq 重订阅即可
           lastEventSeq = env.data?.resumeAfter ?? lastEventSeq

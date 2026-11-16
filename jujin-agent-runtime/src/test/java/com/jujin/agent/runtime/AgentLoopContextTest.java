@@ -15,6 +15,7 @@ import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.AgentMessage;
+import com.jujin.agent.runtime.core.AgentToolCall;
 import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.context.ContextPolicy;
 import com.jujin.agent.runtime.loop.AgentLoop;
@@ -154,4 +155,26 @@ class AgentLoopContextTest {
         assertTrue(with128k < with1M, "小窗口必须更早开始压缩: 128k=" + with128k + " 1M=" + with1M);
         assertEquals(120_000, with1M, "大窗口时由配置（成本）说了算");
     }
+    /** 压缩器自身抛异常：显式以 COMPACT_ERROR 结束，不能把超预算上下文原样发出去。 */
+    @Test
+    void compressionFailureEndsExplicitly() {
+        var seen = new ArrayList<AgentEvent>();
+        AgentModel model = (history, tools) -> {
+            throw new AssertionError("压缩失败后不应调用模型");
+        };
+        // 非法 tool_calls 元素让压缩器在 chars() 里抛异常（不依赖真实模型/工具）。
+        var broken = new AgentMessage(AgentMessage.Role.ASSISTANT, "x", null, null,
+            java.util.Arrays.asList((AgentToolCall) null));
+        var outcome = new AgentLoop(4, 2, seen::add, ToolGate.permissive(),
+            new ContextPolicy(3_000, 60, 2))
+            .run(model, new ToolRegistry(), java.util.List.of(broken), "查");
+
+        assertEquals(StopReason.COMPACT_ERROR, outcome.stop(), "实际事件: " + seen);
+        assertNotNull(outcome.error());
+        assertTrue(outcome.error().contains("压缩失败"), outcome.error());
+        assertEquals(1, seen.stream().filter(e -> e instanceof AgentEvent.Finished).count());
+        assertEquals(StopReason.COMPACT_ERROR,
+            ((AgentEvent.Finished) seen.get(seen.size() - 1)).reason());
+    }
+
 }

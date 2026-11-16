@@ -137,7 +137,8 @@ public final class AgentLoop {
     public record Outcome(String finalText, StopReason stop, int turns, int toolCalls,
                           int toolFailures, List<AgentMessage> transcript, String error,
                           int approvalsRequested, List<String> approvalsAsked,
-                          List<ToolRun> toolRuns, List<AgentCitation> citations) {
+                          List<ToolRun> toolRuns, List<AgentCitation> citations,
+                          int contextBefore, int contextAfter) {
 
         public Outcome {
             toolRuns = toolRuns == null ? List.of() : List.copyOf(toolRuns);
@@ -266,6 +267,8 @@ public final class AgentLoop {
         int turns;
         int toolCalls;
         int toolFailures;
+        int contextBefore;
+        int contextAfter;
     }
 
     /**
@@ -299,8 +302,13 @@ public final class AgentLoop {
             }
             // 上下文压缩：也在"模型调用之前"这一处，**先压再注入** ——
             // 用户刚补充的话必须完整保留，不能被当成"旧内容"折叠掉。
-            if (!compactContext(run, turn, transcript)) {
+            var compact = compactContext(run, turn, transcript, counts);
+            if (compact == CompactOutcome.OVERFLOW) {
                 return overflow(run, counts, turn - 1, transcript,
+                    approvalsRequested, approvalsAsked, finalText, toolRuns, finalCitations);
+            }
+            if (compact == CompactOutcome.FAILED) {
+                return compactFailed(run, counts, turn - 1, transcript,
                     approvalsRequested, approvalsAsked, finalText, toolRuns, finalCitations);
             }
 
@@ -329,7 +337,8 @@ public final class AgentLoop {
                 return new Outcome(null, StopReason.MODEL_ERROR, turn - 1,
                     counts.toolCalls, counts.toolFailures,
                     List.copyOf(transcript), e.getMessage(), approvalsRequested,
-                    List.copyOf(approvalsAsked), List.copyOf(toolRuns), finalCitations);
+                    List.copyOf(approvalsAsked), List.copyOf(toolRuns), finalCitations,
+                    counts.contextBefore, counts.contextAfter);
             }
 
             // 模型调用期间用户按了停止：响应即使完整也不能当成 MODEL_DONE。
@@ -364,7 +373,8 @@ public final class AgentLoop {
                 return new Outcome(finalText, StopReason.REFUSAL, turn,
                     counts.toolCalls, counts.toolFailures, List.copyOf(transcript),
                     null, approvalsRequested, List.copyOf(approvalsAsked),
-                    List.copyOf(toolRuns), finalCitations);
+                    List.copyOf(toolRuns), finalCitations,
+                    counts.contextBefore, counts.contextAfter);
             }
 
             // 输出被 max_tokens 截断：不能执行半截 tool_calls，也不能记成正常收尾。
@@ -375,7 +385,8 @@ public final class AgentLoop {
                 return new Outcome(finalText, StopReason.MAX_TOKENS, turn,
                     counts.toolCalls, counts.toolFailures, List.copyOf(transcript),
                     why, approvalsRequested, List.copyOf(approvalsAsked),
-                    List.copyOf(toolRuns), finalCitations);
+                    List.copyOf(toolRuns), finalCitations,
+                    counts.contextBefore, counts.contextAfter);
             }
 
             if (calls.isEmpty()) {
@@ -385,7 +396,8 @@ public final class AgentLoop {
                     counts.toolCalls, counts.toolFailures));
                 return new Outcome(finalText, stop, turn, counts.toolCalls, counts.toolFailures,
                     List.copyOf(transcript), null, approvalsRequested,
-                    List.copyOf(approvalsAsked), List.copyOf(toolRuns), finalCitations);
+                    List.copyOf(approvalsAsked), List.copyOf(toolRuns), finalCitations,
+                    counts.contextBefore, counts.contextAfter);
             }
 
             if (calls.size() > maxToolCallsPerTurn) {
@@ -498,7 +510,7 @@ public final class AgentLoop {
             List.copyOf(transcript),
             "达到轮数上限 " + maxTurns + "，任务未收尾（已调工具 " + counts.toolCalls + " 次）",
             approvalsRequested, List.copyOf(approvalsAsked), List.copyOf(toolRuns),
-            finalCitations);
+            finalCitations, counts.contextBefore, counts.contextAfter);
     }
 
     /**
@@ -507,15 +519,27 @@ public final class AgentLoop {
      * <p>压不下来就把 {@code overflow} 置为真并返回，由循环以
      * {@link StopReason#CONTEXT_OVERFLOW} 显式结束 —— 绝不带着残缺信息继续。
      */
-    private boolean compactContext(RunSink run, int turn, List<AgentMessage> transcript) {
+    private enum CompactOutcome { OK, OVERFLOW, FAILED }
+
+    private CompactOutcome compactContext(RunSink run, int turn, List<AgentMessage> transcript,
+                                          Counts counts) {
+        int before = 0;
         ContextCompressor.Result r;
         try {
+            before = ContextCompressor.totalChars(transcript);
+            counts.contextBefore = before;
+            counts.contextAfter = before;
             r = ContextCompressor.compress(transcript, contextPolicy);
         } catch (RuntimeException e) {
-            LOG.warn("[agent] 上下文压缩失败（按原样继续）: {}", e.getMessage());
-            return true;
+            // 压缩器本身出错不是“没到预算”：继续发原样上下文等于放弃预算承诺。
+            LOG.warn("[agent] 上下文压缩失败（本轮显式失败）: {}", e.getMessage());
+            counts.contextBefore = Math.max(0, before);
+            counts.contextAfter = Math.max(0, before);
+            return CompactOutcome.FAILED;
         }
-        if (r == null) return true;              // 没到预算，一条都没动
+        if (r == null) return CompactOutcome.OK;  // 没到预算，一条都没动
+        counts.contextBefore = r.before();
+        counts.contextAfter = r.after();
         if (r.compressed()) {
             transcript.clear();
             transcript.addAll(r.messages());
@@ -529,9 +553,9 @@ public final class AgentLoop {
         if (r.stillOver(contextPolicy.maxChars())) {
             LOG.warn("[agent] 压缩后仍超预算（{} > {}），本轮以 CONTEXT_OVERFLOW 结束",
                 r.after(), contextPolicy.maxChars());
-            return false;
+            return CompactOutcome.OVERFLOW;
         }
-        return true;
+        return CompactOutcome.OK;
     }
 
     /** 把待注入的补充按到达顺序追加进 transcript，并逐条报告"已生效"。 */
@@ -596,7 +620,21 @@ public final class AgentLoop {
         return new Outcome(finalText, StopReason.CONTEXT_OVERFLOW, turns,
             counts.toolCalls, counts.toolFailures, List.copyOf(transcript), why,
             approvalsRequested, List.copyOf(approvalsAsked), List.copyOf(toolRuns),
-            citations);
+            citations, counts.contextBefore, counts.contextAfter);
+    }
+
+    /** 压缩器自身失败：显式结束，不把原样超预算的上下文继续发出去。 */
+    private Outcome compactFailed(RunSink run, Counts counts, int turns,
+                                  List<AgentMessage> transcript, int approvalsRequested,
+                                  java.util.Set<String> approvalsAsked, String finalText,
+                                  List<ToolRun> toolRuns, List<AgentCitation> citations) {
+        String why = "上下文压缩失败 —— 请开新会话或缩小范围（更短的区间 / 更少的代码）";
+        run.emit(new AgentEvent.Finished(StopReason.COMPACT_ERROR, turns,
+            counts.toolCalls, counts.toolFailures));
+        return new Outcome(finalText, StopReason.COMPACT_ERROR, turns,
+            counts.toolCalls, counts.toolFailures, List.copyOf(transcript), why,
+            approvalsRequested, List.copyOf(approvalsAsked), List.copyOf(toolRuns),
+            citations, counts.contextBefore, counts.contextAfter);
     }
 
     /**
@@ -616,7 +654,8 @@ public final class AgentLoop {
         // 上层据此把状态收成 IDLE 而不是 FAILED。
         return new Outcome(finalText, StopReason.ABORTED, turns,
             counts.toolCalls, counts.toolFailures, List.copyOf(transcript), null,
-            approvalsRequested, List.copyOf(approvalsAsked), List.copyOf(toolRuns), citations);
+            approvalsRequested, List.copyOf(approvalsAsked), List.copyOf(toolRuns), citations,
+            counts.contextBefore, counts.contextAfter);
     }
 
     /**

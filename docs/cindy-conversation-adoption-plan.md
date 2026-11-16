@@ -3,14 +3,15 @@
 > 目标：把 Cindy 中与 LLM 对话机制相关的、适合 jujin 的设计落成可执行计划。
 > 不照搬 Cindy 的多 harness 适配层，只吸收会话边界、恢复语义和输入状态机。
 >
-> 状态：**P0 已完成（2026-11-16，R13）**；P1 待开始。
+> 状态：**P0 已完成（2026-11-16，R13）**；**P1 上下文重建已完成（2026-11-16，R14）**；
+> 下一步是 P1 输入接纳语义审计。
 
 ## 0. 结论先行
 
 | 设计 | 优先级 | 结论 |
 |---|---|---|
 | 工具可见面在会话内稳定 | P0 | **立即做**，当前 `get_tool_evidence` 条件注册是确定性问题 |
-| 上下文压缩失败后的重建状态 | P1 | **下一步做**，在现有 `ContextCompressor` 上补状态机 |
+| 上下文压缩失败后的重建状态 | P1 | **已完成（R14）**：`ContextRebuild` + 有界交接 + 失败上限 |
 | 输入接纳的 accepted/queued/unknown 语义 | P1 | 先审计，确认缺口后补契约与测试 |
 | 用户问题独立于 turn | P2 | 产品确认后再做，不阻塞前两项 |
 | 会话 fork / rewind / branch | P3 | 暂缓，成本高，先做只读对照能力 |
@@ -79,7 +80,7 @@ jujin-agent-runtime/.../tool/ToolRegistry.java（只读验证，不改语义）
 
 ---
 
-## 2. P1：上下文压缩后的重建状态
+## 2. P1：上下文压缩后的重建状态（已完成，R14）
 
 ### 现状
 
@@ -171,6 +172,24 @@ jujin-agent-session/.../SessionEventType.java（或现有类型扩展）
 - 全量测试和真实会话 SSE 冒烟通过。
 
 工作量：**M**。
+
+### 实施结果（R14）
+
+- 实现类：`jujin-agent-runtime/.../context/ContextRebuild.java`；
+  事件类型 `SessionEventType.CONTEXT_REBUILD`；摘要/上下文状态只读事件流，不新增表。
+- `AgentLoop.Outcome` 增加 `contextBefore/contextAfter`；压缩器返回 `stillOver` 时
+  `CONTEXT_OVERFLOW`，压缩器抛异常时 `COMPACT_ERROR`，两者都由 TurnExecution 写成
+  `required` / `failed`。
+- `TurnRunner` 在下一轮读取最新状态；`required` 或未耗尽的 `failed` 先做有界交接
+  （最近 4 条 user/assistant + `ContextDigest` 摘要 + 旧对话关键数字，≤12k 字符），
+  再写 `rebuilding`。TurnExecution 成功写 `completed`，再次溢出/压缩失败写 `failed`；
+  最多 3 次，耗尽后不再调 body，明确提示开新会话。
+- 旧工具原文在交接层被跳过；工具台账仍按 R8–R11 的摘要/按需展开路径处理，不把旧副作用
+  当成当前观察。没有自动 replay。
+- 验收测试：`ContextRebuildTest`（状态/上限/有界/不重放工具）、
+  `TurnRunnerContextRebuildTest`（交接、completed、失败耗尽）、
+  `TurnExecutionContextRebuildTest`（required/completed 事件）、`AgentLoopContextTest`
+  （压缩器失败显式终止）、`TuiRendererTest`（恢复状态可见）。
 
 ---
 

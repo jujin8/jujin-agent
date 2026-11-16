@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R14 上下文压缩失败后的重建状态（2026-11-16）
+
+- 新增 `ContextRebuild` 状态机与 `context_rebuild` 事件（required/rebuilding/completed/failed）；
+- `AgentLoop` 区分 `CONTEXT_OVERFLOW` 与压缩器自身失败 `COMPACT_ERROR`，都显式终止；
+- 重建轮只用最近对话、摘要和关键数字组成 ≤ 12k 字符的有界交接，不重放旧工具原文；
+- 连续失败上限 3 次，达到后停止自动重建并要求开新会话；
+- TUI / Web 显示重建状态；新增运行时、TurnRunner、TurnExecution 与 TUI 测试；
+- 测试：Agent 2015 → 2027；`mvn -o clean -DskipFrontend=true verify` 通过；前端构建通过。
+
+---
 ## R13 固定工具可见面（2026-11-16）
 
 - `TurnExecution` 在能力池非空时始终注册 `get_tool_evidence`，避免台账从空变有导致
