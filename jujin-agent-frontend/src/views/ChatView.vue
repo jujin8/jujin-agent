@@ -7,6 +7,7 @@
         <span class="session-id" v-if="sessionId">会话: {{ sessionId.substring(0, 8) }}</span>
       </div>
       <div class="header-right">
+        <NButton text size="tiny" @click="openArchives" :disabled="thinking">📦 归档箱</NButton>
         <NButton text size="tiny" @click="clearHistory" :disabled="thinking || clearing">🗑️ 清空</NButton>
         <NButton text size="tiny" @click="exportChat" :disabled="!messages.length">💾 导出</NButton>
       </div>
@@ -128,6 +129,24 @@
       </div>
     </div>
 
+    <NModal v-model:show="showArchives" preset="card" title="归档箱"
+      style="max-width:560px">
+      <div v-if="archivedLoading" class="archive-empty">读取中…</div>
+      <div v-else-if="!archivedSessions.length" class="archive-empty">还没有归档会话</div>
+      <div v-else class="archive-list">
+        <div v-for="a in archivedSessions" :key="a.sessionId" class="archive-row">
+          <div class="archive-main">
+            <div class="archive-id">{{ a.sessionId }}</div>
+            <div class="archive-meta">
+              {{ a.messageCount }} 条消息 · {{ formatDate(a.updatedAt) }}
+            </div>
+          </div>
+          <NButton size="tiny" type="primary" :loading="archivedRestoring === a.sessionId"
+            @click="restoreArchived(a)">恢复</NButton>
+        </div>
+      </div>
+    </NModal>
+
     <!-- Input area -->
     <div class="chat-input-area">
       <div class="input-toolbar">
@@ -158,7 +177,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { NInput, NButton, NTag, useMessage } from 'naive-ui'
+import { NInput, NButton, NModal, NTag, useMessage } from 'naive-ui'
 
 interface ChatCitation {
   id?: string
@@ -214,6 +233,10 @@ const clearing = ref(false)
 const sessionId = ref(localStorage.getItem('chat_session') || '')
 const msgContainer = ref<HTMLElement>()
 const showExamples = ref(false)
+const showArchives = ref(false)
+const archivedLoading = ref(false)
+const archivedRestoring = ref('')
+const archivedSessions = ref<{ sessionId: string; messageCount: number; updatedAt: string }[]>([])
 const messageApi = useMessage()
 
 const diagProgress = reactive<DiagProgress>({
@@ -533,6 +556,55 @@ function startSessionProgress() {
   }
 }
 
+async function openArchives() {
+  showArchives.value = true
+  archivedLoading.value = true
+  try {
+    const res = await fetch('/api/chat/history?includeArchived=true')
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = await res.json()
+    archivedSessions.value = (data.sessions || [])
+      .filter((x: any) => x.visible === false)
+      .map((x: any) => ({
+        sessionId: x.sessionId,
+        messageCount: x.messageCount || 0,
+        updatedAt: x.updatedAt,
+      }))
+  } catch (e: any) {
+    messageApi.error('读取归档箱失败：' + (e.message || '网络错误'))
+  } finally {
+    archivedLoading.value = false
+  }
+}
+
+async function restoreArchived(a: { sessionId: string }) {
+  archivedRestoring.value = a.sessionId
+  try {
+    const res = await fetch(`/api/chat/session/restore?sessionId=${encodeURIComponent(a.sessionId)}`,
+      { method: 'POST' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.reason || data.error || `HTTP ${res.status}`)
+    if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
+    lastEventSeq = 0
+    sessionId.value = a.sessionId
+    localStorage.setItem('chat_session', a.sessionId)
+    await loadHistory()
+    await loadPendingQuestions()
+    showArchives.value = false
+    messageApi.success('会话已恢复')
+  } catch (e: any) {
+    messageApi.error('恢复失败：' + (e.message || '网络错误'))
+  } finally {
+    archivedRestoring.value = ''
+  }
+}
+
+function formatDate(value: string): string {
+  if (!value) return ''
+  const t = Date.parse(value)
+  return Number.isNaN(t) ? value : new Date(t).toLocaleString('zh-CN')
+}
+
 async function clearHistory() {
   if (!confirm('确定清空当前对话吗？会话会被归档，数据不会物理删除。')) return
   clearing.value = true
@@ -672,6 +744,14 @@ function renderMarkdown(text: string): string {
 .pa-item.done { color: #18a058; }
 .pa-item.running { color: #2080f0; animation: pulse 1.5s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .6; } }
+
+/* 归档箱 */
+.archive-empty { color: #888; font-size: 13px; padding: 16px 0; text-align: center; }
+.archive-list { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; }
+.archive-row { display: flex; align-items: center; gap: 10px; padding: 10px; background: #2a2a3e; border-radius: 6px; }
+.archive-main { flex: 1; min-width: 0; }
+.archive-id { color: #ddd; font-family: monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.archive-meta { color: #888; font-size: 11px; margin-top: 3px; }
 
 /* 独立用户问题 */
 .question-cards { display: flex; flex-direction: column; gap: 10px; padding: 0 4px; }

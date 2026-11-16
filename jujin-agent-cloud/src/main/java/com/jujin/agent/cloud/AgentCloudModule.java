@@ -137,6 +137,8 @@ public final class AgentCloudModule implements ModuleEx {
         routes.add(Route.post("/internal/v1/chat", ChatHandlers.SendMessage.class));
         routes.add(Route.post("/internal/v1/chat/stream", ChatStreamHandlers.Stream.class));
         routes.add(Route.post("/internal/v1/chat/async", ChatHandlers.SendMessageAsync.class));
+        routes.add(Route.post("/internal/v1/chat/session/restore",
+            ChatHandlers.RestoreSession.class));
         routes.add(Route.get("/internal/v1/sessions", SessionHandlers.ListSessions.class));
         routes.add(Route.get("/internal/v1/billing/turns/{sessionId}/{turnId}",
             AgentBillingHandlers.TurnBill.class));

@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（140 条端点 / 133 个 handler 类）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（141 条端点 / 134 个 handler 类）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -239,6 +239,7 @@ public final class HttpModule implements ModuleEx {
             SessionHandlers.WithdrawQuestion.class));
         r.add(Route.get("/api/chat/history", ChatHandlers.GetHistory.class));
         r.add(Route.delete("/api/chat/session", ChatHandlers.ClearSession.class));
+        r.add(Route.post("/api/chat/session/restore", ChatHandlers.RestoreSession.class));
         r.add(Route.get("/api/abilities", AbilityHandlers.ListAbilities.class));
         r.add(Route.get("/api/abilities/{id}/tools", AbilityHandlers.AbilityTools.class));
         // 产品命令目录与执行入口：Web/TUI/Agent Tool 共用同一 CommandBus

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * 路由表守护 —— 把"全仓唯一的 Route 注册点"变成可断言的对象。
  *
- * <p>为什么需要：140 条路由全在 {@code HttpModule.bind()} 里，此前**没有任何测试**
+ * <p>为什么需要：141 条路由全在 {@code HttpModule.bind()} 里，此前**没有任何测试**
  * 看得见这张表。改路由的后果（重复注册、白名单陈条、handler 类型写错）只能在运行时
  * 或线上暴露。这里把表取出来做三条断言。
  *
@@ -38,7 +38,7 @@ class RouteGuardTest {
      */
     @Test
     void routeCountIsPinned() {
-        assertEquals(140, routes().size(),
+        assertEquals(141, routes().size(),
             "路由条数变化 —— 若是有意新增/删除，请同步更新此断言与 HttpModule 类注释");
     }
 

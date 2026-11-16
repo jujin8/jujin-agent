@@ -81,7 +81,20 @@ includeArchived=true 才返回（管理/恢复场景）
 4. 失败保留原消息并提示，不再出现“界面清空了但服务端还在”的假象；
 5. 显示“已归档，已开始新会话”，而不是暗示物理删除。
 
-### 3.3 运行中/排队中拒绝归档
+### 3.3 恢复入口
+
+`POST /api/chat/session/restore?sessionId=...`：
+
+- 只把 `visible` 改回 true，不重写/复制事件；
+- 不存在返回 404；
+- 已可见幂等返回 200 + `alreadyVisible=true`；
+- 写入后回读 `visible`，失败返回 `RESTORE_FAILED`；
+- 本地与 cloud internal 路由同步；BFF 仍不新增会话管理代理。
+
+Web ChatView 增加“归档箱”，列出 `visible=false` 会话并恢复；恢复后切换 session 并
+重新加载历史与待答问题。
+
+### 3.4 运行中/排队中拒绝归档
 
 `ClearSession` 在写 `visible=false` 前检查：
 
@@ -99,22 +112,21 @@ includeArchived=true 才返回（管理/恢复场景）
 | `/api/sessions` 仍列出 `visible=false` 并带字段 | 这是管理/恢复视图，需要看到归档对象；普通历史才是用户默认视图 |
 | 归档不删除事件/消息/引用 | 回放、复盘、审计、未来恢复都依赖事件流 |
 | 没有物理删除 API | 误删无法解释“当时为什么这么判断”；真要清理应走独立保留策略/运维流程 |
-| 没有 restore API（当前） | 数据仍在，但还没有产品入口；见“已知缺口” |
+| 恢复入口 | `POST /api/chat/session/restore` 只改可见性，不重写/复制事件 |
 | cloud 事件保留归档 | 只处理旧月分区，不等于用户归档；不要用 `CLOUD_ARCHIVE` 清理用户会话 |
 
 ## 5. 已知缺口
 
-1. **没有恢复入口**：数据还在，`setVisible(true)` 可以恢复，但当前没有 HTTP 路由。
-   如果产品要“归档箱”，需要单独的列表/恢复 API 和权限审计。
-2. **归档不清理 `queue.json`**：本次选择拒绝有排队的归档，避免静默丢用户已说出口的话；
+1. **归档不清理 `queue.json`**：本次选择拒绝有排队的归档，避免静默丢用户已说出口的话；
    如果产品希望“清空即连队列一起清”，需要明确 UI 二次确认与事件记录。
-3. **运行中判断是心跳快照**：检查后到写入之间仍可能有新一轮启动；服务端写闸不是事务级
+2. **运行中判断是心跳快照**：检查后到写入之间仍可能有新一轮启动；服务端写闸不是事务级
    并发保证。需要更强保证时，应把归档与会话租约放在同一临界区。
-4. **cloud 归档任务与用户归档同名**：文档/面板文案要写清“事件保留归档”与“会话归档”，
+3. **cloud 归档任务与用户归档同名**：文档/面板文案要写清“事件保留归档”与“会话归档”，
    不能只看 `archive` 这个词。
-5. **新 sessionId 只是客户端约定**：归档响应给出 `nextSessionId`，但服务端不会强制
+4. **新 sessionId 只是客户端约定**：归档响应给出 `nextSessionId`，但服务端不会强制
    客户端使用；旧客户端继续写 `main` 会进入已归档会话。跨客户端兼容需要服务端
    在归档 main 时拒绝后续写入，或做显式“新会话”端点。
+5. **恢复不等于切回新会话**：恢复旧会话后由客户端显式切换 sessionId；不会自动合并两段历史。
 
 ## 6. 测试
 
@@ -124,6 +136,8 @@ ChatSessionArchiveTest
   clearArchivesInsteadOfDeletingAndIsIdempotent
   runningSessionCannotBeArchived
   queuedSessionCannotBeArchived
+  archivedSessionCanBeRestored
+  restoringMissingSessionIs404
 ```
 
 覆盖：

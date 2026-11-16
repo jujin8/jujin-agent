@@ -294,4 +294,55 @@ public final class ChatHandlers {
         }
     }
 
+    /**
+     * `POST /api/chat/session/restore?sessionId=...` —— 把归档会话恢复为可见。
+     *
+     * <p>归档不是物理删除，恢复只改可见性，不重写/复制事件。恢复后客户端可以正常
+     * 打开历史；如果恢复的是 main，下一条发送仍由调用方显式传 sessionId，避免
+     * 和新会话混写。
+     */
+    public static final class RestoreSession implements RouteHandler {
+        private final SessionStorePort sessions;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+
+        @Inject
+        public RestoreSession(@Inject SessionStorePort sessions,
+                              @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.sessions = sessions;
+            this.requestAccounts = requestAccounts;
+        }
+
+        @Override
+        public void handle(HttpExchange ctx) throws Exception {
+            String userId = requestAccounts.id();
+            String sessionId = ApiSupport.strField(ctx.queryParam("sessionId").orElse(null), "sessionId");
+            if (sessionId == null || sessionId.isBlank()) {
+                sessionId = com.jujin.agent.session.Sessions.main();
+            }
+            if (!sessions.exists(userId, sessionId)) {
+                ctx.sendJson(404, Map.of(
+                    "success", false, "restored", false,
+                    "reason", "会话不存在：" + sessionId,
+                    "code", "SESSION_NOT_FOUND"));
+                return;
+            }
+            boolean alreadyVisible = sessions.visible(userId, sessionId);
+            if (!alreadyVisible) {
+                sessions.setVisible(userId, sessionId, true);
+                if (!sessions.visible(userId, sessionId)) {
+                    ctx.sendJson(500, Map.of(
+                        "success", false, "restored", false,
+                        "reason", "恢复写入失败，会话仍不可见",
+                        "code", "RESTORE_FAILED"));
+                    return;
+                }
+            }
+            ctx.sendJson(200, Map.of(
+                "success", true,
+                "restored", true,
+                "alreadyVisible", alreadyVisible,
+                "sessionId", sessionId));
+        }
+    }
+
 }

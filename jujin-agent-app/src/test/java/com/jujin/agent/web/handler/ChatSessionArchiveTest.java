@@ -142,4 +142,37 @@ class ChatSessionArchiveTest {
             return null;
         }
     }
+    @Test
+    void archivedSessionCanBeRestored(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, "restore-me", null).message("user", "回来");
+        store.setVisible(ACC, "restore-me", false);
+        var handler = new ChatHandlers.RestoreSession(store, accounts(dir));
+
+        var first = new FakeCtx();
+        first.query.put("sessionId", "restore-me");
+        call(handler, first);
+        assertEquals(200, first.status, first.json);
+        assertTrue(first.json.contains("\"restored\":true"), first.json);
+        assertTrue(store.visible(ACC, "restore-me"), "恢复后应重新出现在普通历史里");
+        assertEquals(1, store.messages(ACC, "restore-me").size(), "恢复不重写事件");
+
+        var second = new FakeCtx();
+        second.query.put("sessionId", "restore-me");
+        call(handler, second);
+        assertEquals(200, second.status, second.json);
+        assertTrue(second.json.contains("\"alreadyVisible\":true"), second.json);
+    }
+
+    @Test
+    void restoringMissingSessionIs404(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var ctx = new FakeCtx();
+        ctx.query.put("sessionId", "missing");
+        call(new ChatHandlers.RestoreSession(store, accounts(dir)), ctx);
+        assertEquals(404, ctx.status, ctx.json);
+        assertTrue(ctx.json.contains("SESSION_NOT_FOUND"), ctx.json);
+    }
+
+
 }

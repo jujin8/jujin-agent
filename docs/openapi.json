@@ -107,6 +107,9 @@
     "/api/chat/session": {
       "delete": {"operationId": "ClearSession", "responses": {"200": {"description": "OK"}}, "x-handler": "ClearSession"}
     },
+    "/api/chat/session/restore": {
+      "post": {"operationId": "RestoreSession", "responses": {"200": {"description": "OK"}}, "x-handler": "RestoreSession"}
+    },
     "/api/cn/indicator/{code}/{name}": {
       "get": {"operationId": "CnIndicator", "responses": {"200": {"description": "OK"}}, "x-handler": "CnIndicator"}
     },
