@@ -29,6 +29,7 @@ import com.jujin.agent.runtime.tool.UnknownToolException;
 import com.jujin.agent.runtime.tool.ToolTimeoutException;
 import com.jujin.agent.runtime.core.AgentBudget;
 import com.jujin.agent.runtime.context.ContextCompressor;
+import com.jujin.agent.runtime.ledger.ToolLedger;
 
 /**
  * Agent 循环 —— **控制流从代码搬进模型**的那一处。
@@ -467,6 +468,12 @@ public final class AgentLoop {
                     error, result.status(), result.succeeded(), result.failed()));
                 toolRuns.add(new ToolRun(call.id(), call.name(), result.status(),
                     result.succeeded(), result.failed(), runError));
+                String evidenceId = call.id() == null || call.id().isBlank()
+                    ? "T-" + turn + "-" + counts.toolCalls : call.id();
+                run.emit(new AgentEvent.ToolLedgerEvent(
+                    turn, evidenceId, call.id(), call.name(), call.args(), result.status(),
+                    ToolLedger.summarize(result.text()),
+                    ToolLedger.clipEvidence(result.text())));
                 transcript.add(AgentMessage.tool(call.id(), call.name(), clip(result.text())));
             }
             // 最后一批工具执行期间按了停止：这一轮同样要收成 ABORTED。

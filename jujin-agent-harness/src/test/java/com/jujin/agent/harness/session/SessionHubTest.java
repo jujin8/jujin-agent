@@ -179,6 +179,21 @@ class SessionHubTest {
     }
 
     @Test
+    void internalToolLedgerIsPinnedButNotBroadcast(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var hub = new SessionHub(store);
+        var c = new Collector();
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        hub.publish(ACC, SID, env(1, "tool_ledger"));
+        assertEquals(0, c.snapshot().size(), "原始工具台账不直播给客户端");
+
+        store.append(ACC, SID, env(1, "tool_ledger"));
+        hub.stream(ACC, SID, 0).subscribe(new Collector());
+        assertEquals(1, store.events(ACC, SID).size(), "但仍持久化供历史恢复");
+    }
+
+    @Test
     void noSubscribersIsHarmless(@TempDir Path dir) {
         var hub = new SessionHub(new SessionStore(dir));
         assertDoesNotThrow(() -> hub.publish(ACC, SID, env(1, "turn_started")));

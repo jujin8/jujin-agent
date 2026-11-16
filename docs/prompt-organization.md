@@ -9,6 +9,7 @@
 |---|---|---|---|
 | 对话静态正文 | `prompts/chat-core.md` → `ChatPrompt.CORE` | 最高 | 角色、回答/工具/记忆/边界纪律 |
 | 对话动态上下文 | `ChatPrompt.build` | 每轮变化 | 今天、周末休市、账户、画像、长期记忆 |
+| 跨轮工具台账 | `ToolLedger.promptBlock` → `ChatPrompt.build` | 每轮变化 | 近期工具调用摘要 + evidenceId，不含原始正文 |
 | 评估输出纪律 | `prompts/output-rules.md` → `PromptRules.JSON_OUT` | 高 | 所有 JSON 回复的公共前缀 |
 | 评估角色正文 | `prompts/*.md` → `AnalystPrompts` / `DiagnosisPrompts` / `DebatePrompts` / `ManagerPrompt` / `AgentPrompts` | 角色级 | 岗位职责与字段契约 |
 | 用户消息正文 | `prompts/followup.md` / `agent-briefing.md` / `diagnosis-reflection.md` | 调用级 | 追问、简报、复盘的固定措辞 |

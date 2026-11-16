@@ -1,6 +1,7 @@
 package com.jujin.agent.runtime.core;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 循环内的可观察事件 —— 供 trace / TUI 进度 / 事件流复用。
@@ -50,6 +51,14 @@ public sealed interface AgentEvent {
      */
     record ContextCompressed(int turn, int before, int after, int foldedTools,
                              int foldedTurns, int compressedTurns, int stage) implements AgentEvent {}
+
+    /**
+     * 一次工具调用的**跨轮台账记录** —— 只含摘要和 evidenceId，原文只落会话事件流，
+     * 由 {@code get_tool_evidence} 按需展开。
+     */
+    record ToolLedgerEvent(int turn, String evidenceId, String toolCallId, String toolName,
+                           Map<String, Object> args, ToolStatus status, String summary,
+                           String text) implements AgentEvent {}
 
     /** 循环结束。 */
     record Finished(StopReason reason, int turns, int toolCalls, int toolFailures) implements AgentEvent {}

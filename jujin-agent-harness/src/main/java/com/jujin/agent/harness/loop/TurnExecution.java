@@ -10,6 +10,8 @@ import com.jujin.agent.harness.guard.NumberGrounding;
 import com.jujin.agent.harness.prompt.ChatContext;
 import com.jujin.agent.harness.prompt.ChatContextSource;
 import com.jujin.agent.harness.prompt.ChatPrompt;
+import com.jujin.agent.harness.tool.ToolEvidenceTool;
+import com.jujin.agent.runtime.ledger.ToolLedger;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentCitation;
@@ -376,6 +378,7 @@ public final class TurnExecution {
                                         com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers) {
         return ctx -> {
             var evidenceLedger = new EvidenceLedger(ctx == null ? 0 : ctx.evidenceStartSeq());
+            ToolLedger toolLedger = ctx == null ? ToolLedger.empty() : ctx.toolLedger();
             ToolRegistry tools = catalog.registryFor(new AbilityContext(
                 account == null ? AccountContext.LOCAL_ID : account.accountId(),
                 account == null ? AccountContext.LOCAL_ID : account.accountName(),
@@ -383,6 +386,9 @@ public final class TurnExecution {
                 events,
                 // 长任务（回测/深挖诊断）靠它轮询"用户按了停止没有"
                 ctx::cancelled), evidenceLedger);
+            if (!toolLedger.isEmpty() && !tools.has(ToolEvidenceTool.NAME)) {
+                tools.register(new ToolEvidenceTool(toolLedger));
+            }
 
             if (tools.specs().isEmpty()) {
                 // 空工具集要明说：否则模型只能干聊，用户会以为"它不会用工具"
@@ -408,7 +414,7 @@ public final class TurnExecution {
                 LOG.warn("[chat] 本轮上下文获取失败，退化为仅日期: {}", e.getMessage());
                 chatCtx = ChatContext.empty();
             }
-            String systemPrompt = ChatPrompt.build(chatCtx);
+            String systemPrompt = ChatPrompt.build(chatCtx, toolLedger.promptBlock());
 
             // 提示变长会挤掉对话预算 —— 按本轮的提示重算一次（窗口仍是硬上限）
             var turnPolicy = contextPolicy;

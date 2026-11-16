@@ -3,6 +3,7 @@ package com.jujin.agent.harness.session;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.event.SessionEventType;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.sse.SseEvent;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -60,6 +61,7 @@ public final class SessionHub {
             // 先回放历史再直播 —— 同一条缓冲，天然保序。
             // 订阅者通常在 onSubscribe 里就 request 了，所以回放会立刻下发。
             for (var e : store.eventsAfter(accountId, sessionId, after)) {
+                if (SessionEventType.isInternal(e.type())) continue;
                 sub.push(e);
             }
         };
@@ -69,6 +71,7 @@ public final class SessionHub {
     public void publish(String accountId, String sessionId, EventProtocol.Envelope envelope) {
         var set = subscribers.get(key(accountId, sessionId));
         if (set == null || set.isEmpty()) return;
+        if (SessionEventType.isInternal(envelope.type())) return;
         for (var sub : set) sub.push(envelope);
     }
 

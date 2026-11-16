@@ -38,6 +38,14 @@ public enum SessionEventType {
     /** 工具执行结束（成功/失败都发）。 */
     TOOL_FINISHED("tool_finished", EventGroup.TOOL, Phase.END),
 
+    /**
+     * 跨轮工具台账（摘要 + evidenceId + 原始结果）。
+     *
+     * <p>给历史恢复和按需展开用，**不直播给客户端**；客户端仍只看
+     * {@link #TOOL_STARTED}/{@link #TOOL_FINISHED}。
+     */
+    TOOL_LEDGER("tool_ledger", EventGroup.PROGRESS, Phase.INFO),
+
     /** 一条完整对话消息（用户或助手）。 */
     MESSAGE("message", EventGroup.TEXT, Phase.INFO),
 
@@ -155,5 +163,15 @@ public enum SessionEventType {
     /** 按类型名查；未知类型返回 {@code null}（进度类型是开放集合）。 */
     public static SessionEventType parse(String type) {
         return type == null ? null : BY_TYPE.get(type);
+    }
+
+    /** 是否只供 Agent 内部持久化/恢复，不进入客户端 SSE。 */
+    public boolean internal() {
+        return this == TOOL_LEDGER;
+    }
+
+    public static boolean isInternal(String type) {
+        var t = parse(type);
+        return t != null && t.internal();
     }
 }

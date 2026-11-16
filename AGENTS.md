@@ -110,6 +110,8 @@ cli 只经 HTTP 访问后端
 
 - 工具结果只走 `ToolResult(status,text,succeeded,failed)`；`AgentLoop` 用 `Outcome.toolRuns`，
   新判断看 status，不用旧的 `toolFailures` 区分失败/审批。
+- 跨轮工具台账：`tool_ledger` 内部事件持久化摘要 + evidenceId + 原始结果；
+  下一轮只注入摘要，不把旧工具正文塞回历史；需要原文时调用 `get_tool_evidence`。
 - `ChatPrompt.CORE` 是逐字稳定的静态提示词；动态日期/账户/画像/记忆只追加，不改 CORE。
   `TurnExecution` 是单例，不要在构造期固化日期。
 - 长期记忆：注入用 `injectForPrompt`，抽取只看本轮消息；开关

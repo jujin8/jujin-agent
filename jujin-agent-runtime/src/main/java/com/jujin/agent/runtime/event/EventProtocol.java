@@ -58,6 +58,7 @@ public final class EventProtocol {
             case AgentEvent.ModelResponded m -> SessionEventType.MODEL_RESPONDED.type();
             case AgentEvent.ToolStarted s -> SessionEventType.TOOL_STARTED.type();
             case AgentEvent.ToolFinished f -> SessionEventType.TOOL_FINISHED.type();
+            case AgentEvent.ToolLedgerEvent l -> SessionEventType.TOOL_LEDGER.type();
             case AgentEvent.SteerApplied s -> SessionEventType.STEER_APPLIED.type();
             case AgentEvent.ContextCompressed c -> SessionEventType.CONTEXT_COMPRESSED.type();
             case AgentEvent.Finished f -> SessionEventType.FINISHED.type();
@@ -137,6 +138,16 @@ public final class EventProtocol {
                     d.put("succeeded", f.succeeded());
                     d.put("failed", f.failed());
                     if (f.error() != null) d.put("error", f.error());
+                }
+                case AgentEvent.ToolLedgerEvent l -> {
+                    d.put("turn", l.turn());
+                    d.put("evidenceId", l.evidenceId());
+                    d.put("toolCallId", l.toolCallId());
+                    d.put("tool", l.toolName());
+                    d.put("args", l.args() == null ? Map.of() : l.args());
+                    d.put("status", l.status() == null ? "FAILED" : l.status().name());
+                    d.put("summary", l.summary());
+                    d.put("text", l.text());
                 }
                 case AgentEvent.SteerApplied s -> {
                     d.put("turn", s.turn());

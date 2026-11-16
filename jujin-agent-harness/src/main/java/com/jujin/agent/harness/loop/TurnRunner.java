@@ -5,6 +5,7 @@ import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.harness.session.SessionHub;
+import com.jujin.agent.runtime.ledger.ToolLedger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -137,6 +138,11 @@ public final class TurnRunner implements AutoCloseable {
          * 为了让时间线先出现"用户刚说了什么"），由使用方按文本去重。
          */
         java.util.List<com.jujin.agent.runtime.core.AgentMessage> history();
+
+        /** 跨轮工具台账（只含摘要/evidenceId；原始结果按需展开）。 */
+        default ToolLedger toolLedger() {
+            return ToolLedger.empty();
+        }
     }
 
     private final SessionStorePort store;
@@ -295,6 +301,8 @@ public final class TurnRunner implements AutoCloseable {
         var historySnapshot = historyEnabled
             ? conversationHistory(recorder, historyMaxChars, digests, digestMinNewChars)
             : java.util.List.<com.jujin.agent.runtime.core.AgentMessage>of();
+        var toolLedger = historyEnabled
+            ? ToolLedger.fromEvents(recorder.history()) : ToolLedger.empty();
 
         leases.clearCancel(key);
         if (preCancelled != null && preCancelled.getAsBoolean()) {
@@ -317,7 +325,7 @@ public final class TurnRunner implements AutoCloseable {
         boolean aborted = false;
         java.util.List<String> asked = java.util.List.of();
         try {
-            var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot);
+            var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot, toolLedger);
             T value = body.run(ctx);
             String businessError = failureOf == null ? null : failureOf.apply(value);
             if (businessError != null) {
@@ -639,17 +647,24 @@ public final class TurnRunner implements AutoCloseable {
         private final SessionRecorder recorder;
         /** 进入本轮时就定下来的历史快照 —— 本轮产生的事件不能在读取中途混进来。 */
         private final java.util.List<com.jujin.agent.runtime.core.AgentMessage> history;
+        private final ToolLedger toolLedger;
 
         Ctx(String accountId, String sessionId, SessionRecorder recorder,
-            java.util.List<com.jujin.agent.runtime.core.AgentMessage> history) {
+            java.util.List<com.jujin.agent.runtime.core.AgentMessage> history,
+            ToolLedger toolLedger) {
             this.accountId = accountId;
             this.sessionId = sessionId;
             this.recorder = recorder;
             this.history = history;
+            this.toolLedger = toolLedger == null ? ToolLedger.empty() : toolLedger;
         }
 
         @Override public java.util.List<com.jujin.agent.runtime.core.AgentMessage> history() {
             return history;
+        }
+
+        @Override public ToolLedger toolLedger() {
+            return toolLedger;
         }
 
         @Override public String accountId() { return accountId; }

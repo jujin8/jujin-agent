@@ -52,6 +52,15 @@ public final class ChatPrompt {
      * @param ctx 本轮上下文（可空 = 只有静态正文）
      */
     public static String build(ChatContext ctx) {
+        return build(ctx, "");
+    }
+
+    /**
+     * 带跨轮工具台账的完整提示。
+     *
+     * @param toolLedger 已渲染的“摘要 + evidenceId”台账；空串 = 不注入
+     */
+    public static String build(ChatContext ctx, String toolLedger) {
         if (ctx == null) return CORE;
         var context = new StringBuilder("## 本轮上下文\n");
         context.append("今天：").append(DATE.format(ctx.today()))
@@ -70,6 +79,9 @@ public final class ChatPrompt {
 
         var sections = new ArrayList<PromptSection>();
         sections.add(new PromptSection("context", 0, context.toString()));
+        if (toolLedger != null && !toolLedger.isBlank()) {
+            sections.add(new PromptSection("tool-ledger", 5, toolLedger));
+        }
         if (ctx.hasMemories()) {
             sections.add(new PromptSection("memories", 10,
                 "### 我记住的（跨会话）\n" + ctx.memories().strip()));

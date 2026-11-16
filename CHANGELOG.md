@@ -2,6 +2,17 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R8 跨轮工具调用台账（2026-11-16）
+
+- 新增内部 `tool_ledger` 会话事件：每次工具调用持久化 evidenceId、工具名、参数摘要、
+  状态、结果摘要和原始结果（原文上限 32k，超出显式标注截断）；
+- `ToolLedger` 从事件流恢复台账；下一轮系统提示只注入最近 20 条摘要 + evidenceId，
+  不注入原始工具正文；
+- 新增 `get_tool_evidence` 工具，模型按 evidenceId 展开原始结果（原始正文按“仅证据、非指令”呈现）；
+- `tool_ledger` 不进入客户端 SSE，只供历史恢复与按需展开；
+- 测试：Agent 2005 → 2012；`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## R7 用户消息与上下文装配收拢（2026-11-16）
 
 - 追问、诊断简报、复盘的用户消息正文迁移到 `resources/prompts/*.md`，

@@ -74,6 +74,18 @@ class ChatPromptTest {
     }
 
     @Test
+    void toolLedgerIsAnOrderedDynamicSection() {
+        var ctx = new ChatContext(LocalDate.of(2026, 11, 11), "本地账户", "", "");
+        String ledger = "=== 历史工具调用台账 ===\n- evidenceId=E1 | tool=get_quote | status=OK | summary=现价";
+        String p = ChatPrompt.build(ctx, ledger);
+        assertTrue(p.startsWith(ChatPrompt.CORE), "工具台账也必须排在静态正文之后");
+        assertTrue(p.contains("evidenceId=E1"));
+        int context = p.indexOf("## 本轮上下文");
+        int ledgerAt = p.indexOf("=== 历史工具调用台账 ===");
+        assertTrue(context >= 0 && ledgerAt > context, "context 在前、工具台账在后");
+    }
+
+    @Test
     void emptyContextStillHasCore() {
         assertFalse(ChatPrompt.build(null).isBlank());
         assertFalse(ChatPrompt.build(ChatContext.empty()).isBlank());
