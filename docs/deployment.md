@@ -11,6 +11,70 @@
 - **磁盘**: ~3GB（全市场 K 线 ~16000 文件 + H2 ~2.5GB，压缩后）
 - **网络**: 腾讯行情、DeepSeek API
 
+## 固定部署拓扑
+
+生产/多用户部署**固定**为下面的链路，不启用服务注册中心：
+
+```text
+浏览器 / App
+    │ HTTPS
+    ▼
+Nginx :443 / :80
+    │ 只代理 BFF；不暴露 Agent
+    ▼
+jujin-bff :8081
+    │ 身份、账户、钱包、支付
+    │ BFF_AGENT_URL 固定指向 Agent
+    ▼
+jujin-agent (cloud profile) :8082
+    │ 内部 JWT、执行、LLM、计价、账单
+    ▼
+LLM / 行情 / 公告 / 资金流 Provider
+```
+
+规则：
+
+- **Nginx 只暴露 BFF**。Agent 的 `8082` 不应对公网开放，只允许 BFF 私网访问；
+- BFF 与 Agent 之间使用固定的 `BFF_AGENT_URL`，不做 Fleet/服务发现；
+- 多 BFF 副本时，用 Nginx 的静态 `upstream` 列实例；
+- 多 Agent 副本时，在 BFF 与 Agent 之间放固定 upstream/负载均衡，把
+  `BFF_AGENT_URL` 指向该固定入口；不要让 BFF 自己扫描或注册 Agent；
+- **默认不加载 Fleet / RegistrationModule**。只有出现动态扩缩容、跨机自动发现、
+  注册中心治理等真实需求时，才增加 `freeway-ext` 与对应适配器，并单独评审；
+- Agent 仍只加载 `freeway-cloud` 的通用能力；`CloudModule` 不等于注册中心。
+
+示例 Nginx（BFF 单实例；多实例把 `upstream` 展开为多个 `server`）：
+
+```nginx
+upstream jujin_bff {
+    server 127.0.0.1:8081;
+}
+
+server {
+    listen 80;
+    server_name _;
+
+    location / {
+        proxy_pass http://jujin_bff;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # /v1/chat 是 SSE：必须关闭代理缓冲
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+BFF 侧关键配置：
+
+```bash
+export BFF_AGENT_URL='http://agent:8082'       # BFF → Agent 固定地址
+export BFF_AGENT_JWT_SECRET='<32+ 字符随机值>' # 与 Agent 的 JJ_CLOUD_JWT_SECRET 一致
+```
+
 ## 快速启动
 
 ```bash
