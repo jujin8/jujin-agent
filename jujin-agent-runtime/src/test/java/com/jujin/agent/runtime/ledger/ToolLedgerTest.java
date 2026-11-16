@@ -1,5 +1,6 @@
 package com.jujin.agent.runtime.ledger;
 
+import com.jujin.agent.runtime.core.ToolFreshness;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.event.EventProtocol;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class ToolLedgerTest {
 
     private static EventProtocol.Envelope ledgerEvent(long seq, String id, String text) {
+        return ledgerEvent(seq, id, text, ToolFreshness.UNKNOWN, 1_700_000_000_000L + seq);
+    }
+
+    private static EventProtocol.Envelope ledgerEvent(long seq, String id, String text,
+                                                      ToolFreshness freshness, long at) {
         var d = new LinkedHashMap<String, Object>();
         d.put("turn", 1);
         d.put("evidenceId", id);
@@ -20,10 +26,10 @@ class ToolLedgerTest {
         d.put("tool", "get_quote");
         d.put("args", Map.of("code", "600519"));
         d.put("status", ToolStatus.OK.name());
+        d.put("freshness", freshness.name());
         d.put("summary", ToolLedger.summarize(text));
         d.put("text", text);
-        return new EventProtocol.Envelope(EventProtocol.VERSION, seq, "tool_ledger",
-            1_700_000_000_000L + seq, d);
+        return new EventProtocol.Envelope(EventProtocol.VERSION, seq, "tool_ledger", at, d);
     }
 
     @Test
@@ -67,6 +73,25 @@ class ToolLedgerTest {
         String capped = ledger.expand("E1", 0, 99_999);
         assertTrue(capped.contains("正文分片: 0-8000 / 10000"), capped);
         assertTrue(capped.contains("还有 2000 字符"), capped);
+    }
+
+    @Test
+    void staleRealtimeSummaryIsSuppressedAndAnnotated() {
+        long at = 1_700_000_000_000L;
+        var ledger = ToolLedger.fromEvents(List.of(
+            ledgerEvent(1, "E1", "现价 1500", ToolFreshness.REALTIME, at)));
+
+        String prompt = ledger.promptBlock(at + 5_000);
+        assertTrue(prompt.contains("freshness=REALTIME"), prompt);
+        assertTrue(prompt.contains("ttl=0s（必须刷新）"), prompt);
+        assertTrue(prompt.contains("state=STALE"), prompt);
+        assertFalse(prompt.contains("summary=现价 1500"), "过期实时摘要不能继续当作当前事实");
+        assertTrue(prompt.contains("必须重新调用原工具"), prompt);
+
+        String expanded = ledger.expand("E1", 0, 4_000, at + 5_000);
+        assertTrue(expanded.contains("state: STALE"), expanded);
+        assertTrue(expanded.contains("过期的实时数据"), expanded);
+        assertTrue(expanded.contains("现价 1500"), "仍可按需展开做历史核对");
     }
 
     @Test

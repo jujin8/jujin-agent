@@ -146,6 +146,9 @@ public final class EventProtocol {
                     d.put("tool", l.toolName());
                     d.put("args", l.args() == null ? Map.of() : l.args());
                     d.put("status", l.status() == null ? "FAILED" : l.status().name());
+                    d.put("freshness", l.freshness() == null
+                        ? com.jujin.agent.runtime.core.ToolFreshness.UNKNOWN.name()
+                        : l.freshness().name());
                     d.put("summary", l.summary());
                     d.put("text", l.text());
                 }

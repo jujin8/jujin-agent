@@ -97,6 +97,9 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
             }
             @Override public String whenToUse() { return "查现价、涨跌幅、估值倍数时先走它；任何需要「当前价格」的判断都以它为准"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.REALTIME;
+            }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.of("code", Map.of("type", "string",
                     "description", "股票代码，如 600519 / AAPL / 00700")), List.of("code"));
@@ -132,6 +135,9 @@ public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.
             }
             @Override public String whenToUse() { return "用户问「最近有什么消息/出什么事了」，或需要解释异动的原因"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.NEWS;
+            }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.of(
                     "query", Map.of("type", "string", "description", "关键词，如 茅台 或 减持"),

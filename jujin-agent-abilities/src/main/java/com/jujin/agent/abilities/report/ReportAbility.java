@@ -73,6 +73,9 @@ public final class ReportAbility implements Ability {
                     "max_codes", Map.of("type", "integer", "description", "最多展示几只自选股（默认 20）")));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.DAILY;
+            }
 
             @Override public ToolResult invoke(Map<String, Object> args) {
                 String date = args.get("date") == null ? null : String.valueOf(args.get("date"));

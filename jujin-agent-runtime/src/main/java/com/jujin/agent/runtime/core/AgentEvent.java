@@ -58,7 +58,7 @@ public sealed interface AgentEvent {
      */
     record ToolLedgerEvent(int turn, String evidenceId, String toolCallId, String toolName,
                            Map<String, Object> args, ToolStatus status, String summary,
-                           String text) implements AgentEvent {}
+                           String text, ToolFreshness freshness) implements AgentEvent {}
 
     /** 循环结束。 */
     record Finished(StopReason reason, int turns, int toolCalls, int toolFailures) implements AgentEvent {}

@@ -269,6 +269,9 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
             }
             @Override public String whenToUse() { return "需要外部最新信息但不知道具体 URL 时"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.NETWORK; }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.NEWS;
+            }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "query", Map.of("type", "string", "description", "查询词"),

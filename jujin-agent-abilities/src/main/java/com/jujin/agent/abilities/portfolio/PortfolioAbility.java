@@ -99,6 +99,9 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
             }
             @Override public String whenToUse() { return "用户问「我这几只票风险大吗/是不是押在一个方向」"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.REALTIME;
+            }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "topN", Map.of("type", "integer",

@@ -5,6 +5,7 @@ import java.util.Map;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.ToolSpec;
+import com.jujin.agent.runtime.core.ToolFreshness;
 
 /**
  * Tool —— 一个**自描述**的工具。
@@ -76,6 +77,14 @@ public interface Tool {
      */
     default CostTier costTier() {
         return CostTier.FREE;
+    }
+
+    /**
+     * 结果时效等级 —— 跨轮台账据此标注 TTL，{@link ToolFreshness#REALTIME}
+     * 在下一轮必须重新调用。默认 UNKNOWN：不假装新鲜，也不自动判过期。
+     */
+    default ToolFreshness freshness() {
+        return ToolFreshness.UNKNOWN;
     }
 
     /** 供 LlmClient 使用的声明快照（名字/说明/何时用/副作用/参数），与执行体同源。 */
