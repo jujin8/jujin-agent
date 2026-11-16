@@ -272,6 +272,8 @@ P1-1  事件驱动盯盘（M–L，产品确认）— ✅ 已完成（R24，先�
 P1-2  记忆 scope/index（M）— ✅ 已完成（R25，字符检索 + 有界索引，不引入向量库）
 P1-3  会话状态快照 + queue claim（M）— ✅ 已完成（R26）
 P2    能力手册 / 只读 research subagent / 消息 rewind（按需求）
+      — 方案评估完成，见 docs/p2-evaluation.md；建议优先 P2c rewind，能力手册条件性，
+        research subagent 暂缓
 ```
 
 验收原则：

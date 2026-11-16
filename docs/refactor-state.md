@@ -2663,6 +2663,9 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 
 无必须项，也无"待做但排期"的项。
 
+- **P2 方案评估：完成（2026-11-16，仅文档）** —— 能力手册 / 只读 research subagent /
+  消息级 rewind 三选一的可实施设计见 `docs/p2-evaluation.md`；建议优先 P2c rewind，
+  P2a 条件性，P2b 暂缓。P2 不打包成一个版本。
 - A 批 / B 批 / C1–C6 / C10 / C12 / C13 全部收口。
 - **C11 端口化：完成**（quant + assess 双向，主源码对 `storage.db` 的 import 为 0，脚本阻断）。
   上层债务**已清零**（22 → 0，2026-11-10）——见「M1」。
