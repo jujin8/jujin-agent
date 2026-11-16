@@ -91,10 +91,14 @@ public final class ScheduleLoop {
                 for (String sid : store.reclaimZombieRuns(accountId, now - STALE_MS)) {
                     var s = store.get(accountId, sid);
                     if (s != null && !s.paused() && s.nextFireAt() == 0) {
-                        store.setPaused(accountId, sid, false,
-                            ScheduleStore.nextFireAt(s.cron(), now));
+                        int failures = s.failureCount() + 1;
+                        long retry = ScheduleStore.retryAt(failures, now);
+                        store.finish(accountId, sid, retry, false, "运行中断（心跳超时）");
+                        LOG.warn("[schedule] 回收中断运行：{}（连续失败 {} 次{}）", sid, failures,
+                            failures >= ScheduleStore.MAX_CONSECUTIVE_FAILURES ? "，已自动停用" : "，退避重试");
+                    } else {
+                        LOG.warn("[schedule] 回收中断运行：{}（无需重排）", sid);
                     }
-                    LOG.warn("[schedule] 回收中断运行：{}（已重排）", sid);
                 }
             } catch (RuntimeException e) {
                 LOG.debug("[schedule] 收尸失败 {}: {}", accountId, e.getMessage());
@@ -112,9 +116,10 @@ public final class ScheduleLoop {
                     runner.fire(account, s, ownerId);
                 } catch (RuntimeException e) {
                     LOG.warn("[schedule] 触发失败 {}: {}", s.id(), e.getMessage());
-                    // 失败也要排下一次，否则这条任务永久停摆
+                    // 失败退避；连续失败达到阈值由 finish 自动停用。
+                    int failures = s.failureCount() + 1;
                     store.finish(accountId, s.id(),
-                        ScheduleStore.nextFireAt(s.cron(), System.currentTimeMillis()),
+                        ScheduleStore.retryAt(failures, System.currentTimeMillis()),
                         false, String.valueOf(e.getMessage()));
                 }
             }

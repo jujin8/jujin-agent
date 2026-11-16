@@ -48,6 +48,11 @@ public final class ScheduleRunner implements AutoCloseable {
      */
     static final java.util.Set<String> UNATTENDED_WRITE_TOOLS = java.util.Set.of("save_report");
 
+    /** 定时任务专用会话 id —— 生成与归档必须用同一个规则。 */
+    public static String sessionId(String scheduleId) {
+        return "schedule-" + scheduleId;
+    }
+
     private final ScheduleStorePort store;
     private final TurnExecution agentTurn;
     private final TurnRunner turns;
@@ -127,7 +132,7 @@ public final class ScheduleRunner implements AutoCloseable {
                 () -> safeHeartbeat(accountId, runId, s.id(), leaseOwner),
                 HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
 
-            String sessionId = "schedule-" + s.id();
+            String sessionId = sessionId(s.id());
             var ref = new java.util.concurrent.atomic.AtomicReference<TurnExecution.Result>();
             var body = new TurnRunner.Body<TurnExecution.Result>() {
                 @Override public TurnExecution.Result run(TurnRunner.Context c) throws Exception {
@@ -162,7 +167,9 @@ public final class ScheduleRunner implements AutoCloseable {
             && dataSig.equals(s.lastDataSignature());
         boolean silent = ok && s.silentWhenUnchanged() && dataUnchanged;
         long now = System.currentTimeMillis();
-        long next = ScheduleStore.nextFireAt(s.cron(), now);
+        int nextFailureCount = ok ? 0 : s.failureCount() + 1;
+        long next = ok ? ScheduleStore.nextFireAt(s.cron(), now)
+            : ScheduleStore.retryAt(nextFailureCount, now);
         try {
             store.closeRun(accountId, runId, ok ? "ok" : "failed", ok, text, error, silent, null);
             store.setFingerprints(accountId, s.id(), resultHash, dataSig);
@@ -172,7 +179,9 @@ public final class ScheduleRunner implements AutoCloseable {
         }
 
         if (!ok) {
-            LOG.warn("[schedule] {} 失败: {}", s.name(), error);
+            boolean disabled = nextFailureCount >= ScheduleStore.MAX_CONSECUTIVE_FAILURES;
+            LOG.warn("[schedule] {} 失败（连续 {} 次{}）: {}", s.name(), nextFailureCount,
+                disabled ? "，已自动停用" : "，退避后重试", error);
             return "失败：" + error;
         }
         if (silent) {

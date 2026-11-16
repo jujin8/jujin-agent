@@ -2,6 +2,7 @@ package com.jujin.agent.scheduler;
 
 import com.jujin.agent.abilities.automation.AutomationAbility;
 import com.jujin.agent.scheduler.ScheduleStore;
+import com.jujin.agent.session.SessionStorePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,10 +22,17 @@ public final class ScheduleService implements AutomationAbility.Schedules {
     private static final Logger LOG = LoggerFactory.getLogger(ScheduleService.class);
 
     private final ScheduleStorePort store;
+    private final SessionStorePort sessions;
+
+    /** 测试/无会话存储场景：不归档会话。 */
+    public ScheduleService(ScheduleStorePort store) {
+        this(store, null);
+    }
 
     @Inject
-    public ScheduleService(ScheduleStorePort store) {
+    public ScheduleService(ScheduleStorePort store, SessionStorePort sessions) {
         this.store = store;
+        this.sessions = sessions;
     }
 
     @Override
@@ -66,7 +74,28 @@ public final class ScheduleService implements AutomationAbility.Schedules {
 
     @Override
     public boolean cancel(String accountId, String id) {
-        return store.delete(accountId, id);
+        boolean deleted = store.delete(accountId, id);
+        if (deleted && sessions != null) {
+            String sid = ScheduleRunner.sessionId(id);
+            try {
+                if (sessions.exists(accountId, sid)) {
+                    // 任务删除不物理删会话：自动化产物/历史仍可审计，只是不再出现在普通列表。
+                    sessions.setVisible(accountId, sid, false);
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("[schedule] 归档 automation session 失败 {}: {}", sid, e.getMessage());
+            }
+        }
+        return deleted;
+    }
+
+    /** 自动停用/暂停后的显式恢复：重置连续失败计数并重新按 cron 排期。 */
+    public boolean resume(String accountId, String id) {
+        var s = store.get(accountId, id);
+        if (s == null) return false;
+        long next = ScheduleStore.nextFireAt(s.cron(), System.currentTimeMillis());
+        if (next <= 0) return false;
+        return store.setPaused(accountId, id, false, next);
     }
 
 }

@@ -151,6 +151,34 @@ class CloudStorageAdaptersTest {
     }
 
     @Test
+    void scheduleFailuresBackOffAndAutoDisable() {
+        var store = new PostgresScheduleStore(database);
+        store.create(acct, "sch-fail", "失败任务", "p", "0 9 * * *", 1000L);
+
+        assertTrue(store.claimDue(acct, "sch-fail", 1000L));
+        store.finish(acct, "sch-fail", 1500L, false, "boom");
+        var first = store.get(acct, "sch-fail");
+        assertEquals(1, first.failureCount());
+        assertFalse(first.paused());
+
+        assertTrue(store.claimDue(acct, "sch-fail", 1500L));
+        store.finish(acct, "sch-fail", 2000L, false, "boom");
+        assertEquals(2, store.get(acct, "sch-fail").failureCount());
+
+        assertTrue(store.claimDue(acct, "sch-fail", 2000L));
+        store.finish(acct, "sch-fail", 0L, false, "boom");
+        var disabled = store.get(acct, "sch-fail");
+        assertEquals(3, disabled.failureCount());
+        assertTrue(disabled.paused());
+        assertEquals(0L, disabled.nextFireAt());
+        assertTrue((Boolean) store.describe(disabled).get("autoDisabled"));
+
+        assertTrue(store.setPaused(acct, "sch-fail", false, 5000L));
+        assertEquals(0, store.get(acct, "sch-fail").failureCount());
+        assertFalse(store.get(acct, "sch-fail").paused());
+    }
+
+    @Test
     void diagnosisHistoryRoundTrips() {
         var store = new PostgresDiagnosisStore(database, null, java.time.Clock.systemDefaultZone());
         var result = new DiagnosisResult(

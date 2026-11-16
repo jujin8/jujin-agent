@@ -163,4 +163,47 @@ class ScheduleStoreTest {
         assertEquals(-1, CronDelay.msUntilNext("99 9 * * 1-5", now));    // 分越界
         assertEquals(-1, CronDelay.msUntilNext("0 9 * *", now));         // 字段不足
     }
+    @Test
+    void failureBackoffAndAutoDisable(@TempDir Path dir) {
+        var s = store(dir);
+        long now = System.currentTimeMillis();
+        long next = now + 60_000;
+        s.create(ACC, "sch-fail", "失败退避", "p", "0 9 * * *", next);
+
+        assertTrue(s.claimDue(ACC, "sch-fail", next));
+        s.finish(ACC, "sch-fail", ScheduleStore.retryAt(1, now), false, "503");
+        var first = s.get(ACC, "sch-fail");
+        assertEquals(1, first.failureCount());
+        assertFalse(first.paused());
+        assertEquals(now + ScheduleStore.BACKOFF_STEP_MS, first.nextFireAt());
+
+        assertTrue(s.claimDue(ACC, "sch-fail", first.nextFireAt()));
+        s.finish(ACC, "sch-fail", ScheduleStore.retryAt(2, now), false, "503");
+        var second = s.get(ACC, "sch-fail");
+        assertEquals(2, second.failureCount());
+        assertFalse(second.paused());
+
+        assertTrue(s.claimDue(ACC, "sch-fail", second.nextFireAt()));
+        s.finish(ACC, "sch-fail", ScheduleStore.retryAt(3, now), false, "503");
+        var third = s.get(ACC, "sch-fail");
+        assertEquals(3, third.failureCount());
+        assertTrue(third.paused(), "连续失败达到上限必须自动停用");
+        assertEquals(0, third.nextFireAt());
+        assertTrue(s.due(ACC, now + 7 * 24 * 3600_000L).stream()
+            .noneMatch(x -> "sch-fail".equals(x.id())), "停用任务不能再被 due 扫到");
+        assertTrue((Boolean) s.describe(third).get("autoDisabled"));
+
+        assertTrue(s.setPaused(ACC, "sch-fail", false, next));
+        assertEquals(0, s.get(ACC, "sch-fail").failureCount(), "恢复必须清零连续失败");
+        assertFalse(s.get(ACC, "sch-fail").paused());
+    }
+
+    @Test
+    void retryBackoffIsBounded() {
+        assertEquals(5_000, ScheduleStore.retryAt(1, 1000) - 1000);
+        assertEquals(10_000, ScheduleStore.retryAt(2, 1000) - 1000);
+        assertEquals(0, ScheduleStore.retryAt(3, 1000));
+        assertEquals(0, ScheduleStore.retryAt(99, 1000));
+    }
+
 }

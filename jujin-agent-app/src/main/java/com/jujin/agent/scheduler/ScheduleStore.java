@@ -34,6 +34,12 @@ public final class ScheduleStore implements ScheduleStorePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(ScheduleStore.class);
 
+    /** 连续失败达到该值自动停用；与退避一起避免失败任务无限重跑。 */
+    public static final int MAX_CONSECUTIVE_FAILURES = 3;
+    /** 第 n 次失败后的退避：5s × n，上限 5 分钟。 */
+    public static final long BACKOFF_STEP_MS = 5_000;
+    public static final long MAX_BACKOFF_MS = 300_000;
+
     private final AccountDatabases databases;
 
     @Inject
@@ -47,7 +53,7 @@ public final class ScheduleStore implements ScheduleStorePort {
         long nextFireAt, boolean paused,
         long createdAt, long lastFiredAt, String lastStatus, String lastError,
         String condition, boolean silentWhenUnchanged, String lastResultHash,
-        String lastDataSignature) {}
+        String lastDataSignature, int failureCount) {}
 
     /** 一次触发记录。 */
     public record Run(String id, String scheduleId, long firedAt, long finishedAt,
@@ -89,8 +95,10 @@ public final class ScheduleStore implements ScheduleStorePort {
     /** 暂停/恢复（恢复时由调用方传入新的 nextFireAt）。 */
     @Override
     public boolean setPaused(String accountId, String id, boolean paused, long nextFireAt) {
-        var r = db(accountId).query("UPDATE schedule SET paused = :p, next_fire_at = :next, lease_owner = NULL, lease_expires_at = 0 "
-                + "WHERE id = :id")
+        // 手动恢复时清零连续失败计数；暂停本身保留计数供界面解释“为什么停了”。
+        var r = db(accountId).query("UPDATE schedule SET paused = :p, next_fire_at = :next, "
+                + "failure_count = CASE WHEN :p = 0 THEN 0 ELSE failure_count END, "
+                + "lease_owner = NULL, lease_expires_at = 0 WHERE id = :id")
             .bind("p", paused ? 1 : 0).bind("next", paused ? 0 : nextFireAt).bind("id", id)
             .execute();
         return r != null && r.rows() > 0;
@@ -160,15 +168,32 @@ public final class ScheduleStore implements ScheduleStorePort {
     /** 触发结束：记录结果并排下一次。 */
     @Override
     public void finish(String accountId, String id, long nextFireAt, boolean ok, String error) {
-        db(accountId).query("UPDATE schedule SET next_fire_at = :next, last_fired_at = :now, "
-                + "last_status = :status, last_error = :err, lease_owner = NULL, "
-                + "lease_expires_at = 0 WHERE id = :id")
+        // 成功清零；失败累加。达到阈值的同一条 SQL 里置 paused + next=0：
+        // 不把“是否停用”拆成两次写，避免进程在两次写之间崩溃留下“计数到了但还在跑”。
+        db(accountId).query("UPDATE schedule SET "
+                + "failure_count = CASE WHEN :ok = 1 THEN 0 ELSE failure_count + 1 END, "
+                + "paused = CASE WHEN :ok = 1 THEN paused "
+                + "              WHEN failure_count + 1 >= :max THEN 1 ELSE paused END, "
+                + "next_fire_at = CASE WHEN :ok = 1 THEN :next "
+                + "                    WHEN failure_count + 1 >= :max THEN 0 ELSE :next END, "
+                + "last_fired_at = :now, last_status = :status, last_error = :err, "
+                + "lease_owner = NULL, lease_expires_at = 0 WHERE id = :id")
+            .bind("ok", ok ? 1 : 0)
+            .bind("max", MAX_CONSECUTIVE_FAILURES)
             .bind("next", nextFireAt)
             .bind("now", System.currentTimeMillis())
             .bind("status", ok ? "ok" : "failed")
             .bind("err", error)
             .bind("id", id)
             .execute();
+    }
+
+    /** 第 n 次失败后的重试时间；达到上限返回 0（交由 finish 自动停用）。 */
+    public static long retryAt(int failureCount, long nowMs) {
+        if (failureCount >= MAX_CONSECUTIVE_FAILURES) return 0;
+        long delay = Math.min(MAX_BACKOFF_MS,
+            BACKOFF_STEP_MS * Math.max(1, failureCount));
+        return nowMs + delay;
     }
 
     @Override
@@ -335,7 +360,8 @@ public final class ScheduleStore implements ScheduleStorePort {
             r.asString("last_status"), r.asString("last_error"),
             r.asString("condition") == null ? "ALWAYS" : r.asString("condition"),
             r.asInt("silent_when_unchanged") == null || r.asInt("silent_when_unchanged") == 1,
-            r.asString("last_result_hash"), r.asString("last_data_signature"));
+            r.asString("last_result_hash"), r.asString("last_data_signature"),
+            r.asInt("failure_count") == null ? 0 : r.asInt("failure_count"));
     }
 
     /** 供工具/接口用的人读视图。 */
@@ -353,6 +379,8 @@ public final class ScheduleStore implements ScheduleStorePort {
             ? Instant.ofEpochMilli(s.lastFiredAt()).toString() : null);
         m.put("lastStatus", s.lastStatus());
         m.put("lastError", s.lastError());
+        m.put("failureCount", s.failureCount());
+        m.put("autoDisabled", s.paused() && s.failureCount() >= MAX_CONSECUTIVE_FAILURES);
         return m;
     }
 

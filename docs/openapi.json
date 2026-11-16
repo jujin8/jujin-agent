@@ -324,6 +324,9 @@
     "/api/schedules/{id}": {
       "delete": {"operationId": "SchedulesHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulesHandler"}
     },
+    "/api/schedules/{id}/resume": {
+      "post": {"operationId": "SchedulesHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulesHandler"}
+    },
     "/api/schedules/{id}/runs": {
       "get": {"operationId": "ScheduleRunsHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "ScheduleRunsHandler"}
     },

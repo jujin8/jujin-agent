@@ -18,6 +18,11 @@ public final class AutomationAbility implements Ability {
         String create(String accountId, String name, String prompt, String cron);
         List<String> list(String accountId);
         boolean cancel(String accountId, String id);
+
+        /** 自动停用/手动暂停后的显式恢复；默认不支持，调度任务实现应覆盖。 */
+        default boolean resume(String accountId, String id) {
+            return false;
+        }
     }
 
     private final Schedules schedules;

@@ -281,6 +281,11 @@ public final class SystemHandlers {
                     service.create(accountId, name, prompt, cron, condition == null ? "ALWAYS" : condition)));
                 return;
             }
+            if ("POST".equalsIgnoreCase(method) && id != null && !id.isBlank()) {
+                boolean resumed = service.resume(accountId, id);
+                ctx.sendJson(resumed ? 200 : 404, Map.of("resumed", resumed));
+                return;
+            }
             if ("DELETE".equalsIgnoreCase(method)) {
                 boolean cancelled = service.cancel(accountId, id);
                 ctx.sendJson(cancelled ? 200 : 404, Map.of("cancelled", cancelled));

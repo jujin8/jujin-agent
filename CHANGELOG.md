@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R22 调度失败退避与自动停用（2026-11-16）
+
+- 定时任务新增连续失败计数 `failure_count`；成功清零，失败按 `5s × n` 退避；
+- 连续 3 次失败自动停用（`paused=true`、`next_fire_at=0`），不再无限重跑；
+- 新增 `POST /api/schedules/{id}/resume` 显式恢复并清零计数；
+- 删除任务后归档 `schedule-<id>` automation 会话（只改可见性，保留历史）；
+- 心跳超时的僵尸运行也计入失败；路由 144 → 145，测试 2057 → 2061。
+
+---
 ## R21 HITL pending/resume 闭环（2026-11-16）
 
 - `AgentLoop` 在 ASK 批次前暂停为 `HITL_PENDING`，不执行任何待审批工具；

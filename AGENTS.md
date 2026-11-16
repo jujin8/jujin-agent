@@ -120,6 +120,9 @@ cli 只经 HTTP 访问后端
   结构化表达归宿，UNKNOWN 不自动重发；BFF 聊天不自动重试已派发请求。
 - HITL：ASK 批次在**执行前**暂停为 `HITL_PENDING`；只执行用户批准的精确 call，不重放原 prompt；
   待审批期间拒绝新输入；整批决策才 resume；过期卡不得续流。
+- 定时任务：连续失败计数 `failure_count`，第 n 次失败按 `5s × n` 退避，连续 3 次自动停用；
+  恢复只能显式走 `POST /api/schedules/{id}/resume`（清零计数），不要让模型自行恢复；
+  删除任务要归档 `schedule-<id>` 会话，不物理删历史。
 - 独立问题：`ask_user` 只记录 `question_requested`，不阻塞循环、不进入审批、
   不把会话改成 `AWAITING_USER`；问题/回答状态从事件流折叠，回答写一条 user 消息，
   只有显式 `continue=true` 才启动下一轮，Stop 不自动续跑。

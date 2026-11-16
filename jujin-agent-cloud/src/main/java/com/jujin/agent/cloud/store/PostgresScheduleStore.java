@@ -40,9 +40,12 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
 
     @Override
     public boolean setPaused(String accountId, String id, boolean paused, long nextFireAt) {
-        return db.execute("UPDATE cloud_schedule SET paused = ?, next_fire_at = ?, lease_owner = NULL, lease_expires_at = 0 "
+        return db.execute("UPDATE cloud_schedule SET paused = ?, next_fire_at = ?, "
+                + "failure_count = CASE WHEN ? = 0 THEN 0 ELSE failure_count END, "
+                + "lease_owner = NULL, lease_expires_at = 0 "
                 + "WHERE account_id = ? AND id = ?",
-            paused ? 1 : 0, paused ? 0 : nextFireAt, accountId, id).rows() > 0;
+            paused ? 1 : 0, paused ? 0 : nextFireAt, paused ? 1 : 0,
+            accountId, id).rows() > 0;
     }
 
     @Override
@@ -93,10 +96,18 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
 
     @Override
     public void finish(String accountId, String id, long nextFireAt, boolean ok, String error) {
-        db.execute("UPDATE cloud_schedule SET next_fire_at = ?, last_fired_at = ?, "
-                + "last_status = ?, last_error = ?, lease_owner = NULL, lease_expires_at = 0 "
+        db.execute("UPDATE cloud_schedule SET "
+                + "failure_count = CASE WHEN ? = 1 THEN 0 ELSE failure_count + 1 END, "
+                + "paused = CASE WHEN ? = 1 THEN paused "
+                + "              WHEN failure_count + 1 >= ? THEN 1 ELSE paused END, "
+                + "next_fire_at = CASE WHEN ? = 1 THEN ? "
+                + "                    WHEN failure_count + 1 >= ? THEN 0 ELSE ? END, "
+                + "last_fired_at = ?, last_status = ?, last_error = ?, "
+                + "lease_owner = NULL, lease_expires_at = 0 "
                 + "WHERE account_id = ? AND id = ?",
-            nextFireAt, System.currentTimeMillis(), ok ? "ok" : "failed", error, accountId, id);
+            ok ? 1 : 0, ok ? 1 : 0, ScheduleStore.MAX_CONSECUTIVE_FAILURES,
+            ok ? 1 : 0, nextFireAt, ScheduleStore.MAX_CONSECUTIVE_FAILURES, nextFireAt,
+            System.currentTimeMillis(), ok ? "ok" : "failed", error, accountId, id);
     }
 
     @Override
@@ -222,6 +233,9 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
         m.put("lastFiredAt", s.lastFiredAt() > 0 ? Instant.ofEpochMilli(s.lastFiredAt()).toString() : null);
         m.put("lastStatus", s.lastStatus());
         m.put("lastError", s.lastError());
+        m.put("failureCount", s.failureCount());
+        m.put("autoDisabled", s.paused()
+            && s.failureCount() >= ScheduleStore.MAX_CONSECUTIVE_FAILURES);
         return m;
     }
 
@@ -233,6 +247,7 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
             r.asString("last_status"), r.asString("last_error"),
             r.asString("condition") == null ? "ALWAYS" : r.asString("condition"),
             r.asInt("silent_when_unchanged") == null || r.asInt("silent_when_unchanged") == 1,
-            r.asString("last_result_hash"), r.asString("last_data_signature"));
+            r.asString("last_result_hash"), r.asString("last_data_signature"),
+            r.asInt("failure_count") == null ? 0 : r.asInt("failure_count"));
     }
 }
