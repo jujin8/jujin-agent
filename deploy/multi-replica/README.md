@@ -83,14 +83,14 @@ for i in $(seq 1 30); do curl -sf http://127.0.0.1:18091/healthz && break; sleep
 ```bash
 cd /Users/dzb/Projects/jujin-agent
 export FREEWAY_DATA_WARMUP_SKIP=true
-AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=true \
+AGENT_SCHEDULER_ENABLED=true \
 mvn -o -pl jujin-agent-cloud exec:java \
   -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
   -Dfreeway.http.server.port=18082 \
   > /tmp/jujin-multi/agent-a.log 2>&1 &
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:18082/healthz && break; sleep 1; done
 
-AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false \
+AGENT_SCHEDULER_ENABLED=false \
 mvn -o -pl jujin-agent-cloud exec:java \
   -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
   -Dfreeway.http.server.port=18092 \
@@ -209,7 +209,7 @@ curl -sN -m 3 \
    或用预迁移步骤。生产滚动升级也应遵循。
 2. **Agent 的基础设施 scheduler 不是自动选主**：两个副本默认都会启动 `ScheduleManager`，
    多副本必须只让一个实例启用；用例中 Agent A 用
-   `AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=true`，Agent B 用 `false`。
+   `AGENT_SCHEDULER_ENABLED=true`，Agent B 用 `false`。
    可用 `grep 'ScheduleManager starting'` 验证 A 有、B 没有。
    这是显式指定主副本，不是故障自动切换；主副本故障时需要人工/编排切换到另一副本。
    `ScheduleLoop` 的用户定时任务有数据库租约，不受此开关影响。

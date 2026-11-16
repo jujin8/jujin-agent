@@ -37,7 +37,7 @@
 
 ### R28 多副本基础设施调度开关（2026-11-16）
 
-- 新增 `AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED`（也支持
+- 新增 `AGENT_SCHEDULER_ENABLED`（也支持
   `agent.scheduler.infrastructure.enabled`）：默认开启，`false` 时不注册/启动
   `ScheduleManager` 的 collect/batch/watch/cleanup 等 7 个基础设施任务；
 - 多副本部署只让一个 Agent 实例启用；用户定时任务 `ScheduleLoop` 有数据库租约，不受影响；

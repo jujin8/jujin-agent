@@ -45,9 +45,9 @@ LLM / 行情 / 公告 / 资金流 Provider
 - 多 Agent 时，基础设施 scheduler 只让一个实例启用：
   ```bash
   # 主副本
-  AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=true
+  AGENT_SCHEDULER_ENABLED=true
   # 其余副本
-  AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false
+  AGENT_SCHEDULER_ENABLED=false
   ```
   用户定时任务 `ScheduleLoop` 走数据库租约，不受该开关影响；
   自动选主/任务级锁的方案见

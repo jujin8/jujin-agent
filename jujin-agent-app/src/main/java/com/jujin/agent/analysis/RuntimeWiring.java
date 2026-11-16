@@ -39,7 +39,7 @@ final class RuntimeWiring {
             com.jujin.freeway.ioc.symbol.SymbolSource cfg) {
         String raw = System.getProperty("agent.scheduler.infrastructure.enabled");
         if (raw == null || raw.isBlank()) {
-            raw = System.getenv("AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED");
+            raw = System.getenv("AGENT_SCHEDULER_ENABLED");
         }
         if (raw == null || raw.isBlank()) {
             raw = cfg == null ? "true"
@@ -122,7 +122,7 @@ final class RuntimeWiring {
                 var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
                 if (!infrastructureSchedulerEnabled(cfg)) {
                     LOG.info("[scheduler] infrastructure scheduler disabled by "
-                        + "AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false");
+                        + "AGENT_SCHEDULER_ENABLED=false");
                     return;
                 }
                 var mgr = c.get(ScheduleManager.class);

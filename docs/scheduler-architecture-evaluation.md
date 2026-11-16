@@ -2,7 +2,7 @@
 
 > 2026-11-16。结论先行：**当前不建议把 scheduler 拆成独立网络服务。**
 > 最合理的是把基础设施调度做成 **Agent 内嵌 + 数据库租约选主**；当前
-> `AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED` 只是短期手动开关，不是长期高可用方案。
+> `AGENT_SCHEDULER_ENABLED` 只是短期手动开关，不是长期高可用方案。
 > 只有任务数量/隔离需求真正增长时，才拆独立 scheduler worker。
 
 ## 1. 当前事实
@@ -32,9 +32,9 @@ collect / watch / weekly-collect / batch / reflect / cleanup / content-audit
 
 ```bash
 # 一个主副本
-AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=true
+AGENT_SCHEDULER_ENABLED=true
 # 其他副本
-AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false
+AGENT_SCHEDULER_ENABLED=false
 ```
 
 这能避免重复执行，但需要部署时人工指定主副本；主副本挂掉后不会自动切换。
@@ -109,7 +109,7 @@ WHERE cloud_scheduler_lease.expires_at <= ? OR owner = ?
    - 每 30s 尝试接管；
 5. 进程关闭 `release`；不依赖“优雅关闭”作为正确性保证，租约过期也可接管。
 
-`AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED` 保留为**运维强制开关**：
+`AGENT_SCHEDULER_ENABLED` 保留为**运维强制开关**：
 
 ```text
 auto（默认）  → 自动选主
@@ -231,7 +231,7 @@ spec:
 
 ### Phase 1：短期（当前，已完成）
 
-- 保留 `AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED` 手动开关；
+- 保留 `AGENT_SCHEDULER_ENABLED` 手动开关；
 - 多副本用例 A=true / B=false；
 - 明确这是人工主副本，不是高可用选主。
 
