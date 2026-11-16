@@ -6,6 +6,7 @@ import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.harness.loop.TurnExecution;
+import com.jujin.agent.harness.approval.PendingApprovals;
 import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -47,6 +48,8 @@ public final class TurnFactory {
      * <p>依据：超过这个时间的报价/因子基本已经过期，拿它做决定的危险大于"再问一遍"的打扰。
      */
     private final long approvalTtlMs;
+    /** 只读投影：新一轮开始前检查是否有未处理 HITL。 */
+    private final com.jujin.agent.harness.approval.PendingApprovals pendingApprovals;
 
     public TurnFactory(TurnRunner turns, AsyncTurns asyncTurns, TurnExecution baseTurn,
                        ApprovalGrants grants, SessionStorePort sessions) {
@@ -75,6 +78,7 @@ public final class TurnFactory {
         this.queue = queue == null ? new TurnQueue() : queue;
         this.approvalTtlMs = Math.max(0, approvalTtlMs);
         this.mailbox = mailbox == null ? new SteerMailbox() : mailbox;
+        this.pendingApprovals = new com.jujin.agent.harness.approval.PendingApprovals(sessions, null, approvalTtlMs);
     }
 
     /**
@@ -135,6 +139,10 @@ public final class TurnFactory {
             java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
             java.util.function.BooleanSupplier preCancelled) {
         var recorder = recorder(account.accountId(), sessionId);
+        if (pendingApprovals.pending(account.accountId(), sessionId).isPresent()) {
+            return new TurnOutcome(null, "会话有未处理的工具审批，请先允许或拒绝", false,
+                RejectReason.APPROVAL_PENDING, false, null, java.util.List.of(), null);
+        }
         expireStaleApproval(account, recorder, sessionId);
         var ref = new AtomicReference<TurnExecution.Result>();
         var turn = turns.run(account.accountId(), sessionId,
@@ -175,6 +183,51 @@ public final class TurnFactory {
     }
 
     /**
+     * HITL 恢复：不写新的 user 消息，只执行用户已决定的精确 tool calls，再让模型继续。
+     *
+     * <p>调用前必须已完成整批决策；本方法不负责再次询问。若恢复过程中又遇到新的
+     * ASK，TurnExecution 会再次写 approval_requested，本轮重新进入 AWAITING_USER。
+     */
+    public TurnOutcome resumeApproval(AccountContext account, String sessionId,
+                                      PendingApprovals.Snapshot pending, boolean hitl) {
+        var recorder = recorder(account.accountId(), sessionId);
+        var ref = new AtomicReference<TurnExecution.Result>();
+        var turn = turns.run(account.accountId(), sessionId, ctx -> {
+            // resume 后模型仍可能发起新的写工具：必须继续走交互式审批策略，
+            // 不能因为调用方少传 hitl 就退回 permissive。
+            var turner = baseTurn.withApprovals(
+                policyFor(ctx.accountId(), ctx.sessionId(), true));
+            com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers =
+                () -> mailbox.drain(SessionKey.of(ctx.accountId(), ctx.sessionId()));
+            var r = turner.bodyResume(account, account.defaultMarket(), pending, ctx.events(), steers)
+                .run(ctx);
+            ref.set(r);
+            return r;
+        }, TurnExecution::awaitingTools, TurnExecution::failureReason,
+            TurnRunner.Kind.INTERACTIVE);
+        if (!turn.ok()) {
+            if (turn.reason() == null) recorder.assistantStatus(false, null, "ERROR");
+            return new TurnOutcome(null, turn.error(), false, turn.reason(),
+                turn.stoppedByUser(), null, java.util.List.of(), null);
+        }
+        var r = ref.get();
+        String text = r == null || r.text() == null ? "" : r.text();
+        if (turn.stoppedByUser()) {
+            recorder.assistantStatus(false, r == null ? "ABORTED" : r.stop(), "ABORTED");
+        } else if (r == null || text.isBlank()) {
+            recorder.assistantStatus(false, r == null ? null : r.stop(),
+                r == null ? "ERROR" : r.messageKind());
+        } else {
+            recorder.message("assistant", text, r.citations(), r.stop(),
+                r.messageKind(), r.usableForContext());
+        }
+        return new TurnOutcome(text, null, turn.awaitingUser(), null, turn.stoppedByUser(),
+            r == null ? null : r.stop(),
+            r == null ? java.util.List.of() : r.citations(),
+            r == null ? null : r.billing());
+    }
+
+    /**
      * 异步入队一轮：同样先写 user 消息；assistant 消息在成功时由执行线程写入。
      *
      * @return 入队结果（忙或已接收）
@@ -182,6 +235,10 @@ public final class TurnFactory {
     public AsyncTurns.Accepted submitInteractive(AccountContext account, String sessionId,
                                                  String message, boolean hitl) {
         var recorder = recorder(account.accountId(), sessionId);
+        if (pendingApprovals.pending(account.accountId(), sessionId).isPresent()) {
+            return AsyncTurns.Accepted.rejected(AsyncTurns.Accepted.Kind.INVALID,
+                "会话有未处理的工具审批，请先允许或拒绝");
+        }
         expireStaleApproval(account, recorder, sessionId);
         var accepted = asyncTurns.submit(account.accountId(), sessionId, ctx -> {
             // user 消息在**真正轮到时**才写：排队的那条不能提前出现，
@@ -225,6 +282,9 @@ public final class TurnFactory {
             return new SteerReceipt(Mode.REJECTED, null, 0, "TOO_LONG");
         }
         String accountId = account == null ? AccountContext.LOCAL_ID : account.accountId();
+        if (pendingApprovals.pending(accountId, sessionId).isPresent()) {
+            return new SteerReceipt(Mode.REJECTED, null, 0, "APPROVAL_PENDING");
+        }
 
         if (!turns.isRunning(accountId, sessionId)) {
             // 空闲：这句就是新的一轮，走普通提交。**但提交也可能因竞态变成排队/拒绝**，

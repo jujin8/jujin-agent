@@ -107,10 +107,13 @@ public final class ChatHandlers {
                 Boolean.TRUE.equals(body.get("hitl")));
 
             if (!accepted.accepted()) {
+                // HITL 未处理不是容量问题；不能回 429 引导用户重发。
+                boolean approvalPending = accepted.reason() != null
+                    && accepted.reason().contains("工具审批");
                 // 忙 ≠ 出错：用 429 让客户端知道"可以重试"，而不是 500
-                ctx.sendJson(429, Map.of(
+                ctx.sendJson(approvalPending ? 409 : 429, Map.of(
                     "accepted", false, "reason", accepted.reason(), "sessionId", sessionId,
-                    "retryable", true));
+                    "retryable", !approvalPending));
                 return;
             }
             ctx.sendJson(202, acceptedBody(accepted.reason(), sessionId, eventsBase(ctx)));

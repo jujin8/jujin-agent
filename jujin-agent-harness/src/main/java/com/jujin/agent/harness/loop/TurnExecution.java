@@ -10,6 +10,7 @@ import com.jujin.agent.harness.guard.NumberGrounding;
 import com.jujin.agent.harness.prompt.ChatContext;
 import com.jujin.agent.harness.prompt.ChatContextSource;
 import com.jujin.agent.harness.prompt.ChatPrompt;
+import com.jujin.agent.harness.approval.PendingApprovals;
 import com.jujin.agent.harness.tool.AskUserTool;
 import com.jujin.agent.harness.tool.ToolEvidenceTool;
 import com.jujin.agent.runtime.ledger.ToolLedger;
@@ -251,6 +252,7 @@ public final class TurnExecution {
                 case "REFUSAL" -> "REFUSAL";
                 case "MAX_TURNS" -> "INCOMPLETE";
                 case "ABORTED" -> "ABORTED";
+                case "HITL_PENDING" -> "AWAITING_APPROVAL";
                 default -> "ERROR";
             };
         }
@@ -262,6 +264,7 @@ public final class TurnExecution {
                 case "ANSWER" -> true;
                 // 截断回答保留，用户可继续；max_turns 已不完整，按失败上下文处理。
                 case "INCOMPLETE" -> "MAX_TOKENS".equals(stop);
+                case "AWAITING_APPROVAL" -> false;
                 default -> false;
             };
         }
@@ -295,6 +298,7 @@ public final class TurnExecution {
                 ? "模型输出达到上限且没有内容" : null;
             case "NO_MODEL" -> r.text() == null || r.text().isBlank() ? "未配置 LLM 客户端" : r.text();
             case "NO_TOOLS" -> r.text() == null || r.text().isBlank() ? "能力池为空" : r.text();
+            case "HITL_PENDING" -> null;   // 等用户审批，不是失败
             case "MAX_TURNS" -> (r.text() == null || r.text().isBlank())
                 ? "达到轮数上限且没有产出任何文本" : null;
             case "ABORTED" -> null;   // 用户主动停止（见方法说明）
@@ -387,6 +391,21 @@ public final class TurnExecution {
     public TurnRunner.Body<Result> body(AccountContext account, Market market, String userMessage,
                                         AbilityContext.EventSink events,
                                         com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers) {
+        return body(account, market, userMessage, events, steers, null);
+    }
+
+    /** 从 HITL pending 恢复；只重放用户批准的精确 tool calls。 */
+    public TurnRunner.Body<Result> bodyResume(AccountContext account, Market market,
+                                              PendingApprovals.Snapshot pending,
+                                              AbilityContext.EventSink events,
+                                              com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers) {
+        return body(account, market, "", events, steers, pending);
+    }
+
+    private TurnRunner.Body<Result> body(AccountContext account, Market market, String userMessage,
+                                         AbilityContext.EventSink events,
+                                         com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers,
+                                         PendingApprovals.Snapshot pending) {
         return ctx -> {
             // 账户/会话在工具注册之前就要定下来：ask_user 要把问题记到当前会话。
             String accountId = account == null ? AccountContext.LOCAL_ID : account.accountId();
@@ -472,8 +491,11 @@ public final class TurnExecution {
             // 停止可能发生在任何时刻，传进去的那一刻还没停。
             java.util.function.BooleanSupplier cancelled =
                 ctx == null ? () -> false : ctx::cancelled;
-            var outcome = loop.run(effectiveModel, tools,
-                historyFor(ctx, userMessage), userMessage, cancelled, steers);
+            var outcome = pending == null
+                ? loop.run(effectiveModel, tools, historyFor(ctx, userMessage), userMessage,
+                    cancelled, steers)
+                : loop.runResume(effectiveModel, tools, resumeTranscript(ctx, pending),
+                    resumeApprovals(pending), cancelled, steers);
 
             // ── 数字接地：回答里的数字必须在**本轮工具结果**里有出处 ──────
             // 诊断链路有质量门，聊天链路此前没有任何事后校验：工具挂了、没调工具，
@@ -581,6 +603,9 @@ public final class TurnExecution {
                     LOG.debug("[agent-turn] 证据账本事件写入失败（不影响本轮）: {}", e.getMessage());
                 }
             }
+            if (outcome.stop() == com.jujin.agent.runtime.core.StopReason.HITL_PENDING) {
+                recordApprovalRequest(ctx, outcome, events, finalText);
+            }
             recordContextRebuild(ctx, outcome, events);
             AgentBill bill = billing.quote(billingModel, turnUsage.get());
             LOG.info("[billing] model={} usage={} bill={}", billingModel, turnUsage.get(),
@@ -589,6 +614,45 @@ public final class TurnExecution {
                 outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
                 outcome.approvalsAsked(), citations.citations(), null, bill);
         };
+    }
+
+    /** 恢复 transcript = 当前历史 + 暂停时的 assistant(tool_calls)。 */
+    private static java.util.List<com.jujin.agent.runtime.core.AgentMessage> resumeTranscript(
+            TurnRunner.Context ctx, PendingApprovals.Snapshot pending) {
+        var history = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
+        if (ctx != null) history.addAll(historyFor(ctx, null));
+        var calls = pending.calls().stream().map(c -> new com.jujin.agent.runtime.core.AgentToolCall(
+            c.callId(), c.toolName(), c.args() == null ? Map.of() : c.args())).toList();
+        history.add(com.jujin.agent.runtime.core.AgentMessage.assistant(
+            pending.assistantText(), calls));
+        return history;
+    }
+
+    private static java.util.List<com.jujin.agent.runtime.loop.AgentLoop.ToolApproval> resumeApprovals(
+            PendingApprovals.Snapshot pending) {
+        var out = new java.util.ArrayList<com.jujin.agent.runtime.loop.AgentLoop.ToolApproval>();
+        for (var c : pending.calls()) {
+            boolean approved = switch (c.decision() == null ? "" : c.decision().toUpperCase(java.util.Locale.ROOT)) {
+                case "ALLOW" -> true;
+                case "DENY" -> false;
+                default -> Boolean.TRUE.equals(pending.decisions().get(c.callId()));
+            };
+            out.add(new com.jujin.agent.runtime.loop.AgentLoop.ToolApproval(
+                c.callId(), c.toolName(), c.args(), approved));
+        }
+        return out;
+    }
+
+    /** HITL 暂停事件；恢复时由 PendingApprovals 折叠。 */
+    private static void recordApprovalRequest(TurnRunner.Context ctx, AgentLoop.Outcome outcome,
+                                              AbilityContext.EventSink events, String assistantText) {
+        if (ctx == null || events == null || outcome.pendingCalls().isEmpty()) return;
+        var data = new java.util.LinkedHashMap<String, Object>();
+        data.put("approvalId", "a_" + java.util.UUID.randomUUID().toString().replace("-", ""));
+        data.put("assistantText", assistantText == null ? "" : assistantText);
+        data.put("calls", PendingApprovals.callMaps(outcome.pendingCalls()));
+        data.put("turn", outcome.turns());
+        events.accept(SessionEventType.APPROVAL_REQUESTED.type(), data);
     }
 
     /**

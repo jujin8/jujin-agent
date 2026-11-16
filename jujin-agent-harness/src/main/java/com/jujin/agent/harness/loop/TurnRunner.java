@@ -518,7 +518,8 @@ public final class TurnRunner implements AutoCloseable {
         if ("false".equalsIgnoreCase(String.valueOf(usable))) return false;
         String kind = data == null ? "" : String.valueOf(data.getOrDefault("kind", ""));
         if ("REFUSAL".equals(kind) || "TEMPLATE".equals(kind)
-                || "ERROR".equals(kind) || "TOOL_ONLY".equals(kind)) {
+                || "ERROR".equals(kind) || "TOOL_ONLY".equals(kind)
+                || "AWAITING_APPROVAL".equals(kind)) {
             return false;
         }
         return !"REFUSAL".equals(String.valueOf(data.getOrDefault("stop", "")));

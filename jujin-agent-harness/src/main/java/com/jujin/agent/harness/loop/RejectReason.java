@@ -29,5 +29,8 @@ public enum RejectReason {
      * <p>典型是**程序触发的轮次**（定时任务）：它由调度器按自己的节奏重试，
      * 替它排队只会让同一任务在队列里堆叠；而交互式输入恰恰应该排队。
      */
-    NOT_DEFERRABLE
+    NOT_DEFERRABLE,
+
+    /** 会话有未处理的 HITL 审批：必须先决策/过期，不能开新回合。 */
+    APPROVAL_PENDING
 }

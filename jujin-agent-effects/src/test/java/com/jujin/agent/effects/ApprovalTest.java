@@ -185,9 +185,9 @@ class ApprovalTest {
 
     // ── 闸门行为：不执行 ────────────────────────────────────
 
-    /** ASK：工具**不得被执行**，且回灌文本必须说清"未执行"。 */
+    /** ASK：工具**不得被执行**；HITL 在批次前暂停，并给出原 callId。 */
     @Test
-    void askPreventsExecutionAndSaysSo() {
+    void askPausesBeforeExecution() {
         var write = new Counting("save_it", Sensitivity.WRITE);
         var tools = new ToolRegistry().register(write);
         var loop = new AgentLoop(ApprovalPolicy.confirmWrites());
@@ -195,10 +195,9 @@ class ApprovalTest {
         var outcome = loop.run(oneCallThenDone("save_it"), tools, "存档");
 
         assertTrue(write.calls.isEmpty(), "**被问的工具绝不能产生副作用**");
-        assertTrue(outcome.transcript().stream()
-                .anyMatch(m -> m.text() != null && m.text().contains("本次未执行")),
-            "必须说清未执行，否则模型会以为已经做了");
-        assertEquals(1, outcome.toolFailures(), "ASK 计为一次失败（未完成）");
+        assertEquals(com.jujin.agent.runtime.core.StopReason.HITL_PENDING, outcome.stop());
+        assertEquals(1, outcome.pendingCalls().size());
+        assertEquals(0, outcome.toolFailures(), "暂停不是工具失败");
     }
 
     @Test

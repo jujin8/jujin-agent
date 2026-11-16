@@ -39,5 +39,12 @@ public enum StopReason {
      * <p>与 {@link #CONTEXT_OVERFLOW} 分开：前者说明恢复还有希望（下次做有界交接），
      * 后者说明是压缩实现/数据形态出了问题。把两者混成一个 stop 会让排障方向变模糊。
      */
-    COMPACT_ERROR
+    COMPACT_ERROR,
+
+    /**
+     * 等待用户审批：本轮暂停在一批工具调用之前，**没有执行任何待审批工具**。
+     *
+     * <p>不是失败；恢复时只执行用户批准的精确 tool call，不重放原 user prompt。
+     */
+    HITL_PENDING
 }

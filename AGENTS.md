@@ -118,6 +118,8 @@ cli 只经 HTTP 访问后端
   连续失败 3 次后停止自动重建，提示开新会话。
 - 输入接纳：user 消息只能在抢到会话闸后写；steer 用 `STEERED/QUEUED/STARTED/REJECTED/UNKNOWN`
   结构化表达归宿，UNKNOWN 不自动重发；BFF 聊天不自动重试已派发请求。
+- HITL：ASK 批次在**执行前**暂停为 `HITL_PENDING`；只执行用户批准的精确 call，不重放原 prompt；
+  待审批期间拒绝新输入；整批决策才 resume；过期卡不得续流。
 - 独立问题：`ask_user` 只记录 `question_requested`，不阻塞循环、不进入审批、
   不把会话改成 `AWAITING_USER`；问题/回答状态从事件流折叠，回答写一条 user 消息，
   只有显式 `continue=true` 才启动下一轮，Stop 不自动续跑。

@@ -144,9 +144,13 @@ final class ChatStreamEncoder {
             return;
         }
         if (outcome.reason() != null) {
-            String code = outcome.reason() == com.jujin.agent.harness.loop.RejectReason.BUSY
-                ? "SESSION_BUSY" : "AGENT_BUSY";
-            emitError(code, outcome.error(), true);
+            String code = switch (outcome.reason()) {
+                case BUSY -> "SESSION_BUSY";
+                case APPROVAL_PENDING -> "AWAITING_APPROVAL";
+                default -> "AGENT_BUSY";
+            };
+            emitError(code, outcome.error(),
+                outcome.reason() == com.jujin.agent.harness.loop.RejectReason.BUSY);
             return;
         }
         if (outcome.error() != null) {

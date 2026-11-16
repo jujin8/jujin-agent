@@ -78,6 +78,7 @@ public final class TuiRenderer {
             }
             case "steer_applied" -> { return line("↩ 已补充到本轮（模型下一次思考时生效）"); }
             case "approval_expired" -> {
+                if (data.get("approvalId") != null) return line("⚠ 审批已过期，请重新发起");
                 long sec = num(data, "ageSeconds");
                 return line("⚠ 上一轮的待确认已经等了 " + (sec / 60) + " 分钟 —— "
                     + "价格/数据可能已变化，需要就重新发起");
@@ -86,6 +87,27 @@ public final class TuiRenderer {
                 long sec = num(data, "idleSeconds");
                 return line("⚠ 已经 " + sec + " 秒没有任何进展（可能卡住）—— Ctrl+C 可中止这一轮");
             }
+            case "approval_requested" -> {
+                Object raw = data.get("calls");
+                var names = new java.util.ArrayList<String>();
+                if (raw instanceof java.util.List<?> list) {
+                    for (Object o : list) {
+                        if (o instanceof java.util.Map<?, ?> m) {
+                            Object tool = m.get("tool");
+                            Object decision = m.get("decision");
+                            if ("ASK".equalsIgnoreCase(String.valueOf(decision)) && tool != null) {
+                                names.add(String.valueOf(tool));
+                            }
+                        }
+                    }
+                }
+                String id = strOr(data, "approvalId", "");
+                return line("🔐 待审批" + (id.isBlank() ? "" : "（" + id + "）")
+                    + "：" + (names.isEmpty() ? "工具" : String.join("、", names))
+                    + " —— 请确认后再继续");
+            }
+            case "approval_decided" -> { return line("审批已记录"); }
+            case "approval_resumed" -> { return line("审批完成，继续执行"); }
             case "question_requested" -> {
                 String text = strOr(data, "text", "");
                 String id = strOr(data, "questionId", "");

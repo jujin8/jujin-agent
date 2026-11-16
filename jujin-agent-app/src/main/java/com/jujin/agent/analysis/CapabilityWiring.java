@@ -121,6 +121,8 @@ final class CapabilityWiring {
         // 独立于 turn 的用户问题（事件流折叠；不新增会话元数据表）
         b.bind(com.jujin.agent.harness.question.PendingQuestions.class)
             .to(com.jujin.agent.harness.question.PendingQuestions.class);
+        b.bind(com.jujin.agent.harness.approval.PendingApprovals.class)
+            .to(com.jujin.agent.harness.approval.PendingApprovals.class);
         // 回测决策落库（每日成交 → decision_ledger）
         b.bind(com.jujin.agent.analysis.event.BacktestLedgerWriter.class)
             .to(com.jujin.agent.analysis.event.BacktestLedgerWriter.class);

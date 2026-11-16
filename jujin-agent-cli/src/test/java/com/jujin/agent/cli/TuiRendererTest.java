@@ -121,4 +121,14 @@ class TuiRendererTest {
             .texts().get(0).contains("撤回"));
     }
 
+    @Test
+    void approvalEventsShowPendingTool() {
+        assertTrue(TuiRenderer.render(f("approval_requested", Map.of(
+            "approvalId", "a1",
+            "calls", List.of(Map.of("tool", "save_report", "decision", "ASK")))))
+            .texts().get(0).contains("save_report"));
+        assertTrue(TuiRenderer.render(f("approval_resumed", Map.of("approvalId", "a1")))
+            .texts().get(0).contains("继续"));
+    }
+
 }

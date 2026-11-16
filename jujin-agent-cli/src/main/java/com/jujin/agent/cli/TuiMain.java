@@ -1,5 +1,6 @@
 package com.jujin.agent.cli;
 
+import com.jujin.freeway.commons.json.JsonUtils;
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
 import org.jline.reader.LineReaderBuilder;
@@ -401,32 +402,111 @@ public final class TuiMain {
             try { t.setAttributes(prevAttrs); } catch (Exception ignored) { }
         }
 
-        // ── 人在环：有工具被拦下 → 当场问，允许就自动重发 ──
-        // 为什么不要求用户自己重发：用户的心智是"点一下允许，它继续做完"。
-        // 让他再打一遍同一句话，等于把审批的成本转嫁给了用户。
-        if (awaiting.get().isEmpty() || depth >= 2) return;
-        String tool = awaiting.get().get(0);
-        t.writer().println("⏸ 需要你确认：模型要调用 " + tool + "（本次**未执行**）");
+        // ── 人在环：HITL pending → 按 callId 决策，服务端 resume 原 tool call，不重发原消息 ──
+        if (awaiting.get().isEmpty()) return;
+        var pending = getPendingApproval(sessionId);
+        if (pending == null) {
+            // 旧服务端/没有 pending 事件时保留旧授权路径，至少能继续。
+            if (depth >= 2) return;
+            String tool = awaiting.get().get(0);
+            t.writer().println("⏸ 需要你确认：模型要调用 " + tool + "（本次**未执行**）");
+            t.writer().flush();
+            boolean allow = askYesNo(reader, "允许执行 " + tool + "？(y/N) ");
+            postApproval(sessionId, tool, allow);
+            if (allow) ask(message, t, reader, depth + 1);
+            return;
+        }
+        for (var call : pending.calls()) {
+            t.writer().println("⏸ 需要你确认：" + call.tool() + "（本次**未执行**）");
+            t.writer().flush();
+            boolean allow = askYesNo(reader, "允许执行 " + call.tool() + "？(y/N) ");
+            var response = postDecision(t, sessionId, pending.approvalId(), call.callId(), allow);
+            if (response == null) return;
+            if (response.text() != null && !response.text().isBlank()) {
+                t.writer().println();
+                t.writer().println(response.text());
+                t.writer().flush();
+            }
+            if (response.resumed()) {
+                t.writer().println(allow ? "✓ 已允许并继续" : "✓ 已拒绝并继续");
+                t.writer().flush();
+                return;
+            }
+        }
+        t.writer().println("✓ 决策已记录；若还有未决工具，请继续处理");
         t.writer().flush();
+    }
 
-        boolean allow;
+    private boolean askYesNo(LineReader reader, String prompt) {
         try {
-            String ans = reader.readLine("允许执行 " + tool + "？(y/N) ");
-            allow = ans != null && (ans.equalsIgnoreCase("y") || ans.equalsIgnoreCase("yes")
+            String ans = reader.readLine(prompt);
+            return ans != null && (ans.equalsIgnoreCase("y") || ans.equalsIgnoreCase("yes")
                 || ans.strip().equals("是") || ans.strip().equals("允许"));
-        } catch (org.jline.reader.EndOfFileException | org.jline.reader.UserInterruptException e) {
-            allow = false;                       // 直接 Ctrl+D/Ctrl+C = 拒绝，绝不默认放行
+        } catch (org.jline.reader.EndOfFileException
+                 | org.jline.reader.UserInterruptException e) {
+            return false;
         }
+    }
 
-        postApproval(sessionId, tool, allow);
-        if (allow) {
-            t.writer().println("↻ 已允许，重发这一条…");
-            t.writer().flush();
-            ask(message, t, reader, depth + 1);
-        } else {
-            t.writer().println("✗ 已拒绝，本次不执行（继续对话可以换别的方式）");
-            t.writer().flush();
+    private record PendingApproval(String approvalId, List<Call> calls) {
+        record Call(String callId, String tool) { }
+    }
+
+    private record DecisionResult(boolean resumed, String text) { }
+
+    private PendingApproval getPendingApproval(String sessionId) {
+        try {
+            var req = HttpRequest.newBuilder(URI.create(base + "/api/sessions/"
+                + encode(sessionId) + "/approvals/pending"))
+                .timeout(Duration.ofSeconds(5)).GET().build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) return null;
+            var root = JsonUtils.parseObject(resp.body());
+            var a = root == null ? null : root.getObject("approval");
+            if (a == null) return null;
+            var calls = new java.util.ArrayList<PendingApproval.Call>();
+            var arr = a.getArray("calls");
+            if (arr != null) {
+                for (int i = 0; i < arr.size(); i++) {
+                    var c = arr.getObject(i);
+                    if (c == null || !"ASK".equalsIgnoreCase(c.getString("decision"))) continue;
+                    calls.add(new PendingApproval.Call(c.getString("callId"), c.getString("tool")));
+                }
+            }
+            return new PendingApproval(a.getString("approvalId"), List.copyOf(calls));
+        } catch (Exception e) {
+            return null;
         }
+    }
+
+    private DecisionResult postDecision(Terminal t, String sessionId, String approvalId,
+                                        String callId, boolean granted) {
+        try {
+            var body = "{\"callId\":\"" + esc(callId) + "\",\"granted\":" + granted
+                + ",\"hitl\":true}";
+            var req = HttpRequest.newBuilder(URI.create(base + "/api/sessions/" + encode(sessionId)
+                    + "/approvals/" + encode(approvalId) + "/decide"))
+                .timeout(Duration.ofSeconds(30))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) {
+                t(t, "✗ 审批失败：HTTP " + resp.statusCode());
+                return null;
+            }
+            var root = JsonUtils.parseObject(resp.body());
+            if (root == null) return new DecisionResult(false, null);
+            return new DecisionResult(Boolean.TRUE.equals(root.getBoolean("resumed")),
+                root.getString("text"));
+        } catch (Exception e) {
+            t(t, "✗ 审批失败：" + e.getMessage());
+            return null;
+        }
+    }
+
+    private static void t(Terminal t, String text) {
+        t.writer().println(text);
+        t.writer().flush();
     }
 
     /** 记一条会话级授权（服务端只在下一次带 hitl=true 的请求里读它）。 */

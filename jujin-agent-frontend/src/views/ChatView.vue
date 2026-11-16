@@ -89,6 +89,32 @@
         </div>
       </div>
 
+      <!-- HITL：按 tool call 审批，整批决策后 resume 原调用 -->
+      <div v-if="pendingApproval" class="approval-card">
+        <div class="approval-head">
+          <span class="approval-icon">🔐</span>
+          <span class="approval-label">工具审批</span>
+          <span class="approval-id">{{ pendingApproval.approvalId.slice(0, 10) }}</span>
+        </div>
+        <div v-if="pendingApproval.assistantText" class="approval-text">
+          {{ pendingApproval.assistantText }}
+        </div>
+        <div v-for="c in approvalCalls" :key="c.callId" class="approval-row">
+          <div class="approval-tool">
+            <span class="mono">{{ c.tool }}</span>
+            <span class="approval-args" :title="formatArgs(c.args)">{{ formatArgs(c.args) }}</span>
+          </div>
+          <div class="approval-actions">
+            <NButton size="tiny" type="primary" :loading="approvalBusy[c.callId]"
+              :disabled="approvalBusy[c.callId]"
+              @click="decideApproval(c, true)">允许</NButton>
+            <NButton size="tiny" type="error" quaternary :loading="approvalBusy[c.callId]"
+              :disabled="approvalBusy[c.callId]"
+              @click="decideApproval(c, false)">拒绝</NButton>
+          </div>
+        </div>
+      </div>
+
       <!-- Typing indicator -->
       <div v-if="thinking && !diagProgress.active" class="chat-msg assistant">
         <div class="chat-avatar">🤖</div>
@@ -167,7 +193,7 @@
           :autosize="{minRows:1,maxRows:4}"
           placeholder="输入消息... 支持股票名称/代码、画像引导、推荐请求"
           @keydown.enter.exact.prevent="sendMessage"
-          :disabled="thinking"
+          :disabled="thinking || !!pendingApproval"
           :maxlength="500"
         />
         <NButton type="primary" @click="sendMessage" :loading="thinking" :disabled="!inputText.trim() || diagProgress.active" size="small" class="send-btn">
@@ -220,6 +246,21 @@ interface PendingQuestion {
   createdAt?: number
 }
 
+interface PendingApprovalCall {
+  callId: string
+  tool: string
+  args: Record<string, unknown>
+  decision: string
+}
+
+interface PendingApproval {
+  approvalId: string
+  assistantText?: string
+  calls: PendingApprovalCall[]
+  decisions?: Record<string, boolean>
+  status?: string
+}
+
 interface DiagProgress {
   active: boolean
   code: string
@@ -230,6 +271,10 @@ interface DiagProgress {
 
 const messages = ref<ChatMsg[]>([])
 const pendingQuestions = ref<PendingQuestion[]>([])
+const pendingApproval = ref<PendingApproval | null>(null)
+const approvalBusy = reactive<Record<string, boolean>>({})
+const approvalCalls = computed(() =>
+  (pendingApproval.value?.calls || []).filter(c => c.decision === 'ASK'))
 const questionDrafts = reactive<Record<string, string>>({})
 const questionBusy = reactive<Record<string, boolean>>({})
 const visibleQuestions = computed(() =>
@@ -295,6 +340,7 @@ async function loadHistory() {
 onMounted(async () => {
   await loadHistory()
   await loadPendingQuestions()
+  await loadPendingApproval()
   if (!messages.value.length) {
     messages.value.push({
       role: 'assistant',
@@ -303,6 +349,74 @@ onMounted(async () => {
     })
   }
 })
+
+async function loadPendingApproval() {
+  const sid = sessionId.value || 'main'
+  try {
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/approvals/pending`)
+    if (!res.ok) return
+    const data = await res.json()
+    if (data.pending && data.approval) pendingApproval.value = data.approval
+  } catch (e) {
+    console.warn('读取待审批失败', e)
+  }
+}
+
+function upsertApproval(data: any) {
+  if (!data?.approvalId) return
+  pendingApproval.value = {
+    approvalId: String(data.approvalId),
+    assistantText: data.assistantText || '',
+    calls: Array.isArray(data.calls) ? data.calls : [],
+    decisions: data.decisions && typeof data.decisions === 'object' ? data.decisions : {},
+    status: data.status,
+  }
+}
+
+async function decideApproval(call: PendingApprovalCall, granted: boolean) {
+  const approval = pendingApproval.value
+  if (!approval || approvalBusy[call.callId]) return
+  approvalBusy[call.callId] = true
+  try {
+    if (!diagEventSource) startSessionProgress()
+    const sid = sessionId.value || 'main'
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/approvals/`
+      + `${encodeURIComponent(approval.approvalId)}/decide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ callId: call.callId, granted, hitl: true }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    if (data.resumed) {
+      pendingApproval.value = null
+      if (data.text) {
+        messages.value.push({
+          role: 'assistant', content: String(data.text), timestamp: Date.now(),
+          stop: data.stop,
+        })
+        scrollDown()
+      }
+      messageApi.success(granted ? '已允许并继续' : '已拒绝并继续')
+    } else if (data.approval) {
+      upsertApproval(data.approval)
+      messageApi.success('决策已记录，等待其余工具决策')
+    }
+  } catch (e: any) {
+    messageApi.error('审批失败：' + (e.message || '网络错误'))
+  } finally {
+    approvalBusy[call.callId] = false
+  }
+}
+
+function formatArgs(args: unknown): string {
+  try {
+    const text = JSON.stringify(args || {})
+    return text.length > 100 ? text.slice(0, 100) + '…' : text
+  } catch {
+    return ''
+  }
+}
 
 async function loadPendingQuestions() {
   const sid = sessionId.value || 'main'
@@ -419,7 +533,12 @@ async function sendMessage() {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, sessionId: sessionId.value || undefined })
+      body: JSON.stringify({
+        message: text,
+        sessionId: sessionId.value || undefined,
+        // 有审批卡 UI：让写操作走 HITL，而不是默认全放行。
+        hitl: true,
+      })
     })
     // 持久化会话 id — 旧实现只读 localStorage 从不写入 → 会话恒 default
     if (sessionId.value) localStorage.setItem('chat_session', sessionId.value)
@@ -437,6 +556,7 @@ async function sendMessage() {
     assistantMsg.content = data.text ?? data.result ?? JSON.stringify(data)
     assistantMsg.citations = Array.isArray(data.citations) ? data.citations : []
     assistantMsg.incomplete = data.incomplete === true
+    if (data.awaitingUser) await loadPendingApproval()
 
     // 这一轮已结束：关流并解锁输入（正文已在上面写入，不重复渲染）
     diagProgress.active = false
@@ -508,6 +628,23 @@ function startSessionProgress() {
             diagProgress.status = '完成'
             diagProgress.active = false
           }
+          break
+        }
+        case 'approval_requested': {
+          upsertApproval(env.data || {})
+          break
+        }
+        case 'approval_decided': {
+          const d = env.data || {}
+          const a = pendingApproval.value
+          if (a && a.approvalId === d.approvalId) {
+            a.decisions = { ...(a.decisions || {}), [d.callId]: d.granted === true }
+          }
+          break
+        }
+        case 'approval_resumed':
+        case 'approval_expired': {
+          pendingApproval.value = null
           break
         }
         case 'question_requested': {
@@ -642,6 +779,7 @@ async function clearHistory() {
     lastEventSeq = 0
     diagProgress.active = false
     pendingQuestions.value = []
+    pendingApproval.value = null
     Object.keys(questionDrafts).forEach(k => delete questionDrafts[k])
     messages.value = []
     if (data.nextSessionId) {
@@ -777,6 +915,22 @@ function renderMarkdown(text: string): string {
 .archive-id { color: #ddd; font-family: monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .archive-meta { color: #888; font-size: 11px; margin-top: 3px; }
 .archive-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+/* HITL 审批卡 */
+.approval-card {
+  border: 1px solid #6a4a2a; border-left: 3px solid #f0a020; background: #2b2620;
+  border-radius: 8px; padding: 12px 14px;
+}
+.approval-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.approval-icon { font-size: 16px; }
+.approval-label { color: #f0a020; font-weight: 600; font-size: 12px; }
+.approval-id { margin-left: auto; color: #777; font-family: monospace; font-size: 10px; }
+.approval-text { color: #ddd; font-size: 13px; line-height: 1.6; margin-bottom: 8px; }
+.approval-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #40382e; }
+.approval-tool { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.approval-tool .mono { color: #6ca8ff; font-family: monospace; font-size: 12px; }
+.approval-args { color: #888; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.approval-actions { display: flex; gap: 4px; flex-shrink: 0; }
 
 /* 独立用户问题 */
 .question-cards { display: flex; flex-direction: column; gap: 10px; padding: 0 4px; }

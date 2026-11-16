@@ -243,19 +243,20 @@ class AgentLoopTest {
         assertEquals(1, run.failed());
     }
 
-    /** 审批未执行：旧计数仍算"未完成"，但结构化状态是 NEEDS_APPROVAL，不是 FAILED。 */
+    /** HITL：ASK 在批次执行前暂停，不执行、不计工具失败，pendingCalls 带原 callId。 */
     @Test
-    void approvalIsNeedsApprovalNotFailed() {
+    void approvalPausesBeforeExecuting() {
         var reg = new ToolRegistry().register(echo("save"));
         var model = new ScriptedModel()
             .then(AgentReply.calls(AgentReply.call("c1", "save", Map.of("q", "x"))))
             .then(AgentReply.finalText("等确认"));
         var outcome = new AgentLoop(spec -> ToolGate.Decision.ASK).run(model, reg, "t");
 
-        assertEquals(1, outcome.toolFailures(), "旧语义：未完成");
-        var run = outcome.toolRuns().get(0);
-        assertEquals(ToolStatus.NEEDS_APPROVAL, run.status());
-        assertEquals(0, run.failed(), "审批不是工具失败");
+        assertEquals(StopReason.HITL_PENDING, outcome.stop());
+        assertEquals(0, outcome.toolFailures(), "暂停不是工具失败");
+        assertTrue(outcome.toolRuns().isEmpty(), "待审批工具没有执行");
+        assertEquals(1, outcome.pendingCalls().size());
+        assertEquals("c1", outcome.pendingCalls().get(0).callId());
     }
 
     /** 输出被 max_tokens 截断：不执行半截工具调用，也不记成 MODEL_DONE。 */

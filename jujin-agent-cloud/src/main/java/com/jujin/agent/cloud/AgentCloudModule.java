@@ -149,6 +149,10 @@ public final class AgentCloudModule implements ModuleEx {
         routes.add(Route.post("/internal/v1/sessions/{id}/continue", SessionHandlers.ContinueQueue.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/steer", SessionHandlers.Steer.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/approvals", SessionHandlers.Approvals.class));
+        routes.add(Route.get("/internal/v1/sessions/{id}/approvals/pending",
+            SessionHandlers.PendingApprovalList.class));
+        routes.add(Route.post("/internal/v1/sessions/{id}/approvals/{approvalId}/decide",
+            SessionHandlers.DecideApproval.class));
         routes.add(Route.get("/internal/v1/sessions/{id}/questions",
             SessionHandlers.ListQuestions.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/questions/{questionId}/answer",

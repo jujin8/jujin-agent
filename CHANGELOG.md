@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R21 HITL pending/resume 闭环（2026-11-16）
+
+- `AgentLoop` 在 ASK 批次前暂停为 `HITL_PENDING`，不执行任何待审批工具；
+- `runResume` 只执行用户批准的精确 tool calls，不重放原 prompt；
+- 新增待审批事件/投影、pending/decide API、Web 审批卡与 TUI 新流程；
+- 待审批期间新输入返回 409，不污染历史；
+- 路由 142 → 144，OpenAPI 同步；测试 Agent 2050 → 2057。
+
+---
 ## R20 会话归档永久删除入口（2026-11-16）
 
 - 新增 `DELETE /api/chat/session/permanent`，仅限已归档、无运行、无排队且 `confirm=true`；

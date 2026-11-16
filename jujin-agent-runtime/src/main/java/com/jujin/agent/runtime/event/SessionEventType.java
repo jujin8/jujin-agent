@@ -70,6 +70,18 @@ public enum SessionEventType {
     /** 跨轮摘要更新（{@code coversUpTo} 之前的消息由 {@code text} 代表）。 */
     CONTEXT_DIGEST("context_digest", EventGroup.STEP, Phase.INFO),
 
+    /** HITL：一批工具调用需要用户审批，循环暂停在 tool_calls 之前。 */
+    APPROVAL_REQUESTED("approval_requested", EventGroup.STEP, Phase.INFO),
+
+    /** HITL：用户对某一次 tool call 的决策。 */
+    APPROVAL_DECIDED("approval_decided", EventGroup.STEP, Phase.INFO),
+
+    /** HITL 审批卡过期或新轮次取代。 */
+    APPROVAL_EXPIRED("approval_expired", EventGroup.STEP, Phase.INFO),
+
+    /** HITL 已从决策恢复执行。 */
+    APPROVAL_RESUMED("approval_resumed", EventGroup.STEP, Phase.INFO),
+
     /** 模型记录了一个独立于 turn 的用户问题（等待用户回答）。 */
     QUESTION_REQUESTED("question_requested", EventGroup.STEP, Phase.INFO),
 
