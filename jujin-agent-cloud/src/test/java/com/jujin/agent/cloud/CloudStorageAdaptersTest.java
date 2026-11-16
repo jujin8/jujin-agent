@@ -324,6 +324,23 @@ class CloudStorageAdaptersTest {
             .anyMatch(q -> q.accountId().equals(acct) && q.sessionId().equals("s1")));
     }
     @Test
+    void sessionPurgeRemovesOnlineEventsAndSessionRow() {
+        var store = new PostgresSessionStore(database);
+        long seq = store.nextSeq(acct, "purge");
+        store.append(acct, "purge", new EventProtocol.Envelope(
+            EventProtocol.VERSION, seq, "message", System.currentTimeMillis(),
+            Map.of("role", "user", "text", "删")));
+
+        assertTrue(store.exists(acct, "purge"));
+        assertTrue(store.purge(acct, "purge"));
+        assertFalse(store.exists(acct, "purge"));
+        assertTrue(store.events(acct, "purge").isEmpty());
+        assertTrue(store.sessions(acct).stream().noneMatch(m -> "purge".equals(m.sessionId())));
+        assertFalse(store.purge(acct, "purge"), "重复删除应返回 false");
+    }
+
+
+    @Test
     void alertsAndNodeDetailsAreAccountScoped() {
         var alerts = new PostgresAlertStore(database);
         alerts.save(acct, List.of(new com.jujin.agent.account.AlertService.Alert(

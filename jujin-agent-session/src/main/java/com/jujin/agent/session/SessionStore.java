@@ -514,6 +514,33 @@ public final class SessionStore implements SessionStorePort {
         }
     }
 
+    /**
+     * 永久删除会话目录（事件、meta、队列一起删）。
+     *
+     * <p>这是不可恢复操作，写入口/API 必须先完成“已归档、无运行、无排队”的检查。
+     * 删除失败返回 false，不假装成功。
+     */
+    @Override
+    public synchronized boolean purge(String accountId, String sessionId) {
+        if (accountId == null || sessionId == null) return false;
+        Path dir = sessionDir(accountId, sessionId);
+        if (!Files.isDirectory(dir)) return false;
+        try (var paths = Files.walk(dir)) {
+            for (Path p : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        } catch (IOException e) {
+            LOG.warn("会话永久删除失败 session={}: {}", sessionId, e.getMessage());
+            return false;
+        }
+        String key = accountId + "|" + sessionId;
+        seenSeq.remove(key);
+        seqCounters.remove(accountId + "/" + sessionId);
+        live.remove(SessionKey.of(accountId, sessionId));
+        progress.remove(SessionKey.of(accountId, sessionId));
+        return true;
+    }
+
     /** 读元信息（不存在返回 null）。 */
     public Meta readMeta(String accountId, String sessionId) {
         Path dir = sessionDir(accountId, sessionId);

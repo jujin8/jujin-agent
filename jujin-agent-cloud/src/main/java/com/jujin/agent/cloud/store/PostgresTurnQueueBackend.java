@@ -173,6 +173,15 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
     }
 
     @Override
+    public void clear(SessionKey key) {
+        if (key == null) return;
+        db.execute("DELETE FROM cloud_turn_queue WHERE account_id = ? AND session_id = ?",
+            key.accountId(), key.sessionId());
+        db.execute("DELETE FROM cloud_turn_queue_state WHERE account_id = ? AND session_id = ?",
+            key.accountId(), key.sessionId());
+    }
+
+    @Override
     public List<TurnQueue.Item> peekAll(SessionKey key) {
         if (key == null) return List.of();
         var out = new ArrayList<TurnQueue.Item>();

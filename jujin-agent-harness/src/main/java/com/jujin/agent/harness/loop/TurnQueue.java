@@ -126,4 +126,9 @@ public final class TurnQueue {
     public java.util.List<Item> peekAll(SessionKey key) {
         return backend.peekAll(key);
     }
+
+    /** 永久删除会话时清空队列及暂停状态。 */
+    public void clear(SessionKey key) {
+        backend.clear(key);
+    }
 }

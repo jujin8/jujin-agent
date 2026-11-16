@@ -232,12 +232,20 @@ public final class ChatHandlers {
     public static final class ClearSession implements RouteHandler {
         private final SessionStorePort sessions;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        private final com.jujin.agent.harness.loop.TurnQueue queue;
+
+        public ClearSession(SessionStorePort sessions,
+                            com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this(sessions, requestAccounts, new com.jujin.agent.harness.loop.TurnQueue());
+        }
 
         @Inject
         public ClearSession(@Inject SessionStorePort sessions,
-                            @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+                            @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts,
+                            com.jujin.agent.harness.loop.TurnQueue queue) {
             this.sessions = sessions;
             this.requestAccounts = requestAccounts;
+            this.queue = queue == null ? new com.jujin.agent.harness.loop.TurnQueue() : queue;
         }
 
         @Override
@@ -264,13 +272,16 @@ public final class ChatHandlers {
                 return;
             }
             var queued = sessions.loadQueue(userId, sessionId);
-            if (queued != null && !queued.items().isEmpty()) {
+            var key = com.jujin.agent.runtime.session.SessionKey.of(userId, sessionId);
+            int queuedCount = Math.max(queued == null ? 0 : queued.items().size(),
+                queue.size(key));
+            if (queuedCount > 0) {
                 ctx.sendJson(409, Map.of(
                     "success", false,
                     "archived", false,
-                    "reason", "会话还有 " + queued.items().size() + " 条排队输入，请先处理完或停止队列再归档",
+                    "reason", "会话还有 " + queuedCount + " 条排队输入，请先处理完或停止队列再归档",
                     "code", "SESSION_QUEUED",
-                    "queued", queued.items().size()));
+                    "queued", queuedCount));
                 return;
             }
             int count = sessions.messages(userId, sessionId).size();
@@ -342,6 +353,115 @@ public final class ChatHandlers {
                 "restored", true,
                 "alreadyVisible", alreadyVisible,
                 "sessionId", sessionId));
+        }
+    }
+
+    /**
+     * `DELETE /api/chat/session/permanent?sessionId=...&confirm=true`
+     * —— 永久删除一个**已归档**会话。
+     *
+     * <p>这是不可恢复操作。必须同时满足：已归档、无运行、无排队、显式 confirm；
+     * 任一不满足都拒绝，且不动存储。事件、meta、队列一起删；会话级授权与插话邮箱
+     * 也一并清理。
+     */
+    public static final class PermanentDeleteSession implements RouteHandler {
+        private final SessionStorePort sessions;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        private final com.jujin.agent.effects.ApprovalGrants grants;
+        private final com.jujin.agent.harness.loop.SteerMailbox steer;
+        private final com.jujin.agent.harness.loop.TurnQueue queue;
+
+        public PermanentDeleteSession(SessionStorePort sessions,
+                                      com.jujin.agent.web.support.RequestAccounts requestAccounts,
+                                      com.jujin.agent.effects.ApprovalGrants grants,
+                                      com.jujin.agent.harness.loop.SteerMailbox steer) {
+            this(sessions, requestAccounts, grants, steer,
+                new com.jujin.agent.harness.loop.TurnQueue());
+        }
+
+        @Inject
+        public PermanentDeleteSession(SessionStorePort sessions,
+                                      com.jujin.agent.web.support.RequestAccounts requestAccounts,
+                                      com.jujin.agent.effects.ApprovalGrants grants,
+                                      com.jujin.agent.harness.loop.SteerMailbox steer,
+                                      com.jujin.agent.harness.loop.TurnQueue queue) {
+            this.sessions = sessions;
+            this.requestAccounts = requestAccounts;
+            this.grants = grants;
+            this.steer = steer;
+            this.queue = queue == null ? new com.jujin.agent.harness.loop.TurnQueue() : queue;
+        }
+
+        @Override
+        public void handle(HttpExchange ctx) throws Exception {
+            String userId = requestAccounts.id();
+            String sessionId = ApiSupport.strField(ctx.queryParam("sessionId").orElse(null), "sessionId");
+            if (sessionId == null || sessionId.isBlank()) {
+                throw badRequest("必须显式指定 sessionId（永久删除不做默认 main）");
+            }
+            if (!sessionId.matches("[A-Za-z0-9._-]{1,64}")) {
+                throw badRequest("sessionId 只允许字母、数字、点、下划线和短横线（1–64）");
+            }
+            if (!"true".equalsIgnoreCase(ctx.queryParam("confirm").orElse(""))) {
+                ctx.sendJson(400, Map.of(
+                    "success", false, "purged", false,
+                    "reason", "永久删除需要显式 confirm=true",
+                    "code", "CONFIRM_REQUIRED"));
+                return;
+            }
+            if (!sessions.exists(userId, sessionId)) {
+                ctx.sendJson(404, Map.of(
+                    "success", false, "purged", false,
+                    "reason", "会话不存在：" + sessionId,
+                    "code", "SESSION_NOT_FOUND"));
+                return;
+            }
+            if (sessions.visible(userId, sessionId)) {
+                ctx.sendJson(409, Map.of(
+                    "success", false, "purged", false,
+                    "reason", "只能永久删除已归档会话；请先归档",
+                    "code", "SESSION_NOT_ARCHIVED"));
+                return;
+            }
+            if (sessions.live(userId, sessionId,
+                    com.jujin.agent.session.SessionStore.LIVE_STALE_MS)) {
+                ctx.sendJson(409, Map.of(
+                    "success", false, "purged", false,
+                    "reason", "会话正在执行，不能永久删除",
+                    "code", "SESSION_RUNNING"));
+                return;
+            }
+            var queued = sessions.loadQueue(userId, sessionId);
+            var key = com.jujin.agent.runtime.session.SessionKey.of(userId, sessionId);
+            int queuedCount = Math.max(queued == null ? 0 : queued.items().size(),
+                queue.size(key));
+            if (queuedCount > 0) {
+                ctx.sendJson(409, Map.of(
+                    "success", false, "purged", false,
+                    "reason", "会话还有 " + queuedCount + " 条排队输入，不能永久删除",
+                    "code", "SESSION_QUEUED",
+                    "queued", queuedCount));
+                return;
+            }
+            int count = sessions.messages(userId, sessionId).size();
+            if (!sessions.purge(userId, sessionId)) {
+                ctx.sendJson(500, Map.of(
+                    "success", false, "purged", false,
+                    "reason", "会话永久删除失败，存储未确认清空",
+                    "code", "PURGE_FAILED"));
+                return;
+            }
+            grants.clear(key);
+            steer.clear(key);
+            queue.clear(key);
+            org.slf4j.LoggerFactory.getLogger(ChatHandlers.class)
+                .warn("[session] 永久删除 account={} session={} messages={}",
+                    userId, sessionId, count);
+            ctx.sendJson(200, Map.of(
+                "success", true,
+                "purged", true,
+                "sessionId", sessionId,
+                "messageCount", count));
         }
     }
 

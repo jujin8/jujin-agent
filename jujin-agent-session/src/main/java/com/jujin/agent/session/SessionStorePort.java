@@ -51,6 +51,14 @@ public interface SessionStorePort {
 
     void setVisible(String accountId, String sessionId, boolean visible);
 
+    /**
+     * 永久删除一个会话的存储（事件、元数据、队列；本地/cloud 各自实现）。
+     *
+     * <p>这是**不可恢复**操作；调用方必须先校验“已归档、无运行、无排队”，
+     * 并向用户做显式确认。返回 false 表示目标本来就不存在。
+     */
+    boolean purge(String accountId, String sessionId);
+
     void saveQueue(String accountId, String sessionId, SessionStore.SavedQueue queue);
 
     SessionStore.SavedQueue loadQueue(String accountId, String sessionId);

@@ -175,4 +175,52 @@ class ChatSessionArchiveTest {
     }
 
 
+    @Test
+    void archivedSessionCanBePermanentlyDeletedWithConfirmation(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, "purge-me", null).message("user", "彻底删除");
+        store.setVisible(ACC, "purge-me", false);
+        var grants = new com.jujin.agent.effects.ApprovalGrants();
+        var steer = new com.jujin.agent.harness.loop.SteerMailbox();
+        var key = com.jujin.agent.runtime.session.SessionKey.of(ACC, "purge-me");
+        grants.grant(key, "save_report");
+        steer.offer(key, "残留插话");
+
+        var handler = new ChatHandlers.PermanentDeleteSession(store, accounts(dir), grants, steer);
+        var ctx = new FakeCtx();
+        ctx.query.put("sessionId", "purge-me");
+        ctx.query.put("confirm", "true");
+        call(handler, ctx);
+
+        assertEquals(200, ctx.status, ctx.json);
+        assertTrue(ctx.json.contains("\"purged\":true"), ctx.json);
+        assertFalse(store.exists(ACC, "purge-me"), "永久删除后事件文件不存在");
+        assertTrue(grants.granted(key).isEmpty(), "会话级授权也要清");
+        assertEquals(0, steer.size(key), "残留插话也要清");
+    }
+
+    @Test
+    void permanentDeleteRequiresConfirmAndArchivedState(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, "visible", null).message("user", "还在");
+        var grants = new com.jujin.agent.effects.ApprovalGrants();
+        var steer = new com.jujin.agent.harness.loop.SteerMailbox();
+        var handler = new ChatHandlers.PermanentDeleteSession(store, accounts(dir), grants, steer);
+
+        var noConfirm = new FakeCtx();
+        noConfirm.query.put("sessionId", "visible");
+        call(handler, noConfirm);
+        assertEquals(400, noConfirm.status, noConfirm.json);
+        assertTrue(store.exists(ACC, "visible"), "缺少确认不能删");
+
+        var notArchived = new FakeCtx();
+        notArchived.query.put("sessionId", "visible");
+        notArchived.query.put("confirm", "true");
+        call(handler, notArchived);
+        assertEquals(409, notArchived.status, notArchived.json);
+        assertTrue(notArchived.json.contains("SESSION_NOT_ARCHIVED"), notArchived.json);
+        assertTrue(store.exists(ACC, "visible"));
+    }
+
+
 }

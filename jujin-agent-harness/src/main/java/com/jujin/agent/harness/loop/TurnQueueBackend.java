@@ -24,4 +24,7 @@ public interface TurnQueueBackend {
     void restore(String accountId, String sessionId, List<TurnQueue.Item> items, boolean wasPaused);
 
     List<TurnQueue.Item> peekAll(SessionKey key);
+
+    /** 会话永久删除时清掉队列与 paused 状态。 */
+    void clear(SessionKey key);
 }

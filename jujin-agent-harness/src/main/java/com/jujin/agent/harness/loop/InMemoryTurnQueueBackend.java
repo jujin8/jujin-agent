@@ -102,6 +102,14 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
         synchronized (q) { return List.copyOf(q); }
     }
 
+    @Override
+    public void clear(SessionKey key) {
+        if (key == null) return;
+        queues.remove(key);
+        paused.remove(key);
+        persist(key);   // 让 Sink 删掉 queue.json
+    }
+
     private void persist(SessionKey key) {
         if (sink == null || key == null) return;
         var q = queues.get(key);

@@ -107,6 +107,9 @@
     "/api/chat/session": {
       "delete": {"operationId": "ClearSession", "responses": {"200": {"description": "OK"}}, "x-handler": "ClearSession"}
     },
+    "/api/chat/session/permanent": {
+      "delete": {"operationId": "PermanentDeleteSession", "responses": {"200": {"description": "OK"}}, "x-handler": "PermanentDeleteSession"}
+    },
     "/api/chat/session/restore": {
       "post": {"operationId": "RestoreSession", "responses": {"200": {"description": "OK"}}, "x-handler": "RestoreSession"}
     },

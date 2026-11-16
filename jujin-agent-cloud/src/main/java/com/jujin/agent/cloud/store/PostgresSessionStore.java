@@ -365,6 +365,29 @@ public final class PostgresSessionStore implements SessionStorePort {
         return out;
     }
 
+    /**
+     * 永久删除在线事件表、归档事件表、月份索引和会话行。
+     *
+     * <p>cloud 的旧月分区可能已经搬到 {@code cloud_session_event_archive}；只删在线表
+     * 会留下“永久删除后还能从归档里读到”的假删除，所以两处都必须清。
+     */
+    @Override
+    public synchronized boolean purge(String accountId, String sessionId) {
+        var session = row(accountId, sessionId);
+        if (session == null) return false;
+        for (String t : eventTables(accountId, sessionId)) {
+            db.execute("DELETE FROM " + t + " WHERE account_id = ? AND session_id = ?",
+                accountId, sessionId);
+        }
+        db.execute("DELETE FROM cloud_session_event_archive "
+                + "WHERE account_id = ? AND session_id = ?", accountId, sessionId);
+        db.execute("DELETE FROM cloud_session_event_month "
+                + "WHERE account_id = ? AND session_id = ?", accountId, sessionId);
+        db.execute("DELETE FROM cloud_session WHERE account_id = ? AND session_id = ?",
+            accountId, sessionId);
+        return true;
+    }
+
     @Override
     public void setVisible(String accountId, String sessionId, boolean visible) {
         synchronized (this) { ensureRow(accountId, sessionId); }

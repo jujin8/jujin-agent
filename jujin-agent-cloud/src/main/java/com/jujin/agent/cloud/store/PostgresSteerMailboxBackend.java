@@ -101,6 +101,8 @@ public final class PostgresSteerMailboxBackend implements SteerMailboxBackend {
         if (key != null) {
             db.execute("DELETE FROM cloud_steer_note WHERE account_id = ? AND session_id = ?",
                 key.accountId(), key.sessionId());
+            db.execute("DELETE FROM cloud_steer_state WHERE account_id = ? AND session_id = ?",
+                key.accountId(), key.sessionId());
         }
     }
 }

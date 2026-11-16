@@ -141,8 +141,15 @@
               {{ a.messageCount }} 条消息 · {{ formatDate(a.updatedAt) }}
             </div>
           </div>
-          <NButton size="tiny" type="primary" :loading="archivedRestoring === a.sessionId"
-            @click="restoreArchived(a)">恢复</NButton>
+          <div class="archive-actions">
+            <NButton size="tiny" type="primary" :loading="archivedRestoring === a.sessionId"
+              :disabled="archivedRestoring === a.sessionId"
+              @click="restoreArchived(a)">恢复</NButton>
+            <NButton size="tiny" type="error" quaternary
+              :loading="archivedRestoring === a.sessionId"
+              :disabled="archivedRestoring === a.sessionId"
+              @click="permanentlyDelete(a)">永久删除</NButton>
+          </div>
         </div>
       </div>
     </NModal>
@@ -577,6 +584,23 @@ async function openArchives() {
   }
 }
 
+async function permanentlyDelete(a: { sessionId: string }) {
+  if (!confirm(`永久删除会话 ${a.sessionId}？\n\n这会删除事件、消息、队列和授权，且不可恢复。`)) return
+  archivedRestoring.value = a.sessionId
+  try {
+    const res = await fetch(`/api/chat/session/permanent?sessionId=`
+      + `${encodeURIComponent(a.sessionId)}&confirm=true`, { method: 'DELETE' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.reason || data.error || `HTTP ${res.status}`)
+    archivedSessions.value = archivedSessions.value.filter(x => x.sessionId !== a.sessionId)
+    messageApi.success('会话已永久删除')
+  } catch (e: any) {
+    messageApi.error('永久删除失败：' + (e.message || '网络错误'))
+  } finally {
+    archivedRestoring.value = ''
+  }
+}
+
 async function restoreArchived(a: { sessionId: string }) {
   archivedRestoring.value = a.sessionId
   try {
@@ -752,6 +776,7 @@ function renderMarkdown(text: string): string {
 .archive-main { flex: 1; min-width: 0; }
 .archive-id { color: #ddd; font-family: monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .archive-meta { color: #888; font-size: 11px; margin-top: 3px; }
+.archive-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 /* 独立用户问题 */
 .question-cards { display: flex; flex-direction: column; gap: 10px; padding: 0 4px; }

@@ -126,7 +126,9 @@ cli 只经 HTTP 访问后端
 - 会话“删除”实际是归档：默认历史隐藏 `visible=false`，运行中/有排队输入拒绝归档，
   数据与事件保留；归档固定 `main` 后必须使用响应里的 `nextSessionId`，不能继续写 main；
   恢复入口 `POST /api/chat/session/restore` 只改可见性，不重写事件；
-  cloud 的月分区事件保留归档不等于用户会话归档。
+  永久删除入口 `DELETE /api/chat/session/permanent` 只允许已归档、无运行/排队且
+  `confirm=true`，cloud 必须连月分区归档表一起删；cloud 的月分区事件保留归档
+  不等于用户会话归档。
 - 工具声明 `freshness()`：实时数据 TTL=0，过期后摘要不再进入默认台账，必须重新调用；
   台账与按需展开都显示 `freshness/ttl/age/state`。
 - 过期证据必须打 `tool_freshness_alert` 会话事件并记 WARN；同一 evidenceId 每个会话只告警一次。

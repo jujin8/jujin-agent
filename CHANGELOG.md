@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R20 会话归档永久删除入口（2026-11-16）
+
+- 新增 `DELETE /api/chat/session/permanent`，仅限已归档、无运行、无排队且 `confirm=true`；
+- 本地删除会话目录；cloud 删除在线事件、归档表、月份索引和会话行；清理授权/插话/队列；
+- 归档箱增加永久删除入口与不可恢复确认；
+- 路由 141 → 142，OpenAPI 同步；测试 Agent 2045 → 2050。
+
+---
 ## R19 会话归档恢复入口（2026-11-16）
 
 - 新增 `POST /api/chat/session/restore`，恢复只改 `visible`，不重写事件；
