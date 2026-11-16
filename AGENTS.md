@@ -183,6 +183,7 @@ facts/跑 `ContextRecallEvalTest`；记忆复测另需 ≥20 条真实记忆 + �
 - `STORAGE.md` — 三根、五个公开库、私有根树、数据格式
 - `docs/architecture.md` — 目标架构
 - `docs/prompt-organization.md` — 系统提示词分层、section/Markdown 装配与迁移边界
+- `docs/cindy-prompt-system.md` — Cindy 提示词系统设计观察与可吸收项
 - `docs/refactor-state.md` — 当前重构状态、基线与待办
 - `docs/tool-result-status.md` — ToolStatus 语义与逐工具迁移矩阵
 - `docs/strategy-design.md` — 策略/回测/因子/调优口径

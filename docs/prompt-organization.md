@@ -77,6 +77,11 @@ runtime:  context-digest-system.md
 分析师的 `buildContext` 等仍返回原始数据视图，但只作为一个 `data` section 进入装配，
 不再在外层用字符串拼接；它们不承担输出纪律或最终排版。
 
+## 3.1 外部设计参考
+
+Cindy 的分层、section 组装、缓存前缀与改动门禁整理在
+[`cindy-prompt-system.md`](cindy-prompt-system.md)。
+
 ## 4. 没有照搬的部分
 
 - **不做多引擎 prompt parity**：jujin 目前同一 harness，local/cloud 只差入口与存储。
