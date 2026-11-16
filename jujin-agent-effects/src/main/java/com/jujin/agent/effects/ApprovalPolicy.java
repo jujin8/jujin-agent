@@ -32,6 +32,8 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
     private Set<String> allowedByName;
     /** 逐工具强制询问（名字级覆盖，优先于等级级判定）。 */
     private Set<String> confirmByName = Set.of();
+    /** 逐工具硬拒绝（用于"只读复核"等场景，连询问都不给）。 */
+    private Set<String> denyByName = Set.of();
 
     private ApprovalPolicy(Set<Sensitivity> denied, Set<Sensitivity> ask, Set<Sensitivity> allowed) {
         this.denied = denied;
@@ -97,6 +99,25 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
         var p = new ApprovalPolicy(denied, ask, Set.of());
         p.allowedByName = allowedByName;
         p.confirmByName = Set.copyOf(next);
+        p.denyByName = denyByName;
+        return p;
+    }
+
+    /**
+     * 按工具名**硬拒绝**（DENY，不是 ASK）。
+     *
+     * <p>用于无人值守的只读复核：{@code ask_user} 虽然是 READ，但它会登记一个
+     * 等待用户的问题，和"只读、不打扰"的语义冲突。按名字拒绝比把它标成 WRITE 更准确 ——
+     * 副作用等级是事实，策略只是此刻要不要允许。
+     */
+    public ApprovalPolicy denyTool(String toolName) {
+        if (toolName == null || toolName.isBlank()) return this;
+        var next = new java.util.LinkedHashSet<>(denyByName);
+        next.add(toolName);
+        var p = new ApprovalPolicy(denied, ask, Set.of());
+        p.allowedByName = allowedByName;
+        p.confirmByName = confirmByName;
+        p.denyByName = Set.copyOf(next);
         return p;
     }
 
@@ -129,6 +150,7 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
      */
     public Decision decide(ToolSpec spec) {
         if (spec == null) return ToolGate.Decision.DENY;
+        if (denyByName.contains(spec.name())) return ToolGate.Decision.DENY;
         if (confirmByName.contains(spec.name())) return ToolGate.Decision.ASK;
         var level = spec.sensitivity();
         if (denied.contains(level)) return ToolGate.Decision.DENY;

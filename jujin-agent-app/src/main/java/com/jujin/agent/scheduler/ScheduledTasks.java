@@ -1,8 +1,6 @@
 package com.jujin.agent.scheduler;
 
 import com.jujin.agent.market.event.NotifyEvent;
-import com.jujin.agent.account.AlertService;
-import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.market.client.WebhookClient;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.event.EventBus;
@@ -66,31 +64,8 @@ public final class ScheduledTasks {
         // ── 估值历史（日频 PE/PB）— 分位因子的数据前提，越早开始积越有历史 ──
         step("collect", "valuation",
             () -> LOG.info("[collect] valuation rows: {}", market.valuation()));
-        step("collect", "alerts check", () -> {
-            var client = c.get(TencentQuoteClient.class);
-            var triggered = c.get(AlertService.class).check(code -> {
-                try {
-                    var q = client.fetchOne(com.jujin.agent.storage.StockIdentity.of(
-                        code, com.jujin.agent.storage.Market.detect(code)));
-                    return q == null ? null : q.curPrice();
-                } catch (java.io.IOException | InterruptedException e) {
-                    // 取价失败按"本次跳过"处理 —— 告警是反复执行的，单次网络抖动不该让整轮失败
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                    return null;
-                }
-            });
-            for (var fired : triggered) {
-                var a = fired.alert();
-                // 通知带上账户：预警是"谁的关注"，推送也要回到它的主人
-                c.get(EventBus.class).publish(new NotifyEvent.PriceAlert(
-                    a.code(), a.name(), a.direction(), a.targetPrice(),
-                    "预警[" + fired.accountId() + "]: " + a.name() + "(" + a.code() + ") "
-                        + a.direction() + " " + a.targetPrice()));
-                c.get(WebhookClient.class)
-                    .send("价格预警[" + fired.accountId() + "]: " + a.name() + "(" + a.code() + ") "
-                        + a.direction() + " " + a.targetPrice());
-            }
-        });
+        step("collect", "alerts check",
+            () -> c.get(com.jujin.agent.watch.WatchScanner.class).scanPriceAlerts());
         // ── 增量预计算：L1 数据采集 → L2 预计算 ──
         // 15:30 K 线采集完成后，K 线文件已更新到最新交易日。
         // 此时调 sync() 对比 L1/L2 日期边界，有缺口则触发 precomputeIncremental。
@@ -118,6 +93,11 @@ public final class ScheduledTasks {
         });
         // ── L0 守门（最后一步，覆盖上面所有写入）──
         step("collect", "l0 guard", () -> guardL0(c));
+    }
+
+    /** 事件盯盘扫描：价格预警 + 公告/财报 + 资金流。 */
+    public static void watch(Container c) {
+        c.get(com.jujin.agent.watch.WatchScanner.class).scan();
     }
 
     /** weekly-collect — 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）。 */

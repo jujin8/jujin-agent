@@ -33,6 +33,10 @@ public sealed interface NotifyEvent {
     /** 内容索引一致性审计告警（账户库索引 vs 对象正文）。 */
     record ContentIndexAlert(int accounts, int issues, String summary) implements NotifyEvent {}
 
+    /** 事件盯盘只读复核完成（内部事件，不是行情推送）。 */
+    record WatchReview(String accountId, String sessionId, String eventId,
+                       String summary, String turnId, boolean ok) implements NotifyEvent {}
+
     /**
      * Serialize to a JSON string for SSE output.
      */
@@ -95,6 +99,15 @@ public sealed interface NotifyEvent {
                 m.put("accounts", a.accounts());
                 m.put("issues", a.issues());
                 m.put("summary", a.summary());
+            }
+            case WatchReview w -> {
+                m.put("type", "watch:review");
+                m.put("accountId", w.accountId());
+                m.put("sessionId", w.sessionId());
+                m.put("eventId", w.eventId());
+                m.put("summary", w.summary());
+                m.put("turnId", w.turnId());
+                m.put("ok", w.ok());
             }
         }
         return JsonUtils.toJson(m);

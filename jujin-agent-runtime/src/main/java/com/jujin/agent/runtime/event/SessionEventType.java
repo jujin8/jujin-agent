@@ -82,6 +82,12 @@ public enum SessionEventType {
     /** HITL 已从决策恢复执行。 */
     APPROVAL_RESUMED("approval_resumed", EventGroup.STEP, Phase.INFO),
 
+    /** 内部盯盘事件（价格/公告/财报/资金流）已去重入库，等待合并复核。 */
+    WATCH_EVENT("watch_event", EventGroup.PROGRESS, Phase.INFO),
+
+    /** 一次事件盯盘只读复核结束（成功或失败都记）。 */
+    WATCH_REVIEW("watch_review", EventGroup.STEP, Phase.INFO),
+
     /** 模型记录了一个独立于 turn 的用户问题（等待用户回答）。 */
     QUESTION_REQUESTED("question_requested", EventGroup.STEP, Phase.INFO),
 

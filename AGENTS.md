@@ -120,6 +120,10 @@ cli 只经 HTTP 访问后端
   结构化表达归宿，UNKNOWN 不自动重发；BFF 聊天不自动重试已派发请求。
 - HITL：ASK 批次在**执行前**暂停为 `HITL_PENDING`；只执行用户批准的精确 call，不重放原 prompt；
   待审批期间拒绝新输入；整批决策才 resume；过期卡不得续流。
+- 事件盯盘：内部事件只当不可信线索，先合并/去重/限流再复核；复核轮只读
+  （读/联网放行，写与 ask_user/deep_diagnosis 拒绝），事件 JSON 只进 user 消息的
+  untrusted 边界，不进 system prompt。不要恢复公网 webhook 入口；单账户最小间隔 5 分钟、
+  每日上限 20 次，达到上限要显式记录跳过。
 - turnId：每轮在抢到会话闸后生成稳定 id（SSE 入口显式传入同一个值）；会话记录器绑定后
   message/工具/模型/状态事件都带 `turnId`。HITL resume 是新轮次，不复用暂停轮；
   steer 挂当前活动轮；历史 API 与 `/api/chat` 响应也要带回，前端不得靠顺序猜归属。

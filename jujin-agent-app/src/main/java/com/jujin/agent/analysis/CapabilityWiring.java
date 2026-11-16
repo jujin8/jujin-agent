@@ -22,6 +22,13 @@ final class CapabilityWiring {
     void bind(Binder b) {
         // ScheduleManager 常驻绑定（调度器不依赖 LLM；路由在 web/HttpModule 常驻注册）
         b.bind(ScheduleManager.class).to(ScheduleManager.class);
+        // 事件盯盘：只读复核执行器 + 合并/去重服务 + 数据源扫描器
+        b.bind(com.jujin.agent.watch.WatchReviewer.class)
+            .to(com.jujin.agent.watch.WatchReviewAgent.class);
+        b.bind(com.jujin.agent.watch.WatchService.class)
+            .to(com.jujin.agent.watch.WatchService.class);
+        b.bind(com.jujin.agent.watch.WatchScanner.class)
+            .to(com.jujin.agent.watch.WatchScanner.class);
         // 轻工具集（agent 的工具面）：只用已有服务，零 LLM 成本
         b.bind(com.jujin.agent.abilities.market.MarketAbility.class)
             .to(com.jujin.agent.abilities.market.MarketAbility.class);

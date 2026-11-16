@@ -418,6 +418,9 @@
     "/api/us/watchlist": {
       "get": {"operationId": "UsWatchlist", "responses": {"200": {"description": "OK"}}, "x-handler": "UsWatchlist"}
     },
+    "/api/watch": {
+      "get": {"operationId": "Status", "responses": {"200": {"description": "OK"}}, "x-handler": "Status"}
+    },
     "/api/watchlist/overview/{market}": {
       "get": {"operationId": "WatchlistOverview", "responses": {"200": {"description": "OK"}}, "x-handler": "WatchlistOverview"}
     },

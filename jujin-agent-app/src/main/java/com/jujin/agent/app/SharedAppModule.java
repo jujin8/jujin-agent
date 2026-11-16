@@ -96,6 +96,7 @@ public final class SharedAppModule implements ModuleEx {
                     subscribeAgent(bus, handler, NotifyEvent.DiagnosisFailed.class);
                     subscribeAgent(bus, handler, NotifyEvent.FreshnessAlert.class);
                     subscribeAgent(bus, handler, NotifyEvent.PriceAlert.class);
+                    subscribeAgent(bus, handler, NotifyEvent.WatchReview.class);
                 }
 
                 private void subscribeAgent(EventBus bus, java.util.function.Consumer<NotifyEvent> handler,
@@ -130,6 +131,8 @@ public final class SharedAppModule implements ModuleEx {
                             "(" + a.code() + ") " +
                             a.direction() + " " +
                             a.targetPrice().toString();
+                        // 盯盘复核只走 SSE，不推到外部 webhook（P1-1 暂不做公网入口）。
+                        case NotifyEvent.WatchReview ignored -> null;
                         default -> null;
                     };
                 }

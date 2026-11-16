@@ -108,6 +108,11 @@ final class RuntimeWiring {
                 mgr.register("collect", cfg.resolve("agent.scheduler.collect", "30 15 * * 1-5"),
                     () -> ScheduledTasks.collect(c));
 
+                // ── watch: 事件盯盘（价格/公告/财报/资金流；合并后只读复核）──
+                mgr.register("watch", cfg.resolve("agent.scheduler.watch",
+                        "0,10,20,30,40,50 9,10,11,13,14,15 * * 1-5"),
+                    () -> ScheduledTasks.watch(c));
+
                 // ── weekly-collect: 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）──
                 mgr.register("weekly-collect", cfg.resolve("agent.scheduler.weekly-collect", "0 14 * * 6"),
                     () -> ScheduledTasks.weeklyCollect(c));

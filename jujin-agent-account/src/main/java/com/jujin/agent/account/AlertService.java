@@ -27,8 +27,8 @@ public final class AlertService {
     public record Alert(String code, String name, BigDecimal targetPrice,
                         String direction, boolean triggered) {}
 
-    /** 命中一条预警：**哪个账户的** + 那条预警本身（通知要发给它的主人）。 */
-    public record Fired(String accountId, Alert alert) {}
+    /** 命中一条预警：**哪个账户的** + 那条预警本身 + 触发时价格（通知/复核要用）。 */
+    public record Fired(String accountId, Alert alert, BigDecimal price) {}
 
     private final AlertStorePort store;
 
@@ -82,7 +82,10 @@ public final class AlertService {
     private List<Fired> checkAccount(String accountId, QuoteLookup quotes) {
         var alerts = alertsOf(accountId);
         List<Fired> triggered = new ArrayList<>();
-        for (Alert a : alerts) {
+        // 用下标替换而不是 for-each + remove/add：后者改变 modCount，
+        // 同一账户有多条同时命中时会抛 ConcurrentModificationException。
+        for (int i = 0; i < alerts.size(); i++) {
+            Alert a = alerts.get(i);
             if (a.triggered()) continue;
             try {
                 BigDecimal price = quotes.latestPrice(a.code());
@@ -93,9 +96,8 @@ public final class AlertService {
                 if (hit) {
                     var triggeredAlert = new Alert(a.code(), a.name(), a.targetPrice(),
                         a.direction(), true);
-                    alerts.remove(a);
-                    alerts.add(triggeredAlert);
-                    triggered.add(new Fired(accountId, triggeredAlert));
+                    alerts.set(i, triggeredAlert);
+                    triggered.add(new Fired(accountId, triggeredAlert, price));
                 }
             } catch (Exception e) {
                 LOG.warn("Failed to check alert for {}: {}", a.code(), e.getMessage());

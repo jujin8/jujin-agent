@@ -75,4 +75,20 @@ class AlertServiceAccountTest {
         assertEquals(1, second.list("local").size());
         assertEquals("000001", second.list("local").get(0).code(), "已有账户数据优先");
     }
+    @Test
+    void multipleTriggeredAlertsKeepTheirPricesAndDoNotCorruptList(@TempDir Path home) {
+        var svc = new AlertService(home);
+        svc.add("local", "600519", "贵州茅台", new BigDecimal("1800"), "above");
+        svc.add("local", "000001", "平安银行", new BigDecimal("12"), "below");
+
+        var fired = svc.check(code -> "600519".equals(code)
+            ? new BigDecimal("1802.5") : new BigDecimal("11.8"));
+
+        assertEquals(2, fired.size(), "两条同时命中不能因为 remove/add 抛 CME");
+        assertEquals(new BigDecimal("1802.5"), fired.stream()
+            .filter(f -> "600519".equals(f.alert().code())).findFirst().orElseThrow().price());
+        assertTrue(svc.list("local").stream().allMatch(AlertService.Alert::triggered));
+        assertTrue(svc.check(code -> new BigDecimal("9999")).isEmpty(), "已触发的不再重复");
+    }
+
 }

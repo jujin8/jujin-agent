@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R24 事件驱动盯盘（2026-11-16）
+
+- 新增内部 WatchEvent（价格/公告/财报/资金流）与账户级 watch 事件流；
+- WatchScanner 定时扫描价格预警、巨潮公告、东财资金流阈值；
+- WatchService 按 eventId 去重、15 秒合并、同账户单飞、最小 5 分钟、每日 20 次上限；
+- WatchReviewAgent 只读复核：写/ask_user/deep_diagnosis 拒绝；事件 JSON 只进 user 消息；
+- 新增 GET /api/watch；结果写 watch 会话并发布 SSE watch:review，不推外部 webhook；
+- 路由 145 → 146；测试 Agent 2067 → 2079。
+
+---
 ## R23 turnId 贯穿与 run_result 有界结果（2026-11-16）
 
 - 每轮生成稳定 `turnId`，消息/模型增量/工具/状态/审批/问题事件统一携带；
