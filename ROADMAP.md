@@ -1,6 +1,6 @@
 # jujin-agent 演进路线
 
-> last updated: 2026-11-15 | v0.1.12
+> last updated: 2026-11-16 | v0.1.12
 
 ---
 
@@ -56,6 +56,11 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 ---
 
 ## 后续方向
+
+### 会话机制吸收计划
+
+Cindy 的对话状态机、上下文重建、输入接纳与异步问题实施计划见
+[`docs/cindy-conversation-adoption-plan.md`](docs/cindy-conversation-adoption-plan.md)。P0 先固定工具可见面，P1 再做上下文重建与输入投递。
 
 ### 计费与运营可靠性（2026-11-15）
 
