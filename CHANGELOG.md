@@ -2,13 +2,23 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R23 turnId 贯穿与 run_result 有界结果（2026-11-16）
+
+- 每轮生成稳定 `turnId`，消息/模型增量/工具/状态/审批/问题事件统一携带；
+- SSE turnId 与落盘事件复用同一个值；HITL resume 生成新轮次；
+- 历史 API 与同步聊天响应返回 turnId；Web 按 turnId 分组并忽略迟到旧轮事件；
+- 新增 `run_result(runId, offset, maxChars)`，默认 4k/上限 8k、`nextOffset` 分页；
+- full 深挖完整正文写入对象存储，run 只保留短摘要；对象缺失时明确回退；
+- 路由保持 145；测试 Agent 2062 → 2067。
+
+---
 ## R22 调度失败退避与自动停用（2026-11-16）
 
 - 定时任务新增连续失败计数 `failure_count`；成功清零，失败按 `5s × n` 退避；
 - 连续 3 次失败自动停用（`paused=true`、`next_fire_at=0`），不再无限重跑；
 - 新增 `POST /api/schedules/{id}/resume` 显式恢复并清零计数；
 - 删除任务后归档 `schedule-<id>` automation 会话（只改可见性，保留历史）；
-- 心跳超时的僵尸运行也计入失败；路由 144 → 145，测试 2057 → 2061。
+- 心跳超时的僵尸运行也计入失败；路由 144 → 145，测试 2057 → 2062。
 
 ---
 ## R21 HITL pending/resume 闭环（2026-11-16）

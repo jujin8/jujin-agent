@@ -57,7 +57,8 @@ public final class TurnRunner implements AutoCloseable {
      *               为什么不用文案匹配：文案一改就静默失效，而失效表现为"该回 409 的回了 500"。
      */
     public record Result(String text, boolean awaitingUser, long elapsedMs,
-                         int eventCount, String error, RejectReason reason, boolean aborted) {
+                         int eventCount, String error, RejectReason reason, boolean aborted,
+                         String turnId) {
         public boolean ok() {
             return error == null;
         }
@@ -103,6 +104,14 @@ public final class TurnRunner implements AutoCloseable {
         String accountId();
 
         String sessionId();
+
+        /**
+         * 本轮稳定标识（{@code t_…}）。user/assistant 消息、工具事件、状态事件
+         * 都用它归属同一轮；轮次外写入时由调用方显式传入。
+         */
+        default String turnId() {
+            return "";
+        }
 
         /** 用户是否已请求中止这一轮（长时间任务应轮询）。 */
         boolean cancelled();
@@ -192,6 +201,9 @@ public final class TurnRunner implements AutoCloseable {
     private final TurnLeaseStore leases;
     private final java.util.concurrent.atomic.AtomicLong runGeneration =
         new java.util.concurrent.atomic.AtomicLong();
+    /** 会话 → 当前执行中的 turnId（插话需要把 user 消息挂到正在跑的这一轮）。 */
+    private final java.util.Map<SessionKey, String> activeTurns =
+        new ConcurrentHashMap<>();
     private final ScheduledExecutorService heartbeat =
         Executors.newSingleThreadScheduledExecutor(r -> {
             var t = new Thread(r, "turn-heartbeat");
@@ -302,6 +314,23 @@ public final class TurnRunner implements AutoCloseable {
                           java.util.function.Function<T, String> failureOf, Kind kind,
                           java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
                           java.util.function.BooleanSupplier preCancelled) {
+        return run(accountId, sessionId, body, awaitingTools, failureOf, kind, onEvent,
+            preCancelled, null);
+    }
+
+    /**
+     * 带显式 turnId 的版本。
+     *
+     * <p>单请求 SSE 在调用前就生成了 turnId 并写进 {@code turn_start}；执行侧必须复用
+     * 同一个值，否则“SSE 说这一轮是 t_x、落盘事件说 t_y”，前端按 turnId 分组会直接错开。
+     * 传 null 时在抢到会话闸后生成，保证被拒绝的请求不会留下一个空轮次标识。
+     */
+    public <T> Result run(String accountId, String sessionId, Body<T> body,
+                          java.util.function.Function<T, java.util.List<String>> awaitingTools,
+                          java.util.function.Function<T, String> failureOf, Kind kind,
+                          java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
+                          java.util.function.BooleanSupplier preCancelled,
+                          String requestedTurnId) {
         var key = SessionKey.of(accountId, sessionId);
         // **抢会话闸**：抢不到就直接返回，绝不碰会话状态（beginTurn 都不能写）
         long generation = runGeneration.incrementAndGet();
@@ -312,11 +341,13 @@ public final class TurnRunner implements AutoCloseable {
                 reason == RejectReason.BUSY
                     ? "该会话已有一轮在跑，请等它结束（或先中止）"
                     : "该会话已有一轮在跑；程序触发的轮次不排队，本轮作废",
-                reason, false);
+                reason, false, null);
         }
 
+        String turnId = com.jujin.agent.runtime.event.TurnIds.orNew(requestedTurnId);
+        activeTurns.put(key, turnId);
         long t0 = System.currentTimeMillis();
-        var recorder = recorderFor(accountId, sessionId, onEvent);
+        var recorder = recorderFor(accountId, sessionId, onEvent, turnId);
         int eventsBefore = recorder.history().size();
         var rebuild = historyEnabled
             ? com.jujin.agent.runtime.context.ContextRebuild.status(recorder.history())
@@ -371,7 +402,7 @@ public final class TurnRunner implements AutoCloseable {
                 error = "上下文重建已连续失败 " + rebuildStatus.failures()
                     + " 次，自动重建已停止；请开新会话或缩小范围";
             } else {
-                var ctx = new Ctx(accountId, sessionId, recorder, historySnapshot, toolLedger,
+                var ctx = new Ctx(accountId, sessionId, turnId, recorder, historySnapshot, toolLedger,
                     rebuildStatus, rebuildingTurn, handoffChars);
                 T value = body.run(ctx);
                 String businessError = failureOf == null ? null : failureOf.apply(value);
@@ -427,11 +458,12 @@ public final class TurnRunner implements AutoCloseable {
             // **闸必须最后放**：状态收尾写完才允许下一轮进来，
             // 否则下一轮的 beginTurn 可能被本轮的收尾覆盖。
             leases.finish(key, generation);
+            if (turnId.equals(activeTurns.get(key))) activeTurns.remove(key);
         }
 
         int eventsAfter = recorder.history().size();
         return new Result(null, awaiting, System.currentTimeMillis() - t0,
-            Math.max(0, eventsAfter - eventsBefore), error, null, aborted);
+            Math.max(0, eventsAfter - eventsBefore), error, null, aborted, turnId);
     }
 
     /**
@@ -486,10 +518,23 @@ public final class TurnRunner implements AutoCloseable {
     /** 写盘后同时广播给会话订阅者与本轮请求的旁路 sink。 */
     public SessionRecorder recorderFor(String accountId, String sessionId,
             java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
+        return recorderFor(accountId, sessionId, onEvent, null);
+    }
+
+    /** 绑定本轮 turnId 的记录器：写出的所有事件自动带 turnId。 */
+    public SessionRecorder recorderFor(String accountId, String sessionId,
+            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
+            String turnId) {
         return new SessionRecorder(store, accountId, sessionId, e -> {
             hub.publish(accountId, sessionId, e);
             if (onEvent != null) onEvent.accept(e);
-        });
+        }, turnId);
+    }
+
+    /** 当前正在执行的轮次 id；空闲返回空串（插话/收尾用）。 */
+    public String currentTurnId(String accountId, String sessionId) {
+        if (accountId == null || sessionId == null) return "";
+        return activeTurns.getOrDefault(SessionKey.of(accountId, sessionId), "");
     }
 
     public boolean isRunning(String accountId, String sessionId) {
@@ -706,6 +751,7 @@ public final class TurnRunner implements AutoCloseable {
     private final class Ctx implements Context {
         private final String accountId;
         private final String sessionId;
+        private final String turnId;
         private final SessionRecorder recorder;
         /** 进入本轮时就定下来的历史快照 —— 本轮产生的事件不能在读取中途混进来。 */
         private final java.util.List<com.jujin.agent.runtime.core.AgentMessage> history;
@@ -714,13 +760,14 @@ public final class TurnRunner implements AutoCloseable {
         private final boolean rebuilding;
         private final int handoffChars;
 
-        Ctx(String accountId, String sessionId, SessionRecorder recorder,
+        Ctx(String accountId, String sessionId, String turnId, SessionRecorder recorder,
             java.util.List<com.jujin.agent.runtime.core.AgentMessage> history,
             ToolLedger toolLedger,
             com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus,
             boolean rebuilding, int handoffChars) {
             this.accountId = accountId;
             this.sessionId = sessionId;
+            this.turnId = turnId == null ? "" : turnId;
             this.recorder = recorder;
             this.history = history;
             this.toolLedger = toolLedger == null ? ToolLedger.empty() : toolLedger;
@@ -757,6 +804,8 @@ public final class TurnRunner implements AutoCloseable {
         @Override public String accountId() { return accountId; }
 
         @Override public String sessionId() { return sessionId; }
+
+        @Override public String turnId() { return turnId; }
 
         @Override public boolean cancelled() { return isCancelled(accountId, sessionId); }
 

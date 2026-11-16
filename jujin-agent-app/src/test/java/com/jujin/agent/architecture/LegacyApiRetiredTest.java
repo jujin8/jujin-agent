@@ -41,7 +41,7 @@ class LegacyApiRetiredTest {
 
     @Test
     void removedOverloadsStayRemoved() {
-        assertOnlyConstructorArity(TurnFactory.TurnOutcome.class, 8);
+        assertOnlyConstructorArity(TurnFactory.TurnOutcome.class, 9);
         assertOnlyConstructorArity(TurnExecution.Result.class, 10);
         assertOnlyConstructorArity(AgentEvent.ModelResponded.class, 4);
         assertOnlyConstructorArity(AgentEvent.ToolFinished.class, 9);

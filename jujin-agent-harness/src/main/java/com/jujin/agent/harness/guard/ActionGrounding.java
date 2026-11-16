@@ -586,7 +586,9 @@ public final class ActionGrounding {
         "get_quote", "web_search", "web_fetch", "doc_search", "read_document",
         "get_daily_briefing",
         // Phase 2d：深度诊断（覆盖不足 / 降级也走 status）
-        "deep_diagnosis");
+        "deep_diagnosis",
+        // P0-3：长任务全文分页
+        "run_result");
 
     /**
      * 校验一段最终回答。

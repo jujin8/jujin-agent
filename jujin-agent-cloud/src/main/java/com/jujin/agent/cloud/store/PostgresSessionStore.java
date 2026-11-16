@@ -360,7 +360,8 @@ public final class PostgresSessionStore implements SessionStorePort {
                 com.jujin.agent.runtime.core.AgentCitationRegistry
                     .fromMaps(e.data().get("citations")),
                 String.valueOf(e.data().getOrDefault("stop", "")),
-                String.valueOf(e.data().getOrDefault("kind", "")), ok));
+                String.valueOf(e.data().getOrDefault("kind", "")), ok,
+                String.valueOf(e.data().getOrDefault("turnId", ""))));
         }
         return out;
     }

@@ -38,7 +38,7 @@ class ChatSessionArchiveTest {
     @Test
     void archivedSessionIsHiddenFromHistoryUnlessRequested(@TempDir Path dir) throws Exception {
         var store = new SessionStore(dir);
-        new SessionRecorder(store, ACC, "visible", null).message("user", "留下");
+        new SessionRecorder(store, ACC, "visible", null, "t_hist").message("user", "留下");
         new SessionRecorder(store, ACC, "archived", null).message("user", "归档");
         store.setVisible(ACC, "archived", false);
 
@@ -46,6 +46,8 @@ class ChatSessionArchiveTest {
         var normal = new FakeCtx();
         call(handler, normal);
         assertTrue(normal.json.contains("visible"), normal.json);
+        assertTrue(normal.json.contains("\"turnId\":\"t_hist\""),
+            "历史消息必须带回 turnId: " + normal.json);
         assertFalse(normal.json.contains("\"sessionId\":\"archived\""),
             "归档会话默认不能出现在普通历史: " + normal.json);
 

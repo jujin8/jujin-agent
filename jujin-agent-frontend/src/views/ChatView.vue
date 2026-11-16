@@ -15,7 +15,9 @@
 
     <!-- Messages -->
     <div class="chat-messages" ref="msgContainer">
-      <div v-for="(m, i) in messages" :key="i" :class="['chat-msg', m.role]">
+      <div v-for="(m, i) in messages"
+           :key="`${m.turnId || 'local'}-${m.role}-${i}`"
+           :class="['chat-msg', m.role]">
         <div class="chat-avatar">{{ m.role === 'user' ? '👤' : '🤖' }}</div>
         <div class="chat-bubble">
           <div class="chat-timestamp">{{ formatTime(m.timestamp) }}</div>
@@ -147,6 +149,13 @@
       <div class="progress-track">
         <div class="progress-fill" :style="{ width: diagProgress.percent + '%' }"></div>
       </div>
+      <div v-if="diagProgress.tools.length" class="progress-tools">
+        <span v-for="t in diagProgress.tools" :key="t.name" class="pt-item"
+          :class="t.status">
+          {{ t.status === 'ok' ? '✅' : t.status === 'failed' ? '❌' : '⏳' }}
+          {{ t.name }}
+        </span>
+      </div>
       <div v-if="diagProgress.analysts.length" class="progress-analysts">
         <div v-for="a in diagProgress.analysts" :key="a.name" :class="['pa-item', a.status]">
           <span>{{ a.status === 'done' ? '✅' : a.status === 'running' ? '⏳' : '⏸️' }}</span>
@@ -227,6 +236,8 @@ interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
   timestamp: number
+  /** 本轮归属；历史与同步响应都从后端带回，用于分组/去重。 */
+  turnId?: string
   type?: 'text' | 'recommendations'
   recommendations?: { code: string; name: string; score: number; reason: string }[]
   citations?: ChatCitation[]
@@ -264,9 +275,11 @@ interface PendingApproval {
 interface DiagProgress {
   active: boolean
   code: string
+  turnId: string
   percent: number
   status: string
   analysts: { name: string; label: string; status: string }[]
+  tools: { name: string; status: string }[]
 }
 
 const messages = ref<ChatMsg[]>([])
@@ -294,9 +307,11 @@ const messageApi = useMessage()
 const diagProgress = reactive<DiagProgress>({
   active: false,
   code: '',
+  turnId: '',
   percent: 0,
   status: '',
   analysts: [],
+  tools: [],
 })
 
 const examplePrompts = [
@@ -326,6 +341,7 @@ async function loadHistory() {
       role: m.role === 'user' ? 'user' : 'assistant',
       content: m.content || '',
       timestamp: Date.parse(m.at) || Date.now(),
+      turnId: m.turnId || undefined,
       citations: Array.isArray(m.citations) ? m.citations : [],
       stop: m.stop,
       kind: m.kind,
@@ -393,7 +409,7 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
       if (data.text) {
         messages.value.push({
           role: 'assistant', content: String(data.text), timestamp: Date.now(),
-          stop: data.stop,
+          stop: data.stop, turnId: data.turnId ? String(data.turnId) : undefined,
         })
         scrollDown()
       }
@@ -556,6 +572,12 @@ async function sendMessage() {
     assistantMsg.content = data.text ?? data.result ?? JSON.stringify(data)
     assistantMsg.citations = Array.isArray(data.citations) ? data.citations : []
     assistantMsg.incomplete = data.incomplete === true
+    if (data.turnId) {
+      const turnId = String(data.turnId)
+      userMsg.turnId = turnId
+      assistantMsg.turnId = turnId
+      diagProgress.turnId = turnId
+    }
     if (data.awaitingUser) await loadPendingApproval()
 
     // 这一轮已结束：关流并解锁输入（正文已在上面写入，不重复渲染）
@@ -590,9 +612,11 @@ function startSessionProgress() {
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
 
   diagProgress.active = true
+  diagProgress.turnId = ''
   diagProgress.percent = 0
   diagProgress.status = '思考中…'
   diagProgress.analysts = []
+  diagProgress.tools = []
 
   const sid = sessionId.value || 'main'
   const es = new EventSource(`/api/sessions/${encodeURIComponent(sid)}/events?after=${lastEventSeq}`)
@@ -602,6 +626,15 @@ function startSessionProgress() {
     try {
       const env = JSON.parse(e.data)
       if (typeof env.seq === 'number') lastEventSeq = Math.max(lastEventSeq, env.seq)
+
+      const eventTurn = env.data && typeof env.data.turnId === 'string' ? env.data.turnId : ''
+      // turnId 分组：迟到的旧轮事件不能改写新一轮的进度/工具列表。
+      if (eventTurn && diagProgress.turnId && eventTurn !== diagProgress.turnId) {
+        if (!(env.type === 'turn_state' && env.data?.state === 'RUNNING')) return
+        diagProgress.tools = []
+        diagProgress.analysts = []
+      }
+      if (eventTurn) diagProgress.turnId = eventTurn
 
       switch (env.type) {
         case 'diagnosis_node': {
@@ -628,6 +661,19 @@ function startSessionProgress() {
             diagProgress.status = '完成'
             diagProgress.active = false
           }
+          break
+        }
+        case 'tool_started': {
+          const d = env.data || {}
+          if (d.tool && !diagProgress.tools.some(t => t.name === d.tool)) {
+            diagProgress.tools.push({ name: String(d.tool), status: 'running' })
+          }
+          break
+        }
+        case 'tool_finished': {
+          const d = env.data || {}
+          const tool = diagProgress.tools.find(t => t.name === d.tool)
+          if (tool) tool.status = d.ok === true ? 'ok' : 'failed'
           break
         }
         case 'approval_requested': {

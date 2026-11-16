@@ -96,6 +96,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
         base.add(deepDiagnosis(accountOf(ctx), marketOf(ctx), ctx.events()));
         base.add(diagnosisTiming(ctx));
         if (runStore != null) base.add(runStatus());
+        if (runStore != null && runs != null) base.add(runResult());
         if (runs != null) base.add(runCancel());
         return java.util.List.copyOf(base);
     }
@@ -207,7 +208,9 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                             sb.append("已提交深挖：runId=").append(run.id().value())
                               .append("（").append(code).append("）\n")
                               .append("本轮不等待结果 —— 用 run_status(runId=")
-                              .append(run.id().value()).append(") 查进度与结论。\n");
+                              .append(run.id().value()).append(") 查进度与结论；")
+                              .append("需要全文时用 run_result(runId=")
+                              .append(run.id().value()).append(", offset=0, maxChars=4000) 分页取。\n");
                             continue;
                         }
                         // 账户身份从能力上下文往下传 —— 诊断会写账户私有的归因/账本
@@ -367,9 +370,79 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 if (found.isEmpty()) {
                     return "没有这个 run（" + raw + "）—— 可能已被清理，或 runId 抄错。";
                 }
-                return describe(found.get());
+                return describe(found.get())
+                    + "\n完整结果用 run_result(runId=" + raw
+                    + ", offset=0, maxChars=4000) 分页取；不要把全文塞回上下文。";
             }
         };
+    }
+
+    // ── run_result ──────────────────────────────────────────
+
+    /**
+     * 按 runId 分页读取完整结果。
+     *
+     * <p>为什么必须分页：深挖全文可能几万字；一次返回等于把刚省下的上下文又塞回去。
+     * 默认 4k、上限 8k，完整正文留在对象存储，工具只取需要的片段。
+     */
+    Tool runResult() {
+        return new Tool() {
+            @Override public String name() { return "run_result"; }
+            @Override public String description() {
+                return "按 runId 分页读取长任务的完整结果（默认 4000 字符，单次上限 8000）。"
+                    + "完整正文在对象存储，不会一次塞回上下文；按 nextOffset 继续。";
+            }
+            @Override public String whenToUse() {
+                return "run_status 的摘要不够（缺分析师原文/完整计划）时；摘要够用就不要取全文";
+            }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.READ;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "runId", Map.of("type", "string", "description", "run_status 里的 runId"),
+                    "offset", Map.of("type", "integer",
+                        "description", "从第几个字符开始，默认 0；用返回的 nextOffset 继续"),
+                    "maxChars", Map.of("type", "integer",
+                        "description", "本次最多取多少字符，默认 4000，上限 8000")),
+                    "required", List.of("runId"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
+                if (raw.isEmpty()) return ToolResult.failed("缺少 runId。");
+                com.jujin.agent.runtime.run.RunId id;
+                try {
+                    id = com.jujin.agent.runtime.run.RunId.of(raw);
+                } catch (IllegalArgumentException e) {
+                    return ToolResult.failed("runId 格式不对：" + e.getMessage());
+                }
+                if (runStore == null || runStore.get(id).isEmpty()) {
+                    return ToolResult.failed("没有这个 run（" + raw + "）—— 可能已被清理，或 runId 抄错。");
+                }
+                Integer offset = intArg(args, "offset", 0);
+                Integer maxChars = intArg(args, "maxChars",
+                    DiagnosisRunService.DEFAULT_RESULT_PAGE_CHARS);
+                if (offset == null || maxChars == null) {
+                    return ToolResult.failed("offset/maxChars 必须是整数；offset 默认 0，maxChars 默认 "
+                        + DiagnosisRunService.DEFAULT_RESULT_PAGE_CHARS + "。");
+                }
+                if (offset < 0) return ToolResult.failed("offset 不能为负数。");
+                if (maxChars < 1) return ToolResult.failed("maxChars 必须大于 0。");
+                return ToolResult.ok(runs.resultPage(id, offset, maxChars));
+            }
+        };
+    }
+
+    /** 缺省值走工具默认；存在但非整数返回 null（显式报错，不静默忽略）。 */
+    private static Integer intArg(Map<String, Object> args, String key, int fallback) {
+        Object raw = args == null ? null : args.get(key);
+        if (raw == null || String.valueOf(raw).isBlank()) return fallback;
+        if (raw instanceof Number n) return n.intValue();
+        try {
+            return Integer.parseInt(String.valueOf(raw).strip());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** 一个 run 的人话描述 —— 七态各自的措辞是这条工具的主要价值。 */

@@ -91,6 +91,7 @@ class ApprovalHandlersTest {
 
         var first = factory.runInteractive(AccountContext.local(), SID, "写报告", true);
         assertTrue(first.awaitingUser());
+        assertTrue(first.turnId() != null && !first.turnId().isBlank(), "暂停轮次也要有 turnId");
         var pending = approvals.pending(ACC, SID).orElseThrow();
 
         var listCtx = new FakeCtx();
@@ -107,6 +108,10 @@ class ApprovalHandlersTest {
 
         assertEquals(200, decideCtx.status, decideCtx.json);
         assertTrue(decideCtx.json.contains("\"resumed\":true"), decideCtx.json);
+        assertTrue(decideCtx.json.contains("\"turnId\":\"t_"),
+            "resume 必须返回新轮次 id，而不是复用暂停轮: " + decideCtx.json);
+        assertFalse(decideCtx.json.contains(first.turnId()),
+            "resume 是新的一轮，不能复用暂停轮的 turnId");
         assertEquals(1, executed.get());
         assertTrue(approvals.pending(ACC, SID).isEmpty());
     }

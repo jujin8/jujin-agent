@@ -180,4 +180,34 @@ class SessionRecorderTest {
         rec.beginTurn();
         assertTrue(rec.state(60_000).live());
     }
+    @Test
+    void turnIdIsStampedOnEveryEventAndHistoryProjection(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, SID, null, "t_demo");
+        assertEquals("t_demo", rec.turnId());
+
+        rec.beginTurn();
+        rec.sink().accept(new AgentEvent.TurnStarted(1));
+        rec.progress("tool_started", java.util.Map.of("tool", "get_quote"));
+        rec.message("user", "问题");
+        rec.assistantStatus(true, "MODEL_DONE", "ANSWER");
+        rec.endTurn();
+
+        var events = store.events(ACC, SID);
+        assertEquals(6, events.size());
+        assertTrue(events.stream().allMatch(e -> "t_demo".equals(e.data().get("turnId"))),
+            "本轮所有事件都必须带同一个 turnId: " + events);
+        var messages = store.messages(ACC, SID);
+        assertEquals(1, messages.size());
+        assertEquals("t_demo", messages.get(0).turnId());
+    }
+
+    @Test
+    void noTurnIdMeansNoFakeField(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, SID).message("user", "无轮次");
+        assertFalse(store.events(ACC, SID).get(0).data().containsKey("turnId"),
+            "未绑定轮次的记录器不应凭空生成 turnId");
+    }
+
 }

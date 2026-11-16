@@ -8,6 +8,7 @@ import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.object.ObjectStoragePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,12 +45,29 @@ public final class DiagnosisRunService {
     private final RunStore runs;
     private final com.jujin.agent.runtime.run.RunCancellations cancellations;
 
+    /** 结果全文对象：{@code runs/<runId>.md}；null = 测试/未装配，不写全文。 */
+    private final ObjectStoragePort objects;
+
+    /** 单次 run_result 默认返回的字符数。 */
+    public static final int DEFAULT_RESULT_PAGE_CHARS = 4_000;
+    /** 单次 run_result 允许的最大字符数；超出由调用方分页，不把全文塞回上下文。 */
+    public static final int MAX_RESULT_PAGE_CHARS = 8_000;
+    public static final String RESULT_BUCKET = "runs";
+
     @Inject
     public DiagnosisRunService(DiagnosisPort graph, RunStore runs,
-                               com.jujin.agent.runtime.run.RunCancellations cancellations) {
+                               com.jujin.agent.runtime.run.RunCancellations cancellations,
+                               ObjectStoragePort objects) {
         this.graph = graph;
         this.runs = runs;
         this.cancellations = cancellations;
+        this.objects = objects;
+    }
+
+    /** 测试/离线构造：不写全文，run_result 回退到 run.summary。 */
+    public DiagnosisRunService(DiagnosisPort graph, RunStore runs,
+                               com.jujin.agent.runtime.run.RunCancellations cancellations) {
+        this(graph, runs, cancellations, null);
     }
 
     /**
@@ -126,10 +144,110 @@ public final class DiagnosisRunService {
                     "诊断未返回结果（可能数据不足）—— 不算作「没有风险」");
                 return;
             }
-            finishIfActive(id, RunStatus.SUCCEEDED, DiagnosisSummary.of(r, elapsed), null);
+            String full = DiagnosisFullReport.of(r, elapsed);
+            // 先写全文、再落终态：客户端看到 SUCCEEDED 时对象已经可读。
+            // 若终态被取消/中断抢先，删除这份孤儿全文（resultPage 也不会读非成功态）。
+            storeFullResult(id, full);
+            if (!finishIfActive(id, RunStatus.SUCCEEDED,
+                    DiagnosisSummary.of(r, elapsed), null)) {
+                deleteFullResult(id);
+            }
         } catch (RuntimeException | Error e) {
             LOG.warn("[run] 诊断失败 {}：{}", id, e.toString());
             finishIfActive(id, RunStatus.FAILED, null, reasonOf(e));
+        }
+    }
+
+    /**
+     * 取一页完整结果。
+     *
+     * <p>先读对象存储里的全文；旧 run/对象写失败时回退到 run.summary（并明确标注
+     * "只有摘要"）。不把全文一次返回：默认 4k，上限 8k，余下用 nextOffset 继续。
+     */
+    public String resultPage(RunId id, int offset, int maxChars) {
+        var found = runs.get(id);
+        if (found.isEmpty()) return "没有这个 run（" + id.value() + "）—— 可能已被清理，或 runId 抄错。";
+        var h = found.get();
+        if (!h.terminal()) {
+            return DiagnosisAbility.describe(h)
+                + "\nrun 还没有结束，不能取完整结果；先用 run_status 查看进度。";
+        }
+        if (h.status() != RunStatus.SUCCEEDED) {
+            return DiagnosisAbility.describe(h)
+                + "\n只有成功结束的 run 才有完整正文；取消/失败/中断的结果不应被当作结论。";
+        }
+
+        String note = "";
+        String full = readFullResult(id);
+        if (full == null || full.isBlank()) {
+            full = h.summary() == null ? "" : h.summary();
+            if (full.isBlank() && h.error() != null) full = h.error();
+            note = "\n（未找到对象存储里的全文，以下为 run 摘要/错误；"
+                + "旧 run 或全文写入失败时会出现这种情况）";
+        }
+        if (full.isBlank()) {
+            return "run " + id.value() + "（" + h.status() + "）没有可读取的结果正文。"
+                + "\n" + (h.error() == null ? "" : h.error());
+        }
+
+        int total = full.length();
+        int start = Math.max(0, Math.min(offset, total));
+        int size = Math.max(1, Math.min(maxChars, MAX_RESULT_PAGE_CHARS));
+        int end = Math.min(total, start + size);
+        var sb = new StringBuilder();
+        sb.append("runId: ").append(id.value()).append('\n')
+          .append("标题: ").append(h.title()).append('\n')
+          .append("状态: ").append(h.status()).append('\n')
+          .append("全文: ").append(total).append(" 字符；本次返回 [")
+          .append(start).append(", ").append(end).append(")\n");
+        if (start >= total) {
+            sb.append("offset 已到全文末尾（total=").append(total).append("）。\n");
+            return sb.toString();
+        }
+        if (!note.isBlank()) sb.append(note).append('\n');
+        sb.append("---\n").append(full, start, end);
+        if (end < total) {
+            sb.append("\n\n---\nnextOffset: ").append(end)
+              .append("（按 run_result(runId, offset=").append(end)
+              .append(", maxChars=").append(size).append(") 继续；不要一次取全文）");
+        }
+        return sb.toString();
+    }
+
+    /** 对象存储里的全文 key；runId 已在 {@link RunId} 收窄字符集。 */
+    public static String resultKey(RunId id) {
+        return id.value() + ".md";
+    }
+
+    private void storeFullResult(RunId id, String full) {
+        if (objects == null || full == null || full.isBlank()) return;
+        try {
+            objects.put(RESULT_BUCKET, resultKey(id), full.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "text/markdown; charset=utf-8");
+        } catch (Exception e) {
+            // 全文写失败不把已经成功的诊断改成失败；run_result 会明确回退到摘要。
+            LOG.warn("[run] 完整结果写入对象存储失败 {}：{}", id, e.getMessage());
+        }
+    }
+
+    private void deleteFullResult(RunId id) {
+        if (objects == null) return;
+        try {
+            objects.delete(RESULT_BUCKET, resultKey(id));
+        } catch (Exception e) {
+            LOG.debug("[run] 清理未采用的结果对象失败 {}：{}", id, e.getMessage());
+        }
+    }
+
+    private String readFullResult(RunId id) {
+        if (objects == null) return null;
+        try {
+            return objects.get(RESULT_BUCKET, resultKey(id))
+                .map(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .orElse(null);
+        } catch (Exception e) {
+            LOG.warn("[run] 读取完整结果失败 {}：{}", id, e.getMessage());
+            return null;
         }
     }
 
@@ -140,15 +258,17 @@ public final class DiagnosisRunService {
      * 读到已终态就什么都不写。读与写之间的极小竞态由 {@code finish} 的迁移校验兜住
      * （它会抛 IllegalStateException），这里吞掉并记一行 —— 结果作废是预期行为，不是故障。
      */
-    private void finishIfActive(RunId id, RunStatus status, String summary, String error) {
+    private boolean finishIfActive(RunId id, RunStatus status, String summary, String error) {
         if (runs.get(id).map(RunHandle::terminal).orElse(true)) {
             LOG.info("[run] {} 已是终态，丢弃本次执行结果（取消/中断生效）", id);
-            return;
+            return false;
         }
         try {
             runs.finish(id, status, summary, error);
+            return true;
         } catch (IllegalStateException e) {
             LOG.info("[run] {} 落终态时状态已变化，丢弃结果：{}", id, e.getMessage());
+            return false;
         }
     }
 

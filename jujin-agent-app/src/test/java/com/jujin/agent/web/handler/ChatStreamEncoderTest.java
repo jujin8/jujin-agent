@@ -42,7 +42,7 @@ class ChatStreamEncoderTest {
         var citation = new AgentCitation("E1", "https://example.com/a", "来源",
             "", "example.com", "2026-11-15", "摘要", 12, 18);
         encoder.finish(new TurnFactory.TurnOutcome("先看估值结论", null, false, null,
-            false, "MODEL_DONE", List.of(citation), null));
+            false, "MODEL_DONE", List.of(citation), null, "t_1"));
 
         var types = out.stream().map(SseEvent::event).toList();
         assertEquals(List.of(
@@ -75,7 +75,7 @@ class ChatStreamEncoderTest {
         encoder.start();
         encoder.accept(env(1, "model_delta", Map.of("text", "半截")));
         encoder.finish(new TurnFactory.TurnOutcome(null, "模型失败", false, null,
-            false, null, List.of(), null));
+            false, null, List.of(), null, "t_1"));
 
         assertEquals("content_block_stop", out.get(out.size() - 2).event());
         assertEquals("error", out.getLast().event());
@@ -88,7 +88,7 @@ class ChatStreamEncoderTest {
     void finishWithoutModelDeltasEmitsWholeText() {
         encoder.start();
         encoder.finish(new TurnFactory.TurnOutcome("非流式完整回答", null, false, null,
-            false, "MODEL_DONE", List.of(), null));
+            false, "MODEL_DONE", List.of(), null, "t_1"));
 
         assertEquals(List.of("turn_start", "content_block_start", "content_block_delta",
             "content_block_stop", "turn_end"),
@@ -103,7 +103,7 @@ class ChatStreamEncoderTest {
             new com.jujin.agent.runtime.core.ModelUsage(10, 8, 0, 0), java.util.List.of());
         encoder.start();
         encoder.finish(new TurnFactory.TurnOutcome("答", null, false, null,
-            false, "MODEL_DONE", List.of(), bill));
+            false, "MODEL_DONE", List.of(), bill, "t_1"));
 
         var end = json(out.size() - 1);
         assertEquals("0.00002600", end.getObject("billing").getString("amount"));
@@ -117,7 +117,7 @@ class ChatStreamEncoderTest {
         encoder.start();
         encoder.accept(env(1, "model_delta", Map.of("text", "   ")));
         encoder.finish(new TurnFactory.TurnOutcome("", null, false, null,
-            false, "MODEL_DONE", List.of(), null));
+            false, "MODEL_DONE", List.of(), null, "t_1"));
 
         assertEquals(2, out.size(), "turn_start + turn_end");
         assertEquals("turn_end", out.getLast().event());

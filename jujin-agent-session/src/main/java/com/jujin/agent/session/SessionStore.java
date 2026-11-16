@@ -420,19 +420,20 @@ public final class SessionStore implements SessionStorePort {
      */
     public record Message(String role, String text, long at,
                           List<AgentCitation> citations,
-                          String stop, String kind, boolean usable) {
+                          String stop, String kind, boolean usable, String turnId) {
         public Message {
             citations = citations == null ? List.of() : List.copyOf(citations);
             stop = stop == null ? "" : stop;
             kind = kind == null ? "" : kind;
+            turnId = turnId == null ? "" : turnId;
         }
 
         public Message(String role, String text, long at, List<AgentCitation> citations) {
-            this(role, text, at, citations, "", "", true);
+            this(role, text, at, citations, "", "", true, "");
         }
 
         public Message(String role, String text, long at) {
-            this(role, text, at, List.of(), "", "", true);
+            this(role, text, at, List.of(), "", "", true, "");
         }
     }
 
@@ -470,7 +471,8 @@ public final class SessionStore implements SessionStorePort {
                 text == null ? "" : String.valueOf(text), e.at(),
                 AgentCitationRegistry.fromMaps(e.data().get("citations")),
                 String.valueOf(e.data().getOrDefault("stop", "")),
-                String.valueOf(e.data().getOrDefault("kind", "")), ok));
+                String.valueOf(e.data().getOrDefault("kind", "")), ok,
+                String.valueOf(e.data().getOrDefault("turnId", ""))));
         }
         return out;
     }

@@ -90,7 +90,8 @@ public final class TurnFactory {
     public record TurnOutcome(String text, String error, boolean awaitingUser,
                               RejectReason reason, boolean aborted, String stop,
                               java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
-                              com.jujin.agent.runtime.billing.AgentBill billing) {
+                              com.jujin.agent.runtime.billing.AgentBill billing,
+                              String turnId) {
         public TurnOutcome {
             citations = citations == null ? java.util.List.of() : java.util.List.copyOf(citations);
         }
@@ -125,23 +126,31 @@ public final class TurnFactory {
                                                String message, boolean hitl,
             java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
             java.util.function.BooleanSupplier preCancelled) {
-        return runInteractive(account, sessionId, message, hitl, onEvent, preCancelled);
+        return runInteractive(account, sessionId, message, hitl, onEvent, preCancelled, null);
+    }
+
+    /** SSE 入口带显式 turnId：turn_start 与落盘事件必须用同一个值。 */
+    public TurnOutcome runInteractiveStreaming(AccountContext account, String sessionId,
+                                               String message, boolean hitl,
+            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
+            java.util.function.BooleanSupplier preCancelled, String turnId) {
+        return runInteractive(account, sessionId, message, hitl, onEvent, preCancelled, turnId);
     }
 
     private TurnOutcome runInteractive(AccountContext account, String sessionId,
                                        String message, boolean hitl,
             java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
-        return runInteractive(account, sessionId, message, hitl, onEvent, null);
+        return runInteractive(account, sessionId, message, hitl, onEvent, null, null);
     }
 
     private TurnOutcome runInteractive(AccountContext account, String sessionId,
                                        String message, boolean hitl,
             java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
-            java.util.function.BooleanSupplier preCancelled) {
+            java.util.function.BooleanSupplier preCancelled, String turnId) {
         var recorder = recorder(account.accountId(), sessionId);
         if (pendingApprovals.pending(account.accountId(), sessionId).isPresent()) {
             return new TurnOutcome(null, "会话有未处理的工具审批，请先允许或拒绝", false,
-                RejectReason.APPROVAL_PENDING, false, null, java.util.List.of(), null);
+                RejectReason.APPROVAL_PENDING, false, null, java.util.List.of(), null, null);
         }
         expireStaleApproval(account, recorder, sessionId);
         var ref = new AtomicReference<TurnExecution.Result>();
@@ -149,37 +158,39 @@ public final class TurnFactory {
             ctx -> {
                 // user 消息只能在抢到会话闸之后写：turns.run 在忙时会直接拒绝，
                 // 先写会把“没被接纳的输入”留在历史上，重发还会出现两遍。
-                recorder.message("user", message);
+                recorder.message("user", message, java.util.List.of(), "", "", true,
+                    ctx.turnId());
                 var r = runBody(account, message, hitl, ctx);
                 ref.set(r);
                 return r;
             },
             TurnExecution::awaitingTools, TurnExecution::failureReason,
-            TurnRunner.Kind.INTERACTIVE, onEvent, preCancelled);
+            TurnRunner.Kind.INTERACTIVE, onEvent, preCancelled, turnId);
         // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
         settleSteers(account, sessionId, turn.stoppedByUser());
+        var turnRecorder = recorder(account.accountId(), sessionId, turn.turnId());
         if (!turn.ok()) {
-            if (turn.reason() == null) recorder.assistantStatus(false, null, "ERROR");
+            if (turn.reason() == null) turnRecorder.assistantStatus(false, null, "ERROR");
             return new TurnOutcome(null, turn.error(), false, turn.reason(), turn.stoppedByUser(),
-                null, java.util.List.of(), null);
+                null, java.util.List.of(), null, turn.turnId());
         }
         var r = ref.get();
         String text = r == null || r.text() == null ? "" : r.text();
         // 被停止的轮次不写 assistant 消息：半截文本进了历史，下一轮模型会把
         // "我刚才说到一半"当成已经说完的话往下接
         if (turn.stoppedByUser()) {
-            recorder.assistantStatus(false, r == null ? "ABORTED" : r.stop(), "ABORTED");
+            turnRecorder.assistantStatus(false, r == null ? "ABORTED" : r.stop(), "ABORTED");
         } else if (r == null || text.isBlank()) {
-            recorder.assistantStatus(false, r == null ? null : r.stop(),
+            turnRecorder.assistantStatus(false, r == null ? null : r.stop(),
                 r == null ? "ERROR" : r.messageKind());
         } else {
-            recorder.message("assistant", text, r.citations(), r.stop(),
+            turnRecorder.message("assistant", text, r.citations(), r.stop(),
                 r.messageKind(), r.usableForContext());
         }
         return new TurnOutcome(text, null, turn.awaitingUser(), null, turn.stoppedByUser(),
             r == null ? null : r.stop(),
             r == null ? java.util.List.of() : r.citations(),
-            r == null ? null : r.billing());
+            r == null ? null : r.billing(), turn.turnId());
     }
 
     /**
@@ -205,26 +216,27 @@ public final class TurnFactory {
             return r;
         }, TurnExecution::awaitingTools, TurnExecution::failureReason,
             TurnRunner.Kind.INTERACTIVE);
+        var turnRecorder = recorder(account.accountId(), sessionId, turn.turnId());
         if (!turn.ok()) {
-            if (turn.reason() == null) recorder.assistantStatus(false, null, "ERROR");
+            if (turn.reason() == null) turnRecorder.assistantStatus(false, null, "ERROR");
             return new TurnOutcome(null, turn.error(), false, turn.reason(),
-                turn.stoppedByUser(), null, java.util.List.of(), null);
+                turn.stoppedByUser(), null, java.util.List.of(), null, turn.turnId());
         }
         var r = ref.get();
         String text = r == null || r.text() == null ? "" : r.text();
         if (turn.stoppedByUser()) {
-            recorder.assistantStatus(false, r == null ? "ABORTED" : r.stop(), "ABORTED");
+            turnRecorder.assistantStatus(false, r == null ? "ABORTED" : r.stop(), "ABORTED");
         } else if (r == null || text.isBlank()) {
-            recorder.assistantStatus(false, r == null ? null : r.stop(),
+            turnRecorder.assistantStatus(false, r == null ? null : r.stop(),
                 r == null ? "ERROR" : r.messageKind());
         } else {
-            recorder.message("assistant", text, r.citations(), r.stop(),
+            turnRecorder.message("assistant", text, r.citations(), r.stop(),
                 r.messageKind(), r.usableForContext());
         }
         return new TurnOutcome(text, null, turn.awaitingUser(), null, turn.stoppedByUser(),
             r == null ? null : r.stop(),
             r == null ? java.util.List.of() : r.citations(),
-            r == null ? null : r.billing());
+            r == null ? null : r.billing(), turn.turnId());
     }
 
     /**
@@ -243,9 +255,10 @@ public final class TurnFactory {
         var accepted = asyncTurns.submit(account.accountId(), sessionId, ctx -> {
             // user 消息在**真正轮到时**才写：排队的那条不能提前出现，
             // 否则时间线上会先看到"第二条"，再看到它自己的回答（而且排队的还会写两遍）。
-            recorder.message("user", message);
+            recorder.message("user", message, java.util.List.of(), "", "", true,
+                ctx.turnId());
             var r = runBody(account, message, hitl, ctx);
-            writeAssistant(recorder, r);
+            writeAssistant(recorder, r, ctx.turnId());
             return r;
         }, TurnExecution::awaitingTools, TurnExecution::failureReason,
             // **跑完这一轮的那个线程继续取队头** —— 但不能放在 body 里：
@@ -301,19 +314,20 @@ public final class TurnFactory {
         }
 
         var key = SessionKey.of(accountId, sessionId);
+        String activeTurn = turns.currentTurnId(accountId, sessionId);
         var note = mailbox.offer(key, text);
         if (note == null) {
             // 邮箱满：转排队，并且**在这里就写消息**（否则排到队里的那句永远没有记录）
             int pos = queue.offer(new TurnQueue.Item(accountId, sessionId, text, hitl,
                 System.currentTimeMillis(), true));
             if (pos <= 0) return new SteerReceipt(Mode.REJECTED, null, 0, "QUEUE_FULL");
-            recorder(accountId, sessionId).message("user", text);
-            recorder(accountId, sessionId).progress(
+            recorder(accountId, sessionId, activeTurn).message("user", text);
+            recorder(accountId, sessionId, activeTurn).progress(
                 com.jujin.agent.runtime.event.SessionEventType.STEER_QUEUED.type(),
                 java.util.Map.of("steerId", "st-queued", "position", pos, "reason", "BOX_FULL"));
             return new SteerReceipt(Mode.QUEUED, null, pos, "BOX_FULL");
         }
-        recorder(accountId, sessionId).message("user", text);
+        recorder(accountId, sessionId, activeTurn).message("user", text);
         return new SteerReceipt(Mode.STEERED, note.id(), 0, null);
     }
 
@@ -486,14 +500,14 @@ public final class TurnFactory {
         return queue.size(SessionKey.of(accountId, sessionId));
     }
 
-    private void writeAssistant(SessionRecorder recorder, TurnExecution.Result r) {
+    private void writeAssistant(SessionRecorder recorder, TurnExecution.Result r, String turnId) {
         var fail = TurnExecution.failureReason(r);
         if (fail == null && r != null && r.text() != null && !r.text().isBlank()) {
             recorder.message("assistant", r.text(), r.citations(), r.stop(),
-                r.messageKind(), r.usableForContext());
+                r.messageKind(), r.usableForContext(), turnId);
         } else {
             recorder.assistantStatus(false, r == null ? null : r.stop(),
-                r == null ? "ERROR" : r.messageKind());
+                r == null ? "ERROR" : r.messageKind(), turnId);
         }
     }
 
@@ -517,7 +531,10 @@ public final class TurnFactory {
                 ctx -> {
                     // 同上：抢闸失败时不能留下一条“已入队但没跑”的 user 消息。
                     // 插话转来的条目在投递当时就写过 user 事件，不能写第二遍。
-                    if (!next.alreadyWritten()) recorder.message("user", next.message());
+                    if (!next.alreadyWritten()) {
+                        recorder.message("user", next.message(), java.util.List.of(), "", "",
+                            true, ctx.turnId());
+                    }
                     var r = runBody(account, next.message(), next.hitl(), ctx);
                     ref.set(r);
                     return r;
@@ -528,7 +545,7 @@ public final class TurnFactory {
                 return;
             }
             settleSteers(account, sessionId, turn.stoppedByUser());
-            writeAssistant(recorder, ref.get());
+            writeAssistant(recorder, ref.get(), turn.turnId());
         }
     }
 
@@ -555,5 +572,9 @@ public final class TurnFactory {
     /** 统一走 TurnRunner 的工厂：写盘 + 广播，别再自己 new（漏 hub 就是静默丢推送）。 */
     private SessionRecorder recorder(String accountId, String sessionId) {
         return turns.recorderFor(accountId, sessionId);
+    }
+
+    private SessionRecorder recorder(String accountId, String sessionId, String turnId) {
+        return turns.recorderFor(accountId, sessionId, null, turnId);
     }
 }

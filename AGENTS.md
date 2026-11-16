@@ -120,6 +120,12 @@ cli 只经 HTTP 访问后端
   结构化表达归宿，UNKNOWN 不自动重发；BFF 聊天不自动重试已派发请求。
 - HITL：ASK 批次在**执行前**暂停为 `HITL_PENDING`；只执行用户批准的精确 call，不重放原 prompt；
   待审批期间拒绝新输入；整批决策才 resume；过期卡不得续流。
+- turnId：每轮在抢到会话闸后生成稳定 id（SSE 入口显式传入同一个值）；会话记录器绑定后
+  message/工具/模型/状态事件都带 `turnId`。HITL resume 是新轮次，不复用暂停轮；
+  steer 挂当前活动轮；历史 API 与 `/api/chat` 响应也要带回，前端不得靠顺序猜归属。
+- 长任务结果：`run_status` 只给状态+摘要；完整正文写对象存储，用
+  `run_result(runId, offset, maxChars)` 分页取（默认 4k/上限 8k）。不要把全文塞回主上下文，
+  也不要把摘要冒充全文（对象缺失必须明确说明）。
 - 定时任务：连续失败计数 `failure_count`，第 n 次失败按 `5s × n` 退避，连续 3 次自动停用；
   恢复只能显式走 `POST /api/schedules/{id}/resume`（清零计数），不要让模型自行恢复；
   删除任务要归档 `schedule-<id>` 会话，不物理删历史。

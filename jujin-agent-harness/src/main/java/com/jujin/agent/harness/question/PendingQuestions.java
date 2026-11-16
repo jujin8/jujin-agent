@@ -109,10 +109,16 @@ public final class PendingQuestions {
         }
         if (q.status() == Status.WITHDRAWN) return new Change(Outcome.NOT_PENDING, q);
 
-        append(accountId, sessionId, SessionEventType.QUESTION_ANSWERED, Map.of(
-            "questionId", questionId, "answer", a));
+        var answeredEvent = new LinkedHashMap<String, Object>();
+        answeredEvent.put("questionId", questionId);
+        answeredEvent.put("answer", a);
+        if (q.turnId() != null && !q.turnId().isBlank()) {
+            answeredEvent.put("turnId", q.turnId());
+        }
+        append(accountId, sessionId, SessionEventType.QUESTION_ANSWERED, answeredEvent);
         // 让下一轮模型从正常历史看到回答；问题状态仍由 question_answered 事件表达。
-        recorder(accountId, sessionId).message("user", "[用户回答] " + a);
+        recorder(accountId, sessionId).message("user", "[用户回答] " + a,
+            java.util.List.of(), "", "", true, q.turnId());
         Question answered = new Question(q.questionId(), q.sessionId(), q.turnId(), q.text(),
             q.options(), Status.ANSWERED, a, q.createdAt(), System.currentTimeMillis());
         return new Change(Outcome.OK, answered);

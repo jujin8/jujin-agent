@@ -111,6 +111,55 @@ class DiagnosisToolSurfaceTest {
         assertTrue(tool.invoke(Map.of()).text().contains("缺少 runId"));
     }
 
+    // ── run_result ──────────────────────────────────────────
+
+    @Test
+    void runResultReadsBoundedPageAndReportsNonTerminal(@TempDir Path home) throws Exception {
+        var objects = new com.jujin.agent.storage.object.FileObjectStorage(home);
+        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var result = new DiagnosisResult("600519", "贵州茅台", "2026-11-11",
+            DiagnosisResult.Decision.BUY, BigDecimal.valueOf(82), "估值合理，维持买入",
+            List.of(new DiagnosisResult.AnalystReport("market",
+                "技术面长文 ".repeat(900), "bullish", 80)),
+            "辩论摘要", "计划", "交易方案", "风险摘要",
+            BigDecimal.valueOf(30), "回调超 15%", "跌破成本 20% 止损", "分三批建仓", null, "[]", false, "");
+        var service = new DiagnosisRunService(port(result), store,
+            new com.jujin.agent.runtime.run.RunCancellations(), objects);
+        var ability = new DiagnosisAbility(brokenPort(), null, service, store);
+        var runId = service.submit("local", "600519", Market.CN, null).id();
+        awaitTerminal(store, runId);
+
+        var tool = tool(ability, "run_result");
+        var page = tool.invoke(Map.of("runId", runId.value(), "maxChars", 100));
+        assertEquals(ToolStatus.OK, page.status());
+        assertTrue(page.text().contains("nextOffset: 100"), page.text());
+        assertTrue(page.text().length() < 2_000, "maxChars 必须真的限流: " + page.text().length());
+
+        var pending = store.create(DiagnosisRunService.KIND, "local", "还没跑完");
+        assertTrue(tool.invoke(Map.of("runId", pending.id().value())).text().contains("还没有结束"));
+        assertEquals(ToolStatus.FAILED, tool.invoke(Map.of("runId", "r-nope")).status());
+        assertEquals(ToolStatus.FAILED, tool.invoke(Map.of("runId", "../x")).status());
+        assertEquals(ToolStatus.FAILED, tool.invoke(Map.of()).status());
+        assertTrue(tool.invoke(Map.of("runId", runId.value(), "maxChars", "x"))
+            .text().contains("必须是整数"));
+    }
+
+    @Test
+    void runResultFallsBackToSummaryWhenObjectIsMissing(@TempDir Path home) throws Exception {
+        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var service = new DiagnosisRunService(brokenPort(), store,
+            new com.jujin.agent.runtime.run.RunCancellations());
+        var ability = new DiagnosisAbility(brokenPort(), null, service, store);
+        var id = store.create(DiagnosisRunService.KIND, "local", "旧 run").id();
+        store.markRunning(id);
+        store.finish(id, RunStatus.SUCCEEDED, "旧摘要：BUY", null);
+
+        String out = tool(ability, "run_result").invoke(Map.of("runId", id.value())).text();
+
+        assertTrue(out.contains("旧摘要：BUY"), out);
+        assertTrue(out.contains("未找到对象存储里的全文"), "回退不能静默冒充完整正文: " + out);
+    }
+
     // ── run_cancel ──────────────────────────────────────────
 
     /** 取消成功：措辞必须是"结果不再采用"，不能说"已停止执行"（后者暗示算力省了）。 */

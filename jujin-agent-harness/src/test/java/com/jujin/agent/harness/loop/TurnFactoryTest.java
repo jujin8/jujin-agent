@@ -110,8 +110,14 @@ class TurnFactoryTest {
         var outcome = factory.runInteractive(AccountContext.local(), "meta", "你好", false);
 
         assertTrue(outcome.ok(), outcome.error());
-        var assistant = store.messages(ACC, "meta").stream()
+        assertTrue(outcome.turnId() != null && !outcome.turnId().isBlank(),
+            "同步轮次必须返回 turnId");
+        var messages = store.messages(ACC, "meta");
+        assertEquals(2, messages.size());
+        assertEquals(outcome.turnId(), messages.get(0).turnId(), "user 消息应归属本轮");
+        var assistant = messages.stream()
             .filter(m -> "assistant".equals(m.role())).findFirst().orElseThrow();
+        assertEquals(outcome.turnId(), assistant.turnId(), "assistant 消息应归属本轮");
         assertEquals("MODEL_DONE", assistant.stop());
         assertEquals("ANSWER", assistant.kind());
         assertTrue(assistant.usable());

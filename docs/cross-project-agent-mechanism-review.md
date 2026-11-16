@@ -267,7 +267,7 @@ SolonCode 的 rewind 不是删 session，而是按 `runId` 找锚点，链式回
 P0-1  HITL pending/resume（M）— ✅ 已完成（R21）
 P0-2  调度失败退避/自动停用 + automation session 归档（M）— ✅ 已完成（R22），
       未引入 session_type，暂以 schedule-<id> 前缀识别归属
-P0-3  turnId 贯穿 + run_result 有界结果（S–M）
+P0-3  turnId 贯穿 + run_result 有界结果（S–M）— ✅ 已完成（R23）
 P1-1  事件驱动盯盘（M–L，产品确认）
 P1-2  记忆 scope/index（M）
 P1-3  会话状态快照 + queue claim（M）

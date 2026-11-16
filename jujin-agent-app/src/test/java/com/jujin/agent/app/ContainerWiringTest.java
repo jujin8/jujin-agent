@@ -149,6 +149,8 @@ class ContainerWiringTest {
                     com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP))
                 .stream().map(com.jujin.agent.runtime.tool.Tool::name).toList();
             assertTrue(toolNames.contains("run_status"), "工具清单应含 run_status: " + toolNames);
+            assertTrue(toolNames.contains("run_result"),
+                "工具清单应含 run_result（全文分页）: " + toolNames);
         } finally {
             app.close();
         }

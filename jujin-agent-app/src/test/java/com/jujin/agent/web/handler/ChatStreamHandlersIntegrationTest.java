@@ -68,6 +68,18 @@ class ChatStreamHandlersIntegrationTest {
         assertTrue(sse.contains("event: content_block_stop"), sse);
         assertTrue(sse.contains("event: turn_end"), sse);
         assertTrue(sse.contains("\"stopReason\":\"end_turn\""), sse);
+        var sseTurn = java.util.regex.Pattern.compile("\"turnId\":\"(t_[^\"]+)\"")
+            .matcher(sse);
+        assertTrue(sseTurn.find(), "SSE 必须带 turnId: " + sse);
+        String turnId = sseTurn.group(1);
+        var messages = store.messages("local", "main");
+        assertEquals(2, messages.size());
+        assertTrue(messages.stream().allMatch(m -> turnId.equals(m.turnId())),
+            "落盘消息必须复用 SSE 的同一个 turnId: " + messages);
+        var events = store.events("local", "main");
+        assertTrue(events.stream().filter(e -> !"turn_bill".equals(e.type()))
+            .allMatch(e -> turnId.equals(e.data().get("turnId"))),
+            "本轮所有会话事件必须复用 SSE 的同一个 turnId: " + events);
     }
 
 

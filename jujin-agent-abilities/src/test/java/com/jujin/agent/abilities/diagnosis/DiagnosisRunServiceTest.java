@@ -152,6 +152,38 @@ class DiagnosisRunServiceTest {
         assertNull(store.get(id).orElseThrow().summary(), "被取消的 run 不该有结论摘要");
     }
 
+    @Test
+    void fullResultIsStoredAndPaged(@TempDir Path home) throws Exception {
+        var objects = new com.jujin.agent.storage.object.FileObjectStorage(home);
+        var store = runs(home);
+        var result = new DiagnosisResult("600519", "贵州茅台", "2026-11-11",
+            DiagnosisResult.Decision.BUY, BigDecimal.valueOf(82), "估值合理，维持买入",
+            List.of(new DiagnosisResult.AnalystReport("market",
+                "技术面长文 ".repeat(900), "bullish", 80)),
+            "辩论摘要", "计划", "交易方案", "风险摘要",
+            BigDecimal.valueOf(30), "回调超 15%", "跌破成本 20% 止损", "分三批建仓", null, "[]", false, "");
+        var service = new DiagnosisRunService(new FakePort(result, null), store,
+            new com.jujin.agent.runtime.run.RunCancellations(), objects);
+        var id = service.submit("local", "600519", Market.CN, null).id();
+        await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
+
+        var stored = objects.get(DiagnosisRunService.RESULT_BUCKET,
+            DiagnosisRunService.resultKey(id));
+        assertTrue(stored.isPresent(), "完整正文必须写入对象存储");
+        String full = new String(stored.get(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(full.length() > 4_000, "测试样本应超过一页");
+        assertTrue(full.contains("## 分析师报告"), full.substring(0, Math.min(200, full.length())));
+
+        var first = service.resultPage(id, 0, 4_000);
+        assertTrue(first.contains("runId: " + id.value()), first);
+        assertTrue(first.contains("nextOffset: 4000"), first);
+        assertTrue(first.contains("不要一次取全文"), first);
+
+        var second = service.resultPage(id, 4_000, 4_000);
+        assertTrue(second.contains("全文: " + full.length()), second);
+        assertFalse(first.equals(second));
+    }
+
     // ── 假端口 ──────────────────────────────────────────────
 
     private static void awaitLatch(CountDownLatch latch) {

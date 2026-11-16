@@ -60,7 +60,7 @@
 | `doc_search` | ✅ | 0 命中 `OK`；索引读失败 / 未配置 `FAILED` |
 | `read_document` | ✅ | 成功 `OK`；文件名非法 / 格式不支持 / IO 失败 `FAILED` |
 | `get_daily_briefing` | ✅ | 有“本节跳过/取不到” → `PARTIAL`；完整 `OK` |
-| `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `portfolio_risk` | 默认 | 查询成功即 `OK`（空结果也 `OK`）；源异常由循环 `FAILED` |
+| `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `run_result` / `portfolio_risk` | 默认 | 查询成功即 `OK`（空结果也 `OK`）；源异常由循环 `FAILED` |
 | `run_backtest` | ⏳ | 提交与完成是否分开待定；至少不能把“已提交”说成“已完成” |
 
 ## 迁移与守卫顺序
@@ -195,5 +195,6 @@
   - `degraded=true`（6/7 失败，PM 明说没资格判断）、0/7 有效、异常、null → 失败。
 - 多 code：全完整 `OK`；有可用结果但部分覆盖不足/部分失败 `PARTIAL`；全部失败 `FAILED`。
 - `full` 档：提交 run 成功计成功；部分提交失败 `PARTIAL`；无 run 服务/全部提交失败 `FAILED`。
-  “已提交”不等于“已完成”，结论仍要 `run_status` 查。
+  “已提交”不等于“已完成”，结论仍要 `run_status` 查；完整正文用 `run_result` 分页取，
+摘要/分页片段都不是“没有风险”或“已给出结论”的替身。
 - 摘要会打印“分析覆盖：N/7 位分析师有效”；降级结果额外标注“不构成决策建议”。

@@ -81,7 +81,7 @@ public final class ChatStreamHandlers {
                 }
 
                 String requestId = requestId(ctx);
-                String turnId = "t_" + UUID.randomUUID();
+                String turnId = com.jujin.agent.runtime.event.TurnIds.newId();
                 String sid = sessionId;
                 var queue = new ChatStreamQueue(
                     () -> runner.cancel(account.accountId(), sid));
@@ -91,7 +91,8 @@ public final class ChatStreamHandlers {
                 Thread.ofVirtual().name("chat-stream-" + turnId).start(() -> {
                     try {
                         var outcome = turns.runInteractiveStreaming(
-                            account, sid, message, false, encoder::accept, queue::isCancelled);
+                            account, sid, message, false, encoder::accept, queue::isCancelled,
+                            turnId);
                         persistBill(turnId, account.accountId(), sid, outcome);
                         encoder.finish(outcome);
                     } catch (Throwable error) {
@@ -136,7 +137,8 @@ public final class ChatStreamHandlers {
                 }).toList());
             }
             try {
-                runner.recorderFor(accountId, sessionId).progress("turn_bill", data);
+                runner.recorderFor(accountId, sessionId, null, turnId)
+                    .progress("turn_bill", data);
             } catch (RuntimeException e) {
                 // 账单落盘失败不能把已经完成的回答改成失败；BFF 会记录为待对账。
                 org.slf4j.LoggerFactory.getLogger(ChatStreamHandlers.class)

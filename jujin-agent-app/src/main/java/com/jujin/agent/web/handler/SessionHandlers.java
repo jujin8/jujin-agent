@@ -340,6 +340,7 @@ public final class SessionHandlers {
             var out = new LinkedHashMap<String, Object>();
             out.put("sessionId", sessionId);
             out.put("resumed", true);
+            out.put("turnId", outcome.turnId() == null ? "" : outcome.turnId());
             out.put("text", outcome.text() == null ? "" : outcome.text());
             out.put("awaitingUser", outcome.awaitingUser());
             out.put("stop", outcome.stop() == null ? "" : outcome.stop());

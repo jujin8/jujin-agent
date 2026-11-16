@@ -33,6 +33,8 @@ public final class SessionRecorder {
     private final SessionStorePort store;
     private final String accountId;
     private final String sessionId;
+    /** 本轮 turnId；为空表示这条时间线不属于某一轮（如启动/归档旁路）。 */
+    private final String turnId;
     /** 写盘成功后旁路广播（推给 SSE）。默认 no-op。 */
     private final java.util.function.Consumer<EventProtocol.Envelope> onAppend;
 
@@ -46,10 +48,26 @@ public final class SessionRecorder {
      */
     public SessionRecorder(SessionStorePort store, String accountId, String sessionId,
                            java.util.function.Consumer<EventProtocol.Envelope> onAppend) {
+        this(store, accountId, sessionId, onAppend, null);
+    }
+
+    /**
+     * @param turnId 本轮标识；非空时该记录器写出的所有事件都会带上它
+     *               （turn_state/model_delta/tool_ledger/message/…）
+     */
+    public SessionRecorder(SessionStorePort store, String accountId, String sessionId,
+                           java.util.function.Consumer<EventProtocol.Envelope> onAppend,
+                           String turnId) {
         this.store = store;
         this.accountId = accountId;
         this.sessionId = sessionId;
         this.onAppend = onAppend == null ? e -> { } : onAppend;
+        this.turnId = turnId == null || turnId.isBlank() ? "" : turnId;
+    }
+
+    /** 当前记录器的轮次标识（未绑定为空串）。 */
+    public String turnId() {
+        return turnId;
     }
 
     /** 当前序号（观测/测试用）—— 读的是**会话级**分配器，不是本 recorder 的局部计数。 */
@@ -68,7 +86,7 @@ public final class SessionRecorder {
                 long s = store.nextSeq(accountId, sessionId);
                 var envelope = new EventProtocol.Envelope(
                     EventProtocol.VERSION, s, EventProtocol.typeOf(event),
-                    System.currentTimeMillis(), EventProtocol.dataOf(event));
+                    System.currentTimeMillis(), withTurnId(EventProtocol.dataOf(event)));
                 store.append(accountId, sessionId, envelope);
                 store.heartbeat(accountId, sessionId);
                 if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
@@ -153,7 +171,7 @@ public final class SessionRecorder {
         try {
             long s = store.nextSeq(accountId, sessionId);
             var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, type,
-                System.currentTimeMillis(), data == null ? java.util.Map.of() : data);
+                System.currentTimeMillis(), withTurnId(data));
             store.append(accountId, sessionId, envelope);
             store.heartbeat(accountId, sessionId);
             if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
@@ -188,6 +206,16 @@ public final class SessionRecorder {
     public void message(String role, String text,
                         java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
                         String stop, String kind, boolean usable) {
+        message(role, text, citations, stop, kind, usable, turnId);
+    }
+
+    /**
+     * 带显式 turnId 的消息 —— 用于 TurnFactory 在轮次外拿到本轮 id（user/assistant
+     * 在 TurnRunner 的 body 外写入时）。
+     */
+    public void message(String role, String text,
+                        java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
+                        String stop, String kind, boolean usable, String explicitTurnId) {
         try {
             long s = store.nextSeq(accountId, sessionId);
             var data = new java.util.LinkedHashMap<String, Object>();
@@ -201,7 +229,7 @@ public final class SessionRecorder {
             if (kind != null && !kind.isBlank()) data.put("kind", kind);
             if (!usable) data.put("usable", false);
             var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, "message",
-                System.currentTimeMillis(), data);
+                System.currentTimeMillis(), withTurnId(data, explicitTurnId));
             store.append(accountId, sessionId, envelope);
             if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
         } catch (RuntimeException e) {
@@ -211,12 +239,17 @@ public final class SessionRecorder {
 
     /** 没有 assistant 正文的失败/停止轮次：给历史过滤器一个明确的结束标记。 */
     public void assistantStatus(boolean usable, String stop, String kind) {
+        assistantStatus(usable, stop, kind, turnId);
+    }
+
+    /** 显式 turnId 版本（轮次外的收尾）。 */
+    public void assistantStatus(boolean usable, String stop, String kind, String explicitTurnId) {
         var data = new java.util.LinkedHashMap<String, Object>();
         data.put("role", "assistant");
         data.put("usable", usable);
         if (stop != null && !stop.isBlank()) data.put("stop", stop);
         if (kind != null && !kind.isBlank()) data.put("kind", kind);
-        progress("assistant_status", data);
+        progressWithTurn("assistant_status", data, explicitTurnId);
     }
 
     /** 当前 turn 状态。 */
@@ -238,6 +271,37 @@ public final class SessionRecorder {
         return sessionId;
     }
 
+    /** 显式 turnId 的进度出口（收尾事件用）。 */
+    private void progressWithTurn(String type, java.util.Map<String, Object> data,
+                                  String explicitTurnId) {
+        try {
+            long s = store.nextSeq(accountId, sessionId);
+            var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, type,
+                System.currentTimeMillis(), withTurnId(data, explicitTurnId));
+            store.append(accountId, sessionId, envelope);
+            store.heartbeat(accountId, sessionId);
+            if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
+        } catch (RuntimeException e) {
+            LOG.debug("进度事件写入失败（不影响任务）: {}", e.getMessage());
+        }
+    }
+
+    /** 数据里补 turnId；记录器未绑定轮次时原样返回。 */
+    private java.util.Map<String, Object> withTurnId(java.util.Map<String, Object> data) {
+        return withTurnId(data, turnId);
+    }
+
+    private static java.util.Map<String, Object> withTurnId(java.util.Map<String, Object> data,
+                                                            String id) {
+        if (id == null || id.isBlank()) {
+            return data == null ? java.util.Map.of() : data;
+        }
+        var out = new java.util.LinkedHashMap<String, Object>();
+        if (data != null) out.putAll(data);
+        out.put("turnId", id);
+        return out;
+    }
+
     private void setState(SessionStore.TurnState state) {
         setState(state, java.util.Map.of());
     }
@@ -250,7 +314,8 @@ public final class SessionRecorder {
             data.put("state", state.name());
             if (extra != null) data.putAll(extra);
             var envelope = new EventProtocol.Envelope(
-                EventProtocol.VERSION, s, "turn_state", System.currentTimeMillis(), data);
+                EventProtocol.VERSION, s, "turn_state", System.currentTimeMillis(),
+                withTurnId(data));
             store.append(accountId, sessionId, envelope);
             if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
             if (state == SessionStore.TurnState.IDLE) {

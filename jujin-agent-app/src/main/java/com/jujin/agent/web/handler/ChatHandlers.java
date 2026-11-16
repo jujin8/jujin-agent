@@ -66,6 +66,7 @@ public final class ChatHandlers {
             // —— 把它当正常回复显示，用户会以为模型自己说完了。
             ctx.sendJson(200, Map.of("type", "TEXT",
                 "sessionId", sessionId,
+                "turnId", outcome.turnId() == null ? "" : outcome.turnId(),
                 "text", outcome.text() == null ? "" : outcome.text(),
                 "awaitingUser", outcome.awaitingUser(),
                 "aborted", outcome.aborted(),
@@ -210,6 +211,7 @@ public final class ChatHandlers {
                     }
                     if (m.stop() != null && !m.stop().isBlank()) item.put("stop", m.stop());
                     if (m.kind() != null && !m.kind().isBlank()) item.put("kind", m.kind());
+                    if (m.turnId() != null && !m.turnId().isBlank()) item.put("turnId", m.turnId());
                     if (!m.usable()) item.put("usable", false);
                     msgs.add(item);
                 }
