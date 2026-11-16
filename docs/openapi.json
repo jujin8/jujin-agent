@@ -223,6 +223,9 @@
     "/api/metrics/llm": {
       "get": {"operationId": "MetricsLlmHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "MetricsLlmHandler"}
     },
+    "/api/metrics/tool-freshness": {
+      "get": {"operationId": "MetricsToolFreshnessHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "MetricsToolFreshnessHandler"}
+    },
     "/api/playbook": {
       "get": {"operationId": "ListEntries", "responses": {"200": {"description": "OK"}}, "x-handler": "ListEntries"}
     },

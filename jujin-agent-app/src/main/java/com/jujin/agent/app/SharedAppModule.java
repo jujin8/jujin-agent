@@ -63,6 +63,8 @@ public final class SharedAppModule implements ModuleEx {
 
         // ── Metrics collector (consumed by web/handler/MetricsHandler) ──
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);
+        // 会话级工具证据健康指标（/api/metrics/tool-freshness）
+        binder.bind(ToolFreshnessHealth.class).to(ToolFreshnessHealth.class);
 
         // ── WebHook 有界发送器（两处事件钩子共用，见 WebhookNotifier）──
         binder.bind(WebhookNotifier.class).to(WebhookNotifier.class);

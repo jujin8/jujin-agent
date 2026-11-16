@@ -243,7 +243,8 @@ public final class ToolLedger {
         return s.length() <= 300 ? s : s.substring(0, 300) + "…";
     }
 
-    private static long ageSeconds(Entry e, long now) {
+    /** 证据年龄（秒）；无执行时间按 0 处理。 */
+    public static long ageSeconds(Entry e, long now) {
         long at = e.at();
         if (at <= 0) return 0;
         return Math.max(0, (now - at) / 1000);

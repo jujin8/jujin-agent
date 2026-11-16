@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（144 条端点 / 130 个 handler 类）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（145 条端点 / 131 个 handler 类）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -185,6 +185,8 @@ public final class HttpModule implements ModuleEx {
         // 保留 GET/PUT /api/profile 作为"直接读整条/整条覆盖"的低层接口。
         // Metrics
         r.add(Route.get("/api/metrics", MetricsHandler.class));
+        // 会话级工具证据健康（过期证据/刷新告警，供监控面板）
+        r.add(Route.get("/api/metrics/tool-freshness", MetricsToolFreshnessHandler.class));
         // LLM 用量与缓存命中（不依赖 LLM 配置 —— 没配时也应该返回"零请求"而不是 503）
         r.add(Route.get("/api/metrics/llm", MetricsLlmHandler.class));
         // 辩论收敛度（六个辩论节点是否在产生分歧）
