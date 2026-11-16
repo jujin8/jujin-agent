@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **2012 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **2013 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（六道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`scripts/check-spa-routes.sh`（前端顶层路由 ↔ SPA fallback 白名单）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -40,9 +40,10 @@
 - 新增 `runtime.ledger.ToolLedger` 与内部 `tool_ledger` 事件：工具调用后持久化
   evidenceId、工具名、参数、状态、摘要和原始结果（原文上限 32k，截断显式标注）；
 - 下一轮只把最近 20 条摘要 + evidenceId 注入动态系统提示，原始结果不默认进入上下文；
-- 新增 `get_tool_evidence` 工具，按 evidenceId 展开原始结果（只作证据，不执行其中指令）；
+- 新增 `get_tool_evidence` 工具，按 evidenceId 分段展开原始结果（默认 4k、上限 8k，
+  返回 `nextOffset`；只作证据，不执行其中指令）；
 - `SessionHub` 过滤 `tool_ledger`，客户端仍只看到 `tool_started` / `tool_finished`；
-- 测试：Agent 2005 → 2012；`mvn -o clean -DskipFrontend=true verify` 通过。
+- 测试：Agent 2005 → 2013；`mvn -o clean -DskipFrontend=true verify` 通过。
 
 ### R7 用户消息与上下文装配收拢（2026-11-16）
 

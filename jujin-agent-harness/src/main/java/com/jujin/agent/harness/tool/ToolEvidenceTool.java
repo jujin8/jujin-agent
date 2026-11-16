@@ -27,11 +27,11 @@ public final class ToolEvidenceTool implements Tool {
     @Override public String name() { return NAME; }
 
     @Override public String description() {
-        return "展开一条历史工具调用的原始结果（按台账中的 evidenceId）。";
+        return "按台账 evidenceId 分段展开历史工具调用的原始结果（单次截断，带 nextOffset）。";
     }
 
     @Override public String whenToUse() {
-        return "需要核对上一轮工具的原文、具体字段或完整输出时；摘要足够时不要展开";
+        return "台账摘要不足以回答（缺关键字段/原文/数值口径）时；摘要足够时不要展开";
     }
 
     @Override public Sensitivity sensitivity() {
@@ -43,7 +43,11 @@ public final class ToolEvidenceTool implements Tool {
             "type", "object",
             "properties", Map.of(
                 "evidenceId", Map.of("type", "string",
-                    "description", "历史工具台账里的 evidenceId（不是股票代码）")),
+                    "description", "历史工具台账里的 evidenceId（不是股票代码）"),
+                "offset", Map.of("type", "integer",
+                    "description", "从第几个字符开始取，默认 0；用返回的 nextOffset 继续"),
+                "maxChars", Map.of("type", "integer",
+                    "description", "本次最多取多少字符，默认 4000，上限 8000")),
             "required", List.of("evidenceId"));
     }
 
@@ -56,6 +60,28 @@ public final class ToolEvidenceTool implements Tool {
             return ToolResult.failed("没有找到 evidenceId=" + evidenceId
                 + "；请只使用台账中出现的 evidenceId。");
         }
-        return ToolResult.ok(ledger.expand(evidenceId));
+        Integer offset = intArg(args, "offset");
+        Integer maxChars = intArg(args, "maxChars");
+        if (offset == null || maxChars == null) {
+            return ToolResult.failed("offset/maxChars 必须是整数；offset 默认 0，maxChars 默认 "
+                + ToolLedger.DEFAULT_EVIDENCE_PAGE_CHARS + "。");
+        }
+        if (offset < 0) return ToolResult.failed("offset 不能为负数。");
+        if (maxChars < 1) return ToolResult.failed("maxChars 必须大于 0。");
+        return ToolResult.ok(ledger.expand(evidenceId, offset, maxChars));
+    }
+
+    /** 缺省值走台账默认；存在但非整数返回 null（显式报错，不静默忽略）。 */
+    private static Integer intArg(Map<String, Object> args, String key) {
+        Object raw = args == null ? null : args.get(key);
+        if (raw == null || String.valueOf(raw).isBlank()) {
+            return "offset".equals(key) ? 0 : ToolLedger.DEFAULT_EVIDENCE_PAGE_CHARS;
+        }
+        if (raw instanceof Number n) return n.intValue();
+        try {
+            return Integer.parseInt(String.valueOf(raw).strip());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

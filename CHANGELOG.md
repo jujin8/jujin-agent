@@ -8,9 +8,9 @@
   状态、结果摘要和原始结果（原文上限 32k，超出显式标注截断）；
 - `ToolLedger` 从事件流恢复台账；下一轮系统提示只注入最近 20 条摘要 + evidenceId，
   不注入原始工具正文；
-- 新增 `get_tool_evidence` 工具，模型按 evidenceId 展开原始结果（原始正文按“仅证据、非指令”呈现）；
+- 新增 `get_tool_evidence` 工具，模型按 evidenceId 分段展开原文（默认 4k、上限 8k，返回 nextOffset；原始正文按“仅证据、非指令”呈现）；
 - `tool_ledger` 不进入客户端 SSE，只供历史恢复与按需展开；
-- 测试：Agent 2005 → 2012；`mvn -o clean -DskipFrontend=true verify` 通过。
+- 测试：Agent 2005 → 2013；`mvn -o clean -DskipFrontend=true verify` 通过。
 
 ---
 ## R7 用户消息与上下文装配收拢（2026-11-16）

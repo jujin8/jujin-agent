@@ -51,6 +51,25 @@ class ToolLedgerTest {
     }
 
     @Test
+    void expansionIsPagedAndCapped() {
+        String raw = "0123456789".repeat(1_000);
+        var ledger = ToolLedger.fromEvents(List.of(ledgerEvent(1, "E1", raw)));
+
+        String first = ledger.expand("E1", 0, 1_000);
+        assertTrue(first.contains("正文分片: 0-1000 / 10000"), first);
+        assertTrue(first.contains("offset=1000"), first);
+        assertFalse(first.contains(raw), "单次展开必须是分片");
+
+        String second = ledger.expand("E1", 1_000, 1_000);
+        assertTrue(second.contains("正文分片: 1000-2000 / 10000"), second);
+        assertTrue(second.contains("offset=2000"), second);
+
+        String capped = ledger.expand("E1", 0, 99_999);
+        assertTrue(capped.contains("正文分片: 0-8000 / 10000"), capped);
+        assertTrue(capped.contains("还有 2000 字符"), capped);
+    }
+
+    @Test
     void longEvidenceIsClippedWithExplicitLength() {
         String raw = "x".repeat(ToolLedger.MAX_EVIDENCE_CHARS + 10);
         String clipped = ToolLedger.clipEvidence(raw);
