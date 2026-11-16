@@ -1,19 +1,23 @@
 # Nginx 入口配置
 
-目标拓扑：
+这是 **Nginx 配置的唯一真源**，`AGENTS.md` / `docs/deployment.md` 不再复制配置正文。
+
+固定拓扑：
 
 ```text
-App
+浏览器 / App
  │ HTTPS
  ▼
-Nginx
+Nginx（只暴露 BFF）
  │ /v1/* → BFF
  ▼
-BFF
- │ agent JWT
+BFF :8081
+ │ agent JWT；BFF_AGENT_URL 固定指向 Agent
  ▼
-Agent
+Agent :8082（仅私网） → Provider
 ```
+
+多副本先用静态 upstream；默认不启用 Fleet / 服务注册中心。
 
 ## 安装
 

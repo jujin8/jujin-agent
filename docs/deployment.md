@@ -43,29 +43,18 @@ LLM / 行情 / 公告 / 资金流 Provider
   注册中心治理等真实需求时，才增加 `freeway-ext` 与对应适配器，并单独评审；
 - Agent 仍只加载 `freeway-cloud` 的通用能力；`CloudModule` 不等于注册中心。
 
-示例 Nginx（BFF 单实例；多实例把 `upstream` 展开为多个 `server`）：
+Nginx 配置已落盘为可直接复用的真实文件：
 
-```nginx
-upstream jujin_bff {
-    server 127.0.0.1:8081;
-}
+```text
+deploy/nginx/jujin.conf       # 主配置（TLS、SSE、/v1、静态 SPA、/internal 拒绝）
+deploy/nginx/README.md        # 安装、替换点、SSE 验证
+```
 
-server {
-    listen 80;
-    server_name _;
+安装前替换 `server_name`、证书路径、`upstream` 地址和静态目录：
 
-    location / {
-        proxy_pass http://jujin_bff;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        # /v1/chat 是 SSE：必须关闭代理缓冲
-        proxy_buffering off;
-        proxy_read_timeout 300s;
-    }
-}
+```bash
+sudo cp deploy/nginx/jujin.conf /etc/nginx/conf.d/jujin.conf
+sudo nginx -t && sudo nginx -s reload
 ```
 
 BFF 侧关键配置：
