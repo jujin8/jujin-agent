@@ -4,7 +4,7 @@
 > 不照搬 Cindy 的多 harness 适配层，只吸收会话边界、恢复语义和输入状态机。
 >
 > 状态：**P0 已完成（2026-11-16，R13）**；**P1 上下文重建已完成（2026-11-16，R14）**；
-> 下一步是 P1 输入接纳语义审计。
+> **P1 输入接纳语义审计已完成（2026-11-16，R15）**；下一步是 P2 独立用户问题。
 
 ## 0. 结论先行
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | 工具可见面在会话内稳定 | P0 | **立即做**，当前 `get_tool_evidence` 条件注册是确定性问题 |
 | 上下文压缩失败后的重建状态 | P1 | **已完成（R14）**：`ContextRebuild` + 有界交接 + 失败上限 |
-| 输入接纳的 accepted/queued/unknown 语义 | P1 | 先审计，确认缺口后补契约与测试 |
+| 输入接纳的 accepted/queued/unknown 语义 | P1 | **已完成（R15）**：审计 + 两个历史污染缺口修复 |
 | 用户问题独立于 turn | P2 | 产品确认后再做，不阻塞前两项 |
 | 会话 fork / rewind / branch | P3 | 暂缓，成本高，先做只读对照能力 |
 | 多引擎 prompt parity | 不做 | 当前只有一套 harness |
@@ -22,7 +22,7 @@
 ```text
 P0 工具表稳定
   → P1 上下文重建
-  → P1 输入投递审计
+  → P1 输入投递审计（已完成）
   → P2 异步问题
   → P3 fork/rewind
 ```
@@ -193,7 +193,7 @@ jujin-agent-session/.../SessionEventType.java（或现有类型扩展）
 
 ---
 
-## 3. P1：输入接纳语义审计
+## 3. P1：输入接纳语义审计（已完成，R15）
 
 ### 现状
 
@@ -256,6 +256,23 @@ jujin-bff（chat proxy，仅审计 BFF 侧超时/重试）
 - 文档更新 `docs/cindy-conversation-adoption-plan.md` 或会话契约文档。
 
 工作量：**S–M**，取决于是否发现实际重试缺口。
+
+### 实施结果（R15）
+
+审计报告与契约见 `docs/input-admission-audit.md`。实际发现两个会污染历史的缺口并修复：
+
+- 同步聊天和队列 drain 原先在抢会话闸前写 user 消息；忙时拒绝会留下“用户说过但没跑”
+  的消息，重发还会出现两遍。现在 user 消息写在 body 内，抢到闸后才落盘。
+- 空闲 steer 的 `submitInteractive` 竞态可能返回排队/拒绝，旧代码一律回 `mode=turn`；
+  现在按真实受理结果返回 `QUEUED/REJECTED/STARTED`。HTTP 保留 `mode=turn` 兼容，
+  新增 `retryable`；异常回 `503 mode=unknown`，明确禁止自动重发。
+- BFF `/v1/chat` 确认只有一个 `http.send`，没有重试循环；超时改为
+  `504 AGENT_TIMEOUT`，预流错误带 `retryable:false`，并用 stub agent 计数钉住
+  “上游失败只请求一次”。
+- 明确不做：端到端幂等重放、持久化 steer 去重。ACK 丢失后客户端只能查会话事件，
+  不能自动重发；`Idempotency-Key` 仍是后续扩展点。
+
+测试：Agent 2027 → 2029，BFF 15 → 16；两端 `verify` 通过。
 
 ---
 

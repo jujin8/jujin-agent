@@ -171,8 +171,21 @@ public final class SessionHandlers {
             String message = com.jujin.agent.web.support.ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
-            var receipt = turns.steer(requestAccounts.require(), sessionId, message,
-                Boolean.TRUE.equals(body.get("hitl")));
+            com.jujin.agent.harness.loop.TurnFactory.SteerReceipt receipt;
+            try {
+                receipt = turns.steer(requestAccounts.require(), sessionId, message,
+                    Boolean.TRUE.equals(body.get("hitl")));
+            } catch (RuntimeException e) {
+                // 服务端异常发生在“可能已写入/可能没写入”的边界上：不能报成普通 500。
+                // UNKNOWN 的语义是“结果不可确认”，客户端必须查会话状态，不能自动重发。
+                ctx.sendJson(503, Map.of(
+                    "sessionId", sessionId,
+                    "mode", "unknown",
+                    "reason", "ADMISSION_UNKNOWN",
+                    "retryable", false,
+                    "error", "补充投递结果不可确认，请先查看会话事件，不要自动重发"));
+                return;
+            }
 
             var out = new LinkedHashMap<String, Object>();
             out.put("sessionId", sessionId);
@@ -180,29 +193,43 @@ public final class SessionHandlers {
                 case STEERED -> {
                     out.put("mode", "steered");
                     out.put("steerId", receipt.steerId());
+                    out.put("retryable", false);
                     ctx.sendJson(200, out);
                 }
                 case QUEUED -> {
                     out.put("mode", "queued");
                     out.put("position", receipt.position());
                     out.put("reason", receipt.reason());
+                    out.put("retryable", false);
                     ctx.sendJson(200, out);
                 }
-                case TURN -> {
+                case STARTED -> {
+                    // 线上保留 mode=turn（既有客户端契约），内部语义是 STARTED。
                     out.put("mode", "turn");
+                    out.put("retryable", false);
                     ctx.sendJson(202, out);
+                }
+                case UNKNOWN -> {
+                    out.put("mode", "unknown");
+                    out.put("reason", receipt.reason());
+                    out.put("retryable", false);
+                    out.put("error", "补充投递结果不可确认，请先查看会话事件，不要自动重发");
+                    ctx.sendJson(503, out);
                 }
                 default -> {
                     // 400 vs 429 要分清：能把内容改好后重发的是 400，
                     // "现在没容量、等会再来"才是 429。混用会让客户端重试策略选错。
-                    boolean capacity = "QUEUE_FULL".equals(receipt.reason());
+                    boolean capacity = receipt.retryable();
                     out.put("error", switch (String.valueOf(receipt.reason())) {
                         case "TOO_LONG" -> "补充太长（上限 " + com.jujin.agent.harness.loop
                             .SteerMailbox.MAX_TEXT_CHARS + " 字符），请缩短后再发";
                         case "EMPTY" -> "缺少 message";
-                        default -> "补充没送达（排队已满）—— 请重新发送";
+                        default -> capacity
+                            ? "补充没送达（排队已满）—— 稍后可重试"
+                            : "补充没送达 —— 请重新发送";
                     });
                     out.put("reason", receipt.reason());
+                    out.put("retryable", receipt.retryable());
                     ctx.sendJson(capacity ? 429 : 400, out);
                 }
             }

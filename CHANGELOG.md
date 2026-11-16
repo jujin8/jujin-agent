@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R15 输入接纳语义审计（2026-11-16）
+
+- 同步聊天/队列 drain 改为抢到会话闸后才写 user 消息，忙时拒绝不再污染历史；
+- steer 统一 `STEERED/QUEUED/STARTED/REJECTED/UNKNOWN`，空闲竞态正确返回排队/拒绝；
+- steer 响应增加 `retryable`，异常回 503 `mode=unknown`，不诱导客户端自动重发；
+- BFF `/v1/chat` 明确单次转发；超时 `504 AGENT_TIMEOUT`，预流错误 `retryable:false`；
+- 新增审计文档 `docs/input-admission-audit.md`；
+- 测试：Agent 2027 → 2029，BFF 15 → 16；两端 `verify` 通过。
+
+---
 ## R14 上下文压缩失败后的重建状态（2026-11-16）
 
 - 新增 `ContextRebuild` 状态机与 `context_rebuild` 事件（required/rebuilding/completed/failed）；

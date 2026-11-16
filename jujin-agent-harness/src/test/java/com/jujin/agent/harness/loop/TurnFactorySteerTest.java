@@ -47,7 +47,7 @@ class TurnFactorySteerTest {
         var receipt = f.steer(AccountContext.local(), SID, "补一句", false);
 
         assertTrue(receipt.ok());
-        assertEquals(TurnFactory.Mode.TURN, receipt.mode());
+        assertEquals(TurnFactory.Mode.STARTED, receipt.mode());
         // 作为一轮跑过：事件流里有这条 user 消息。
         // 异步路径在**轮到它时**才写（这正是排队消息的既有约定），所以要等一小会。
         long deadline = System.currentTimeMillis() + 3000;
@@ -144,4 +144,18 @@ class TurnFactorySteerTest {
         assertEquals(0, userMessages,
             "投递时那条已写（这里直接收尾没写），执行时不该再写 —— 实际: " + userMessages);
     }
+    /** 回执的 ok 必须按“已受理”判断，UNKNOWN 不能伪装成成功。 */
+    @Test
+    void retryPolicySeparatesAcceptedFromUnknown() {
+        assertTrue(new TurnFactory.SteerReceipt(TurnFactory.Mode.STEERED, "st", 0, null).ok());
+        assertFalse(new TurnFactory.SteerReceipt(TurnFactory.Mode.UNKNOWN, null, 0, "ACK_LOST").ok());
+        assertFalse(new TurnFactory.SteerReceipt(TurnFactory.Mode.UNKNOWN, null, 0, "ACK_LOST").retryable(),
+            "ACK 丢失不能自动重发");
+        assertFalse(new TurnFactory.SteerReceipt(TurnFactory.Mode.QUEUED, null, 2, "BOX_FULL").retryable());
+        assertTrue(new TurnFactory.SteerReceipt(TurnFactory.Mode.REJECTED, null, 0, "QUEUE_FULL").retryable());
+        assertEquals(3, TurnFactory.queuedPosition("queued(3)"));
+        assertEquals(0, TurnFactory.queuedPosition("queued(bad)"));
+    }
+
+
 }

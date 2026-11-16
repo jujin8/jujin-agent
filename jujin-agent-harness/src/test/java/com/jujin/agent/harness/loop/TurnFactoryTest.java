@@ -22,6 +22,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -135,4 +137,46 @@ class TurnFactoryTest {
                 && "assistant".equals(e.data().get("role"))),
             "失败时不得写空的 assistant 消息");
     }
+    /**
+     * 会话忙时同步入口被拒绝：**不能先写 user 消息再发现抢不到闸**。
+     *
+     * <p>否则 409 之后历史里多出一条“用户说过但根本没跑”的话；用户重发还会出现两遍。
+     */
+    @Test
+    void busySyncDoesNotPersistRejectedInput(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var turns = new TurnRunner(store, new SessionHub(store));
+        var async = new AsyncTurns(turns);
+        var factory = new TurnFactory(turns, async,
+            new TurnExecution(new AbilityCatalog(List.of()), null),
+            new ApprovalGrants(), store);
+
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var holder = Thread.ofVirtual().start(() -> {
+            try {
+                turns.run(ACC, SID, ctx -> {
+                    started.countDown();
+                    release.await(5, TimeUnit.SECONDS);
+                    return "占住";
+                }, null);
+            } catch (Exception ignored) {
+                // 测试只关心闸
+            }
+        });
+        assertTrue(started.await(2, TimeUnit.SECONDS), "第一轮应已占住会话闸");
+
+        var rejected = factory.runInteractive(AccountContext.local(), SID, "被拒绝的话", false);
+        release.countDown();
+        holder.join(5_000);
+
+        assertFalse(rejected.ok());
+        assertTrue(store.events(ACC, SID).stream()
+                .noneMatch(e -> "message".equals(e.type())
+                    && "user".equals(e.data().get("role"))
+                    && "被拒绝的话".equals(e.data().get("text"))),
+            "没抢到闸的输入不能留在历史上");
+    }
+
+
 }

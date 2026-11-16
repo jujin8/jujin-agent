@@ -116,6 +116,8 @@ cli 只经 HTTP 访问后端
 - 压缩后仍超预算/压缩器失败要写 `context_rebuild`（required/failed），下一轮只做
   ≤12k 字符的有界交接（最近对话 + 摘要 + 关键数字）；不重放旧工具原文，不自动 replay；
   连续失败 3 次后停止自动重建，提示开新会话。
+- 输入接纳：user 消息只能在抢到会话闸后写；steer 用 `STEERED/QUEUED/STARTED/REJECTED/UNKNOWN`
+  结构化表达归宿，UNKNOWN 不自动重发；BFF 聊天不自动重试已派发请求。
 - 工具声明 `freshness()`：实时数据 TTL=0，过期后摘要不再进入默认台账，必须重新调用；
   台账与按需展开都显示 `freshness/ttl/age/state`。
 - 过期证据必须打 `tool_freshness_alert` 会话事件并记 WARN；同一 evidenceId 每个会话只告警一次。

@@ -136,10 +136,16 @@ public final class TurnFactory {
             java.util.function.BooleanSupplier preCancelled) {
         var recorder = recorder(account.accountId(), sessionId);
         expireStaleApproval(account, recorder, sessionId);
-        recorder.message("user", message);
         var ref = new AtomicReference<TurnExecution.Result>();
         var turn = turns.run(account.accountId(), sessionId,
-            ctx -> { var r = runBody(account, message, hitl, ctx); ref.set(r); return r; },
+            ctx -> {
+                // user 消息只能在抢到会话闸之后写：turns.run 在忙时会直接拒绝，
+                // 先写会把“没被接纳的输入”留在历史上，重发还会出现两遍。
+                recorder.message("user", message);
+                var r = runBody(account, message, hitl, ctx);
+                ref.set(r);
+                return r;
+            },
             TurnExecution::awaitingTools, TurnExecution::failureReason,
             TurnRunner.Kind.INTERACTIVE, onEvent, preCancelled);
         // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
@@ -221,10 +227,17 @@ public final class TurnFactory {
         String accountId = account == null ? AccountContext.LOCAL_ID : account.accountId();
 
         if (!turns.isRunning(accountId, sessionId)) {
-            // 空闲：这句就是新的一轮，走普通提交（忙则入队），客户端无需关心区别
+            // 空闲：这句就是新的一轮，走普通提交。**但提交也可能因竞态变成排队/拒绝**，
+            // 不能一律回“已开新一轮”——那会让客户端以为这句已经在跑。
             var accepted = submitInteractive(account, sessionId, text, hitl);
-            return new SteerReceipt(Mode.TURN, null, 0,
-                accepted.accepted() ? null : accepted.reason());
+            if (!accepted.accepted()) {
+                return new SteerReceipt(Mode.REJECTED, null, 0, accepted.reason());
+            }
+            if (accepted.reason() != null && accepted.reason().startsWith("queued(")) {
+                return new SteerReceipt(Mode.QUEUED, null,
+                    queuedPosition(accepted.reason()), accepted.reason());
+            }
+            return new SteerReceipt(Mode.STARTED, null, 0, null);
         }
 
         var key = SessionKey.of(accountId, sessionId);
@@ -245,12 +258,42 @@ public final class TurnFactory {
     }
 
     /** 插图归宿。 */
-    public enum Mode { STEERED, QUEUED, TURN, REJECTED }
+    public enum Mode { STEERED, QUEUED, STARTED, REJECTED, UNKNOWN }
 
     /** 投递回执（HTTP 层据此选状态码与响应体）。 */
     public record SteerReceipt(Mode mode, String steerId, int position, String reason) {
         public boolean ok() {
-            return mode != Mode.REJECTED;
+            return mode == Mode.STEERED || mode == Mode.QUEUED || mode == Mode.STARTED;
+        }
+
+        /**
+         * 客户端是否可以在**未收到回执**时自动重发。
+         *
+         * <p>成功受理（含排队）一律为 false：再发一次会重复一条用户消息。
+         * 只有明确的容量拒绝才允许稍后手动重试；UNKNOWN 永远 false。
+         */
+        public boolean retryable() {
+            if (mode != Mode.REJECTED) return false;
+            return "QUEUE_FULL".equals(reason)
+                || (reason != null && (reason.startsWith("排队已满")
+                    || reason.startsWith("当前并发已满")));
+        }
+
+        public static SteerReceipt unknown(String reason) {
+            return new SteerReceipt(Mode.UNKNOWN, null, 0, reason);
+        }
+    }
+
+    /** 从 {@code queued(3)} 取出位置；格式异常按 0 处理（仍保留原始 reason）。 */
+    static int queuedPosition(String reason) {
+        if (reason == null) return 0;
+        int l = reason.indexOf('(');
+        int r = reason.indexOf(')', l + 1);
+        if (l < 0 || r <= l + 1) return 0;
+        try {
+            return Integer.parseInt(reason.substring(l + 1, r));
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 
@@ -409,12 +452,16 @@ public final class TurnFactory {
             var next = queue.poll(key);
             if (next == null) return;
             var recorder = recorder(account.accountId(), sessionId);
-            // 插话转来的条目在投递当时就写过 user 事件了 —— 再写一次，
-            // 用户会看到自己说的话在时间线上出现两遍，历史里也会被模型当成说了两遍
-            if (!next.alreadyWritten()) recorder.message("user", next.message());
             var ref = new AtomicReference<TurnExecution.Result>();
             var turn = turns.run(next.accountId(), sessionId,
-                ctx -> { var r = runBody(account, next.message(), next.hitl(), ctx); ref.set(r); return r; },
+                ctx -> {
+                    // 同上：抢闸失败时不能留下一条“已入队但没跑”的 user 消息。
+                    // 插话转来的条目在投递当时就写过 user 事件，不能写第二遍。
+                    if (!next.alreadyWritten()) recorder.message("user", next.message());
+                    var r = runBody(account, next.message(), next.hitl(), ctx);
+                    ref.set(r);
+                    return r;
+                },
                 TurnExecution::awaitingTools, TurnExecution::failureReason);
             if (turn.reason() != null) {
                 queue.offerFront(next);   // 闸被别的入口抢走了：放回队首，顺序不变

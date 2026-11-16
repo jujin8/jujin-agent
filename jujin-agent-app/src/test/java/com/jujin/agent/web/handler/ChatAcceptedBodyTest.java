@@ -19,6 +19,7 @@ class ChatAcceptedBodyTest {
 
         assertEquals(true, body.get("accepted"));
         assertEquals(false, body.get("queued"));
+        assertEquals(false, body.get("retryable"), "已受理的输入不能自动重发");
         assertFalse(body.containsKey("queuePosition"), "没排队就不该有这个字段（更不能是 null）");
         assertEquals("/api/sessions/main/events", body.get("eventsPath"));
     }
@@ -29,6 +30,7 @@ class ChatAcceptedBodyTest {
 
         assertEquals(true, body.get("accepted"));
         assertEquals(true, body.get("queued"));
+        assertEquals(false, body.get("retryable"));
         assertEquals("queued(2)", body.get("queuePosition"));
     }
 

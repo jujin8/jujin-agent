@@ -51,7 +51,10 @@ public final class ChatHandlers {
                 if (outcome.reason() != null) {
                     ctx.sendJson(409, java.util.Map.of(
                         "error", outcome.error() == null ? "会话忙" : outcome.error(),
-                        "reason", outcome.reason().name().toLowerCase(java.util.Locale.ROOT)));
+                        "reason", outcome.reason().name().toLowerCase(java.util.Locale.ROOT),
+                        // BUSY 可以稍后重试；NOT_DEFERRABLE 不能（程序轮次不排队）。
+                        "retryable", outcome.reason() == com.jujin.agent.harness.loop
+                            .RejectReason.BUSY));
                     return;
                 }
                 // 失败要明确告诉调用方，不能回 200 + 空文本
@@ -105,7 +108,8 @@ public final class ChatHandlers {
             if (!accepted.accepted()) {
                 // 忙 ≠ 出错：用 429 让客户端知道"可以重试"，而不是 500
                 ctx.sendJson(429, Map.of(
-                    "accepted", false, "reason", accepted.reason(), "sessionId", sessionId));
+                    "accepted", false, "reason", accepted.reason(), "sessionId", sessionId,
+                    "retryable", true));
                 return;
             }
             ctx.sendJson(202, acceptedBody(accepted.reason(), sessionId, eventsBase(ctx)));
@@ -132,6 +136,8 @@ public final class ChatHandlers {
         m.put("accepted", true);
         m.put("sessionId", sessionId);
         m.put("queued", queued);
+        // 已受理（含排队）：客户端不要再发一遍。
+        m.put("retryable", false);
         if (queued) m.put("queuePosition", reason);
         // 客户端据此订阅事件流（含断线重连的 after 语义）
         m.put("eventsPath", eventsBase + sessionId + "/events");

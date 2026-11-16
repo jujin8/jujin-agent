@@ -584,9 +584,12 @@ content_block_delta(index=0, "...")
 {
   "error": "会话正在执行另一轮",
   "code": "SESSION_BUSY",
+  "retryable": false,
   "requestId": "req_..."
 }
 ```
+
+`retryable` 一律只是提示；BFF 对已经派发的聊天请求**不自动重试**。
 
 | HTTP | code | 场景 |
 |---|---|---|
@@ -604,6 +607,7 @@ content_block_delta(index=0, "...")
 | 426 | `PROTOCOL_VERSION_UNSUPPORTED` | X-Agent-Protocol 不支持 |
 | 429 | `AGENT_BUSY` | 全局容量不足 |
 | 503 | `MODEL_UNAVAILABLE` | 未配置模型/模型不可用 |
+| 504 | `AGENT_TIMEOUT` | Agent 响应超时；结果不可确认，不自动重发 |
 | 500 | `INTERNAL` | 未分类内部错误 |
 
 `409 SESSION_BUSY` 是 V1 的明确选择：
