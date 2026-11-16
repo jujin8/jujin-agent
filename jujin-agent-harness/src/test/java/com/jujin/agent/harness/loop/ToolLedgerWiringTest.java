@@ -8,6 +8,7 @@ import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.runtime.core.AgentModel;
 import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolFreshness;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.ledger.ToolLedger;
 import com.jujin.agent.runtime.tool.Ability;
@@ -39,10 +40,15 @@ class ToolLedgerWiringTest {
     }
 
     private static Tool quoteTool() {
+        return quoteTool(ToolFreshness.UNKNOWN);
+    }
+
+    private static Tool quoteTool(ToolFreshness freshness) {
         return new Tool() {
             @Override public String name() { return "get_quote"; }
             @Override public String description() { return "查询行情"; }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public ToolFreshness freshness() { return freshness; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of());
             }
@@ -104,4 +110,34 @@ class ToolLedgerWiringTest {
         assertTrue(seenTools.get().stream().map(ToolSpec::name).toList()
             .contains(ToolEvidenceTool.NAME), "有台账时必须提供展开工具");
     }
+    @Test
+    void staleRealtimeEvidenceEmitsRefreshAlert(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var runner = new TurnRunner(store, new SessionHub(store));
+        var catalog = new AbilityCatalog(List.of(ability(quoteTool(ToolFreshness.REALTIME))));
+
+        var firstTurn = new TurnExecution(catalog, oneToolThenAnswer(), ApprovalPolicy.permissive());
+        var first = runner.run("local", "s1",
+            ctx -> firstTurn.body(AccountContext.local(), Market.CN, "查行情", ctx.events()).run(ctx),
+            TurnExecution::awaitingTools);
+        assertTrue(first.ok(), first.error());
+
+        var secondTurn = new TurnExecution(catalog,
+            new AgentModel() {
+                @Override public AgentReply next(List<AgentMessage> h, List<ToolSpec> t) {
+                    return AgentReply.finalText("收到");
+                }
+            }, ApprovalPolicy.permissive());
+        var second = runner.run("local", "s1",
+            ctx -> secondTurn.body(AccountContext.local(), Market.CN, "继续", ctx.events()).run(ctx),
+            TurnExecution::awaitingTools);
+        assertTrue(second.ok(), second.error());
+
+        assertTrue(store.events("local", "s1").stream().anyMatch(e ->
+            e.type().equals(com.jujin.agent.runtime.event.SessionEventType
+                .TOOL_FRESHNESS_ALERT.type())
+                && String.valueOf(e.data().get("action")).equals("refresh_required")),
+            "过期实时证据必须产生监控告警事件");
+    }
+
 }

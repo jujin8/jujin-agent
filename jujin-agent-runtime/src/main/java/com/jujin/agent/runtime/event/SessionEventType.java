@@ -64,6 +64,9 @@ public enum SessionEventType {
     /** 本轮上下文被压缩（只改送模型的视图，不改事件流）。 */
     CONTEXT_COMPRESSED("context_compressed", EventGroup.STEP, Phase.INFO),
 
+    /** 历史工具台账里出现过期证据，需要刷新；日志/监控据此告警。 */
+    TOOL_FRESHNESS_ALERT("tool_freshness_alert", EventGroup.PROGRESS, Phase.INFO),
+
     /** 跨轮摘要更新（{@code coversUpTo} 之前的消息由 {@code text} 代表）。 */
     CONTEXT_DIGEST("context_digest", EventGroup.STEP, Phase.INFO),
 

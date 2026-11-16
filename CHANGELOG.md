@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R9 工具证据时效监控（2026-11-16）
+
+- `TurnExecution` 每轮检查工具台账，发现过期证据打 WARN 日志并写入
+  `tool_freshness_alert` 会话事件（severity=warn/action=refresh_required）；
+- 同一份证据每个 account/session 只告警一次，刷新产生新 evidenceId 后才重新评估；
+- 告警载荷只含 evidenceId/tool/freshness/ttl/age，不包含工具原文；
+- 测试：Agent 2014 → 2015；`mvn -o clean -DskipFrontend=true verify` 通过。
+
+---
 ## R8 跨轮工具调用台账（2026-11-16）
 
 - 新增内部 `tool_ledger` 会话事件：每次工具调用持久化 evidenceId、工具名、参数摘要、
