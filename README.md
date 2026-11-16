@@ -144,6 +144,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
 - `docs/session-fork-rewind-evaluation.md` — 会话 fork/rewind 只读方案评估（P3，暂不排期）
 - `docs/session-archive-consistency-audit.md` — 会话删除/归档一致性审计（P4）
 - `docs/session-archive-permanent-delete.md` — 会话归档永久删除入口（P6）
+- `docs/cross-project-agent-mechanism-review.md` — Cindy / SolonCode / Solon-AI 机制审视与优先级（研究，未排期）
 - `deploy/nginx/README.md` — Nginx SSE 入口配置与验证
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
