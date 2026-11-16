@@ -500,6 +500,11 @@ public final class TurnFactory {
         return queue.size(SessionKey.of(accountId, sessionId));
     }
 
+    /** 已出队但尚未 settle 的条数。 */
+    public int inFlight(String accountId, String sessionId) {
+        return queue.inFlight(SessionKey.of(accountId, sessionId));
+    }
+
     private void writeAssistant(SessionRecorder recorder, TurnExecution.Result r, String turnId) {
         var fail = TurnExecution.failureReason(r);
         if (fail == null && r != null && r.text() != null && !r.text().isBlank()) {
@@ -523,29 +528,40 @@ public final class TurnFactory {
     private void drainSameThread(AccountContext account, String sessionId, boolean baselineHitl) {
         var key = SessionKey.of(account.accountId(), sessionId);
         while (true) {
-            var next = queue.poll(key);
-            if (next == null) return;
+            var claim = queue.claim(key);
+            if (claim == null) return;
+            var next = claim.item();
             var recorder = recorder(account.accountId(), sessionId);
             var ref = new AtomicReference<TurnExecution.Result>();
-            var turn = turns.run(next.accountId(), sessionId,
-                ctx -> {
-                    // 同上：抢闸失败时不能留下一条“已入队但没跑”的 user 消息。
-                    // 插话转来的条目在投递当时就写过 user 事件，不能写第二遍。
-                    if (!next.alreadyWritten()) {
-                        recorder.message("user", next.message(), java.util.List.of(), "", "",
-                            true, ctx.turnId());
-                    }
-                    var r = runBody(account, next.message(), next.hitl(), ctx);
-                    ref.set(r);
-                    return r;
-                },
-                TurnExecution::awaitingTools, TurnExecution::failureReason);
-            if (turn.reason() != null) {
-                queue.offerFront(next);   // 闸被别的入口抢走了：放回队首，顺序不变
-                return;
+            boolean consumed = false;
+            boolean settled = false;
+            try {
+                var turn = turns.run(next.accountId(), sessionId,
+                    ctx -> {
+                        // 同上：抢闸失败时不能留下一条“已入队但没跑”的 user 消息。
+                        // 插话转来的条目在投递当时就写过 user 事件，不能写第二遍。
+                        if (!next.alreadyWritten()) {
+                            recorder.message("user", next.message(), java.util.List.of(), "", "",
+                                true, ctx.turnId());
+                        }
+                        var r = runBody(account, next.message(), next.hitl(), ctx);
+                        ref.set(r);
+                        return r;
+                    },
+                    TurnExecution::awaitingTools, TurnExecution::failureReason);
+                if (turn.reason() != null) {
+                    // 闸被别的入口抢走了：凭证归还原队首，顺序不变。
+                    queue.settle(claim, false);
+                    settled = true;
+                    return;
+                }
+                // 一旦真正进入 body，这条输入就算被消费；业务失败不自动重跑（避免重复副作用）。
+                consumed = true;
+                settleSteers(account, sessionId, turn.stoppedByUser());
+                writeAssistant(recorder, ref.get(), turn.turnId());
+            } finally {
+                if (!settled) queue.settle(claim, consumed);
             }
-            settleSteers(account, sessionId, turn.stoppedByUser());
-            writeAssistant(recorder, ref.get(), turn.turnId());
         }
     }
 

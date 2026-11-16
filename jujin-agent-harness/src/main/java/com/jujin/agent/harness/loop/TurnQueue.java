@@ -34,6 +34,10 @@ public final class TurnQueue {
     public static final int MAX_PER_SESSION = 8;
 
     private final TurnQueueBackend backend;
+    /** 出队凭证代数：只有当前 claim 能 settle，迟到的旧任务不能把新队首顶掉。 */
+    private final java.util.concurrent.atomic.AtomicLong claimGeneration =
+        new java.util.concurrent.atomic.AtomicLong();
+    private final Map<SessionKey, Claim> claims = new ConcurrentHashMap<>();
 
     /** 纯内存队列（不落盘）—— 测试、以及没装配存储的场景。 */
     public TurnQueue() {
@@ -114,12 +118,51 @@ public final class TurnQueue {
         return backend.poll(key);
     }
 
+    /**
+     * 出队并取得凭证。与 {@link #poll} 的区别：调用方**必须** {@link #settle}。
+     *
+     * <p>这是"已出队但流启动失败"的兜底：失败时 settle(false) 把原条目放回队首，
+     * 不再依赖每个调用方自己记得 offerFront。
+     */
+    public Claim claim(SessionKey key) {
+        if (key == null) return null;
+        synchronized (this) {
+            Item item = backend.poll(key);
+            if (item == null) return null;
+            var c = new Claim(item, claimGeneration.incrementAndGet(), key);
+            claims.put(key, c);
+            return c;
+        }
+    }
+
+    /**
+     * 结清出队凭证。ok=true 表示这一条已被本轮消费（无论业务成功/失败）；
+     * ok=false 表示流根本没启动，把原文放回队首等待下一次。
+     *
+     * @return true = 本次凭证仍是当前凭证；false = 已被新一轮 claim 取代（旧结果作废）
+     */
+    public boolean settle(Claim claim, boolean ok) {
+        if (claim == null) return false;
+        synchronized (this) {
+            if (claims.get(claim.key()) != claim) return false;
+            claims.remove(claim.key());
+            if (!ok) backend.offerFront(claim.item());
+            return true;
+        }
+    }
+
+    /** 当前被 claim 但尚未 settle 的条数（观测/状态用）。 */
+    public int inFlight(SessionKey key) {
+        return key != null && claims.containsKey(key) ? 1 : 0;
+    }
+
     public int size(SessionKey key) {
         return backend.size(key);
     }
 
     public void restore(String accountId, String sessionId,
                         java.util.List<Item> items, boolean wasPaused) {
+        synchronized (this) { claims.remove(SessionKey.of(accountId, sessionId)); }
         backend.restore(accountId, sessionId, items, wasPaused);
     }
 
@@ -129,6 +172,15 @@ public final class TurnQueue {
 
     /** 永久删除会话时清空队列及暂停状态。 */
     public void clear(SessionKey key) {
+        synchronized (this) { claims.remove(key); }
         backend.clear(key);
+    }
+
+    /** 出队凭证；generation 只用于诊断/日志，不持久化。 */
+    public record Claim(Item item, long generation, SessionKey key) {
+        public Claim {
+            if (item == null) throw new IllegalArgumentException("claim item 不得为空");
+            if (key == null) key = SessionKey.of(item.accountId(), item.sessionId());
+        }
     }
 }

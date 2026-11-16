@@ -270,7 +270,7 @@ P0-2  调度失败退避/自动停用 + automation session 归档（M）— ✅ 
 P0-3  turnId 贯穿 + run_result 有界结果（S–M）— ✅ 已完成（R23）
 P1-1  事件驱动盯盘（M–L，产品确认）— ✅ 已完成（R24，先做内部事件；不做公网入口）
 P1-2  记忆 scope/index（M）— ✅ 已完成（R25，字符检索 + 有界索引，不引入向量库）
-P1-3  会话状态快照 + queue claim（M）
+P1-3  会话状态快照 + queue claim（M）— ✅ 已完成（R26）
 P2    能力手册 / 只读 research subagent / 消息 rewind（按需求）
 ```
 

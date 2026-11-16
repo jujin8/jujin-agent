@@ -378,6 +378,9 @@
     "/api/sessions/{id}/questions/{questionId}/withdraw": {
       "post": {"operationId": "WithdrawQuestion", "responses": {"200": {"description": "OK"}}, "x-handler": "WithdrawQuestion"}
     },
+    "/api/sessions/{id}/status": {
+      "get": {"operationId": "Status", "responses": {"200": {"description": "OK"}}, "x-handler": "Status"}
+    },
     "/api/sessions/{id}/steer": {
       "post": {"operationId": "Steer", "responses": {"200": {"description": "OK"}}, "x-handler": "Steer"}
     },

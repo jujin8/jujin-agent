@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（146 条端点 / 138 个 handler 类）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（147 条端点 / 139 个 handler 类）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -226,6 +226,7 @@ public final class HttpModule implements ModuleEx {
         // 一个 PM 的履历：身份（风格人设）+ 判断史（decision_ledger 的时间线视角）
         r.add(Route.get("/api/pm/{style}", PmHandlers.Dossier.class));
         r.add(Route.get("/api/sessions/{id}/events", SessionHandlers.Events.class));
+        r.add(Route.get("/api/sessions/{id}/status", SessionHandlers.Status.class));
         r.add(Route.get("/api/watch", WatchHandlers.Status.class));
         r.add(Route.post("/api/sessions/{id}/interrupt", SessionHandlers.Interrupt.class));
         r.add(Route.post("/api/sessions/{id}/continue", SessionHandlers.ContinueQueue.class));

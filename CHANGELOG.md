@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R26 会话状态快照与队列 claim（2026-11-16）
+
+- 新增 GET /api/sessions/{id}/status：running/待审批/待问题/队列/插话/canAccept；
+- 状态只读现算，不新增第二份持久状态；
+- TurnQueue 增加 claim+settle 凭证，流启动失败时原条目回队首；
+- 路由 146 → 147；测试 Agent 2087 → 2095。
+
+---
 ## R25 记忆 scope 与索引注入（2026-11-16）
 
 - 记忆条目新增 scope/symbol/observedAt/expiresAt；旧数据默认账户级；

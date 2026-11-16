@@ -77,6 +77,41 @@ public final class SessionHandlers {
     }
 
     /**
+     * `GET /api/sessions/{id}/status` —— 只读状态快照。
+     *
+     * <p>把 running / HITL 待审批 / 待答问题 / 队列 / 插话邮箱 / canAccept 放到一个响应里，
+     * 客户端不必分别轮询六条接口再自己合并。
+     */
+    public static final class Status implements RouteHandler {
+        private final SessionStorePort store;
+        private final com.jujin.agent.harness.loop.SessionStatusService status;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+
+        @Inject
+        public Status(SessionStorePort store,
+                      com.jujin.agent.harness.loop.SessionStatusService status,
+                      com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.store = store;
+            this.status = status;
+            this.requestAccounts = requestAccounts;
+        }
+
+        @Override
+        public void handle(HttpExchange ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+            String accountId = requestAccounts.require().accountId();
+            if (!store.exists(accountId, sessionId)) {
+                ctx.sendJson(404, Map.of(
+                    "error", "会话不存在：" + sessionId,
+                    "code", "SESSION_NOT_FOUND"));
+                return;
+            }
+            ctx.sendJson(200, status.status(accountId, sessionId));
+        }
+    }
+
+    /**
      * `POST /api/sessions/{id}/interrupt` —— 中止该会话当前这一轮。
      *
      * <p>语义是"请求中止"，不是"立即杀掉"：正在执行的工具要自己轮询取消标记。

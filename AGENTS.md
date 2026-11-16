@@ -128,6 +128,8 @@ cli 只经 HTTP 访问后端
   （读/联网放行，写与 ask_user/deep_diagnosis 拒绝），事件 JSON 只进 user 消息的
   untrusted 边界，不进 system prompt。不要恢复公网 webhook 入口；单账户最小间隔 5 分钟、
   每日上限 20 次，达到上限要显式记录跳过。
+- 会话状态：`GET /api/sessions/{id}/status` 只读现算，不落第二份状态；队列出队必须
+  `claim` + `settle`，流启动失败用 settle(false) 回队首；旧 claim 不得改新队首。
 - turnId：每轮在抢到会话闸后生成稳定 id（SSE 入口显式传入同一个值）；会话记录器绑定后
   message/工具/模型/状态事件都带 `turnId`。HITL resume 是新轮次，不复用暂停轮；
   steer 挂当前活动轮；历史 API 与 `/api/chat` 响应也要带回，前端不得靠顺序猜归属。

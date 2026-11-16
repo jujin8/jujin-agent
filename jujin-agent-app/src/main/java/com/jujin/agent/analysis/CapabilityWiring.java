@@ -118,6 +118,8 @@ final class CapabilityWiring {
         // 一轮对话的执行器：状态收尾 / 心跳 / 取消
         b.bind(com.jujin.agent.harness.loop.TurnRunner.class)
             .to(com.jujin.agent.harness.loop.TurnRunner.class);
+        b.bind(com.jujin.agent.harness.loop.SessionStatusService.class)
+            .to(com.jujin.agent.harness.loop.SessionStatusService.class);
         // 一轮对话的**唯一装配点**（策略/记录/失败判定）—— 同步与异步入口都走它
         b.bind(com.jujin.agent.harness.loop.TurnFactory.class)
             .to(com.jujin.agent.harness.loop.TurnFactory.class);
