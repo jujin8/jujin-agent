@@ -24,6 +24,18 @@ public final class Sessions {
         return MAIN;
     }
 
+    /**
+     * 归档主会话后的新会话 id。
+     *
+     * <p>`main` 是固定 id，归档后不能再往里写，否则用户看到的是“清空了但下一条
+     * 消息又消失”。归档返回这个新 id，客户端把它作为下一次发送的 sessionId；
+     * 新会话在第一次写入时才真正出现在存储里。
+     */
+    public static String next() {
+        return "s-" + java.time.LocalDate.now()
+            + "-" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+
     /** 按日期分叉的会话 id（预留给"每日复盘"这类场景，尚未启用）。 */
     public static String daily(LocalDate date) {
         return "daily-" + (date == null ? LocalDate.now() : date);

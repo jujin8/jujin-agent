@@ -60,7 +60,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 # Freeway 2.0.0-SNAPSHOT 在 Maven Central snapshots 仓库（POM 已声明），
 # release 仓库只有正式版。首次构建需联网拉取快照；缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -DskipFrontend=true verify           # 全量：编译 + 2038 个测试 + 五道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 2043 个测试 + 五道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests
@@ -142,6 +142,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
 - `docs/architecture.md` — **目标架构**：App → Nginx → BFF → Agent → Provider；身份、LLM、计费边界
 - `docs/bff-agent-chat-contract.md` — BFF → Agent 流式聊天与账单契约（V1）
 - `docs/session-fork-rewind-evaluation.md` — 会话 fork/rewind 只读方案评估（P3，暂不排期）
+- `docs/session-archive-consistency-audit.md` — 会话删除/归档一致性审计（P4）
 - `deploy/nginx/README.md` — Nginx SSE 入口配置与验证
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树

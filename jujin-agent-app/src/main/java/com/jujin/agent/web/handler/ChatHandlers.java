@@ -40,7 +40,7 @@ public final class ChatHandlers {
             String message = ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
-            String sessionId = com.jujin.agent.session.Sessions.main();
+            String sessionId = sessionId(body);
             // 装配（策略/消息记录/失败判定）全在 TurnFactory —— 同步与异步只有执行方式不同
             var outcome = turns.runInteractive(requestAccounts.require(), sessionId, message,
                 Boolean.TRUE.equals(body.get("hitl")));
@@ -65,6 +65,7 @@ public final class ChatHandlers {
             // aborted：用户按了停止。文本可能只是半截，客户端据此决定要不要显示"已停止"
             // —— 把它当正常回复显示，用户会以为模型自己说完了。
             ctx.sendJson(200, Map.of("type", "TEXT",
+                "sessionId", sessionId,
                 "text", outcome.text() == null ? "" : outcome.text(),
                 "awaitingUser", outcome.awaitingUser(),
                 "aborted", outcome.aborted(),
@@ -101,7 +102,7 @@ public final class ChatHandlers {
             String message = ApiSupport.strField(body.get("message"), "message");
             if (message == null || message.isBlank()) throw badRequest("缺少 message");
 
-            String sessionId = com.jujin.agent.session.Sessions.main();
+            String sessionId = sessionId(body);
             var accepted = turns.submitInteractive(requestAccounts.require(), sessionId, message,
                 Boolean.TRUE.equals(body.get("hitl")));
 
@@ -123,6 +124,17 @@ public final class ChatHandlers {
      * `queuePosition` 为 null，直接塞进 Map.of 会把每一次正常提交都变成 500
      * （实测踩到：第一条消息 HTTP 500，日志里是 Map.of 的 NPE）。
      */
+    /** 发送入口的 sessionId：显式传入优先，省略仍落到主会话；只允许安全字符。 */
+    static String sessionId(Map<String, Object> body) {
+        String raw = ApiSupport.strField(body == null ? null : body.get("sessionId"), "sessionId");
+        if (raw == null || raw.isBlank()) return com.jujin.agent.session.Sessions.main();
+        String sid = raw.strip();
+        if (!sid.matches("[A-Za-z0-9._-]{1,64}")) {
+            throw badRequest("sessionId 只允许字母、数字、点、下划线和短横线（1–64）");
+        }
+        return sid;
+    }
+
     static Map<String, Object> acceptedBody(String reason, String sessionId) {
         return acceptedBody(reason, sessionId, "/api/sessions/");
     }
@@ -174,8 +186,12 @@ public final class ChatHandlers {
         @Override
         public void handle(HttpExchange ctx) throws Exception {
             String userId = requestAccounts.id();
+            // 归档会话默认不出现在普通历史里；归档管理/恢复场景可显式 includeArchived=true。
+            boolean includeArchived = "true".equalsIgnoreCase(
+                ctx.queryParam("includeArchived").orElse(""));
             var out = new java.util.ArrayList<Map<String, Object>>();
             for (var meta : sessions.sessions(userId)) {
+                if (!includeArchived && !meta.visible()) continue;
                 var msgs = new java.util.ArrayList<Map<String, Object>>();
                 var all = sessions.messages(userId, meta.sessionId());
                 // 只回最近 100 条：历史可能很长，分页不在这一版
@@ -199,6 +215,7 @@ public final class ChatHandlers {
                     "updatedAt", meta.updatedAt().toString(),
                     "messageCount", all.size(),
                     "turnState", meta.turnState().name(),
+                    "visible", meta.visible(),
                     "messages", msgs));
             }
             ctx.sendJson(200, Map.of("userId", userId, "sessions", out));
@@ -235,10 +252,45 @@ public final class ChatHandlers {
                     "success", false, "reason", "会话不存在：" + sessionId));
                 return;
             }
+            // 运行中的会话不能被“归档”成一个用户看不见、但后台仍在写的对象。
+            // 先停止/等这一轮结束，再归档；否则用户会以为已经清空。
+            if (sessions.live(userId, sessionId,
+                    com.jujin.agent.session.SessionStore.LIVE_STALE_MS)) {
+                ctx.sendJson(409, Map.of(
+                    "success", false,
+                    "archived", false,
+                    "reason", "会话正在执行，请先停止或等这一轮结束再归档",
+                    "code", "SESSION_RUNNING"));
+                return;
+            }
+            var queued = sessions.loadQueue(userId, sessionId);
+            if (queued != null && !queued.items().isEmpty()) {
+                ctx.sendJson(409, Map.of(
+                    "success", false,
+                    "archived", false,
+                    "reason", "会话还有 " + queued.items().size() + " 条排队输入，请先处理完或停止队列再归档",
+                    "code", "SESSION_QUEUED",
+                    "queued", queued.items().size()));
+                return;
+            }
             int count = sessions.messages(userId, sessionId).size();
-            sessions.setVisible(userId, sessionId, false);
+            boolean alreadyArchived = !sessions.visible(userId, sessionId);
+            if (!alreadyArchived) {
+                sessions.setVisible(userId, sessionId, false);
+                if (sessions.visible(userId, sessionId)) {
+                    ctx.sendJson(500, Map.of(
+                        "success", false, "reason", "归档写入失败，会话仍可见",
+                        "code", "ARCHIVE_FAILED"));
+                    return;
+                }
+            }
+            // 归档后必须给客户端一个可写的“新会话 id”。main 是固定 id，不能原地复活；
+            // 否则下一条消息会写进已归档的 main，普通历史里看不到。
             ctx.sendJson(200, Map.of(
-                "success", true, "archived", true, "sessionId", sessionId, "messageCount", count));
+                "success", true, "archived", true, "alreadyArchived", alreadyArchived,
+                "sessionId", sessionId,
+                "nextSessionId", com.jujin.agent.session.Sessions.next(),
+                "messageCount", count));
         }
     }
 

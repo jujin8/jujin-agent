@@ -49,4 +49,13 @@ class ChatAcceptedBodyTest {
         assertEquals("/internal/v1/sessions/main/events", body.get("eventsPath"));
     }
 
+    @Test
+    void sendSessionIdDefaultsToMainAndRejectsUnsafeIds() {
+        assertEquals("main", ChatHandlers.sessionId(java.util.Map.of()));
+        assertEquals("s-2026-11-16-abcd", ChatHandlers.sessionId(
+            java.util.Map.of("sessionId", "s-2026-11-16-abcd")));
+        assertThrows(RuntimeException.class, () ->
+            ChatHandlers.sessionId(java.util.Map.of("sessionId", "../escape")));
+    }
+
 }

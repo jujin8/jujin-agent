@@ -7,7 +7,7 @@
         <span class="session-id" v-if="sessionId">会话: {{ sessionId.substring(0, 8) }}</span>
       </div>
       <div class="header-right">
-        <NButton text size="tiny" @click="clearHistory" :disabled="thinking">🗑️ 清空</NButton>
+        <NButton text size="tiny" @click="clearHistory" :disabled="thinking || clearing">🗑️ 清空</NButton>
         <NButton text size="tiny" @click="exportChat" :disabled="!messages.length">💾 导出</NButton>
       </div>
     </div>
@@ -210,6 +210,7 @@ const visibleQuestions = computed(() =>
   pendingQuestions.value.filter(q => q.status !== 'withdrawn'))
 const inputText = ref('')
 const thinking = ref(false)
+const clearing = ref(false)
 const sessionId = ref(localStorage.getItem('chat_session') || '')
 const msgContainer = ref<HTMLElement>()
 const showExamples = ref(false)
@@ -388,7 +389,7 @@ async function sendMessage() {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text })
+      body: JSON.stringify({ message: text, sessionId: sessionId.value || undefined })
     })
     // 持久化会话 id — 旧实现只读 localStorage 从不写入 → 会话恒 default
     if (sessionId.value) localStorage.setItem('chat_session', sessionId.value)
@@ -532,10 +533,30 @@ function startSessionProgress() {
   }
 }
 
-function clearHistory() {
-  if (confirm('确定清空对话历史吗？')) {
+async function clearHistory() {
+  if (!confirm('确定清空当前对话吗？会话会被归档，数据不会物理删除。')) return
+  clearing.value = true
+  try {
+    const sid = sessionId.value || 'main'
+    const res = await fetch(`/api/chat/session?sessionId=${encodeURIComponent(sid)}`,
+      { method: 'DELETE' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.reason || data.error || `HTTP ${res.status}`)
+    if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
+    lastEventSeq = 0
+    diagProgress.active = false
+    pendingQuestions.value = []
+    Object.keys(questionDrafts).forEach(k => delete questionDrafts[k])
     messages.value = []
-    messageApi.success('对话历史已清空')
+    if (data.nextSessionId) {
+      sessionId.value = data.nextSessionId
+      localStorage.setItem('chat_session', data.nextSessionId)
+    }
+    messageApi.success(data.alreadyArchived ? '会话此前已归档，已开始新会话' : '会话已归档，已开始新会话')
+  } catch (e: any) {
+    messageApi.error('清空失败：' + (e.message || '网络错误'))
+  } finally {
+    clearing.value = false
   }
 }
 

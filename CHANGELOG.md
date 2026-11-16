@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R18 会话删除/归档一致性审计（2026-11-16）
+
+- 明确会话“删除”实际是归档，事件/消息保留；
+- `GET /api/chat/history` 默认隐藏归档，支持 `includeArchived=true`；
+- Web 清空按钮真正调用归档 API，成功后关闭事件流、清空本地视图并切到 `nextSessionId`；
+- 运行中或有排队输入的会话返回 `409 SESSION_RUNNING` / `SESSION_QUEUED`，
+  拒绝时不变更可见性；归档写入后回读校验；
+- 测试：Agent 2038 → 2043；`verify` 与前端构建通过。
+
+---
 ## R17 会话 fork/rewind 只读方案评估（2026-11-16）
 
 - 完成只读 fork/rewind 方案评估，结论是暂不做虚拟分支/可写 fork；

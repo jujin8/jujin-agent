@@ -1,0 +1,145 @@
+package com.jujin.agent.web.handler;
+
+import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.runtime.identity.RequestAccount;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.session.SessionRecorder;
+import com.jujin.agent.session.SessionStore;
+import com.jujin.agent.web.support.RequestAccounts;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.http.HttpExchange;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 会话“删除”实际是归档：默认历史不可见、数据仍在、运行中拒绝归档。 */
+class ChatSessionArchiveTest {
+
+    private static final String ACC = "local";
+
+    private static RequestAccounts accounts(Path dir) {
+        return new RequestAccounts(new AccountStore(dir));
+    }
+
+    private static void call(com.jujin.freeway.http.route.RouteHandler h, FakeCtx ctx)
+            throws Exception {
+        RequestContext.call(RequestAccount.local(ACC), () -> {
+            h.handle(ctx.proxy());
+            return null;
+        });
+    }
+
+    @Test
+    void archivedSessionIsHiddenFromHistoryUnlessRequested(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, "visible", null).message("user", "留下");
+        new SessionRecorder(store, ACC, "archived", null).message("user", "归档");
+        store.setVisible(ACC, "archived", false);
+
+        var handler = new ChatHandlers.GetHistory(store, accounts(dir));
+        var normal = new FakeCtx();
+        call(handler, normal);
+        assertTrue(normal.json.contains("visible"), normal.json);
+        assertFalse(normal.json.contains("\"sessionId\":\"archived\""),
+            "归档会话默认不能出现在普通历史: " + normal.json);
+
+        var all = new FakeCtx();
+        all.query.put("includeArchived", "true");
+        call(handler, all);
+        assertTrue(all.json.contains("archived"), all.json);
+    }
+
+    @Test
+    void clearArchivesInsteadOfDeletingAndIsIdempotent(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, "s1", null).message("user", "别删我");
+        var handler = new ChatHandlers.ClearSession(store, accounts(dir));
+
+        var first = new FakeCtx();
+        first.query.put("sessionId", "s1");
+        call(handler, first);
+        assertEquals(200, first.status, first.json);
+        assertTrue(first.json.contains("\"archived\":true"), first.json);
+        assertTrue(first.json.contains("nextSessionId"), "归档后要给客户端可写的新会话 id: " + first.json);
+        assertFalse(first.json.contains("\"nextSessionId\":\"s1\""), "不能原地复活 main");
+        assertFalse(store.visible(ACC, "s1"), "归档后不可见");
+        assertTrue(store.exists(ACC, "s1"), "归档不是物理删除");
+        assertEquals(1, store.messages(ACC, "s1").size(), "消息仍在");
+
+        var second = new FakeCtx();
+        second.query.put("sessionId", "s1");
+        call(handler, second);
+        assertEquals(200, second.status, second.json);
+        assertTrue(second.json.contains("\"alreadyArchived\":true"), second.json);
+    }
+
+    @Test
+    void queuedSessionCannotBeArchived(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, "queued", null).message("user", "还在排队");
+        store.saveQueue(ACC, "queued", new SessionStore.SavedQueue(java.util.List.of(
+            new SessionStore.QueuedItem("下一句", false, 1)), false));
+
+        var handler = new ChatHandlers.ClearSession(store, accounts(dir));
+        var ctx = new FakeCtx();
+        ctx.query.put("sessionId", "queued");
+        call(handler, ctx);
+
+        assertEquals(409, ctx.status, ctx.json);
+        assertTrue(ctx.json.contains("SESSION_QUEUED"), ctx.json);
+        assertTrue(store.visible(ACC, "queued"), "拒绝归档时不能改可见性");
+    }
+
+    @Test
+    void runningSessionCannotBeArchived(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, "running", null).message("user", "还在跑");
+        store.heartbeat(ACC, "running");
+
+        var handler = new ChatHandlers.ClearSession(store, accounts(dir));
+        var ctx = new FakeCtx();
+        ctx.query.put("sessionId", "running");
+        call(handler, ctx);
+
+        assertEquals(409, ctx.status, ctx.json);
+        assertTrue(ctx.json.contains("SESSION_RUNNING"), ctx.json);
+        assertTrue(store.visible(ACC, "running"), "拒绝归档时不能偷偷改可见性");
+    }
+
+    private static final class FakeCtx {
+        final Map<String, String> query = new HashMap<>();
+        int status;
+        String json;
+
+        HttpExchange proxy() {
+            return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
+                HttpExchange.class.getClassLoader(), new Class<?>[]{HttpExchange.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "queryParam" -> Optional.ofNullable(query.get((String) a[0]));
+                    case "sendJson" -> {
+                        status = (Integer) a[0];
+                        json = JsonUtils.toJson(a[1]);
+                        yield null;
+                    }
+                    case "toString" -> "FakeCtx";
+                    case "hashCode" -> System.identityHashCode(p);
+                    case "equals" -> p == a[0];
+                    default -> defaultValue(m.getReturnType());
+                });
+        }
+
+        private static Object defaultValue(Class<?> type) {
+            if (type == boolean.class) return false;
+            if (type == int.class) return 0;
+            if (type == long.class) return 0L;
+            if (type == Optional.class) return Optional.empty();
+            return null;
+        }
+    }
+}

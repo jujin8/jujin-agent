@@ -123,6 +123,9 @@ cli 只经 HTTP 访问后端
   只有显式 `continue=true` 才启动下一轮，Stop 不自动续跑。
 - fork/rewind：P3 评估结论是暂不做虚拟分支/可写 fork；若做只读对照，必须用独立
   session 快照 + 服务端 `SESSION_READ_ONLY` 写闸，不复制工具副作用/台账/账单。
+- 会话“删除”实际是归档：默认历史隐藏 `visible=false`，运行中/有排队输入拒绝归档，
+  数据与事件保留；归档固定 `main` 后必须使用响应里的 `nextSessionId`，不能继续写 main；
+  cloud 的月分区事件保留归档不等于用户会话归档。
 - 工具声明 `freshness()`：实时数据 TTL=0，过期后摘要不再进入默认台账，必须重新调用；
   台账与按需展开都显示 `freshness/ttl/age/state`。
 - 过期证据必须打 `tool_freshness_alert` 会话事件并记 WARN；同一 evidenceId 每个会话只告警一次。
