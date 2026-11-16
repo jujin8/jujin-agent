@@ -9,7 +9,9 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
   BFF 用 `BFF_AGENT_URL` 直连 Agent（Agent 端口只在私网）；Agent 只加载
   freeway-cloud 通用能力。**默认不引入 Fleet / 服务注册中心**：只有动态注册、
   自动扩缩容或跨机发现成为真实需求时才启用，不能为了“以后可能”默认加。
-  多副本先用 Nginx/固定 upstream 静态寻址。双 BFF + 双 Agent 冒烟见
+  多副本先用 Nginx/固定 upstream 静态寻址；Agent 基础设施调度用
+  `AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false` 只保留一个实例。
+  双 BFF + 双 Agent 冒烟见
   `deploy/multi-replica/README.md`。Nginx 配置唯一真源是
   `deploy/nginx/jujin.conf`；改入口/SSE/静态目录只改这一份，文档不复制配置正文。
 - **Freeway**：自研 IoC/HTTP/Boot，非 Spring。只改本仓，框架能力通过升级获取；

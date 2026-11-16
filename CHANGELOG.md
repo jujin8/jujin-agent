@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-16 | jujin-agent v0.1.12
 
+## R28 多副本基础设施调度开关（2026-11-16）
+
+- 新增 `AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED`，默认 true；false 时不注册/启动
+  `ScheduleManager` 的 collect/batch/watch/cleanup 等基础设施任务；
+- 多副本只让一个 Agent 启用；`ScheduleLoop` 用户任务仍由数据库租约协调；
+- 双副本用例补充 A=true / B=false 和日志断言；
+- 测试 Agent 2093 → 2096。
+
+---
 ## R27 Freeway 2.0.0 正式版适配（2026-11-16）
 
 - 根 POM / jujin-bff 从 2.0.0-SNAPSHOT 切到正式版 2.0.0，移除 snapshot 仓库；

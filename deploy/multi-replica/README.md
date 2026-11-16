@@ -83,12 +83,14 @@ for i in $(seq 1 30); do curl -sf http://127.0.0.1:18091/healthz && break; sleep
 ```bash
 cd /Users/dzb/Projects/jujin-agent
 export FREEWAY_DATA_WARMUP_SKIP=true
+AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=true \
 mvn -o -pl jujin-agent-cloud exec:java \
   -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
   -Dfreeway.http.server.port=18082 \
   > /tmp/jujin-multi/agent-a.log 2>&1 &
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:18082/healthz && break; sleep 1; done
 
+AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false \
 mvn -o -pl jujin-agent-cloud exec:java \
   -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
   -Dfreeway.http.server.port=18092 \
@@ -148,7 +150,16 @@ done
   能看到 `18081` 与 `18091` 交替出现；
 - 证明 BFF 无本地钱包状态，余额来自共享 PostgreSQL。
 
-### 4.2 Agent 负载均衡 + 跨副本会话
+### 4.2 基础设施调度开关
+
+启动后确认只有 A 注册了基础设施任务：
+
+```bash
+grep -c 'ScheduleManager starting' /tmp/jujin-multi/agent-a.log  # 期望 1
+grep -c 'ScheduleManager starting' /tmp/jujin-multi/agent-b.log  # 期望 0
+```
+
+### 4.3 Agent 负载均衡 + 跨副本会话
 
 用同一个 `sessionId` 连续发两轮聊天（SSE）：
 
@@ -196,9 +207,12 @@ curl -sN -m 3 \
 
 1. **迁移必须串行**：BFF/Agent 同时冷启动会撞迁移锁；先起一个、健康后再起第二个，
    或用预迁移步骤。生产滚动升级也应遵循。
-2. **Agent 的 `ScheduleManager` 目前不是集群选主**：两个 Agent 都会注册 7 个基础设施任务；
-   测试时若处在 cron 窗口可能重复采集。多副本生产前应只让一个实例启用 scheduler
-   （或后续补 leader 选举）。`ScheduleLoop` 的用户定时任务已有租约，不受此问题影响。
+2. **Agent 的基础设施 scheduler 不是自动选主**：两个副本默认都会启动 `ScheduleManager`，
+   多副本必须只让一个实例启用；用例中 Agent A 用
+   `AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=true`，Agent B 用 `false`。
+   可用 `grep 'ScheduleManager starting'` 验证 A 有、B 没有。
+   这是显式指定主副本，不是故障自动切换；主副本故障时需要人工/编排切换到另一副本。
+   `ScheduleLoop` 的用户定时任务有数据库租约，不受此开关影响。
 3. BFF `BillingMaintenance` 每个进程都会启动；当前对账按 `turnId`/订单幂等，
    但多副本仍应观察日志与数据库状态。
 4. 本配置是 HTTP 冒烟，不含 TLS/真实公网入口；生产入口用

@@ -42,6 +42,14 @@ LLM / 行情 / 公告 / 资金流 Provider
   双副本 LB 冒烟步骤见 [`deploy/multi-replica/README.md`](../deploy/multi-replica/README.md)；
 - **默认不加载 Fleet / RegistrationModule**。只有出现动态扩缩容、跨机自动发现、
   注册中心治理等真实需求时，才增加 `freeway-ext` 与对应适配器，并单独评审；
+- 多 Agent 时，基础设施 scheduler 只让一个实例启用：
+  ```bash
+  # 主副本
+  AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=true
+  # 其余副本
+  AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false
+  ```
+  用户定时任务 `ScheduleLoop` 走数据库租约，不受该开关影响；
 - Agent 仍只加载 `freeway-cloud` 的通用能力；`CloudModule` 不等于注册中心。
 
 Nginx 配置已落盘为可直接复用的真实文件：

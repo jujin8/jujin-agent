@@ -30,6 +30,24 @@ final class RuntimeWiring {
     private static final SymbolSpec<String> CONTRACT_MODE =
         SymbolSpec.of("agent.pipeline.contract-mode", String.class, "WARN", v -> v);
 
+    /**
+     * 基础设施调度开关：多副本时**只让一个实例**注册/启动 collect/batch/watch 等任务。
+     *
+     * <p>裸环境变量优先于配置源（与部署习惯一致）；未设置默认开启。
+     */
+    static boolean infrastructureSchedulerEnabled(
+            com.jujin.freeway.ioc.symbol.SymbolSource cfg) {
+        String raw = System.getProperty("agent.scheduler.infrastructure.enabled");
+        if (raw == null || raw.isBlank()) {
+            raw = System.getenv("AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED");
+        }
+        if (raw == null || raw.isBlank()) {
+            raw = cfg == null ? "true"
+                : cfg.resolve("agent.scheduler.infrastructure.enabled", "true");
+        }
+        return !"false".equalsIgnoreCase(raw == null ? "" : raw.trim());
+    }
+
     private final FlowWiring flow;
 
     RuntimeWiring(FlowWiring flow) {
@@ -101,8 +119,13 @@ final class RuntimeWiring {
 
             @Override
             public void start(Container c) {
-                var mgr = c.get(ScheduleManager.class);
                 var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
+                if (!infrastructureSchedulerEnabled(cfg)) {
+                    LOG.info("[scheduler] infrastructure scheduler disabled by "
+                        + "AGENT_SCHEDULER_INFRASTRUCTURE_ENABLED=false");
+                    return;
+                }
+                var mgr = c.get(ScheduleManager.class);
 
                 // ── collect: full market stale-only K-line + sector + alerts ──
                 mgr.register("collect", cfg.resolve("agent.scheduler.collect", "30 15 * * 1-5"),
