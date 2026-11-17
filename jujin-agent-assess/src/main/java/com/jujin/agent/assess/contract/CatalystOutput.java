@@ -6,7 +6,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 
 /**
- * {@code core:catalyst} 节点的类型安全写入契约。
+ * {@code core:stage_catalyst} 节点的类型安全写入契约。
  */
 public final class CatalystOutput {
 
@@ -15,7 +15,7 @@ public final class CatalystOutput {
     /** 写入催化事件结果到 FlowContext。 */
     public static void commit(FlowContext ctx, JsonObject llmResult) {
         String summary = NodeOutput.nv(llmResult, KEY.LLM_CATALYST_SUMMARY, "");
-        NodeOutput.put(ctx, "catalyst", summary, "neutral");
+        NodeOutput.put(ctx, "stage_catalyst", summary, "neutral");
         ctx.put(KEY.CATALYST_EVENTS,
             NodeOutput.nv(llmResult, KEY.LLM_CATALYST_IDENTIFIED, "[]"));
         ctx.put(KEY.CATALYST_NEAR_TERM_WATCH,
@@ -24,7 +24,7 @@ public final class CatalystOutput {
 
     /** LLM 调用失败时的回退写入。 */
     public static void commitError(FlowContext ctx, String errorMsg) {
-        NodeOutput.put(ctx, "catalyst", "", "neutral");
-        ctx.put(KEY.ERROR_CATALYST, errorMsg);
+        NodeOutput.put(ctx, "stage_catalyst", "", "neutral");
+        ctx.put(KEY.ERROR_STAGE_CATALYST, errorMsg);
     }
 }

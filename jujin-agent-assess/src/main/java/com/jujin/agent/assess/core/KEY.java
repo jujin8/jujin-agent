@@ -225,7 +225,7 @@ public final class KEY {
     public static final String ERROR_QUALITY_GATE = "error_quality_gate";
     public static final String ERROR_NEUTRAL_DEBATE = "error_neutral_debate";
     public static final String ERROR_MANAGER = "error_manager";
-    public static final String ERROR_CATALYST = "error_catalyst";
+    public static final String ERROR_STAGE_CATALYST = "error_stage_catalyst";
     public static final String ERROR_ASSUMPTIONS = "error_assumptions";
 
     // ── Intermediate data (stashed in FlowContext) ────────

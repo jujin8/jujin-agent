@@ -62,7 +62,8 @@ class PipelineAssemblyTest {
         var refs = new GraphSource().referencedTasks();
         assertEquals(30, refs.size(), "图里的 @name 数量变了：" + refs);
         assertTrue(refs.contains("core:collect"));
+        assertTrue(refs.contains("core:stage_catalyst"));
         assertTrue(refs.contains("analyst:hot_money"));
-        assertTrue(refs.contains("risk:neu_1"));
+        assertTrue(refs.contains("risk:neutral_1"));
     }
 }

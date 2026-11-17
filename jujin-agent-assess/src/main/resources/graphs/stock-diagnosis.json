@@ -218,10 +218,10 @@
       }
     },
     {
-      "id": "catalyst",
+      "id": "stage_catalyst",
       "type": "activity",
       "title": "催化事件探测",
-      "task": "@core:catalyst",
+      "task": "@core:stage_catalyst",
       "meta": {
         "progress": "70",
         "phase": "review"
@@ -248,10 +248,10 @@
       }
     },
     {
-      "id": "risk_agg_0",
+      "id": "risk_aggressive_0",
       "type": "activity",
       "title": "激进风险 R1",
-      "task": "@risk:agg_0",
+      "task": "@risk:aggressive_0",
       "meta": {
         "progress": "80",
         "phase": "risk",
@@ -260,10 +260,10 @@
       }
     },
     {
-      "id": "risk_con_0",
+      "id": "risk_conservative_0",
       "type": "activity",
       "title": "保守风险 R1",
-      "task": "@risk:con_0",
+      "task": "@risk:conservative_0",
       "meta": {
         "progress": "81",
         "phase": "risk",
@@ -272,10 +272,10 @@
       }
     },
     {
-      "id": "risk_neu_0",
+      "id": "risk_neutral_0",
       "type": "activity",
       "title": "中性风险 R1",
-      "task": "@risk:neu_0",
+      "task": "@risk:neutral_0",
       "meta": {
         "progress": "82",
         "phase": "risk",
@@ -284,10 +284,10 @@
       }
     },
     {
-      "id": "risk_agg_1",
+      "id": "risk_aggressive_1",
       "type": "activity",
       "title": "激进风险 R2",
-      "task": "@risk:agg_1",
+      "task": "@risk:aggressive_1",
       "meta": {
         "progress": "83",
         "phase": "risk",
@@ -296,10 +296,10 @@
       }
     },
     {
-      "id": "risk_con_1",
+      "id": "risk_conservative_1",
       "type": "activity",
       "title": "保守风险 R2",
-      "task": "@risk:con_1",
+      "task": "@risk:conservative_1",
       "meta": {
         "progress": "84",
         "phase": "risk",
@@ -308,10 +308,10 @@
       }
     },
     {
-      "id": "risk_neu_1",
+      "id": "risk_neutral_1",
       "type": "activity",
       "title": "中性风险 R2",
-      "task": "@risk:neu_1",
+      "task": "@risk:neutral_1",
       "meta": {
         "progress": "85",
         "phase": "risk",
@@ -519,12 +519,12 @@
     },
     {
       "from": "mode_gate_2",
-      "to": "catalyst",
+      "to": "stage_catalyst",
       "title": "full",
       "when": "mode=='full'"
     },
     {
-      "from": "catalyst",
+      "from": "stage_catalyst",
       "to": "plan"
     },
     {
@@ -537,7 +537,7 @@
     },
     {
       "from": "mode_gate_3",
-      "to": "risk_agg_0",
+      "to": "risk_aggressive_0",
       "title": "full",
       "when": "mode=='full'"
     },
@@ -546,27 +546,27 @@
       "to": "completeness"
     },
     {
-      "from": "risk_agg_0",
-      "to": "risk_con_0"
+      "from": "risk_aggressive_0",
+      "to": "risk_conservative_0"
     },
     {
-      "from": "risk_con_0",
-      "to": "risk_neu_0"
+      "from": "risk_conservative_0",
+      "to": "risk_neutral_0"
     },
     {
-      "from": "risk_neu_0",
-      "to": "risk_agg_1"
+      "from": "risk_neutral_0",
+      "to": "risk_aggressive_1"
     },
     {
-      "from": "risk_agg_1",
-      "to": "risk_con_1"
+      "from": "risk_aggressive_1",
+      "to": "risk_conservative_1"
     },
     {
-      "from": "risk_con_1",
-      "to": "risk_neu_1"
+      "from": "risk_conservative_1",
+      "to": "risk_neutral_1"
     },
     {
-      "from": "risk_neu_1",
+      "from": "risk_neutral_1",
       "to": "completeness"
     },
     {

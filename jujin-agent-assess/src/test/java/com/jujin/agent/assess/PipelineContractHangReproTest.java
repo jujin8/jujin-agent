@@ -19,7 +19,7 @@ class PipelineContractHangReproTest {
     static Set<String> activeMarkers() {
         var set = new java.util.HashSet<String>(Set.of(
             "core:collect", "core:quality_gate", "core:assumptions", "core:manager",
-            "core:catalyst", "core:plan", "core:trader", "core:completeness", "core:pm",
+            "core:stage_catalyst", "core:plan", "core:trader", "core:completeness", "core:pm",
             "core:neutral_debate", "core:observer",
             "analyst:technical", "analyst:fundamentals", "analyst:sentiment", "analyst:news",
             "analyst:policy", "analyst:lockup", "analyst:hot_money"));
@@ -28,9 +28,9 @@ class PipelineContractHangReproTest {
             set.add("debate:bear_" + r);
         }
         for (int r = 0; r < 2; r++) {
-            set.add("risk:agg_" + r);
-            set.add("risk:con_" + r);
-            set.add("risk:neu_" + r);
+            set.add("risk:aggressive_" + r);
+            set.add("risk:conservative_" + r);
+            set.add("risk:neutral_" + r);
         }
         return set;
     }

@@ -46,11 +46,7 @@ public final class DebateRisk {
         long t0 = System.currentTimeMillis();
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
-        String dagNode = "risk_" + switch (stance) {
-                case "aggressive" -> "agg";
-                case "conservative" -> "con";
-                default -> "neu";
-            } + "_" + round;
+        String dagNode = "risk_" + stance + "_" + round;
 
         // Per-role memories for this risk stance
         String memCtx = "";

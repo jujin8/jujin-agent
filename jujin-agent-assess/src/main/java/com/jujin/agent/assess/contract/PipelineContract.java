@@ -25,7 +25,7 @@ import java.util.*;
  *
  * <p>系统注入的 KEY（CODE, MARKET, LISTENER, MODE 等）始终可用，不在 consumed 中声明；
  * collect 写入的派生数据（NAME/BARS/STOCK 系列/DATA 系列）归 core:collect 产出，必须声明。
- * 动态节点（辩论轮次 bull_N/bear_N、风险轮次 risk_agg_N/risk_con_N/risk_neu_N）
+ * 动态节点（辩论轮次 bull_N/bear_N、风险轮次 risk_aggressive_N/risk_conservative_N/risk_neutral_N）
  * 通过 {@link #nodeContract(String)} 动态推导 key 模式。
  *
  * <p>校验模式：默认 {@link Mode#WARN}。
@@ -106,9 +106,9 @@ public final class PipelineContract {
         m.put("core:assumptions", Set.of(
             KEY.ASSUMPTIONS, KEY.ASSUMPTION_RISKS,
             KEY.summary("assumptions"), KEY.sentiment("assumptions")));
-        m.put("core:catalyst", Set.of(
+        m.put("core:stage_catalyst", Set.of(
             KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH,
-            KEY.summary("catalyst"), KEY.sentiment("catalyst")));
+            KEY.summary("stage_catalyst"), KEY.sentiment("stage_catalyst")));
         m.put("core:plan", Set.of(
             KEY.INVESTMENT_PLAN,
             KEY.LLM_PLAN_ENTRY_RANGE, KEY.LLM_PLAN_STOP_LOSS,
@@ -204,7 +204,7 @@ public final class PipelineContract {
             KEY.THESIS, KEY.QUALITY_SUMMARY));
 
         // ── 催化事件 ──
-        m.put("core:catalyst", Set.of(
+        m.put("core:stage_catalyst", Set.of(
             KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.THESIS,
             KEY.STOCK_IDENTITY, KEY.STOCK_INFO));
@@ -300,7 +300,7 @@ public final class PipelineContract {
      * <ol>
      *   <li>静态节点（analyst:xxx, core:xxx）— 从 maps 查表</li>
      *   <li>辩论节点（bull_N / bear_N）— 动态推导 side+round</li>
-     *   <li>风险节点（risk_agg_N / risk_con_N / risk_neu_N）— 动态推导 stance+round</li>
+     *   <li>风险节点（risk_aggressive_N / risk_conservative_N / risk_neutral_N）— 动态推导 stance+round</li>
      * </ol>
      *
      * @param marker 节点 marker（如 "analyst:technical", "debate:bull_0"）
@@ -351,18 +351,21 @@ public final class PipelineContract {
             }
         }
 
-        // 风险节点：name 格式 "risk:agg_N" / "risk:con_N" / "risk:neu_N"
+        // 风险节点：name 格式 "risk:aggressive_N" / "risk:conservative_N" / "risk:neutral_N"
+        // 兼容旧图的短名 agg/con/neu，只用于读取旧缓存。
         if (name.startsWith("risk:")) {
-            var rm = name.substring(5); // "agg_0"
-            String stance = switch (rm) {
-                case String s when s.startsWith("agg_") -> "aggressive";
-                case String s when s.startsWith("con_") -> "conservative";
-                case String s when s.startsWith("neu_") -> "neutral";
-                default -> null;
-            };
-            if (stance != null) {
+            var rm = name.substring(5); // "aggressive_0"
+            int underscore = rm.indexOf('_');
+            if (underscore > 0) {
+                String stance = switch (rm.substring(0, underscore)) {
+                    case "aggressive", "agg" -> "aggressive";
+                    case "conservative", "con" -> "conservative";
+                    case "neutral", "neu" -> "neutral";
+                    default -> null;
+                };
+                if (stance == null) return Contract.empty();
                 int round;
-                try { round = Integer.parseInt(rm.substring(4)); }
+                try { round = Integer.parseInt(rm.substring(underscore + 1)); }
                 catch (NumberFormatException e) { return Contract.empty(); }
 
                 // 显式 add 去重（防御 stance 短名与全名 key 重叠 — 与 debate 节点同类问题）
@@ -372,7 +375,7 @@ public final class PipelineContract {
                 produces.add(KEY.risk_confidence(stance, round));
                 produces.add(KEY.risk_sentiment(stance, round));
                 produces.add(KEY.risk_summary(stance, round));
-                // 展示键必须用图节点 id（"risk_agg_0"）——DebateRisk 经
+                // 展示键必须用图节点 id（"risk_aggressive_0"）——DebateRisk 经
                 // NodeOutput.put(dagNode) 写、拦截器/重放按 n.id() 读；旧声明
                 // 用去前缀的 rm（"agg_0"）导致每次 full 诊断 12 条假缺失告警。
                 produces.add(KEY.summary("risk_" + rm));
@@ -417,14 +420,14 @@ public final class PipelineContract {
      */
     public static Set<String> fullOnlyKeys() {
         var s = new HashSet<String>();
-        for (var m : List.of("core:neutral_debate", "core:observer", "core:catalyst")) {
+        for (var m : List.of("core:neutral_debate", "core:observer", "core:stage_catalyst")) {
             s.addAll(nodeContract(m).produces());
         }
         for (int r = 0; r < 10; r++) {
             for (var side : List.of("bull", "bear")) {
                 s.addAll(nodeContract("debate:" + side + "_" + r).produces());
             }
-            for (var stance : List.of("agg", "con", "neu")) {
+            for (var stance : List.of("aggressive", "conservative", "neutral")) {
                 s.addAll(nodeContract("risk:" + stance + "_" + r).produces());
             }
         }

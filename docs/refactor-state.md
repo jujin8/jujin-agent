@@ -35,6 +35,15 @@
 
 ## 1. 已完成
 
+### R31 DAG 阶段命名迁移（2026-11-17）
+
+- `catalyst` 节点/任务/契约/上下文键迁移为 `stage_catalyst`；
+- `risk_agg_*` / `risk_con_*` / `risk_neu_*` 迁移为
+  `risk_aggressive_*` / `risk_conservative_*` / `risk_neutral_*`，任务名同步为
+  `@risk:aggressive_*` 等；`DebateRisk` 直接写全名节点；
+- 契约动态解析保留旧短名只用于读取旧缓存；新增图只使用全名；
+- 测试 Agent 保持 2113。
+
 ### R30 角色目录与 AgentView 角色面（2026-11-17）
 
 - 新增 `RoleSpec` / `RoleCatalog` / `RoleView`：角色 ID、标签、职责、提示词入口、

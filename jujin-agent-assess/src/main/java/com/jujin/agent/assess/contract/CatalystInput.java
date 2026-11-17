@@ -11,7 +11,7 @@ import com.jujin.freeway.flow.FlowContext;
 import java.util.List;
 
 /**
- * {@code core:catalyst} 节点的类型安全读取契约。
+ * {@code core:stage_catalyst} 节点的类型安全读取契约。
  */
 public final class CatalystInput {
 

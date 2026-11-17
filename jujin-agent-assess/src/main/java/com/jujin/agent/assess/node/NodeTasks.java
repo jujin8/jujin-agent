@@ -93,7 +93,7 @@ public final class NodeTasks implements TaskProvider {
         m.put("core:quality_gate", qualityGuard::accept);
         m.put("core:assumptions", (c, n) -> assumptionExtractor.extract(c));
         m.put("core:manager", (c, n) -> researchManager.synthesize(c));
-        m.put("core:catalyst", (c, n) -> catalystHunter.hunt(c));
+        m.put("core:stage_catalyst", (c, n) -> catalystHunter.hunt(c));
         m.put("core:plan", planMaker::accept);
         m.put("core:trader", tradePlanner::accept);
         m.put("core:completeness", (c, n) -> completenessGate.check(c));
@@ -108,9 +108,9 @@ public final class NodeTasks implements TaskProvider {
         }
         for (int r = 0; r < riskRounds; r++) {
             final int round = r;
-            m.put("risk:agg_" + round, (c, n) -> riskDebate.runRound("aggressive", round, c));
-            m.put("risk:con_" + round, (c, n) -> riskDebate.runRound("conservative", round, c));
-            m.put("risk:neu_" + round, (c, n) -> riskDebate.runRound("neutral", round, c));
+            m.put("risk:aggressive_" + round, (c, n) -> riskDebate.runRound("aggressive", round, c));
+            m.put("risk:conservative_" + round, (c, n) -> riskDebate.runRound("conservative", round, c));
+            m.put("risk:neutral_" + round, (c, n) -> riskDebate.runRound("neutral", round, c));
         }
         return Collections.unmodifiableMap(m);
     }

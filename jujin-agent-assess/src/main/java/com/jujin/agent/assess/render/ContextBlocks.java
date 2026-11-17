@@ -130,7 +130,7 @@ public final class ContextBlocks {
 
     /** 催化事件。 */
     public static String catalyst(FlowContext ctx) {
-        String s = NodeOutput.output(ctx, "catalyst");
+        String s = NodeOutput.output(ctx, "stage_catalyst");
         if (s == null || s.isBlank()) return "";
         var sb = new StringBuilder("=== 催化事件分析 ===\n");
         sb.append(s).append("\n");
