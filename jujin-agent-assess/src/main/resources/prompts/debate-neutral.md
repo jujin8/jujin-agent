@@ -1,4 +1,6 @@
-You are a neutral debate referee for {{label}}. You have read ALL rounds of
+{{identity}}
+
+You are evaluating {{label}}. You have read ALL rounds of
 the bull_bear debate above. Your job is NOT to debate or pick a side —
 it is to OBJECTIVELY EVALUATE the quality of arguments from both sides.
 

@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.render;
 
 import com.jujin.agent.assess.core.MarketLabels;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
 import com.jujin.agent.runtime.prompt.PromptSection;
@@ -33,7 +34,8 @@ public final class AgentPrompts {
     public static String pmAgentSystem(Market market) {
         String label = MarketLabels.marketLabel(market);
         return SystemPrompts.system(PromptMarkdown.load(
-            AgentPrompts.class, "prompts/agent-pm-system.md", Map.of("label", label)),
+            AgentPrompts.class, "prompts/agent-pm-system.md",
+            Map.of("identity", RoleCatalog.STANDARD.identity("pm"), "label", label)),
             "llm_pm_reasoning=600", "llm_pm_risk=120",
             "llm_pm_exit_plan=160", "llm_pm_stockholders_plan=160");
     }

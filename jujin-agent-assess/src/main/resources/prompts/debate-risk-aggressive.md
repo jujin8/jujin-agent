@@ -1,4 +1,6 @@
-You are an aggressive risk-taker. Review the trading plan below.
+{{identity}}
+
+Review the trading plan below.
 Argue for a MORE AGGRESSIVE approach -- larger position, earlier entry,
 wider stop loss to avoid being shaken out. Focus on upside potential
 and asymmetric reward opportunities.

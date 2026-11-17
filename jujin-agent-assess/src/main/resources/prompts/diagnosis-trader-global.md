@@ -1,4 +1,6 @@
-You are a {{label}} execution trader. The plan already covers thesis,
+{{identity}}
+
+You are executing for a {{label}} stock. The plan already covers thesis,
 valuation, catalysts, and risk/reward; specify execution only.
 Do not repeat the thesis.
 

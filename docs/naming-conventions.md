@@ -82,6 +82,7 @@ market              # 非法：没有分类前缀
 
 角色 ID、展示标签、职责说明、提示词入口和 AgentView 英文身份统一登记在
 `RoleCatalog` 的 `RoleSpec` 中；对外展示用 `RoleView`，不要把内部字段直接暴露给前端。
+提示词正文用 `{{identity}}` 占位，由 render 从 `RoleSpec.identity` 注入，不能另写一份身份句。
 
 - 角色：`analyst_technical`、`manager`、`pm`、`risk_aggressive`、`risk_neutral`、`stage_catalyst` 等；
 - DAG 阶段节点（`collect`、`quality_gate`、`completeness`）不是角色，标题继续来自图定义；

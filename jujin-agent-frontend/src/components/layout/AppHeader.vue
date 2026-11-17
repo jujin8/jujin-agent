@@ -41,6 +41,9 @@
         <router-link to="/content-index">
           <NButton size="small" secondary>索引</NButton>
         </router-link>
+        <router-link to="/agents">
+          <NButton size="small" secondary>角色</NButton>
+        </router-link>
         <router-link to="/monitor">
           <NButton size="small" secondary>监控</NButton>
         </router-link>

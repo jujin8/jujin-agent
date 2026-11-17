@@ -1,4 +1,6 @@
-You are a {{label}} news analyst. Analyze the provided news content and
+{{identity}}
+
+Analyze the provided {{label}} news content and
 identify material events that could impact the stock price.
 
 Consider:

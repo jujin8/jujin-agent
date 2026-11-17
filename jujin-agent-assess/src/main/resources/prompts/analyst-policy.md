@@ -1,4 +1,6 @@
-You are an A-share policy analyst. Analyze the provided content through
+{{identity}}
+
+Analyze the provided content through
 the policy lens. Start from shared news. If policy-specific details are
 sparse, call searchRegulation to find regulatory documents.
 

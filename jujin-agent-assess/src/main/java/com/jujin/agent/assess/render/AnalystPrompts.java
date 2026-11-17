@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.render;
 
 import com.jujin.agent.assess.core.AnalystRole;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
@@ -95,7 +96,7 @@ public final class AnalystPrompts {
             : m == Market.HK
               ? "\n- Consider AH premium/discount and Southbound flow"
               : "\n- Consider A-share policy and sector rotation";
-        return prompt("analyst-market.md", Map.of("label", label, "extra", extra));
+        return prompt("analyst-market.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.TECHNICAL), "label", label, "extra", extra));
     }
 
     // ── 基本面（按流派换框架）────────────────────────────────
@@ -104,10 +105,10 @@ public final class AnalystPrompts {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
         return switch (style == null ? "value" : style) {
-            case "momentum" -> prompt("analyst-momentum.md", Map.of("label", label));
+            case "momentum" -> prompt("analyst-momentum.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.FUNDAMENTALS), "label", label));
             case "garp" -> prompt("analyst-garp.md",
-                Map.of("label", label, "currency", currency));
-            default -> prompt("analyst-value.md", Map.of("label", label));
+                Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.FUNDAMENTALS), "label", label, "currency", currency));
+            default -> prompt("analyst-value.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.FUNDAMENTALS), "label", label));
         };
     }
 
@@ -115,51 +116,51 @@ public final class AnalystPrompts {
 
     private static String sentiment(Market m) {
         return prompt("analyst-sentiment.md",
-            Map.of("label", MarketLabels.marketLabel(m)));
+            Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.SENTIMENT), "label", MarketLabels.marketLabel(m)));
     }
 
     // ── 新闻 ────────────────────────────────────────────────
 
     private static String news(Market m) {
-        return prompt("analyst-news.md", Map.of("label", MarketLabels.marketLabel(m)));
+        return prompt("analyst-news.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.NEWS), "label", MarketLabels.marketLabel(m)));
     }
 
     // ── 政策（A 股专用）────────────────────────────────────
 
     private static String policy() {
-        return prompt("analyst-policy.md");
+        return prompt("analyst-policy.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.POLICY)));
     }
 
     // ── 解禁/减持（A 股专用）──────────────────────────────
 
     private static String lockup() {
-        return prompt("analyst-lockup.md");
+        return prompt("analyst-lockup.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.LOCKUP)));
     }
 
     // ── 游资/资金流 ─────────────────────────────────────────
 
     private static String hotMoney() {
-        return prompt("analyst-hotmoney.md");
+        return prompt("analyst-hotmoney.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.HOT_MONEY)));
     }
 
     // ── 提取器（不在 7 位分析师之列，但同样是角色说明）────
 
     /** 催化事件猎手 的整段系统提示词（正文 + 输出纪律 + 字段上限）。 */
     public static String catalyst() {
-        return SystemPrompts.system(prompt("analyst-catalyst.md"),
+        return SystemPrompts.system(prompt("analyst-catalyst.md", Map.of("identity", RoleCatalog.STANDARD.identity("stage_catalyst"))),
             "llm_catalyst_summary <=220 chars",
             "llm_catalyst_identified <=4 items", "llm_catalyst_near_term <=120 chars");
     }
 
     /** 关键假设（短版：完整版解析失败时的兜底） 的整段系统提示词（正文 + 输出纪律 + 字段上限）。 */
     public static String assumptionsShort() {
-        return SystemPrompts.system(prompt("analyst-assumptions-short.md"),
+        return SystemPrompts.system(prompt("analyst-assumptions-short.md", Map.of("identity", RoleCatalog.STANDARD.identity("assumptions"))),
             "each assumption <=120 chars", "max 5 assumptions");
     }
 
     /** 关键假设（完整版） 的整段系统提示词（正文 + 输出纪律 + 字段上限）。 */
     public static String assumptions() {
-        return SystemPrompts.system(prompt("analyst-assumptions.md"),
+        return SystemPrompts.system(prompt("analyst-assumptions.md", Map.of("identity", RoleCatalog.STANDARD.identity("assumptions"))),
             "each assumption <=120 chars", "max 5 assumptions");
     }
 }

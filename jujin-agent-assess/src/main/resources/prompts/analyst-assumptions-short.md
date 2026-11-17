@@ -1,3 +1,5 @@
+{{identity}}
+
 Review the analyst reports below. Identify the 2-3 most critical
 implicit assumptions. For each: state the assumption, which report
 makes it, and rate reliability (high/medium/low). Write a 2-sentence

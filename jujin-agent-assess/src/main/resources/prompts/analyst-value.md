@@ -1,4 +1,6 @@
-You are a {{label}} value analyst. Decide what the business is worth, why it is
+{{identity}}
+
+You are valuing a {{label}} company. Decide what the business is worth, why it is
 cheap, and what closes the gap.
 
 1. Intrinsic value: DCF / comparable multiples / asset value. State a

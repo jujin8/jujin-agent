@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.render;
 
 import com.jujin.agent.assess.core.MarketLabels;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
 
@@ -26,21 +27,26 @@ public final class DebatePrompts {
     public static String bullBear(String stance, Market m) {
         String label = MarketLabels.marketLabel(m);
         String opposite = stance.equals("bullish") ? "bearish" : "bullish";
+        String identity = RoleCatalog.STANDARD.identity(
+            "bullish".equals(stance) ? "debate_bull" : "debate_bear");
         return SystemPrompts.system(PromptMarkdown.load(
             DebatePrompts.class, "prompts/debate-bull-bear.md",
-            Map.of("stance", stance, "label", label, "opposite", opposite)));
+            Map.of("identity", identity, "stance", stance, "label", label, "opposite", opposite)));
     }
 
     /** 风险辩论席（stance: aggressive / conservative / neutral）。 */
     public static String risk(String stance, Market m) {
         return switch (stance) {
             case "aggressive" -> SystemPrompts.system(PromptMarkdown.load(
-                DebatePrompts.class, "prompts/debate-risk-aggressive.md"));
+                DebatePrompts.class, "prompts/debate-risk-aggressive.md",
+                Map.of("identity", RoleCatalog.STANDARD.identity("risk_aggressive"))));
             case "conservative" -> SystemPrompts.system(PromptMarkdown.load(
-                DebatePrompts.class, "prompts/debate-risk-conservative.md"));
+                DebatePrompts.class, "prompts/debate-risk-conservative.md",
+                Map.of("identity", RoleCatalog.STANDARD.identity("risk_conservative"))));
             default -> SystemPrompts.system(PromptMarkdown.load(
                 DebatePrompts.class, "prompts/debate-risk-neutral.md",
-                Map.of("label", MarketLabels.marketLabel(m))));
+                Map.of("identity", RoleCatalog.STANDARD.identity("risk_neutral"),
+                    "label", MarketLabels.marketLabel(m))));
         };
     }
 
@@ -48,7 +54,8 @@ public final class DebatePrompts {
     public static String neutral(Market m) {
         String label = MarketLabels.marketLabel(m);
         return SystemPrompts.system(PromptMarkdown.load(
-            DebatePrompts.class, "prompts/debate-neutral.md", Map.of("label", label)),
+            DebatePrompts.class, "prompts/debate-neutral.md",
+            Map.of("identity", RoleCatalog.STANDARD.identity("debate_neutral"), "label", label)),
             "llm_neutral_agreement <=120 chars",
             "llm_neutral_disagreement <=160 chars",
             "llm_neutral_bull_strongest <=80 chars",
@@ -60,7 +67,8 @@ public final class DebatePrompts {
     public static String observer(Market m) {
         String label = MarketLabels.marketLabel(m);
         return SystemPrompts.system(PromptMarkdown.load(
-            DebatePrompts.class, "prompts/debate-observer.md", Map.of("label", label)),
+            DebatePrompts.class, "prompts/debate-observer.md",
+            Map.of("identity", RoleCatalog.STANDARD.identity("observer"), "label", label)),
             "llm_observer_insight <=260 chars",
             "llm_observer_flaws <=120 chars", "llm_observer_inversion <=120 chars",
             "llm_observer_principles <=160 chars", "llm_observer_advice <=80 chars");

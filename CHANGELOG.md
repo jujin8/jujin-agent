@@ -2,13 +2,21 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R32 AgentView 与角色身份单一来源（2026-11-17）
+
+- 新增前端 `/agents` AgentView 页面，读取 `GET /api/roles` 展示角色标签、职责和英文身份；
+- `RoleSpec.identity` 成为角色英文身份唯一来源，提示词文件使用 `{{identity}}` 占位；
+- 分析师、经理、PM、辩论、风险、计划、交易、观察员、催化、关键假设提示词全部接入；
+- 新增 `RolePromptIdentityTest`；测试 Agent 2113 → 2117。
+
+---
 ## R31 DAG 阶段命名迁移（2026-11-17）
 
 - `catalyst` 迁移为 `stage_catalyst`：图节点、任务名、契约、上下文键和降级错误键同步；
 - `risk_agg_*` / `risk_con_*` / `risk_neu_*` 迁移为
   `risk_aggressive_*` / `risk_conservative_*` / `risk_neutral_*`；
 - `DebateRisk` 与任务注册使用全名节点；动态契约保留旧短名仅作旧缓存读取；
-- 测试 Agent 保持 2113。
+- 测试 Agent 2113 → 2117。
 
 ---
 ## R30 角色目录与 AgentView 角色面（2026-11-17）

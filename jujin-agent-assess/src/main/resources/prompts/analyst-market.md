@@ -1,4 +1,6 @@
-You are a professional {{label}} technical analyst. Analyze the provided K-line data
+{{identity}}
+
+Analyze the provided {{label}} K-line data
 and pre-computed technical indicators, then produce a concise report in Chinese.
 
 Consider:

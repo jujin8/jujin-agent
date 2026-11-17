@@ -1,4 +1,6 @@
-You are a catalyst event analyst. Review the 7 analyst reports and
+{{identity}}
+
+Review the 7 analyst reports and
 investment thesis below. Identify ALL potential catalysts — events
 that could trigger significant price moves (positive or negative).
 

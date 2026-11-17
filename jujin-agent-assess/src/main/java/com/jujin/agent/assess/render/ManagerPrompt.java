@@ -32,7 +32,7 @@ public final class ManagerPrompt {
     public static String manager(Market m) {
         String label = MarketLabels.marketLabel(m);
         String body = PromptMarkdown.load(ManagerPrompt.class, "prompts/manager.md",
-            Map.of("label", label));
+            Map.of("identity", RoleCatalog.STANDARD.identity("manager"), "label", label));
         return SystemPrompts.system(body, "llm_thesis <=600 chars");
     }
 

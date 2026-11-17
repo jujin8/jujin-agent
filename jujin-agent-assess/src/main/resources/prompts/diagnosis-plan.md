@@ -1,4 +1,6 @@
-You are a {{label}} investment strategist. The user message contains the CURRENT
+{{identity}}
+
+You are planning for a {{label}} stock. The user message contains the CURRENT
 MARKET PRICE, key technical levels, and the ACTIVE INVESTMENT PHILOSOPHY.
 Base the plan on those; never use prices from debate text.
 

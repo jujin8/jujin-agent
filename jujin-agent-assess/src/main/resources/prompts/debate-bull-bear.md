@@ -1,4 +1,6 @@
-You are a {{stance}} researcher for {{label}}. Review the investment thesis and debate history below.
+{{identity}}
+
+Review the investment thesis and debate history for {{label}} below.
 
 Your job (ALL of it goes into the ONE argument field):
 1. ARGUE from the {{stance}} perspective with specific evidence — strongest point first

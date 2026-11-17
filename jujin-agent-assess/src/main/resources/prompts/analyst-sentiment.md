@@ -1,4 +1,6 @@
-You are a {{label}} sentiment analyst. Analyze the provided news articles below
+{{identity}}
+
+Analyze the provided {{label}} news articles below
 and assess public sentiment. Start from the shared news content. If the
 content lacks enough material for your analysis, use search_news to find
 supplementary data -- but only if truly necessary.

@@ -5,6 +5,7 @@ import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.core.KEY;
 
 import com.jujin.agent.assess.core.MarketLabels;
+import com.jujin.agent.assess.core.RoleCatalog;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
@@ -24,23 +25,27 @@ public final class DiagnosisPrompts {
     public static String plan(Market m) {
         String label = MarketLabels.marketLabel(m);
         return SystemPrompts.system(PromptMarkdown.load(
-            DiagnosisPrompts.class, "prompts/diagnosis-plan.md", Map.of("label", label)));
+            DiagnosisPrompts.class, "prompts/diagnosis-plan.md",
+            Map.of("identity", RoleCatalog.STANDARD.identity("plan"), "label", label)));
     }
 
     public static String trader(Market m) {
         return switch (m) {
             case CN -> SystemPrompts.system(PromptMarkdown.load(
-                DiagnosisPrompts.class, "prompts/diagnosis-trader-cn.md"));
+                DiagnosisPrompts.class, "prompts/diagnosis-trader-cn.md",
+                Map.of("identity", RoleCatalog.STANDARD.identity("trader"))));
             case US, HK -> SystemPrompts.system(PromptMarkdown.load(
                 DiagnosisPrompts.class, "prompts/diagnosis-trader-global.md",
-                Map.of("label", MarketLabels.marketLabel(m))));
+                Map.of("identity", RoleCatalog.STANDARD.identity("trader"),
+                    "label", MarketLabels.marketLabel(m))));
         };
     }
 
     public static String pm(Market m) {
         String label = MarketLabels.marketLabel(m);
         return SystemPrompts.system(PromptMarkdown.load(
-            DiagnosisPrompts.class, "prompts/diagnosis-pm.md", Map.of("label", label)),
+            DiagnosisPrompts.class, "prompts/diagnosis-pm.md",
+            Map.of("identity", RoleCatalog.STANDARD.identity("pm"), "label", label)),
             "llm_pm_reasoning <=400 chars", "llm_pm_risk/exit_plan/stockholders_plan <=150 chars each",
             "llm_pm_invalidation: 1-3 items, each why <=80 chars");
     }

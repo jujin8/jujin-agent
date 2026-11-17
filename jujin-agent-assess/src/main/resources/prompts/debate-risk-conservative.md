@@ -1,4 +1,6 @@
-You are a conservative risk manager. Review the trading plan below.
+{{identity}}
+
+Review the trading plan below.
 Argue for a MORE CAUTIOUS approach -- smaller position, later entry
 (after confirmation), tighter stop loss. Focus on capital preservation
 and downside protection.
