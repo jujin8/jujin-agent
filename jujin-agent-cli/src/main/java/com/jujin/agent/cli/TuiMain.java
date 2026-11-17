@@ -357,6 +357,13 @@ public final class TuiMain {
                 markQueuedFrame(frame);
                 var currentGate = gate.get();
                 if (currentGate != null && !currentGate.active()) {
+                    // 前一轮在排队消息开始前挂起了审批：不能再等自己的 user 消息，
+                    // 否则 TUI 会占着输入区，用户永远没机会批准。收口后走统一审批流程。
+                    if (isAwaitingUser(frame)) {
+                        captureAwaiting(frame, awaiting);
+                        streaming.set(false);
+                        return;
+                    }
                     if (!currentGate.accept(frame)) return;   // 旧轮事件：不渲染、也不收工
                     t.writer().println("▶ 已轮到排队消息，开始执行");
                     t.writer().flush();
@@ -370,12 +377,7 @@ public final class TuiMain {
                 // 审批闸拦下了工具，TUI 却直接回到提示符，用户根本没有机会点允许）。
                 if ("turn_state".equals(frame.type())) {
                     String st = String.valueOf(frame.data().get("state"));
-                    if ("AWAITING_USER".equals(st)) {
-                        var raw = frame.data().get("awaitingTools");
-                        if (raw instanceof java.util.List<?> l && !l.isEmpty()) {
-                            awaiting.set(l.stream().map(String::valueOf).toList());
-                        }
-                    }
+                    captureAwaiting(frame, awaiting);
                     // IDLE 时先看 TUI 自己还有没有排队消息：有就接力等下一轮；
                     // 没有才真正收工。AWAITING_USER 必须停，交给审批处理。
                     if ("IDLE".equals(st)) {
@@ -604,6 +606,20 @@ public final class TuiMain {
         if (s == null) return "";
         String v = s.replaceAll("\\s+", " ").strip();
         return v.length() <= 120 ? v : v.substring(0, 120) + "…";
+    }
+
+    private static boolean isAwaitingUser(SessionEventClient.Frame frame) {
+        return frame != null && frame.data() != null && "turn_state".equals(frame.type())
+            && "AWAITING_USER".equals(String.valueOf(frame.data().get("state")));
+    }
+
+    private static void captureAwaiting(SessionEventClient.Frame frame,
+                                        java.util.concurrent.atomic.AtomicReference<List<String>> out) {
+        if (frame == null || frame.data() == null) return;
+        Object raw = frame.data().get("awaitingTools");
+        if (raw instanceof java.util.List<?> l && !l.isEmpty()) {
+            out.set(l.stream().map(String::valueOf).toList());
+        }
     }
 
     private void markQueuedFrame(SessionEventClient.Frame frame) {
