@@ -1,6 +1,7 @@
 package com.jujin.agent.watch;
 
 import com.jujin.agent.account.AccountDirectoryPort;
+import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.event.SessionEventType;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.storage.AccountContext;
@@ -61,7 +62,7 @@ class WatchServiceTest {
             assertTrue(latch.await(2, TimeUnit.SECONDS));
             assertFalse(service.ingest(event("e1", "600519")), "同一 eventId 不得重复入库");
 
-            var events = store.events(ACC, WatchService.SESSION_ID);
+            var events = awaitReview(store);
             assertEquals(1, events.stream().filter(e -> SessionEventType.WATCH_EVENT.type()
                 .equals(e.type())).count());
             var reviews = events.stream().filter(e -> SessionEventType.WATCH_REVIEW.type()
@@ -130,12 +131,27 @@ class WatchServiceTest {
                 service.flush(ACC);
             });
             assertTrue(latch.await(2, TimeUnit.SECONDS));
-            Thread.sleep(50);
-            var review = store.events(ACC, WatchService.SESSION_ID).stream()
+            var review = awaitReview(store).stream()
                 .filter(e -> SessionEventType.WATCH_REVIEW.type().equals(e.type()))
                 .findFirst().orElseThrow();
             assertEquals(false, review.data().get("ok"));
             assertTrue(String.valueOf(review.data().get("error")).contains("模型失败"));
         }
+    }
+
+    /** 复核结果由虚拟线程异步写盘；等到事件流里出现 WATCH_REVIEW 再断言，避免读写竞态。 */
+    private static List<EventProtocol.Envelope> awaitReview(SessionStore store)
+        throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        List<EventProtocol.Envelope> events;
+        do {
+            events = store.events(ACC, WatchService.SESSION_ID);
+            if (events.stream().anyMatch(e ->
+                SessionEventType.WATCH_REVIEW.type().equals(e.type()))) {
+                return events;
+            }
+            Thread.sleep(10);
+        } while (System.nanoTime() < deadline);
+        return events;
     }
 }
