@@ -209,6 +209,7 @@ public final class TuiMain {
     private void ask(String message, Terminal t, LineReader reader, int depth) {
         String sessionId;
         long submittedAt = System.currentTimeMillis();
+        boolean queued = false;
         try {
             // hitl=true：告诉服务端"本客户端会处理审批"，服务端才把写操作改成 ASK。
             // 不传则保持全放行 —— 没有审批界面的客户端会被挂起在 AWAITING_USER，
@@ -237,14 +238,17 @@ public final class TuiMain {
                 t.writer().flush();
                 return;
             }
-            // 202 + queued：这一轮**还没开始**，排在前一轮后面。
-            // 此时去订阅事件流会立刻看到上一轮的终态然后返回，用户以为"没反应"。
+            // 202 + queued：这一轮**还没开始**，排在前一轮后面。继续订阅事件流，
+            // 但不能把回放的上一轮终态当成本轮结束 —— 由下面的 QueuedTurnGate
+            // 等到本次提交的 user 消息出现，才开始渲染。
             var pos = queuedPosition(resp.body());
             if (pos != null) {
-                t.writer().println("📥 已排队（第 " + pos + " 位）—— 前一轮跑完会自动执行；"
-                    + "/stop 停止会暂停队列，/continue 继续发送");
+                // 排队不是结束：继续订阅同一条事件流，等自己的 user 消息出现再开始渲染。
+                // 直接订阅会先回放上一轮的 IDLE，旧实现因此误以为“跑完了”而返回。
+                queued = true;
+                t.writer().println("📥 已排队（第 " + pos + " 位）—— 自动等待并订阅事件流；"
+                    + "Ctrl+C 停止，/continue 恢复暂停的队列");
                 t.writer().flush();
-                return;
             }
         } catch (Exception e) {
             t.writer().println("✗ 提交失败：" + e.getMessage());
@@ -255,6 +259,9 @@ public final class TuiMain {
         // 服务端在等批准哪个工具（空 = 这一轮不需要审批）
         final var awaiting = new java.util.concurrent.atomic.AtomicReference<java.util.List<String>>(
             java.util.List.of());
+        // 排队时先不开闸：事件流会回放上一轮，必须等到**本次提交的 user 消息**出现，
+        // 才能把后续事件当成这一轮的进度。否则上一轮的 turn_state IDLE 会让我们提前收工。
+        final QueuedTurnGate gate = queued ? new QueuedTurnGate(message, submittedAt) : null;
         streaming.set(true);
         // **必须显式进 raw 模式**：JLine 只在 readLine() 期间开 raw，
         // 而流式这一段不在 readLine 里 —— 终端回到规范+回显模式后，
@@ -336,6 +343,11 @@ public final class TuiMain {
             events.stream(account, sessionId, options, frame -> {
                 // 历史回放过滤：从 seq 0 订阅会重放旧轮（实测把"思考中"打了三次）
                 if (frame.at() > 0 && frame.at() < submittedAt - 500) return;
+                if (gate != null && !gate.active()) {
+                    if (!gate.accept(frame)) return;   // 旧轮事件：不渲染、也不收工
+                    t.writer().println("▶ 已轮到排队消息，开始执行");
+                    t.writer().flush();
+                }
                 // 挂起态要捞出来：turn_state 本身不渲染（内部状态机），但它是
                 // "有待批准的工具"的唯一来源 —— 错过它就等于让用户干等。
                 //
@@ -562,6 +574,45 @@ public final class TuiMain {
         if (s == null) return "";
         String v = s.replaceAll("\\s+", " ").strip();
         return v.length() <= 120 ? v : v.substring(0, 120) + "…";
+    }
+
+    /**
+     * 排队消息的开闸条件：等到**本客户端提交的那条 user 消息**进入事件流。
+     *
+     * <p>不能只看 `turn_state IDLE`：排队期间服务端会先回放上一轮的终态。
+     * 也不能只看“队列变短”：同一会话前面可能还有别的排队条目。
+     */
+    static final class QueuedTurnGate {
+        private final String message;
+        private final long queuedAt;
+        private boolean active;
+
+        QueuedTurnGate(String message, long queuedAt) {
+            this.message = message == null ? "" : message;
+            this.queuedAt = queuedAt;
+        }
+
+        boolean active() {
+            return active;
+        }
+
+        /** @return true = 该帧属于本次排队轮次（或已经开闸），可以交给渲染器 */
+        boolean accept(SessionEventClient.Frame frame) {
+            if (active) return true;
+            if (!isQueuedUserMessage(frame)) return false;
+            active = true;
+            return true;
+        }
+
+        private boolean isQueuedUserMessage(SessionEventClient.Frame frame) {
+            if (frame == null || !"message".equals(frame.type()) || frame.data() == null) {
+                return false;
+            }
+            if (!"user".equals(String.valueOf(frame.data().get("role")))) return false;
+            if (!message.equals(String.valueOf(frame.data().get("text")))) return false;
+            // 旧历史里可能有一模一样的文本；用入队时间做下界（留 500ms 时钟偏差）。
+            return frame.at() <= 0 || frame.at() >= queuedAt - 500;
+        }
     }
 
     private boolean askYesNo(LineReader reader, String prompt) {
