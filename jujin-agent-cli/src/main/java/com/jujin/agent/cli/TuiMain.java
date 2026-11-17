@@ -131,6 +131,7 @@ public final class TuiMain {
                 .build();
 
             printStatus(terminal);
+            printPendingOnStart(terminal);
             while (true) {
                 String line;
                 try {
@@ -185,6 +186,8 @@ public final class TuiMain {
                       /quit            退出（或 Ctrl+D）
                       /clear           清屏（不切换/清空服务端会话）
                       /sessions        会话列表
+                      /approvals [id]  查看待审批批次
+                      /questions [id]  查看待答问题
                       /use <id>        切换当前会话
                       /new [id]        新建本地会话（下一条消息落盘）
                       /brief           今日收盘简报（走对话，工具取数）
@@ -234,6 +237,10 @@ public final class TuiMain {
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sessions" -> printSessions(t);
+            case "/approvals" -> printApprovals(t,
+                p.length > 1 ? p[1].strip() : currentSession);
+            case "/questions" -> printQuestions(t,
+                p.length > 1 ? p[1].strip() : currentSession);
             case "/use" -> useSession(t, p.length > 1 ? p[1].strip() : "");
             case "/new" -> newSession(t, p.length > 1 ? p[1].strip() : "");
             case "/status" -> printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
@@ -892,6 +899,49 @@ public final class TuiMain {
      */
     private void printDataCoverage(Terminal t) {
         for (String line : TuiPanels.channels(get("/api/metrics/channels"))) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    /** 启动时只提示存在待处理项，不阻塞输入；详情用 /approvals、/questions。 */
+    private void printPendingOnStart(Terminal t) {
+        String sid = currentSession;
+        if (sid == null || sid.isBlank()) return;
+        var pending = getPendingApproval(sid);
+        if (pending != null && !pending.calls().isEmpty()) {
+            t.writer().println("⏸ 有 " + pending.calls().size()
+                + " 个待审批工具 —— /approvals 查看");
+        }
+        var questions = pendingQuestions(sid);
+        if (!questions.isEmpty()) {
+            t.writer().println("❓ 有 " + questions.size()
+                + " 个待答问题 —— /questions 查看");
+        }
+        t.writer().flush();
+    }
+
+    private void printApprovals(Terminal t, String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            t.writer().println("还没有会话（先发一条消息，或用 /approvals <id>）");
+            t.writer().flush();
+            return;
+        }
+        for (String line : TuiPanels.approvals(
+            get("/api/sessions/" + encode(sessionId) + "/approvals/pending"), sessionId)) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    private void printQuestions(Terminal t, String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            t.writer().println("还没有会话（先发一条消息，或用 /questions <id>）");
+            t.writer().flush();
+            return;
+        }
+        for (String line : TuiPanels.questions(
+            get("/api/sessions/" + encode(sessionId) + "/questions?status=pending"), sessionId)) {
             t.writer().println(line);
         }
         t.writer().flush();

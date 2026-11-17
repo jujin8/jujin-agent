@@ -101,6 +101,38 @@ class TuiPanelsTest {
         assertTrue(lines.get(1).contains("自动停用"), lines.get(1));
     }
 
+    /** `/approvals`：批次、工具、决策和 callId 必须可见；空批次明确说没有。 */
+    @Test
+    void approvalsShowPendingBatch() {
+        var json = """
+            {"sessionId":"s1","pending":true,
+             "approval":{"approvalId":"a1","status":"awaiting","calls":[
+               {"callId":"c1","tool":"save_report","decision":"ASK"},
+               {"callId":"c2","tool":"schedule_create","decision":"ASK"}]}}""";
+        var lines = TuiPanels.approvals(json, "s1");
+        assertTrue(lines.get(0).contains("a1"), lines.toString());
+        assertTrue(lines.stream().anyMatch(l -> l.contains("save_report") && l.contains("c1")), lines.toString());
+        assertTrue(lines.stream().anyMatch(l -> l.contains("schedule_create")), lines.toString());
+
+        assertEquals("✓ 当前没有待审批", TuiPanels.approvals(
+            "{\"sessionId\":\"s1\",\"pending\":false}", "s1").get(0));
+    }
+
+    /** `/questions`：问题 id、状态、正文和选项都要能看到。 */
+    @Test
+    void questionsShowPendingOptions() {
+        var json = """
+            {"sessionId":"s1","questions":[
+              {"questionId":"q1","text":"按哪种口径？","status":"pending",
+               "options":["估值","情绪"]}]}""";
+        var lines = TuiPanels.questions(json, "s1");
+        assertTrue(lines.get(0).contains("s1"), lines.toString());
+        assertTrue(lines.stream().anyMatch(l -> l.contains("q1") && l.contains("按哪种口径")), lines.toString());
+        assertTrue(lines.stream().anyMatch(l -> l.contains("1) 估值") && l.contains("2) 情绪")), lines.toString());
+        assertEquals("✓ 当前没有待答问题", TuiPanels.questions(
+            "{\"questions\":[]}", "s1").get(0));
+    }
+
     @Test
     void channelsMarksThrottlingAndBlocking() {
         var lines = TuiPanels.channels("""

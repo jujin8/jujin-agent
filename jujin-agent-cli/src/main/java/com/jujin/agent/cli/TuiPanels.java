@@ -134,6 +134,79 @@ public final class TuiPanels {
         }
     }
 
+    /** `/approvals`：待审批批次的只读视图。 */
+    public static List<String> approvals(String json, String session) {
+        if (json == null || json.isBlank()) return List.of("（待审批接口不可用或会话不存在）");
+        try {
+            var root = JsonUtils.parseObject(json);
+            if (!Boolean.TRUE.equals(root.getBoolean("pending"))) {
+                return List.of("✓ 当前没有待审批");
+            }
+            var a = root.getObject("approval");
+            if (a == null) return List.of("⚠ 服务端说有待审批，但没有返回 approval 对象");
+            var out = new ArrayList<String>();
+            String id = str(a, "approvalId");
+            String status = str(a, "status");
+            out.add("待审批批次 " + (id == null ? "?" : id)
+                + (session == null || session.isBlank() ? "" : " · 会话 " + session)
+                + (status == null || status.isBlank() ? "" : " · " + status));
+            var calls = a.getArray("calls");
+            if (calls == null || calls.isEmpty()) {
+                out.add("  （没有工具调用明细）");
+            } else {
+                for (int i = 0; i < calls.size(); i++) {
+                    var c = calls.getObject(i);
+                    if (c == null) continue;
+                    String decision = str(c, "decision");
+                    String tool = str(c, "tool");
+                    String callId = str(c, "callId");
+                    out.add("  " + (decision == null ? "?" : decision)
+                        + "  " + cut(tool, 28) + "  " + cut(callId, 32));
+                }
+            }
+            String assistant = str(a, "assistantText");
+            if (assistant != null && !assistant.isBlank()) {
+                out.add("  " + cut(assistant, 100));
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（待审批解析失败：" + e.getMessage() + "）");
+        }
+    }
+
+    /** `/questions`：待答问题的只读视图。 */
+    public static List<String> questions(String json, String session) {
+        if (json == null || json.isBlank()) return List.of("（问题接口不可用或会话不存在）");
+        try {
+            var root = JsonUtils.parseObject(json);
+            var arr = root.getArray("questions");
+            if (arr == null || arr.isEmpty()) return List.of("✓ 当前没有待答问题");
+            var out = new ArrayList<String>();
+            out.add("待答问题 · 会话 " + (session == null ? "?" : session));
+            for (int i = 0; i < arr.size(); i++) {
+                var q = arr.getObject(i);
+                if (q == null) continue;
+                String id = str(q, "questionId");
+                String text = str(q, "text");
+                String status = str(q, "status");
+                out.add("  " + cut(id, 28) + "  [" + (status == null ? "?" : status)
+                    + "]  " + cut(text, 80));
+                var options = q.getArray("options");
+                if (options != null && !options.isEmpty()) {
+                    var opts = new ArrayList<String>();
+                    for (int j = 0; j < options.size(); j++) {
+                        String o = options.getString(j);
+                        if (o != null && !o.isBlank()) opts.add((j + 1) + ") " + cut(o, 32));
+                    }
+                    if (!opts.isEmpty()) out.add("      选项：" + String.join("  ", opts));
+                }
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（待答问题解析失败：" + e.getMessage() + "）");
+        }
+    }
+
     /** `/data`：渠道限流与压力表。429 高亮为"被限"，403 视为"已进风控"。 */
     public static List<String> channels(String json) {
         if (json == null || json.isBlank()) return List.of("（/api/metrics/channels 不可用）");
