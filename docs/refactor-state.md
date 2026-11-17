@@ -37,7 +37,7 @@
 
 ### R37 TUI 账户头透传（2026-11-17）
 
-- `tui --account` 现在作用于对话、SSE、审批/问题、steer、诊断和状态查询；
+- `tui --account` 现在作用于对话、SSE、审批、steer、回测/诊断、报告/命令和调度查询；
 - `SessionEventClient.stream(accountId, ...)` 真正发送 `X-JJ-Account`，不再只接收参数；
 - 新增 SSE header 测试；测试 Agent 2128 → 2129。
 
