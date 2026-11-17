@@ -67,7 +67,8 @@ public final class TuiMain {
                 case "--base" -> base = args[++i];
                 case "--account" -> account = args[++i];
                 case "--help", "-h" -> {
-                    System.out.println("用法: tui [--base http://127.0.0.1:8080] [--account local]");
+                    System.out.println("用法: tui [--base http://127.0.0.1:8080] [--account local]\n"
+                    + "所有请求（对话/SSE/审批/报告）都按 --account 选择本地账户。");
                     return;
                 }
                 default -> { }
@@ -213,7 +214,7 @@ public final class TuiMain {
             // 不传则保持全放行 —— 没有审批界面的客户端会被挂起在 AWAITING_USER，
             // 那是"看起来在工作、其实永远等下去"的最坏形态。
             var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
-            var req = HttpRequest.newBuilder(URI.create(base + "/api/chat/async"))
+            var req = request("/api/chat/async")
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -456,8 +457,7 @@ public final class TuiMain {
 
     private PendingApproval getPendingApproval(String sessionId) {
         try {
-            var req = HttpRequest.newBuilder(URI.create(base + "/api/sessions/"
-                + encode(sessionId) + "/approvals/pending"))
+            var req = request("/api/sessions/" + encode(sessionId) + "/approvals/pending")
                 .timeout(Duration.ofSeconds(5)).GET().build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() / 100 != 2) return null;
@@ -484,8 +484,8 @@ public final class TuiMain {
         try {
             var body = "{\"callId\":\"" + esc(callId) + "\",\"granted\":" + granted
                 + ",\"hitl\":true}";
-            var req = HttpRequest.newBuilder(URI.create(base + "/api/sessions/" + encode(sessionId)
-                    + "/approvals/" + encode(approvalId) + "/decide"))
+            var req = request("/api/sessions/" + encode(sessionId)
+                    + "/approvals/" + encode(approvalId) + "/decide")
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -513,8 +513,7 @@ public final class TuiMain {
     private void postApproval(String sessionId, String tool, boolean granted) {
         try {
             var body = "{\"tool\":\"" + esc(tool) + "\",\"granted\":" + granted + "}";
-            var req = HttpRequest.newBuilder(
-                    URI.create(base + "/api/sessions/" + sessionId + "/approvals"))
+            var req = request("/api/sessions/" + encode(sessionId) + "/approvals")
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -640,8 +639,8 @@ public final class TuiMain {
         String start = a.length > 1 ? a[1] : "2024-01-01";
         String end = a.length > 2 ? a[2] : java.time.LocalDate.now().toString();
         try {
-            var req = HttpRequest.newBuilder(URI.create(base + "/api/backtest/run?strategy="
-                    + strategy + "&start=" + start + "&end=" + end))
+            var req = request("/api/backtest/run?strategy="
+                    + strategy + "&start=" + start + "&end=" + end)
                 .timeout(Duration.ofSeconds(15))
                 .POST(HttpRequest.BodyPublishers.noBody()).build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
@@ -824,7 +823,7 @@ public final class TuiMain {
 
     /** 逐行读 SSE（`data: {json}`），每帧回调一次。 */
     void sse(String url, java.util.function.Consumer<String> onData) throws Exception {
-        var req = HttpRequest.newBuilder(URI.create(url))
+        var req = request(url)
             .timeout(Duration.ofMinutes(30)).GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
         try (var in = resp.body();
@@ -854,26 +853,30 @@ public final class TuiMain {
     }
 
     private String get(String path) {
-        return get(path, false);
+        try {
+            var b = request(path)
+                .timeout(Duration.ofSeconds(5)).GET();
+            var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() / 100 == 2 ? resp.body() : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
-    /** 报告读的是 TUI 指定的本地账户；header 与 Web 本地账户切换一致。 */
+    /** 报告类读取与普通读取走同一条账户头路径；保留语义化别名。 */
     private String getForAccount(String path) {
-        return get(path, true);
+        return get(path);
     }
 
     /** 发送 JSON 命令并保留错误响应体，便于面板显示后端给出的原因。 */
     private String postJsonForAccount(String path, String body) {
         try {
-            var b = HttpRequest.newBuilder(URI.create(base + path))
+            var b = request(path)
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json")
                 .header("X-JJ-Command-Origin", "tui")
                 .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
                 .POST(HttpRequest.BodyPublishers.ofString(body));
-            if (account != null && !account.isBlank()) {
-                b.header("X-JJ-Account", account);
-            }
             var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
             String out = resp.body();
             if (out != null && !out.isBlank()) return out;
@@ -881,20 +884,6 @@ public final class TuiMain {
         } catch (Exception e) {
             String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             return "{\"status\":\"FAILED\",\"message\":\"" + esc(why) + "\"}";
-        }
-    }
-
-    private String get(String path, boolean withAccount) {
-        try {
-            var b = HttpRequest.newBuilder(URI.create(base + path))
-                .timeout(Duration.ofSeconds(5)).GET();
-            if (withAccount && account != null && !account.isBlank()) {
-                b.header("X-JJ-Account", account);
-            }
-            var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-            return resp.statusCode() / 100 == 2 ? resp.body() : null;
-        } catch (Exception e) {
-            return null;
         }
     }
 
@@ -1006,8 +995,7 @@ public final class TuiMain {
         }
         try {
             var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
-            var req = HttpRequest.newBuilder(
-                    URI.create(base + "/api/sessions/" + encode(sid) + "/steer"))
+            var req = request("/api/sessions/" + encode(sid) + "/steer")
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -1038,7 +1026,7 @@ public final class TuiMain {
     private void submitWhileBusy(Terminal t, String message) {
         try {
             var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
-            var req = HttpRequest.newBuilder(URI.create(base + "/api/chat/async"))
+            var req = request("/api/chat/async")
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -1080,13 +1068,22 @@ public final class TuiMain {
         return post(t, "/api/sessions/" + encode(sid) + "/continue");
     }
 
+    /** 所有 TUI 请求都带账户头；否则 --account 只对报告生效。 */
+    private HttpRequest.Builder request(String path) {
+        var b = HttpRequest.newBuilder(URI.create(base + path));
+        if (account != null && !account.isBlank()) {
+            b.header("X-JJ-Account", account);
+        }
+        return b;
+    }
+
     private static String encode(String s) {
         return java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private boolean post(Terminal t, String path) {
         try {
-            var req = HttpRequest.newBuilder(URI.create(base + path))
+            var req = request(path)
                 .timeout(Duration.ofSeconds(10))
                 .POST(HttpRequest.BodyPublishers.noBody()).build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());

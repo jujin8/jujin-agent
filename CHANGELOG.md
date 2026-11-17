@@ -2,6 +2,13 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R37 TUI 账户头透传（2026-11-17）
+
+- `tui --account` 现在作用于对话、SSE、审批/问题、steer、诊断和状态查询；
+- `SessionEventClient` 真正发送 `X-JJ-Account`；
+- 新增 SSE header 测试；测试 Agent 2128 → 2129。
+
+---
 ## R36 PM 置信度运行时校准（2026-11-17）
 
 - 新增 `ConfidenceCalibrationService`，在 PM 输出后用历史回填记录校准方向性置信度；

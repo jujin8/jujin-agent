@@ -87,7 +87,7 @@ public final class SessionEventClient {
             if (opt.stop().getAsBoolean()) return;
             boolean clean;
             try {
-                after = streamOnce(sessionId, after, opt, onFrame);
+                after = streamOnce(accountId, sessionId, after, opt, onFrame);
                 clean = true;
             } catch (IOException e) {
                 // 后端未起来/被断：fallback 的第一职责是**说清**，不是静默重试
@@ -102,13 +102,15 @@ public final class SessionEventClient {
     }
 
     /** 单次连接，返回最后收到的 seq（供续传）。 */
-    private long streamOnce(String sessionId, long after, Options opt,
+    private long streamOnce(String accountId, String sessionId, long after, Options opt,
                             Consumer<Frame> onFrame) throws IOException, InterruptedException {
         String url = baseUrl + "/api/sessions/" + encode(sessionId) + "/events?after=" + after;
-        var req = HttpRequest.newBuilder(URI.create(url))
-            .header("Accept", "text/event-stream")
-            .GET()
-            .build();
+        var request = HttpRequest.newBuilder(URI.create(url))
+            .header("Accept", "text/event-stream");
+        if (accountId != null && !accountId.isBlank()) {
+            request.header("X-JJ-Account", accountId);
+        }
+        var req = request.GET().build();
 
         var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
         if (resp.statusCode() != 200) {
