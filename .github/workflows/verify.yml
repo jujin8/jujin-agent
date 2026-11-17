@@ -1,15 +1,14 @@
 # 全量验证 —— 把"本地记得跑"变成"推送就跑"。
 #
-# 为什么需要：本项目所有质量保证都在 verify 里（1775 个测试 + 五道架构断言 +
+# 为什么需要：本项目所有质量保证都在 verify 里（全量测试 + 五道架构断言 +
 # 前端类型检查与打包），但它们此前只存在于开发者本机。第一次开 PR 时，
 # 页面上没有任何自动化检查——"跑过了"只有自己知道。
 #
 # PostgreSQL：cloud/DB 测试直接连真实 PG，不用 H2。service 的库/账号/密码
 # 与 jujin-agent-cloud/src/test/resources/postgres-test.properties 对齐。
 #
-# 依赖说明：com.jujin8.freeway:* 当前是 2.0.0-SNAPSHOT，发布在 Maven Central
-# 的 snapshots 仓库（release 仓库只有正式版）；项目 POM 已声明
-# https://central.sonatype.com/repository/maven-snapshots/，无需私有凭据。
+# 依赖说明：com.jujin8.freeway:* 使用 2.0.0 正式版，发布在 Maven Central
+# release 仓库；无需 snapshot 仓库或私有凭据。
 name: verify
 
 on:
@@ -80,3 +79,57 @@ jobs:
           path: '**/target/surefire-reports/**'
           if-no-files-found: ignore
           retention-days: 7
+
+  # 每个失败 commit 只创建一条 issue；同一 commit 的重跑或重复失败不重复通知。
+  # 注意：GitHub 原生的 workflow failure 邮件由账号通知设置控制，工作流无法关闭；
+  # 这里去重的是仓库内可见的失败通知（issue），建议同时把原生 Actions 邮件设为仅摘要。
+  notify-failure:
+    needs: verify
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: verify-notify-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.payload.pull_request?.head?.sha || context.sha;
+            const title = `CI verify failure: ${sha.slice(0, 7)}`;
+            try {
+              const issues = await github.paginate(github.rest.issues.listForRepo, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: 'all',
+                per_page: 100,
+              });
+              const existing = issues.find((i) => i.title === title);
+              if (existing) {
+                core.info(`Dedup: ${existing.html_url}`);
+                return;
+              }
+              const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+              const issue = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body: [
+                  `Workflow: **${context.workflow}**`,
+                  `Branch: \`${context.ref}\``,
+                  `Commit: \`${sha}\``,
+                  `Run: ${runUrl}`,
+                  '',
+                  '该失败每个 commit 只通知一次；同一 commit 的重跑不会重复创建 issue。',
+                  '测试报告在失败 run 的 `surefire-reports` artifact 中。',
+                ].join('\n'),
+              });
+              core.info(`Created: ${issue.data.html_url}`);
+            } catch (e) {
+              // 通知失败不能把工作流再弄红；失败 run 本身已经足够可见。
+              core.warning(`Failure notification skipped: ${e.message}`);
+            }
