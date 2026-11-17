@@ -1,13 +1,16 @@
 #!/bin/bash
 # tui.sh — 一键进终端界面（自动确认服务在跑）
 #
-#   ./bin/tui.sh              # 用当前 agent 端口（没有就按 8080，并自动启动）
-#   ./bin/tui.sh 9090         # 指定端口
-#   ./bin/tui.sh --no-start   # 只连接，不替你启动服务
+#   ./bin/tui.sh                  # 用当前 agent 端口（没有就按 8080，并自动启动）
+#   ./bin/tui.sh 9090             # 指定端口
+#   ./bin/tui.sh --session main   # 指定初始会话
+#   ./bin/tui.sh --account local  # 指定本地账户
+#   ./bin/tui.sh --no-start       # 只连接，不替你启动服务
 #
 # 说明：
 #   - 这是**客户端**脚本，不是服务启停脚本（服务用 bin/jujin-agent.sh start/stop）
 #   - 服务没跑时默认帮你起（首次体验友好）；--no-start 则只报错退出
+#   - 设置 TUI_API_URL 时直接连接该地址，不探测本机端口也不自动启动
 set -e
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,12 +22,20 @@ PID_FILE="$HOME/.jujin-agent/runtime/agent.pid"
 
 PORT=""
 AUTO_START=1
-for arg in "$@"; do
-    case "$arg" in
-        --no-start) AUTO_START=0 ;;
-        -h|--help)  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        [0-9]*)     PORT="$arg" ;;
-        *)          echo "未知参数: $arg（用法见 --help）" >&2; exit 2 ;;
+ACCOUNT="${TUI_ACCOUNT:-${JUJIN_ACCOUNT:-local}}"
+SESSION="${TUI_SESSION:-main}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --no-start) AUTO_START=0; shift ;;
+        --account)
+            [ $# -ge 2 ] || { echo "缺少 --account 的值" >&2; exit 2; }
+            ACCOUNT="$2"; shift 2 ;;
+        --session)
+            [ $# -ge 2 ] || { echo "缺少 --session 的值" >&2; exit 2; }
+            SESSION="$2"; shift 2 ;;
+        -h|--help)  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        [0-9]*)     PORT="$1"; shift ;;
+        *)          echo "未知参数: $1（用法见 --help）" >&2; exit 2 ;;
     esac
 done
 
@@ -59,6 +70,11 @@ if [ ! -f "$JAR" ]; then
     fi
 fi
 
+if [ -n "${TUI_API_URL:-}" ]; then
+    exec java -cp "$JAR" com.jujin.agent.cli.TuiMain \
+        --account "$ACCOUNT" --session "$SESSION"
+fi
+
 healthy() { curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/healthz"; }
 
 if ! healthy; then
@@ -85,4 +101,4 @@ if [ ! -t 0 ]; then
 fi
 
 exec java -cp "$JAR" com.jujin.agent.cli.TuiMain \
-    --base "http://127.0.0.1:$PORT" --account "${JUJIN_ACCOUNT:-local}"
+    --base "http://127.0.0.1:$PORT" --account "$ACCOUNT" --session "$SESSION"

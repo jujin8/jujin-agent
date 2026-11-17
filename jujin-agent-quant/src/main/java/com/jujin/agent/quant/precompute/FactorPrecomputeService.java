@@ -55,7 +55,7 @@ import com.jujin.agent.storage.port.ConsensusPort;
  *   <li><b>技术指标</b> — {@link TechPrecomputeService}</li>
  * </ul>
  * 两步骤各自独立运行（可并发）、写入不同表，互不依赖。
- * {@code fa pc-factor} 只跑第一步，{@code fa pc-tech} 只跑第二步。
+ * 分别由 `POST /api/precompute/factor` / `POST /api/precompute/tech` 触发。
  *
  * <h3>预处理不包含</h3>
  * <ul>

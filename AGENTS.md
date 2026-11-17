@@ -87,7 +87,7 @@ cli 只经 HTTP 访问后端
 | `harness` | `TurnRunner`/`TurnFactory`、提示词、 grounding、会话上下文 |
 | `app` | local 应用壳、装配、HTTP handler、前端静态资源 |
 | `cloud` | 内部 JWT、Postgres 端口、`/internal/v1/*`，入口 `CloudApp` |
-| `cli` | picocli + TUI，纯 HTTP 客户端 |
+| `cli` | TUI，纯 HTTP 客户端 |
 
 其余 `ledger` / `account` / `indicators` / `content` / `session` 按名称即职责。
 `web/HttpModule.java` 是**唯一路由注册点**；`AgentApp` 组合

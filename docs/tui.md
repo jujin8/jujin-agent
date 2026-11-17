@@ -1,7 +1,7 @@
 # jujin-agent TUI 使用说明
 
-> 当前版本：`0.1.12`。入口是 `bin/fa.sh`（Linux/macOS）/ `bin/fa.bat`（Windows），
-> 实际启动的是 `jujin-agent-cli` 的终端 TUI，不再提供旧版 `fa` 子命令。
+> 当前版本：`0.1.12`。入口是 `bin/tui.sh`（Linux/macOS）/ `bin/tui.bat`（Windows），
+> 实际启动的是 `jujin-agent-cli` 的终端 TUI。
 
 TUI 通过 HTTP 连接 agent，订阅同一条会话事件流；Web、TUI 和定时任务共用后端状态。
 
@@ -9,13 +9,13 @@ TUI 通过 HTTP 连接 agent，订阅同一条会话事件流；Web、TUI 和定
 
 ```bash
 # 默认连接 http://localhost:8080
-bin/fa.sh
+bin/tui.sh
 
 # 指定服务根地址、本地账户和初始会话
-bin/fa.sh --base http://127.0.0.1:8080 --account local --session main
+bin/tui.sh --base http://127.0.0.1:8080 --account local --session main
 
 # 查看参数
-bin/fa.sh --help
+bin/tui.sh --help
 ```
 
 `--base` 是**服务根地址**，不要带 `/api`；客户端会自己拼 `/api/...`。
@@ -23,7 +23,7 @@ bin/fa.sh --help
 也可以通过环境变量指定 API 地址（包含 `/api`）：
 
 ```bash
-FA_API_URL=http://127.0.0.1:8080/api bin/fa.sh
+TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 ```
 
 ## 对话
@@ -114,7 +114,7 @@ HOLD 不参与方向性校准；历史样本少于 10 条时也不校准。
 ### 会话生命周期
 
 ```bash
-bin/fa.sh --session main    # 启动时选择会话
+bin/tui.sh --session main    # 启动时选择会话
 /sessions                   # 查看当前账户的会话
 /use chat-1                 # 切换
 /new                        # 生成新的本地会话 id
@@ -148,7 +148,7 @@ bin/fa.sh --session main    # 启动时选择会话
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `FA_API_URL` | `http://localhost:8080/api` | 后端 API 地址（包含 `/api`）；`--base` 优先 |
+| `TUI_API_URL` | `http://localhost:8080/api` | 后端 API 地址（包含 `/api`）；`--base` 优先 |
 | `JAVA_HOME` | 系统 Java | 需要 JDK 25+ |
 | `NO_COLOR` | 未设置 | 设置后关闭 ANSI 颜色 |
 | `TERM` | 系统终端 | `dumb` 时关闭颜色和原地刷新 |
@@ -158,4 +158,4 @@ bin/fa.sh --session main    # 启动时选择会话
 - TUI 只做 HTTP 客户端，不直接访问数据库或模型；
 - 断线重连依靠事件流 `seq` 续传；
 - 事件流会回放历史，TUI 按本次 `turnId` 过滤，不会把上一轮事件混入本轮；
-- 旧版 `fa` 数据查询子命令已经退场，行情/回测/报告请通过 TUI 对话工具或 Web 使用。
+- 旧版非交互 CLI 已经退场，行情/回测/报告请通过 TUI 对话工具或 Web 使用。

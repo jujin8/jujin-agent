@@ -23,7 +23,7 @@ jujin-agent-strategy     (19)  量化评分：批量评分、推荐、策略定�
 jujin-agent-assess      (71)  LLM 诊断引擎                                    ← 诊断域
 jujin-agent-backtest     (47)  回测引擎、4 交易策略、权重校准                    ← 回测域
 jujin-agent-app          (35)  伞项目：装配 + HTTP + 聊天 + 画像 + 调度
-jujin-agent-cli          (2)   picocli，纯 HTTP 访问后端
+jujin-agent-cli          (2)   TUI，纯 HTTP 访问后端
 ```
 
 依赖方向：`model ← {store, client} ← data ← {strategy, analyst, backtest} ← app`，共 5 层。

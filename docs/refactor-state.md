@@ -35,6 +35,14 @@
 
 ## 1. 已完成
 
+### R48 清理废弃非交互 CLI（2026-11-17）
+
+- 删除旧非交互 CLI 启动器及依赖它的回测脚本；
+- TUI 文档更名为 `docs/tui.md`，入口统一为 `bin/tui.sh` / `bin/tui.bat`；
+- 环境变量改为 `TUI_API_URL`；`tui.sh` 支持 `--session` / `--account`，设置 `TUI_API_URL` 时直接连该地址；
+- README、AGENTS、配置文档、历史说明同步去旧名称；
+- 测试基线保持 2161。
+
 ### R47 TUI 会话生命周期（2026-11-17）
 
 - 新增 `--session <id>`；TUI 默认当前会话为 `main`，不再只在发送后才知道会话；
@@ -78,8 +86,8 @@
 
 - `TuiRenderer` 增加 `watch_event` / `watch_review`，盯盘线索与复核失败都可见且只显示摘要；
 - 增加 `run_status` / `run_result` 渲染：只显示 runId、状态、进度和分页元信息，不把全文刷进终端；
-- `fa-cli.md` 从旧版 `fa` 子命令重写为当前 TUI 使用说明，移除过期版本号与中间诊断档位；
-- TUI 启动现在真正读取 `FA_API_URL`（含 `/api`），`--base` 仍优先；
+- `docs/tui.md` 从旧版非交互 CLI 文档重写为当前 TUI 使用说明，移除过期版本号与中间诊断档位；
+- TUI 启动现在真正读取 `TUI_API_URL`（含 `/api`），`--base` 仍优先；
 - 新增 TuiRenderer 2 个测试；测试 Agent 2141 → 2143。
 
 ### R41 TUI P1 收口（2026-11-17）

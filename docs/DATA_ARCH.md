@@ -8,8 +8,8 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  CLI (jujin-agent-cli)   │  Web UI (jujin-agent-frontend)   │  外部接口层
-│  picocli 39 子命令        │  Vue 3 + Naive UI + Pinia    │  (HTTP/SSE)
+│  TUI (jujin-agent-cli)   │  Web UI (jujin-agent-frontend)   │  外部接口层
+│  终端交互 / 命令          │  Vue 3 + Naive UI + Pinia    │  (HTTP/SSE)
 └────────────────────────────┴───────────────────────────────┘
         │  HTTP REST + SSE           │  HTTP REST + SSE
         ▼                            ▼

@@ -10,8 +10,7 @@ import java.time.Duration;
  * 都要读同一个后端地址 —— 不该让它们依赖某个具体命令类。
  *
  * <p><b>base URL 语义</b>：值形如 {@code http://localhost:8080/api}（**含 {@code /api} 前缀**），
- * 因为所有端点都是 {@code /api/...}。环境变量名保留 {@code FA_API_URL} ——
- * 已有部署脚本与环境配置指向它，为一个改名去动部署不值得。
+ * 因为所有端点都是 {@code /api/...}。环境变量名是 {@code TUI_API_URL}；旧的非交互 CLI 及其环境变量已退场。
  */
 public final class CliConfig {
 
@@ -19,7 +18,7 @@ public final class CliConfig {
     public static final String DEFAULT_BASE = "http://localhost:8080/api";
 
     private static volatile String apiBase =
-        System.getenv().getOrDefault("FA_API_URL", DEFAULT_BASE);
+        System.getenv().getOrDefault("TUI_API_URL", DEFAULT_BASE);
 
     /** 共享 HttpClient（连接池复用）。 */
     public static final HttpClient HTTP = HttpClient.newBuilder()

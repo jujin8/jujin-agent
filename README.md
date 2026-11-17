@@ -24,7 +24,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 | `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、会话上下文、心跳；`prompt`（对话系统提示，静态正文 + 本轮上下文）、`guard`（数字接地校验）、`memory`（回合末沉淀口） |
 | `jujin-agent-app` | local 应用壳：共享装配 + 本地账户过滤器 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
 | `jujin-agent-cloud` | cloud 入口：内部 JWT 鉴权、Postgres 端口实现（Watchlist/Portfolio/Memory/Session/Account/Profile/Schedule/Diagnosis/Attribution）、连接池与 `db/schema/cloud` 迁移、`/internal/v1/*` 别名 |
-| `jujin-agent-cli` | picocli CLI + TUI（纯 JDK HttpClient 访问后端） |
+| `jujin-agent-cli` | 终端 TUI（纯 JDK HttpClient 访问后端） |
 
 依赖链：`runtime / storage / indicators → session / content / ledger / account → market → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
 
@@ -162,7 +162,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
   （源码里永远没有 import，写成前缀必误报）。报红时的三种处置见
   `docs/refactor-state.md` 的「白名单怎么维护」
 - `docs/refactor-state.md` — 当前架构状态与决策记录（9 模块基线、已清掉的包级环与债务、待办）
-- `docs/configuration.md` — 配置参考（LLM / 诊断 / HTTP / 日志 / CLI）；⚠️ §4.2 的数据库段仍是 H2 时代的旧文，存储配置以 `STORAGE.md` 为准
+- `docs/configuration.md` — 配置参考（LLM / 诊断 / HTTP / 日志 / TUI）；⚠️ §4.2 的数据库段仍是 H2 时代的旧文，存储配置以 `STORAGE.md` 为准
 - `docs/architecture-review.md` — 2026-11 架构重构方案（历史：9→5 模块、统一 HTTP 层、H2 两库 —— 此后模块数又回到 9，现状见 `refactor-state.md`）
 - `docs/database-roi.md` — H2 三库→两库合并的 ROI 评估（历史文档，H2 已退役）
 - `docs/strategy-design.md` — 策略与回测架构

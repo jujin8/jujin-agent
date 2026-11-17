@@ -86,7 +86,7 @@ public final class TuiMain {
     }
 
     public static void main(String[] args) throws Exception {
-        // FA_API_URL 带 /api 前缀（部署脚本一直这么设）；TUI 的 base 是服务根。
+        // TUI_API_URL 带 /api 前缀；TUI 的 base 是服务根。
         String base = CliConfig.apiBase().replace("/api", "");
         // 与 com.jujin.agent.storage.AccountContext.LOCAL_ID 一致：cli 只依赖 freeway-commons，
         // 不依赖 data，故此处只能是字面量。

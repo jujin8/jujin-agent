@@ -149,7 +149,7 @@ interface TradingStrategy {
 | **出场** | 纯信号驱动：空头逆击（bearStrike ≥ 62，2026-10-19 由 60 上调）/ 放量下跌确认（跌幅≥5% 且量比≥2.0，浮盈≤5%）/ 路线图出货期（阶段<10）/ AIGU 反转（评分<40）/ 无人区（持仓≥250 天且阶段<40）——**不使用 TIME_STOP**（艾古有自己的退出时机判断） |
 | **风控** | 硬止损两次实测负优化（`hardStop=false`，`stopLoss` 0.25 仅硬止损开启时生效）；阶梯止盈 +50% 卖 30% / +100% 卖 50%；移动止盈 峰值 30% 后回撤 15% 触发 |
 | **择时** | 内部 CONTRARIAN 择时；`TimingGate` 门控对 aigu 豁免（弱市买点恰是启动点） |
-| **定位** | 与 value/momentum/garp 并列的第 4 种策略，CLI `--strategy aigu` 可选 |
+| **定位** | 与 value/momentum/garp 并列的第 4 种策略，TUI/API `--strategy aigu` 可选 |
 
 #### 语义边界：它不是"长期横盘 → 阴出 → 阳现"（2026-10-20 审计）
 
@@ -174,7 +174,7 @@ interface TradingStrategy {
 **为什么改名**：此前该打法挂在"艾古"名下（`aigu`），但 2026-10-20 的语义审计证明它与艾古
 原义（长期横盘 → 阴出 → 阳现）不是一回事，而它的收益来源恰恰是"放量突破确认 + 骑强势结构"。
 与其借用别人的理论名，不如把**真实打法写成自己的策略**。
-**id 仍为 `aigu`**（出现在历史回测结果、CLI 参数、配置与缓存文件名里，改名会打断既有对照）；
+**id 仍为 `aigu`**（出现在历史回测结果、TUI/API 参数、配置与缓存文件名里，改名会打断既有对照）；
 语义载体是显示名与本节。
 
 | 维度 | 规则 |
@@ -200,7 +200,7 @@ interface TradingStrategy {
 
 ### 择时门控 (TimingGate)
 
-`TimingGate` 在策略内部择时之上叠加一层入场门控：新仓按 timingScore 分级拦截——`<45` 全拦、`45-60` 缩仓 25%（QUARTER）、`60-75` 缩仓 50%（SCALING）、`≥75` 放行；**卖出永不拦截**。**value/aigu 豁免**（value 逆向逻辑、aigu 弱市买点恰是启动点，另 aigu 用 AIGU 择时自身拦截）。CLI `fa backtest --timing5/3/1` 与 `POST /api/backtest/run?timing5/3/1` 传参。
+`TimingGate` 在策略内部择时之上叠加一层入场门控：新仓按 timingScore 分级拦截——`<45` 全拦、`45-60` 缩仓 25%（QUARTER）、`60-75` 缩仓 50%（SCALING）、`≥75` 放行；**卖出永不拦截**。**value/aigu 豁免**（value 逆向逻辑、aigu 弱市买点恰是启动点，另 aigu 用 AIGU 择时自身拦截）。TUI `/bt` 与 `POST /api/backtest/run?timing5/3/1` 传参。
 
 ### wavePosition 因子（2026-08 修复）
 
@@ -320,10 +320,10 @@ value 基本打平（+42.66% vs +42.54%）、garp 明显变差（+10.40% vs +0.3
 
 ---
 
-## CLI
+## TUI / API
 
 | 命令 | 说明 |
 |------|------|
-| `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` | 策略回测（momentum/value/garp/aigu） |
-| `fa b --latest` | 查看最近结果 |
-| `fa score 600519 --strategy aigu` | 单股指定策略评分 |
+| `POST /api/backtest/run?strategy=momentum&from=2025-10&to=2026-07` | 策略回测（momentum/value/garp/aigu） |
+| `GET /api/backtest/latest` | 查看最近结果 |
+| `TUI 对话 / 评分 API` | 单股指定策略评分 |

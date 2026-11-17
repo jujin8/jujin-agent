@@ -1,6 +1,6 @@
 # jujin-agent 配置说明
 
-> 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`freeway-logging.properties`、CLI 与框架 HttpModule)。
+> 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`freeway-logging.properties`、TUI 与框架 HttpModule)。
 > 配置架构见文末「配置提供机制」。
 
 ## 快速开始
@@ -188,11 +188,11 @@ com.jujin.agent.quant.backtest.level = FINE
 
 **格式**:`-Dfreeway.log.format=simple`(或 env `FREEWAY_LOG_FORMAT=simple`)→ 用 JUL 默认 SimpleFormatter 取代 Freeway 自带格式;其它值忽略并告警。
 
-### 6. CLI(仅 `jujin-agent-cli`)
+### 6. TUI(仅 `jujin-agent-cli`)
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `FA_API_URL` | CLI 连接后端的地址 | `http://localhost:8080/api` |
+| `TUI_API_URL` | TUI 连接后端的地址（含 `/api`） | `http://localhost:8080/api` |
 
 ### 7. 缓存清理
 

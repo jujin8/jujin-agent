@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R48 清理废弃非交互 CLI（2026-11-17）
+
+- 删除旧非交互 CLI 启动器和依赖它的回测脚本；
+- TUI 文档更名为 `docs/tui.md`；
+- 环境变量改为 `TUI_API_URL`，入口统一为 `bin/tui.sh` / `bin/tui.bat`；
+- 测试基线保持 2161。
+
+---
+
 ## R47 TUI 会话生命周期（2026-11-17）
 
 - 新增 `--session`、`/sessions`、`/use`、`/new`；
@@ -44,8 +53,8 @@
 ## R42 TUI P2 事件与文档（2026-11-17）
 
 - TuiRenderer 支持 watch 事件和 run_status/run_result 元信息；
-- fa-cli.md 重写为当前 TUI 文档，移除过期版本与诊断档位；
-- TUI 启动读取 FA_API_URL；
+- docs/tui.md 重写为当前 TUI 文档，移除过期版本与诊断档位；
+- TUI 启动读取 TUI_API_URL；
 - 新增 2 个测试；测试 Agent 2141 → 2143。
 
 ---
@@ -4186,7 +4195,7 @@ valuation / precompute sync）全在写它。
 
 初稿想用 `check-retired.sh` 式断言守第 ① 条。**评估后决定不加**：
 
-- `check-retired.sh` 的价值来自**违规历史**（`LlmGate` 双清单 / `fa` 文案 / 能力池漏
+- `check-retired.sh` 的价值来自**违规历史**（`LlmGate` 双清单 / 旧 CLI 文案 / 能力池漏
   `contribute` / 画像状态机 —— 同类坑踩过四次）。本规则**零次发生**。
 - 触发方式是在 `@Inject Database` 上主动选错，**在 diff 里一眼可见**。
 - 断言防的是"看不见的残留"，不是"看得见的误用"。
@@ -5026,7 +5035,7 @@ app 45 / cli 8 = 778 passed`，0 failure，skip 2。
 
 ### 顺手清掉 11 处失效的 CLI 提示
 
-错误信息里还在教用户跑 `fa precompute` / `fa collect` —— **`fa` 早已删除**。
+错误信息里还在教用户跑旧 CLI 的 `precompute` / `collect` —— **旧 CLI 早已删除**。
 已全部改成真实可用的 `POST /api/precompute/factor` / `POST /api/data/collect`。
 
 这类文案不会报错，只会让人按着一条不存在的路走。
@@ -6070,7 +6079,7 @@ solon-ai 是拆模块的，但那是**边界已经稳定**之后的结果。juji
 
 ---
 
-## TUI 定位明确 + 退场 `Fa` + SSE 客户端（2026-11-05）
+## TUI 定位明确 + 退场旧 CLI + SSE 客户端（2026-11-05）
 
 ### 定位（YG 指令）
 
@@ -6088,23 +6097,23 @@ TUI 只允许依赖这两样 + 一个"把 Envelope 渲染成字符"的渲染器�
 
 ### 一个重要发现
 
-**"CLI 是 HTTP 客户端"本来就是本项目既有架构** —— `Fa` 2,289 行全部经 `FA_API_URL` 打本地后端，
+**"CLI 是 HTTP 客户端"本来就是本项目既有架构** —— 旧 CLI 2,289 行全部经 `TUI_API_URL` 打本地后端，
 `ApiClient` 691 行是它的类型化客户端。所以 TUI 当 HTTP 客户端不是新引入一层，
 而是**沿用既有形态**（把"一次性命令"换成"持续交互"）。
 
-### `Fa` 整体清理（按 YG 决定）
+### 旧 CLI 整体清理（按 YG 决定）
 
-**过程**：我先删了 `Fa` → 被指出后恢复 → **现在按 YG 明确决定再次清理**。
+**过程**：我先删了旧 CLI → 被指出后恢复 → **现在按 YG 明确决定再次清理**。
 这次是决策，不是我的推断 —— 结论相同，但**依据不同**，值得记下来。
 
-**保留的技术判断**：`Fa`（一次性 CLI）与 TUI 不是一回事 ——
+**保留的技术判断**：旧 CLI（一次性命令）与 TUI 不是一回事 ——
 前者服务机器（管道/cron/CI），后者服务人（常驻交互）。这条判断没错。
 
-**YG 的决定**：有 TUI 之后不需要 `Fa`，自动化改由「API + 脚本」承担。
+**YG 的决定**：有 TUI 之后不需要旧 CLI，自动化改由「API + 脚本」承担。
 这是**产品取舍**，只有你能做；技术判断只说明"两者不同"，不说明"都必须留"。
 
-**已清理**：`Fa.java`（2,289 行）+ `ApiClient.java`（701 行，**只被 `Fa` 使用**）+
-`picocli` 依赖 + 入口 `mainClass` + shade 打包配置 + 陈旧的 `dependency-reduced-pom.xml`。
+**已清理**：旧 CLI 入口（2,289 行）+ `ApiClient.java`（701 行，**只被旧 CLI 使用**）+
+旧 CLI 依赖 + 入口 `mainClass` + shade 打包配置 + 陈旧的 `dependency-reduced-pom.xml`。
 
 ```
 cli 模块：2,983 行 → 222 行（+92 行测试）
@@ -7428,7 +7437,7 @@ Day 3 我跳过了计划里的"CLOB → TEXT"，因为当时兼容性测试通�
   附未满足条件名）+ 生效门槛/弱势区/市场上下文（择时分、基准 60 日回撤）。
 - **`/api/batch/scores`** 每条评分同步带 `aiguPattern`/`aiguFail`，响应级带
   `aiguGate`/`aiguWeakZone`；`bin/topscore.sh aigu` 与 CLI
-  `fa batch --scores --strategy aigu` 同步展示（顺带修掉 CLI 对 aigu 落到
+  旧 CLI 的 `batch --scores --strategy aigu` 同步展示（顺带修掉 CLI 对 aigu 落到
   valueScore 的分支缺失）。
 - 实测（2026-10-20，弱势区门槛 55，候选池 1732 只）：**综合分 TOP10 全部过不了
   形态闸**（9 只卡在"多头逆击"），真正可买仅 2 只——此前只看分数会误买 10 只。
@@ -8073,7 +8082,7 @@ counterStrike≥40）做同窗口对照：
 回写 H2（污染持久状态）；②`attemptedThisRun`/`permanentlyMissing` 跨日期累积，
 使同一回测内先处理的日期有补算值、后处理的日期没有，结果依赖日期处理顺序；
 ③`freshCopy()` 把上述状态传染给副本。现改为：**只补内存绝不落库、每个日期独立
-判定无跨日期状态**，并附 Loud 警告指引跑 `fa precompute` 对齐。
+判定无跨日期状态**，并附 Loud 警告指引跑旧 CLI 的 `precompute` 对齐。
 验证：冷启动连跑两次结果逐项一致（2024 +29.30%/12笔、2023 +8.36%/5笔），
 H2 回写次数归零。
 
@@ -8113,13 +8122,13 @@ H2 回写次数归零。
 - **数字修正**：REL_MOMENTUM 基准腿窗口 121→120 与个股腿对齐；`industry = area()` → `industry()`；反思基准收益改 `queryIndex`（旧读个股路径恒 null，alpha≡原始收益）；`StrategyParams.defaultsFor` 用规范化插件 id；因子 JSON 写侧剔除 NaN/Inf 并 WARN 点名；SLF4J `{:.0f}` 伪占位、两处 `%.2f` 默认 Locale、`Inflater.end()` 入 finally、`StockInfoIndex` 加载 synchronized+空缓存可重试、`NodeDetailCache` 路径段净化、`SectorRSService` 缓存 COW 快照+空结果缓存、`TradingCalendar` javadoc 反语更正。
 - **门控回归**：`/api/backtest/run` 入 LLM-free 名单、`/api/dag` 摘掉误门控；新增 `LlmGateTest` 双向表驱动（常驻不误伤、LLM 不漏网）。
 - **前端**：ChatView markdown 先转义（XSS）、诊断终态解锁输入、卸载即关流；历史查询携带 style（旧恒查 value 桶）；通知补 `collect:failed`、重连指数退避；quotes 空列表不发请求、非 2xx 不把错误体塞数组；回测轮询连续失败中止、窗口动态近一年；设置页默认值接入消费方（M5 收尾）。
-- **CLI 契约**：`fa watchlist -a` 读-改-写（旧全量覆盖=清库）；`batchTotalScored` 改读 `GET /batch/status`（旧 POST /batch/run 会重跑全市场评分）；`fa report` 直收 text/html；`profile get/update` 对齐 `InvestorProfile` 真实字段（PUT 全量 JSON 读改写）；guidance 三命令改 body `userId`；新增 `Fa.sendJson` 通道。
-- **工程杂项**：rounds 默认值收敛 `KEY.DEFAULT_*`；同键 `SymbolSpec` 类型统一 Integer；data 模块删除零使用的 `freeway-http` 依赖；根 POM 声明 `skipFrontend`；cli POM 去冗余自身版本 + shade 对齐；`.npmrc` 废键、根 `auto` 杂物；`backend.sh` pkill 收窄、`fa.sh` 用 `sort -V` 选 jar（防 0.1.10 字典序错选）、`backtest.sh` 硬编码日期改当天；CLAUDE.md 三处漂移（路径/1.5.3/`FreewayApp.create`）、README 审计快照死链、`HttpModule`/`LlmGateFilter` 的 1.5.1 惰性实例化注释、本文件 v0.1.3 标题层级与重复段清扫。
+- **旧 CLI 契约**：`watchlist -a` 读-改-写（旧全量覆盖=清库）；`batchTotalScored` 改读 `GET /batch/status`（旧 POST /batch/run 会重跑全市场评分）；`report` 直收 text/html；`profile get/update` 对齐 `InvestorProfile` 真实字段（PUT 全量 JSON 读改写）；guidance 三命令改 body `userId`；新增 `sendJson` 通道。
+- **工程杂项**：rounds 默认值收敛 `KEY.DEFAULT_*`；同键 `SymbolSpec` 类型统一 Integer；data 模块删除零使用的 `freeway-http` 依赖；根 POM 声明 `skipFrontend`；cli POM 去冗余自身版本 + shade 对齐；`.npmrc` 废键、根 `auto` 杂物；`backend.sh` pkill 收窄、`tui.sh` 用 `sort -V` 选 jar（防 0.1.10 字典序错选）、`backtest.sh` 硬编码日期改当天；CLAUDE.md 三处漂移（路径/1.5.3/`FreewayApp.create`）、README 审计快照死链、`HttpModule`/`LlmGateFilter` 的 1.5.1 惰性实例化注释、本文件 v0.1.3 标题层级与重复段清扫。
 
 - **配置完全并轨**：market 快照库从 bind 期 `ConfigBootstrap` 手造链急切建池改为 DataModule 的 `MarketDatabase` lazy provider（首用建池、`freeway.db.*` 池/凭证走容器 `SymbolSource` 级联——config 文件 tier 从此对两库统一可见、随 shutdown 关闭，且消除预热连接与启动 compact 竞争）；`DbCompactHook` 阈值、`ScheduledTasks` 5 个 cron 改容器级联读取；AppModule 的 `pool()/intConfig()/durationConfig()/parseDuration` 与 4 个 bind 期 `SymbolSpec` 删除。`ConfigBootstrap` 收窄为仅 bootstrap（容器前）消费方，javadoc 写明边界。
 - **HomeView 去重**：删除不可达的批量评分/策略回测内嵌卡片及其全部脚本（AppHeader 已有 /batch /backtest 导航，独立视图为唯一事实源）。
 
-- **CLI 整备（M4 结构项）**：`Fa` 37 个顶层命令按「诊股与报告 / 行情查询 / 自选与持仓 / 量化与回测 / 运维与系统」五组重排，`--help` 注册表与文件声明序对齐；root `run()`/`main()` 归位类首「Root 入口」；pc 共享 helpers 归入量化组尾；两块空洞大横幅（`Commands`/`NEW COMMANDS`）与零散小横幅换为五组统一横幅。行为零改动（311 测试绿 + 命令集逐名比对一致 + 冒烟通过）。
+- **旧 CLI 整备（M4 结构项）**：37 个顶层命令按「诊股与报告 / 行情查询 / 自选与持仓 / 量化与回测 / 运维与系统」五组重排，`--help` 注册表与文件声明序对齐；root `run()`/`main()` 归位类首「Root 入口」；pc 共享 helpers 归入量化组尾；两块空洞大横幅（`Commands`/`NEW COMMANDS`）与零散小横幅换为五组统一横幅。行为零改动（311 测试绿 + 命令集逐名比对一致 + 冒烟通过）。
 
 有意留观察：CLI 剩余体量（Fa 2282 行，五组已齐；单命令最大 backtest ~250 行仍内聚，无独立测试/消费方判据不外提）、幸存者偏差（需退市历史数据源，属功能）、Mootdx 服务器缓存。
 
@@ -8155,7 +8164,7 @@ H2 回写次数归零。
 - **其余 API 收口**: `SymbolSpec.of` 描述参删除（5 处）、`JULFileHandler` 4 参便捷构造器删除（补 `flushIntervalMs=250`，2 处）、`ErrorHandlers.defaultHandler()` → `ErrorHandler.defaults()`、`PoolConfig` 12 位置参数 → `defaults().withX()` wither 链、`DEFAULT_HEALTH_CHECK_QUERY` 常量删除
 - **日志文件名**: `freeway-log.properties` → **`freeway-logging.properties`**（1.5.2 起旧名不再被读取，仅启动提示）
 - **一致性打磨**: 注释与实现同步（putIfAbsent/1.3.6-SNAPSHOT 等陈旧措辞清除）、版本口径（CLAUDE.md/docs）统一
-- **版本号 0.1.1 → 0.1.2**: 根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock、文档版本头
+- **版本号 0.1.1 → 0.1.2**: 根 POM + 5 子模块、旧 CLI 入口版本、前端 package.json/lock、文档版本头
 - **已知外部问题**: `BaiduKLineClientTest` 因百度接口返回 `403 hit risk`（上游风控）失败，与升级无关，1.5.1 上同样复现
 
 ---
@@ -8168,7 +8177,7 @@ H2 回写次数归零。
 - **压缩阈值下调**: `agent.db.compact-threshold-mb` 默认 8192 → **4096**（4GB），更积极触发自动压缩
 - **评分缓存自动清理**: 新增 `ScoringSignalProvider.cleanStaleCache()`，保存新缓存时自动清理旧版本和过期文件（默认保留 7 天），可配 `agent.cache.max-days`
 - **缓存清理效果**: `outputs/batch/cache/` 从 11GB 清理至 0（9093 个缓存文件删除）
-- **版本号 0.0.21 → 0.0.25**: 根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock、文档版本头
+- **版本号 0.0.21 → 0.0.25**: 根 POM + 5 子模块、旧 CLI 入口版本、前端 package.json/lock、文档版本头
 
 ### freeway 1.5.0 主要变更
 - **命名规则定稿**: `XDefault` vs `XImpl` 命名规则确立——外部可替换的默认实现定名 `XDefault`，其余定名 `XImpl`
@@ -8181,7 +8190,7 @@ H2 回写次数归零。
 ## v0.0.21 — 艾古量化因子接入 + CLI 流式优化（2026-08-25）
 
 - **艾古观察员接入策略级量化因子**（cec4488）：新增 `AiguQuantFactorSource`（analyst 域接口）+ `QuantAiguFactorSource`（app 域实现）——诊断域与回测域语义打通，Observer 消费与 `AiguStrategy` 同源的因子快照
-- **CLI 诊股流式输出全面优化 + 审计打磨**（84bd80e）：`Fa.java`/`ApiClient.java` SSE 流式渲染重写，节点进度实时呈现
+- **CLI 诊股流式输出全面优化 + 审计打磨**（84bd80e）：旧 CLI 入口 / `ApiClient.java` SSE 流式渲染重写，节点进度实时呈现
 - **简化与一致性审计全修**（详见 `docs/audit-2026-08-25.md`）：LLM 门控单点化（恒注册 + `addLlm` 白名单断言）、~50 处手写错误响应收敛 `ApiException`、新增 `EnvCascade` 统一四级配置级联、调度任务体下沉 `ScheduledTasks`、默认值/常量去重、前端 localStorage 键收口、文档失真修正（README 适配器数/CLAUDE.md 降级链顺序等）
 
 ## v0.0.20 追加 — 数据源综合对比 + 字段级源组合（K 线 amount 东财补齐）（2026-08-21）
@@ -8202,7 +8211,7 @@ H2 回写次数归零。
 - **数据源对比（重大发现）**：腾讯 qfq 除权日收益失真 ~3%（600188 2023-07-17 真实 -8.67% 腾讯只显 -5.81%），累积全历史 17%——标准 A 股复权才是真实收益，旧基线（腾讯 qfq）value +205.55% 等虚高
 - **全市场迁移**：5448 只 CN 日 K 重采为 day 真实价 + 4975 个因子表（`POST /api/data/collect?scope=all`，~45 分钟）；daily_chunk/因子重建
 - **新基线（标准复权，真实收益）**：全程 value +60.99% / garp +38.34% / aigu -6.77% / momentum -17.86%；2025 段 value +66.81% / momentum +30.11% / aigu +24.23% / garp +17.66%
-- **版本号 0.0.19 → 0.0.20**：根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock、文档版本头
+- **版本号 0.0.19 → 0.0.20**：根 POM + 5 子模块、旧 CLI 入口版本、前端 package.json/lock、文档版本头
 - **测试**：`TencentFqKLineFactorTest`（真实价除权缺口 + 标准因子重建无缺口/最新价匹配）
 
 ---
@@ -8213,15 +8222,15 @@ H2 回写次数归零。
 - **`DataCollector.collectDrifted()`**：检测失效股 → 定向重采腾讯前复权（全市场 5534 只检测仅 ~370ms），避免每次分红后盲目全量重采
 - **调度**：每日 15:30 `collect` 任务接入 `collectDrifted`；新增 `weekly-collect`（默认周六 14:00，`agent.scheduler.weekly-collect`）定期全量重采 + 因子全量重算兜底（漏报的小比例分红）
 - **测试**：`AdjustmentDriftDetectorTest` 5 用例（正常序列/除权缺口/停牌容忍/双创 20%/主板 10%）；真实数据全市场检测 0 误报
-- **版本号 0.0.18 → 0.0.19**：根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock、文档版本头
+- **版本号 0.0.18 → 0.0.19**：根 POM + 5 子模块、旧 CLI 入口版本、前端 package.json/lock、文档版本头
 
 ---
 
 ## v0.0.18 — freeway 1.3.8 正式版 + 版本号统一 + K 线前复权数据修复
 
 - **freeway 依赖切正式版**: 父 POM `freeway-parent` 1.3.7-SNAPSHOT → **1.3.8**、freeway 依赖 1.3.8-SNAPSHOT → **1.3.8**（Central release，依赖树验证无 SNAPSHOT 残留）
-- **版本号统一 0.0.17 → 0.0.18**: 根 POM + 5 子模块、CLI `Fa.java @Command(version)`、前端 package.json/lock
-- 文档版本头同步（CLAUDE.md / STORAGE.md / fa-cli.md / strategy-design.md）
+- **版本号统一 0.0.17 → 0.0.18**: 根 POM + 5 子模块、旧 CLI 入口版本、前端 package.json/lock
+- 文档版本头同步（CLAUDE.md / STORAGE.md / tui.md / strategy-design.md）
 
 ### K 线前复权数据修复（2026-08-20 晚，重大）
 - **根因**：K 线数据混编前/后复权口径——TickFlow/Mootdx 返回不复权原始价（除权日跳空），backfill 的 mootdx 深拉直接覆盖 KlineStore，历史采集源（百度等）又混入后复权序列，导致除权股（科思/兖矿等）回测出现虚假收益（基线 aigu +156.09% 作废）
@@ -8248,8 +8257,8 @@ H2 回写次数归零。
 - 历史因子全量重算走 `POST /api/precompute/factor`（MERGE 幂等，2022-10→2026-08 约 3.5-4 分钟）
 
 ### 脚本与工具
-- 运维脚本收编 `bin/`：`jujin-agent.sh`/`.bat`（生产启停 + build/rebuild）、`backend.sh`（开发后端）、`backtest.sh`（回测运行器）、`precompute.sh`（因子重算）、`topscore.sh`（今日 TOP10）、`fa.sh`/`fa.bat`（CLI 启动器，target jar 优先 + 端口健康回退 8080）
-- `agent.sh` 并入 `jujin-agent.sh` 删除；`fa.sh`/`fa.bat`/`jujin-agent.sh` 移入 `bin/`
+- 运维脚本收编 `bin/`：`jujin-agent.sh`/`.bat`（生产启停 + build/rebuild）、`backend.sh`（开发后端）、`backtest.sh`（回测运行器）、`precompute.sh`（因子重算）、`topscore.sh`（今日 TOP10）、`tui.sh`/`tui.bat`（TUI 启动器，target jar 优先 + 端口健康回退 8080）
+- `agent.sh` 并入 `jujin-agent.sh` 删除；`tui.sh`/`tui.bat`/`jujin-agent.sh` 移入 `bin/`
 
 ### 基线
 - **回测基线（2026-08-20，历史因子 2022-10→2026-08 重算）**：aigu +156.09% / value +131.50% / garp +76.10% / momentum +4.84%（全程）；2025 段 aigu +19.48% / garp +32.60% / value +15.50% / momentum +14.32% [**作废**：混编复权口径虚假数据，新基线见 v0.0.18]

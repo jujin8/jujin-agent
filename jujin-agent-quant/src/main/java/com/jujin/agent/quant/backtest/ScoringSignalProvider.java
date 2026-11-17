@@ -548,7 +548,7 @@ public class ScoringSignalProvider implements SignalProvider {
             throw new IllegalStateException(
                 "缺少 " + asOf + " 的预计算因子数据。\n"
                 + "请先调用 POST /api/precompute/factor（from=" + asOf.minusDays(30) + " --to " + asOf
-                + "\n如果 fa 命令不可用，请启动后端后通过 POST /api/precompute/factor 触发预计算。");
+                + "\n如果预计算不可用，请启动后端后通过 POST /api/precompute/factor 触发预计算。");
         }
 
         // ── Fallback: H2 缺新因子 → FactorEngine 实时补算 ──
