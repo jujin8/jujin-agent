@@ -77,6 +77,31 @@ class TuiDiagnosisTest {
         assertTrue(last.contains("仓位 0%"), last);
     }
 
+    /** 校准时显示校准值、原始值和样本数；不能只显示其中一个数。 */
+    @Test
+    void resultLineShowsCalibratedAndRawConfidence() {
+        var d = new TuiDiagnosis();
+        d.onEvent("pm", "done", "最终决策", 95, 1_000);
+        d.onResult("BUY", 70, 64, true, 24, 5);
+        var last = d.tree().get(d.tree().size() - 1);
+        assertTrue(last.contains("64% 校准"), last);
+        assertTrue(last.contains("原始 70%"), last);
+        assertTrue(last.contains("样本 24"), last);
+        assertTrue(last.contains("建议仓位 5%"), last);
+    }
+
+    /** 未校准（HOLD/样本不足）时保留原始值，并明确标注未校准。 */
+    @Test
+    void resultLineShowsUncalibratedConfidence() {
+        var d = new TuiDiagnosis();
+        d.onEvent("pm", "done", "最终决策", 95, 1_000);
+        d.onResult("HOLD", 70, 70, false, 7, 0);
+        var last = d.tree().get(d.tree().size() - 1);
+        assertTrue(last.contains("70%"), last);
+        assertTrue(last.contains("未校准"), last);
+        assertTrue(last.contains("样本 7"), last);
+    }
+
     /** 没有节点时也要能收口（缓存/异常路径）。 */
     @Test
     void emptyDiagnosisIsHonest() {

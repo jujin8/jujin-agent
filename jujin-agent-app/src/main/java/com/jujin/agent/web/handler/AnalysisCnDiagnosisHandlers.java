@@ -117,6 +117,10 @@ public final class AnalysisCnDiagnosisHandlers {
         extra.put("date", cached.getOrDefault("date", ""));
         extra.put("decision", cached.getOrDefault("decision", "HOLD"));
         extra.put("confidence", cached.getOrDefault("confidence", 0));
+        extra.put("calibratedConfidence",
+            cached.getOrDefault("calibratedConfidence", cached.getOrDefault("confidence", 0)));
+        extra.put("calibrationApplied", cached.getOrDefault("calibrationApplied", false));
+        extra.put("calibrationSamples", cached.getOrDefault("calibrationSamples", 0));
         extra.put("position", cached.getOrDefault("position", 0));
         extra.put("reasoning", cached.getOrDefault("reasoning", ""));
         Object ar = cached.get("analystReports");

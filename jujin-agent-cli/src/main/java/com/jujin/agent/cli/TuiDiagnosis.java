@@ -30,6 +30,9 @@ public final class TuiDiagnosis {
     private final Map<String, Long> started = new LinkedHashMap<>();
     private String decision;
     private int confidence = -1;
+    private int calibratedConfidence = -1;
+    private boolean calibrationApplied;
+    private int calibrationSamples;
     private double position = -1;
     private boolean lastLineWasLive;
     private int lastPrintedBucket = -1;
@@ -71,9 +74,23 @@ public final class TuiDiagnosis {
         return String.format(Locale.ROOT, "%s %3d%%  已完成 %d 个节点  最近：%s", bar, pct, done.size(), latest.label);
     }
 
+    /** 兼容旧调用：没有校准时，校准值等于原始值。 */
     public void onResult(String decision, int confidence, double position) {
+        onResult(decision, confidence, confidence, false, 0, position);
+    }
+
+    /**
+     * @param calibratedConfidence 经历史回填校准后的置信度；-1/null 时回退到原始值
+     * @param calibrationApplied 是否实际应用了校准（HOLD / 样本不足时为 false）
+     * @param calibrationSamples 参与校准的历史样本数（0 = 未知/无样本）
+     */
+    public void onResult(String decision, int confidence, int calibratedConfidence,
+                         boolean calibrationApplied, int calibrationSamples, double position) {
         this.decision = decision;
         this.confidence = confidence;
+        this.calibratedConfidence = calibratedConfidence < 0 ? confidence : calibratedConfidence;
+        this.calibrationApplied = calibrationApplied;
+        this.calibrationSamples = Math.max(0, calibrationSamples);
         this.position = position;
     }
 
@@ -116,7 +133,24 @@ public final class TuiDiagnosis {
         }
         if (decision != null) {
             var sb = new StringBuilder("结论：").append(decision);
-            if (confidence >= 0) sb.append("（置信度 ").append(confidence).append("%）");
+            if (confidence >= 0) {
+                sb.append("（置信度 ");
+                if (calibrationApplied) {
+                    sb.append(calibratedConfidence).append("% 校准");
+                    if (confidence != calibratedConfidence) {
+                        sb.append("，原始 ").append(confidence).append("%");
+                    }
+                    if (calibrationSamples > 0) {
+                        sb.append("，样本 ").append(calibrationSamples);
+                    }
+                } else {
+                    sb.append(confidence).append("%，未校准");
+                    if (calibrationSamples > 0) {
+                        sb.append("，样本 ").append(calibrationSamples);
+                    }
+                }
+                sb.append("）");
+            }
             if (position >= 0) sb.append(String.format(Locale.ROOT, " 建议仓位 %.0f%%", position));
             out.add(sb.toString());
         }

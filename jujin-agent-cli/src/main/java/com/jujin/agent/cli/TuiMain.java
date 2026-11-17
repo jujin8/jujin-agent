@@ -846,8 +846,15 @@ public final class TuiMain {
                         if (extra != null) {
                             String d = extra.getString("decision");
                             Integer c = extra.getInt("confidence");
+                            Integer cal = extra.getInt("calibratedConfidence");
+                            Boolean applied = extra.getBoolean("calibrationApplied");
+                            Integer samples = extra.getInt("calibrationSamples");
                             Double pos = extra.getDouble("position");
-                            diag.onResult(d, c == null ? -1 : c, pos == null ? -1 : pos);
+                            diag.onResult(d, c == null ? -1 : c,
+                                cal == null && c != null ? c : (cal == null ? -1 : cal),
+                                Boolean.TRUE.equals(applied),
+                                samples == null ? 0 : samples,
+                                pos == null ? -1 : pos);
                         }
                         return;
                     }
