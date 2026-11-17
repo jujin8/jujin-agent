@@ -280,6 +280,7 @@ public final class TuiMain {
         // 流式期间又排进来的消息由 queuedTurns 逐个接力。
         final var gate = new java.util.concurrent.atomic.AtomicReference<>(
             new TurnGate(message, submittedAt));
+        final boolean queuedWait = queued;
         final var streamEpoch = new java.util.concurrent.atomic.AtomicLong();
         streaming.set(true);
         // **必须显式进 raw 模式**：JLine 只在 readLine() 期间开 raw，
@@ -373,8 +374,10 @@ public final class TuiMain {
                         return;
                     }
                     if (!currentGate.accept(frame)) return;   // 旧轮事件：不渲染、也不收工
-                    t.writer().println("▶ 已轮到排队消息，开始执行");
-                    t.writer().flush();
+                    if (queuedWait) {
+                        t.writer().println("▶ 已轮到排队消息，开始执行");
+                        t.writer().flush();
+                    }
                 }
                 // 挂起态要捞出来：turn_state 本身不渲染（内部状态机），但它是
                 // "有待批准的工具"的唯一来源 —— 错过它就等于让用户干等。
