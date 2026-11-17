@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R43 消息级 rewind（2026-11-17）
+
+- 新增 `POST /api/sessions/{id}/rewind` 与 `message_rewind` 事件；
+- 只截断对话上下文，不删事件、不回滚工具副作用；
+- Web 增加“从此处重问”，TUI 增加 `/rewind`；
+- 路由 149；测试 Agent 2143 → 2151。
+
+---
+
 ## R42 TUI P2 事件与文档（2026-11-17）
 
 - TuiRenderer 支持 watch 事件和 run_status/run_result 元信息；

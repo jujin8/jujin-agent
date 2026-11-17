@@ -142,6 +142,16 @@ class TuiRendererTest {
         assertTrue(failed.contains("模型超时"), failed);
     }
 
+    /** rewind 事件必须说明“截断上下文、不回滚副作用”，不能静默。 */
+    @Test
+    void messageRewindShowsScope() {
+        var line = TuiRenderer.render(f("message_rewind", Map.of(
+            "throughTurnId", "t_1", "hiddenTurns", 2))).texts().get(0);
+        assertTrue(line.contains("t_1"), line);
+        assertTrue(line.contains("隐藏 2 轮"), line);
+        assertTrue(line.contains("工具副作用不回滚"), line);
+    }
+
     /** run_status/run_result 只展示状态与分页元信息，不打印完整正文。 */
     @Test
     void runEventsShowStatusAndPagination() {

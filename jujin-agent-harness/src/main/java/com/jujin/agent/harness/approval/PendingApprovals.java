@@ -119,7 +119,7 @@ public final class PendingApprovals {
     public Optional<Snapshot> current(String accountId, String sessionId) {
         Snapshot latest = null;
         var byId = new LinkedHashMap<String, Snapshot>();
-        for (var e : store.events(accountId, sessionId)) {
+        for (var e : store.visibleEvents(accountId, sessionId)) {
             if (e == null || e.data() == null) continue;
             var d = e.data();
             switch (e.type()) {

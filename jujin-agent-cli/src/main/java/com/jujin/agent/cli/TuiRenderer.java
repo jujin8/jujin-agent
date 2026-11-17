@@ -118,6 +118,13 @@ public final class TuiRenderer {
                 return line("✓ 问题已回答：" + oneLine(strOr(data, "answer", "")));
             }
             case "question_withdrawn" -> { return line("问题已撤回"); }
+            case "message_rewind" -> {
+                String turn = strOr(data, "throughTurnId", "");
+                long hidden = num(data, "hiddenTurns");
+                return line("↩ 已回退到 " + (turn.isBlank() ? "目标轮" : turn)
+                    + (hidden > 0 ? "（隐藏 " + hidden + " 轮）" : "")
+                    + "；只截断对话上下文，工具副作用不回滚");
+            }
             case "watch_event" -> {
                 String kind = switch (strOr(data, "kind", "")) {
                     case "PRICE" -> "价格";

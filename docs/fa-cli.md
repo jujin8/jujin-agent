@@ -74,6 +74,7 @@ FA_API_URL=http://127.0.0.1:8080/api bin/fa.sh
 | `/model` | LLM 用量与缓存命中 |
 | `/data` | 渠道限流与压力 |
 | `/status [sessionId]` | 会话状态（默认当前会话） |
+| `/rewind <turnId> [原因]` | 回退对话上下文（不撤销工具副作用） |
 | `/sched` | 定时任务列表 |
 | `/sched resume <id>` | 恢复被自动停用的定时任务 |
 
@@ -96,6 +97,16 @@ FA_API_URL=http://127.0.0.1:8080/api bin/fa.sh
 ```
 
 HOLD 不参与方向性校准；历史样本少于 10 条时也不校准。
+
+### `/rewind`
+
+```bash
+/rewind t_xxxxxxxx  重新从这里提问
+```
+
+只追加 `message_rewind` 标记并截断之后的对话上下文；报告、记忆、自选、账本、账单和
+已执行工具副作用**不会撤销**。回退前会检查运行中、待审批、待答问题、队列和插话；
+存在这些状态时返回 409，不会静默半截回退。
 
 ### `/status`
 

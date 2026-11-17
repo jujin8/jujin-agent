@@ -257,9 +257,14 @@ public final class SessionRecorder {
         return store.turnState(accountId, sessionId);
     }
 
-    /** 完整事件流（回放/调试）。 */
+    /** 完整事件流（回放/调试/审计）。 */
     public List<EventProtocol.Envelope> history() {
         return store.events(accountId, sessionId);
+    }
+
+    /** rewind 后的可见事件流；模型上下文、历史投影用这个。 */
+    public List<EventProtocol.Envelope> visibleHistory() {
+        return store.visibleEvents(accountId, sessionId);
     }
 
     /** 三态视图。 */

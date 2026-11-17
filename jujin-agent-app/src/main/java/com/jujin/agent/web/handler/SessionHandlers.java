@@ -112,6 +112,123 @@ public final class SessionHandlers {
     }
 
     /**
+     * `POST /api/sessions/{id}/rewind` —— 消息级回退。
+     *
+     * <p>只追加一条 {@code message_rewind} 标记，截断后续对话上下文；**不删除事件、
+     * 不回滚工具副作用、不撤销报告/记忆/账本/账单**。历史 API、模型上下文与工具台账
+     * 读取时按标记投影。
+     */
+    public static final class Rewind implements RouteHandler {
+        private final SessionStorePort store;
+        private final com.jujin.agent.harness.loop.SessionStatusService status;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        private final SessionHub hub;
+
+        @Inject
+        public Rewind(SessionStorePort store,
+                      com.jujin.agent.harness.loop.SessionStatusService status,
+                      com.jujin.agent.web.support.RequestAccounts requestAccounts,
+                      SessionHub hub) {
+            this.store = store;
+            this.status = status;
+            this.requestAccounts = requestAccounts;
+            this.hub = hub;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void handle(HttpExchange ctx) throws Exception {
+            String sessionId = pathVar(ctx, "id");
+            if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            if (body == null) throw badRequest("需要 JSON 请求体");
+            String throughTurnId = com.jujin.agent.web.support.ApiSupport.strField(
+                body.get("throughTurnId"), "throughTurnId");
+            if (throughTurnId == null || throughTurnId.isBlank()) {
+                throw badRequest("缺少 throughTurnId");
+            }
+
+            var account = requestAccounts.require();
+            String accountId = account.accountId();
+            if (!store.exists(accountId, sessionId)) {
+                ctx.sendJson(404, Map.of(
+                    "error", "会话不存在：" + sessionId, "code", "SESSION_NOT_FOUND"));
+                return;
+            }
+
+            Map<String, Object> snapshot = status.status(accountId, sessionId);
+            String blocked = rewindBlocked(snapshot);
+            if (blocked != null) {
+                ctx.sendJson(409, Map.of(
+                    "error", "当前会话不能回退：" + blocked,
+                    "code", blockedCode(snapshot),
+                    "status", snapshot));
+                return;
+            }
+
+            var visible = store.visibleEvents(accountId, sessionId);
+            var target = com.jujin.agent.session.SessionRewind.findTarget(visible, throughTurnId);
+            if (target.isEmpty()) {
+                ctx.sendJson(400, Map.of(
+                    "error", "目标不是可回退的已完成 assistant 轮：" + throughTurnId,
+                    "code", "NOT_A_REWIND_ANCHOR"));
+                return;
+            }
+            var t = target.get();
+            String reason = com.jujin.agent.web.support.ApiSupport.strField(
+                body.get("reason"), "reason");
+            if (reason == null) reason = "";
+            if (reason.length() > 500) reason = reason.substring(0, 500);
+
+            var data = new LinkedHashMap<String, Object>();
+            data.put("throughTurnId", t.turnId());
+            data.put("cutSeq", t.cutSeq());
+            data.put("hiddenTurns", t.hiddenTurns());
+            data.put("reason", reason);
+            var recorder = new com.jujin.agent.session.SessionRecorder(
+                store, accountId, sessionId, e -> hub.publish(accountId, sessionId, e));
+            recorder.progress(com.jujin.agent.runtime.event.SessionEventType
+                .MESSAGE_REWIND.type(), data);
+
+            ctx.sendJson(200, Map.of(
+                "rewound", true,
+                "sessionId", sessionId,
+                "throughTurnId", t.turnId(),
+                "cutSeq", t.cutSeq(),
+                "hiddenTurns", t.hiddenTurns(),
+                "note", "只回退对话上下文；报告、记忆、自选、账本、账单和已执行工具副作用不会撤销"));
+        }
+
+        private static String rewindBlocked(Map<String, Object> s) {
+            if (Boolean.TRUE.equals(s.get("running"))) return "会话仍在运行";
+            if (Boolean.TRUE.equals(s.get("awaitingApproval"))) return "还有待审批工具";
+            if (Boolean.TRUE.equals(s.get("awaitingQuestion"))) return "还有未回答的独立问题";
+            if (num(s.get("queued")) > 0 || num(s.get("inflight")) > 0) return "还有排队输入";
+            if (num(s.get("steerPending")) > 0) return "还有待生效的插话";
+            if ("AWAITING_USER".equals(String.valueOf(s.get("turnState")))) return "会话正在等待用户";
+            return null;
+        }
+
+        private static String blockedCode(Map<String, Object> s) {
+            if (Boolean.TRUE.equals(s.get("running"))) return "SESSION_RUNNING";
+            if (Boolean.TRUE.equals(s.get("awaitingApproval"))) return "APPROVAL_PENDING";
+            if (Boolean.TRUE.equals(s.get("awaitingQuestion"))) return "QUESTION_PENDING";
+            if (num(s.get("queued")) > 0 || num(s.get("inflight")) > 0) return "SESSION_QUEUED";
+            if (num(s.get("steerPending")) > 0) return "STEER_PENDING";
+            return "SESSION_AWAITING_USER";
+        }
+
+        private static long num(Object value) {
+            if (value instanceof Number n) return n.longValue();
+            try {
+                return value == null ? 0 : Long.parseLong(String.valueOf(value));
+            } catch (NumberFormatException e) {
+                return 0;
+            }
+        }
+    }
+
+    /**
      * `POST /api/sessions/{id}/interrupt` —— 中止该会话当前这一轮。
      *
      * <p>语义是"请求中止"，不是"立即杀掉"：正在执行的工具要自己轮询取消标记。

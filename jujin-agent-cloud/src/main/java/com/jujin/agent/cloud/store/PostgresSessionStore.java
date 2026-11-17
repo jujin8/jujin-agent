@@ -208,7 +208,7 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     @Override
     public long awaitingSinceMs(String accountId, String sessionId) {
-        var all = events(accountId, sessionId);
+        var all = visibleEvents(accountId, sessionId);
         for (int i = all.size() - 1; i >= 0; i--) {
             var e = all.get(i);
             if (!"turn_state".equals(e.type())) continue;
@@ -221,7 +221,7 @@ public final class PostgresSessionStore implements SessionStorePort {
     @Override
     public SessionStore.TurnState turnState(String accountId, String sessionId) {
         SessionStore.TurnState state = SessionStore.TurnState.IDLE;
-        for (var e : events(accountId, sessionId)) {
+        for (var e : visibleEvents(accountId, sessionId)) {
             if (!"turn_state".equals(e.type())) continue;
             Object v = e.data().get("state");
             if (v != null) {
@@ -348,7 +348,7 @@ public final class PostgresSessionStore implements SessionStorePort {
     @Override
     public List<SessionStore.Message> messages(String accountId, String sessionId) {
         var out = new ArrayList<SessionStore.Message>();
-        for (var e : events(accountId, sessionId)) {
+        for (var e : visibleEvents(accountId, sessionId)) {
             if (!"message".equals(e.type())) continue;
             Object role = e.data().get("role");
             Object text = e.data().get("text");

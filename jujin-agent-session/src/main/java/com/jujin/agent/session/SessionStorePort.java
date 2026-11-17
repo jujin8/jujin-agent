@@ -45,6 +45,15 @@ public interface SessionStorePort {
 
     List<EventProtocol.Envelope> eventsAfter(String accountId, String sessionId, long after);
 
+    /**
+     * rewind 之后的可见事件流（原始事件 + 最新标记的只读投影）。
+     *
+     * <p>默认实现对本地/cloud 都成立；需要优化时可覆写。
+     */
+    default List<EventProtocol.Envelope> visibleEvents(String accountId, String sessionId) {
+        return SessionRewind.visible(events(accountId, sessionId));
+    }
+
     List<SessionStore.Meta> sessions(String accountId);
 
     List<SessionStore.Message> messages(String accountId, String sessionId);

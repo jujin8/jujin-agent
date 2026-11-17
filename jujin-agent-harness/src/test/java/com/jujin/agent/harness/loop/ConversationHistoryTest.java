@@ -78,6 +78,32 @@ class ConversationHistoryTest {
             "持久化的原文/引用标记不能被模型视图的裁剪改掉");
     }
 
+    /** rewind 后模型上下文只能看到目标轮及之后的新消息，被截断的对话不能再回灌。 */
+    @Test
+    void rewindHidesTruncatedTurnsFromModelHistory(@TempDir Path dir) {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "s-rewind", null);
+        rec.message("user", "保留的问题");
+        rec.message("assistant", "保留的回答");
+        long cut = store.events(ACC, "s-rewind").stream()
+            .filter(e -> "message".equals(e.type()))
+            .filter(e -> "assistant".equals(String.valueOf(e.data().get("role"))))
+            .findFirst().orElseThrow().seq();
+        rec.message("user", "被截断的问题");
+        rec.message("assistant", "被截断的回答");
+        rec.progress(com.jujin.agent.runtime.event.SessionEventType.MESSAGE_REWIND.type(),
+            java.util.Map.of("cutSeq", cut, "throughTurnId", "t_old", "hiddenTurns", 1));
+        rec.message("user", "新的问题");
+        rec.message("assistant", "新的回答");
+
+        var history = runTurn(runner(store, true, 24_000), "s-rewind", "下一问");
+
+        var text = String.join("|", history.stream().map(AgentMessage::text).toList());
+        assertTrue(text.contains("保留的问题"), text);
+        assertTrue(text.contains("新的问题"), text);
+        assertFalse(text.contains("被截断"), "被 rewind 隐藏的消息不能进入模型历史: " + text);
+    }
+
     /** refusal 消息保留给用户，但不能连同提问一起进入下一轮上下文。 */
     @Test
     void refusalRoundIsDroppedFromContext(@TempDir Path dir) {

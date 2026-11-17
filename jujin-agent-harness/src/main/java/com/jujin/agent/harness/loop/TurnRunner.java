@@ -348,15 +348,15 @@ public final class TurnRunner implements AutoCloseable {
         activeTurns.put(key, turnId);
         long t0 = System.currentTimeMillis();
         var recorder = recorderFor(accountId, sessionId, onEvent, turnId);
-        int eventsBefore = recorder.history().size();
+        int eventsBefore = recorder.visibleHistory().size();
         var rebuild = historyEnabled
-            ? com.jujin.agent.runtime.context.ContextRebuild.status(recorder.history())
+            ? com.jujin.agent.runtime.context.ContextRebuild.status(recorder.visibleHistory())
             : com.jujin.agent.runtime.context.ContextRebuild.Status.healthy();
         var historySnapshot = historyEnabled
             ? conversationHistory(recorder, historyMaxChars, digests, digestMinNewChars)
             : java.util.List.<com.jujin.agent.runtime.core.AgentMessage>of();
         var toolLedger = historyEnabled
-            ? ToolLedger.fromEvents(recorder.history()) : ToolLedger.empty();
+            ? ToolLedger.fromEvents(recorder.visibleHistory()) : ToolLedger.empty();
 
         boolean rebuilding = false;
         int handoffChars = 0;
@@ -428,7 +428,7 @@ public final class TurnRunner implements AutoCloseable {
             // body 可能不是 TurnExecution（定时任务/诊断）。重建轮如果没有任何收尾事件，
             // 在这里按 error 记 completed/failed；否则下一次状态会永远停在 rebuilding。
             if (rebuildingTurn) {
-                var after = com.jujin.agent.runtime.context.ContextRebuild.status(recorder.history());
+                var after = com.jujin.agent.runtime.context.ContextRebuild.status(recorder.visibleHistory());
                 if (after.state() == com.jujin.agent.runtime.context.ContextRebuild.State.REBUILDING) {
                     var done = error == null
                         ? after.completed(0, 0)
@@ -461,7 +461,7 @@ public final class TurnRunner implements AutoCloseable {
             if (turnId.equals(activeTurns.get(key))) activeTurns.remove(key);
         }
 
-        int eventsAfter = recorder.history().size();
+        int eventsAfter = recorder.visibleHistory().size();
         return new Result(null, awaiting, System.currentTimeMillis() - t0,
             Math.max(0, eventsAfter - eventsBefore), error, null, aborted, turnId);
     }
@@ -602,7 +602,7 @@ public final class TurnRunner implements AutoCloseable {
     public static java.util.List<com.jujin.agent.runtime.core.AgentMessage> conversationHistory(
             SessionRecorder recorder, int maxChars, com.jujin.agent.runtime.context.DigestSupport digests,
             int minNewChars) {
-        var events = recorder.history();
+        var events = recorder.visibleHistory();
 
         // 1) 找最新的一份有效摘要（覆盖到哪个 seq）
         long coversUpTo = 0;

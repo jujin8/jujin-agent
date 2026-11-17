@@ -381,6 +381,9 @@
     "/api/sessions/{id}/questions/{questionId}/withdraw": {
       "post": {"operationId": "WithdrawQuestion", "responses": {"200": {"description": "OK"}}, "x-handler": "WithdrawQuestion"}
     },
+    "/api/sessions/{id}/rewind": {
+      "post": {"operationId": "Rewind", "responses": {"200": {"description": "OK"}}, "x-handler": "Rewind"}
+    },
     "/api/sessions/{id}/status": {
       "get": {"operationId": "Status", "responses": {"200": {"description": "OK"}}, "x-handler": "Status"}
     },

@@ -140,7 +140,7 @@ public final class PendingQuestions {
 
     private Map<String, Question> fold(String accountId, String sessionId) {
         var out = new LinkedHashMap<String, Question>();
-        for (var e : store.events(accountId, sessionId)) {
+        for (var e : store.visibleEvents(accountId, sessionId)) {
             if (e == null || e.data() == null) continue;
             var d = e.data();
             String type = e.type();

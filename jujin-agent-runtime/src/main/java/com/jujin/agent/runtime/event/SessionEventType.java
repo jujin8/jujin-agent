@@ -88,6 +88,9 @@ public enum SessionEventType {
     /** 一次事件盯盘只读复核结束（成功或失败都记）。 */
     WATCH_REVIEW("watch_review", EventGroup.STEP, Phase.INFO),
 
+    /** 消息级 rewind：截断对话上下文，不删除/回滚工具副作用。 */
+    MESSAGE_REWIND("message_rewind", EventGroup.STEP, Phase.INFO),
+
     /** 模型记录了一个独立于 turn 的用户问题（等待用户回答）。 */
     QUESTION_REQUESTED("question_requested", EventGroup.STEP, Phase.INFO),
 

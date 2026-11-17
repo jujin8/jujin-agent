@@ -52,6 +52,11 @@
               <div v-if="c.summary" class="source-summary">{{ c.summary }}</div>
             </div>
           </div>
+          <div v-if="m.role === 'assistant' && m.turnId" class="chat-actions">
+            <NButton text size="tiny" :disabled="rewindBusy" @click="rewindTo(m, i)">
+              ↩ 从此处重问
+            </NButton>
+          </div>
         </div>
       </div>
 
@@ -303,6 +308,7 @@ const archivedLoading = ref(false)
 const archivedRestoring = ref('')
 const archivedSessions = ref<{ sessionId: string; messageCount: number; updatedAt: string }[]>([])
 const messageApi = useMessage()
+const rewindBusy = ref(false)
 
 const diagProgress = reactive<DiagProgress>({
   active: false,
@@ -422,6 +428,37 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
     messageApi.error('审批失败：' + (e.message || '网络错误'))
   } finally {
     approvalBusy[call.callId] = false
+  }
+}
+
+/**
+ * 消息级 rewind：只截断对话上下文，不撤销工具副作用。
+ * 服务端会追加 message_rewind 标记；这里同步裁掉本地视图并刷新待处理卡片。
+ */
+async function rewindTo(target: ChatMsg, index: number) {
+  if (rewindBusy.value || !target.turnId) return
+  const ok = window.confirm(
+    '回退到这条回答？\n\n'
+    + '只截断之后的对话上下文；报告、记忆、自选、账本、账单和已执行工具副作用不会撤销。')
+  if (!ok) return
+  rewindBusy.value = true
+  try {
+    const sid = sessionId.value || 'main'
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/rewind`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ throughTurnId: target.turnId, reason: '从消息处重问' }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    messages.value = messages.value.slice(0, index + 1)
+    await loadPendingQuestions()
+    await loadPendingApproval()
+    messageApi.success(`已回退到该轮（隐藏 ${data.hiddenTurns ?? 0} 轮）`)
+  } catch (e: any) {
+    messageApi.error('回退失败：' + (e.message || '网络错误'))
+  } finally {
+    rewindBusy.value = false
   }
 }
 
@@ -923,6 +960,7 @@ function renderMarkdown(text: string): string {
 .chat-bubble.thinking { padding: 16px 24px; display: flex; align-items: center; gap: 8px; }
 .thinking-text { font-size: 13px; color: #888; }
 .chat-incomplete { margin-top: 8px; font-size: 12px; color: #e0a020; }
+.chat-actions { margin-top: 8px; display: flex; justify-content: flex-end; }
 .chat-sources { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sources-label { font-size: 12px; color: #888; }
 .source-link { font-size: 12px; color: #6ca8ff; text-decoration: none; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

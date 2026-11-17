@@ -164,6 +164,7 @@ public final class TuiMain {
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /status [id]     会话状态（默认当前会话）
+                      /rewind <turnId> [原因] 回退对话上下文（不撤销工具副作用）
                       /sched [resume <id>] 定时任务列表 / 恢复自动停用任务
                       /help            本帮助
                     其余输入直接作为对话提交；流式输出期间 Ctrl+C 可中断。""");
@@ -197,6 +198,7 @@ public final class TuiMain {
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/status" -> printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
+            case "/rewind" -> rewind(t, p.length > 1 ? p[1].strip() : "");
             case "/sched" -> {
                 String arg = p.length > 1 ? p[1].strip() : "";
                 if (arg.equals("resume") || arg.startsWith("resume ")) {
@@ -859,6 +861,44 @@ public final class TuiMain {
             t.writer().println(line);
         }
         t.writer().flush();
+    }
+
+    private void rewind(Terminal t, String args) {
+        String[] a = args.isBlank() ? new String[0] : args.split("\\s+", 2);
+        String turnId = a.length > 0 ? a[0].strip() : "";
+        if (turnId.isBlank()) {
+            t.writer().println("用法：/rewind <turnId> [原因]");
+            t.writer().flush();
+            return;
+        }
+        String sid = currentSession;
+        if (sid == null || sid.isBlank()) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return;
+        }
+        try {
+            String reason = a.length > 1 ? a[1].strip() : "";
+            var body = "{\"throughTurnId\":\"" + esc(turnId)
+                + "\",\"reason\":\"" + esc(reason) + "\"}";
+            var req = request("/api/sessions/" + encode(sid) + "/rewind")
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            var out = resp.body() == null ? "" : resp.body();
+            if (resp.statusCode() / 100 != 2) {
+                t.writer().println("✗ 回退失败：HTTP " + resp.statusCode() + " " + oneLine(out));
+                t.writer().flush();
+                return;
+            }
+            t.writer().println("↩ 已回退到 " + turnId + "；对话上下文已截断");
+            t.writer().println("  ⚠ 报告、记忆、自选、账本、账单和已执行工具副作用不会撤销");
+            t.writer().flush();
+        } catch (Exception e) {
+            t.writer().println("✗ 回退失败：" + e.getMessage());
+            t.writer().flush();
+        }
     }
 
     private void resumeSchedule(Terminal t, String scheduleId) {
