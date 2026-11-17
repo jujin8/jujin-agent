@@ -50,6 +50,12 @@ public final class TuiMain {
     private final AtomicBoolean streaming = new AtomicBoolean(false);
     /** 当前会话 id —— /stop、/continue 与 Ctrl+C 都要用它，而它们不在 ask() 的作用域里。 */
     private volatile String currentSession;
+    /**
+     * 流式期间由 TUI 自己提交、被服务端排队的消息。当前这一轮结束后不回到提示符，
+     * 继续沿同一条事件流等这些消息各自开始；否则第二条消息的结果永远不会出现在 TUI。
+     */
+    private final java.util.concurrent.ConcurrentLinkedQueue<QueuedTurnGate> queuedTurns =
+        new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     TuiMain(String base, String account) {
         this.base = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
@@ -261,7 +267,10 @@ public final class TuiMain {
             java.util.List.of());
         // 排队时先不开闸：事件流会回放上一轮，必须等到**本次提交的 user 消息**出现，
         // 才能把后续事件当成这一轮的进度。否则上一轮的 turn_state IDLE 会让我们提前收工。
-        final QueuedTurnGate gate = queued ? new QueuedTurnGate(message, submittedAt) : null;
+        // 当前轮开闸后，流式期间又排进来的消息由 queuedTurns 逐个接力。
+        final var gate = new java.util.concurrent.atomic.AtomicReference<>(
+            queued ? new QueuedTurnGate(message, submittedAt) : null);
+        final var streamEpoch = new java.util.concurrent.atomic.AtomicLong();
         streaming.set(true);
         // **必须显式进 raw 模式**：JLine 只在 readLine() 期间开 raw，
         // 而流式这一段不在 readLine 里 —— 终端回到规范+回显模式后，
@@ -343,8 +352,12 @@ public final class TuiMain {
             events.stream(account, sessionId, options, frame -> {
                 // 历史回放过滤：从 seq 0 订阅会重放旧轮（实测把"思考中"打了三次）
                 if (frame.at() > 0 && frame.at() < submittedAt - 500) return;
-                if (gate != null && !gate.active()) {
-                    if (!gate.accept(frame)) return;   // 旧轮事件：不渲染、也不收工
+                // 当前轮还没结束时，排队消息的 user 事件可能已经先出现（竞态/steer），
+                // 先标记它已开始，轮到它时不必再等一份已经消费掉的回放。
+                markQueuedFrame(frame);
+                var currentGate = gate.get();
+                if (currentGate != null && !currentGate.active()) {
+                    if (!currentGate.accept(frame)) return;   // 旧轮事件：不渲染、也不收工
                     t.writer().println("▶ 已轮到排队消息，开始执行");
                     t.writer().flush();
                 }
@@ -363,15 +376,32 @@ public final class TuiMain {
                             awaiting.set(l.stream().map(String::valueOf).toList());
                         }
                     }
-                    // 终态才停订阅
-                    if ("IDLE".equals(st) || "AWAITING_USER".equals(st)) streaming.set(false);
+                    // IDLE 时先看 TUI 自己还有没有排队消息：有就接力等下一轮；
+                    // 没有才真正收工。AWAITING_USER 必须停，交给审批处理。
+                    if ("IDLE".equals(st)) {
+                        var next = queuedTurns.poll();
+                        if (next != null) {
+                            gate.set(next);
+                            streamEpoch.incrementAndGet();
+                            t.writer().println(next.active()
+                                ? "▶ 下一轮排队消息已开始"
+                                : "📥 下一轮排队消息已开始等待");
+                            t.writer().flush();
+                        } else {
+                            streaming.set(false);
+                        }
+                    } else if ("AWAITING_USER".equals(st)) {
+                        streaming.set(false);
+                    }
                 }
                 // finished 只作为**兜底**：等 3 秒仍没等到 turn_state 就收工，
                 // 避免任何一条路径漏发状态事件时把界面挂死。
+                // 但要带轮次代数：接力到下一轮后，上一轮的兜底不能把下一轮停掉。
                 if ("finished".equals(frame.type())) {
+                    long epoch = streamEpoch.get();
                     Thread.ofVirtual().start(() -> {
                         try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
-                        streaming.set(false);
+                        if (streamEpoch.get() == epoch) streaming.set(false);
                     });
                 }
                 // 正文走 Markdown 渲染器（按行输出）；其它事件仍由 TuiRenderer 处理
@@ -576,6 +606,16 @@ public final class TuiMain {
         return v.length() <= 120 ? v : v.substring(0, 120) + "…";
     }
 
+    private void markQueuedFrame(SessionEventClient.Frame frame) {
+        if (frame == null || !"message".equals(frame.type())) return;
+        for (var pending : queuedTurns) {
+            if (pending.matches(frame)) {
+                pending.markActive();
+                return;
+            }
+        }
+    }
+
     /**
      * 排队消息的开闸条件：等到**本客户端提交的那条 user 消息**进入事件流。
      *
@@ -599,9 +639,19 @@ public final class TuiMain {
         /** @return true = 该帧属于本次排队轮次（或已经开闸），可以交给渲染器 */
         boolean accept(SessionEventClient.Frame frame) {
             if (active) return true;
-            if (!isQueuedUserMessage(frame)) return false;
+            if (!matches(frame)) return false;
             active = true;
             return true;
+        }
+
+        /** 事件是否正是这条排队消息的 user 记录（不改变开闸状态）。 */
+        boolean matches(SessionEventClient.Frame frame) {
+            return isQueuedUserMessage(frame);
+        }
+
+        /** 已经在流里见过这条 user 记录时，轮到该 gate 就直接进入渲染。 */
+        void markActive() {
+            active = true;
         }
 
         private boolean isQueuedUserMessage(SessionEventClient.Frame frame) {
@@ -1201,6 +1251,9 @@ public final class TuiMain {
      * 那本来就是服务端的判定。
      */
     private void submitWhileBusy(Terminal t, String message) {
+        // 先登记再做请求：服务端可能在这条请求返回前就把事件推过来。
+        var gate = new QueuedTurnGate(message, System.currentTimeMillis());
+        queuedTurns.add(gate);
         try {
             var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
             var req = request("/api/chat/async")
@@ -1210,15 +1263,19 @@ public final class TuiMain {
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             var pos = queuedPosition(resp.body());
             if (pos != null) {
-                t.writer().println("📥 已排队（第 " + pos + " 位）");
+                t.writer().println("📥 已排队（第 " + pos + " 位）—— 本轮结束后自动继续显示");
             } else if (resp.statusCode() == 429) {
+                queuedTurns.remove(gate);
                 t.writer().println("⚠ 排队已满，这条没发出去");
             } else if (resp.statusCode() / 100 != 2) {
+                queuedTurns.remove(gate);
                 t.writer().println("✗ 提交失败：HTTP " + resp.statusCode());
             } else {
+                // 竞态下服务端可能已经把它当成新一轮开始；保留 gate 等事件。
                 t.writer().println("✓ 已提交");
             }
         } catch (Exception e) {
+            queuedTurns.remove(gate);
             t.writer().println("✗ 提交失败：" + e.getMessage());
         }
     }

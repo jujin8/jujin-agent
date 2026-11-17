@@ -27,6 +27,17 @@ class TuiQueuedTurnGateTest {
     }
 
     @Test
+    void canMarkAnAlreadySeenQueuedMessageActive() {
+        var gate = new TuiMain.QueuedTurnGate("继续", QUEUED_AT);
+        var own = message("user", "继续", QUEUED_AT + 100);
+        assertTrue(gate.matches(own));
+        assertFalse(gate.active());
+        gate.markActive();
+        assertTrue(gate.active());
+        assertTrue(gate.accept(frame("finished", QUEUED_AT + 200, Map.of())));
+    }
+
+    @Test
     void ignoresUserMessageWithDifferentTextOrBeforeQueuedAt() {
         var gate = new TuiMain.QueuedTurnGate("继续", QUEUED_AT);
 
