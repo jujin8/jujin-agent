@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R42 TUI P2 事件与文档（2026-11-17）
+
+- TuiRenderer 支持 watch 事件和 run_status/run_result 元信息；
+- fa-cli.md 重写为当前 TUI 文档，移除过期版本与诊断档位；
+- TUI 启动读取 FA_API_URL；
+- 新增 2 个测试；测试 Agent 2141 → 2143。
+
+---
+
 ## R41 TUI P1 收口（2026-11-17）
 
 - 事件流按 `turnId` 归属，不再只靠提交时间过滤；

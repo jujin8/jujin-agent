@@ -121,6 +121,47 @@ class TuiRendererTest {
             .texts().get(0).contains("撤回"));
     }
 
+    /** 事件盯盘与复核必须可见，且不能把整段公告正文刷满屏。 */
+    @Test
+    void watchEventsAreSummarized() {
+        var event = TuiRenderer.render(f("watch_event", Map.of(
+            "kind", "ANNOUNCEMENT", "code", "600519", "name", "贵州茅台",
+            "summary", "公告：年度报告\n第二行"))).texts().get(0);
+        assertTrue(event.contains("公告"), event);
+        assertTrue(event.contains("600519"), event);
+        assertTrue(event.contains("贵州茅台"), event);
+        assertFalse(event.contains("\n"), "事件摘要必须压成一行");
+
+        var ok = TuiRenderer.render(f("watch_review", Map.of(
+            "ok", true, "text", "价格异动，建议观察"))).texts().get(0);
+        assertTrue(ok.contains("✓"), ok);
+        assertTrue(ok.contains("价格异动"), ok);
+        var failed = TuiRenderer.render(f("watch_review", Map.of(
+            "ok", false, "error", "模型超时"))).texts().get(0);
+        assertTrue(failed.contains("失败"), failed);
+        assertTrue(failed.contains("模型超时"), failed);
+    }
+
+    /** run_status/run_result 只展示状态与分页元信息，不打印完整正文。 */
+    @Test
+    void runEventsShowStatusAndPagination() {
+        var status = TuiRenderer.render(f("run_status", Map.of(
+            "runId", "r1", "status", "RUNNING", "progress", 42,
+            "summary", "正在跑辩论"))).texts().get(0);
+        assertTrue(status.contains("r1"), status);
+        assertTrue(status.contains("RUNNING"), status);
+        assertTrue(status.contains("42%"), status);
+        assertTrue(status.contains("正在跑辩论"), status);
+
+        var result = TuiRenderer.render(f("run_result", Map.of(
+            "runId", "r1", "offset", 4000, "nextOffset", 8000,
+            "totalChars", 12000, "text", "完整正文"))).texts().get(0);
+        assertTrue(result.contains("12000"), result);
+        assertTrue(result.contains("offset 4000"), result);
+        assertTrue(result.contains("offset 8000"), result);
+        assertFalse(result.contains("完整正文"), "TUI 不能把长正文整段打印");
+    }
+
     @Test
     void approvalEventsShowPendingTool() {
         assertTrue(TuiRenderer.render(f("approval_requested", Map.of(

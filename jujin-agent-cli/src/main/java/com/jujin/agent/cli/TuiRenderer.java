@@ -118,6 +118,54 @@ public final class TuiRenderer {
                 return line("✓ 问题已回答：" + oneLine(strOr(data, "answer", "")));
             }
             case "question_withdrawn" -> { return line("问题已撤回"); }
+            case "watch_event" -> {
+                String kind = switch (strOr(data, "kind", "")) {
+                    case "PRICE" -> "价格";
+                    case "ANNOUNCEMENT" -> "公告";
+                    case "EARNINGS" -> "财报";
+                    case "FUND_FLOW" -> "资金流";
+                    default -> "盯盘";
+                };
+                String code = strOr(data, "code", "");
+                String name = strOr(data, "name", "");
+                String label = code.isBlank() ? name
+                    : (name.isBlank() ? code : code + " " + name);
+                return line("👁 " + kind + (label.isBlank() ? "" : " " + label)
+                    + "：" + oneLine(strOr(data, "summary", "")));
+            }
+            case "watch_review" -> {
+                boolean ok = !Boolean.FALSE.equals(data == null ? null : data.get("ok"));
+                String text = strOr(data, "text", "");
+                String error = strOr(data, "error", "");
+                if (ok) {
+                    return line("✓ 盯盘复核" + (text.isBlank() ? "" : "：" + oneLine(text)));
+                }
+                return line("✗ 盯盘复核失败：" + oneLine(error.isBlank() ? "未知原因" : error));
+            }
+            case "run_status" -> {
+                String id = strOr(data, "runId", strOr(data, "id", "?"));
+                String status = strOr(data, "status", "");
+                long progress = num(data, "progress");
+                String summary = strOr(data, "summary", "");
+                var sb = new StringBuilder("◷ run ").append(id);
+                if (!status.isBlank()) sb.append(" · ").append(status);
+                if (progress > 0) sb.append(" · ").append(progress).append('%');
+                if (!summary.isBlank()) sb.append("：").append(oneLine(summary));
+                return line(sb.toString());
+            }
+            case "run_result" -> {
+                String id = strOr(data, "runId", strOr(data, "id", "?"));
+                long offset = num(data, "offset");
+                long next = num(data, "nextOffset");
+                long chars = num(data, "totalChars");
+                String text = str(data, "text");
+                if (chars <= 0 && text != null) chars = text.length();
+                var sb = new StringBuilder("📄 run ").append(id).append(" 结果");
+                if (chars > 0) sb.append("：").append(chars).append(" 字符");
+                if (offset > 0) sb.append(" · offset ").append(offset);
+                if (next > 0) sb.append(" · 下一页 offset ").append(next);
+                return line(sb.toString());
+            }
             case "context_rebuild" -> {
                 String state = strOr(data, "state", "");
                 long attempt = num(data, "attempt");
