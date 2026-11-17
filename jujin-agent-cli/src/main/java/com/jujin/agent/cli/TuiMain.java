@@ -54,7 +54,7 @@ public final class TuiMain {
      * 流式期间由 TUI 自己提交、被服务端排队的消息。当前这一轮结束后不回到提示符，
      * 继续沿同一条事件流等这些消息各自开始；否则第二条消息的结果永远不会出现在 TUI。
      */
-    private final java.util.concurrent.ConcurrentLinkedQueue<QueuedTurnGate> queuedTurns =
+    private final java.util.concurrent.ConcurrentLinkedQueue<TurnGate> queuedTurns =
         new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     TuiMain(String base, String account) {
@@ -151,7 +151,7 @@ public final class TuiMain {
                       /quit            退出（或 Ctrl+D）
                       /clear           清屏
                       /brief           今日收盘简报（走对话，工具取数）
-                      /diag <代码> [full]  诊断（默认 light；full=含辩论，慢）
+                      /diag <代码> [light|full|agent]  诊断（默认 light；full 含辩论；agent 由 PM 自主问）
                       /bt [策略] [起] [止]  回测 + 进度
                       /stop            停止当前这一轮（并暂停队列）
                       /continue        继续发送（解除 /stop 造成的队列暂停）
@@ -162,7 +162,8 @@ public final class TuiMain {
                       /audit [origin] [status] 命令审计（来源/状态筛选）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
-                      /sched           定时任务列表
+                      /status [id]     会话状态（默认当前会话）
+                      /sched [resume <id>] 定时任务列表 / 恢复自动停用任务
                       /help            本帮助
                     其余输入直接作为对话提交；流式输出期间 Ctrl+C 可中断。""");
                 t.writer().flush();
@@ -194,7 +195,16 @@ public final class TuiMain {
             case "/audit" -> printAudit(t, p.length > 1 ? p[1].strip() : null);
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
-            case "/sched" -> printSchedules(t);
+            case "/status" -> printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
+            case "/sched" -> {
+                String arg = p.length > 1 ? p[1].strip() : "";
+                if (arg.equals("resume") || arg.startsWith("resume ")) {
+                    resumeSchedule(t, arg.equals("resume") ? ""
+                        : arg.substring("resume ".length()).strip());
+                } else {
+                    printSchedules(t);
+                }
+            }
             default -> {
                 t.writer().println("未知命令 " + p[0] + "（/help 看列表）");
                 t.writer().flush();
@@ -245,7 +255,7 @@ public final class TuiMain {
                 return;
             }
             // 202 + queued：这一轮**还没开始**，排在前一轮后面。继续订阅事件流，
-            // 但不能把回放的上一轮终态当成本轮结束 —— 由下面的 QueuedTurnGate
+            // 但不能把回放的上一轮终态当成本轮结束 —— 由下面的 TurnGate
             // 等到本次提交的 user 消息出现，才开始渲染。
             var pos = queuedPosition(resp.body());
             if (pos != null) {
@@ -265,11 +275,11 @@ public final class TuiMain {
         // 服务端在等批准哪个工具（空 = 这一轮不需要审批）
         final var awaiting = new java.util.concurrent.atomic.AtomicReference<java.util.List<String>>(
             java.util.List.of());
-        // 排队时先不开闸：事件流会回放上一轮，必须等到**本次提交的 user 消息**出现，
-        // 才能把后续事件当成这一轮的进度。否则上一轮的 turn_state IDLE 会让我们提前收工。
-        // 当前轮开闸后，流式期间又排进来的消息由 queuedTurns 逐个接力。
+        // 事件流会回放旧轮：先等到**本次提交的 user 消息**出现，再从它的 turnId 认领
+        // 后续事件；旧轮的 IDLE / finished 和同文本历史都不会再冒充本轮。
+        // 流式期间又排进来的消息由 queuedTurns 逐个接力。
         final var gate = new java.util.concurrent.atomic.AtomicReference<>(
-            queued ? new QueuedTurnGate(message, submittedAt) : null);
+            new TurnGate(message, submittedAt));
         final var streamEpoch = new java.util.concurrent.atomic.AtomicLong();
         streaming.set(true);
         // **必须显式进 raw 模式**：JLine 只在 readLine() 期间开 raw，
@@ -350,8 +360,6 @@ public final class TuiMain {
             var mdWidth = Math.max(40, t.getWidth() > 0 ? t.getWidth() - 2 : 78);
             var markdown = new MarkdownRenderer(mdWidth, ansiColors(t));
             events.stream(account, sessionId, options, frame -> {
-                // 历史回放过滤：从 seq 0 订阅会重放旧轮（实测把"思考中"打了三次）
-                if (frame.at() > 0 && frame.at() < submittedAt - 500) return;
                 // 当前轮还没结束时，排队消息的 user 事件可能已经先出现（竞态/steer），
                 // 先标记它已开始，轮到它时不必再等一份已经消费掉的回放。
                 markQueuedFrame(frame);
@@ -484,6 +492,16 @@ public final class TuiMain {
             if (response.resumed()) {
                 t.writer().println(allow ? "✓ 已允许并继续" : "✓ 已拒绝并继续");
                 t.writer().flush();
+                // resume 可能又撞上新的 ASK；继续处理下一批，不能把界面留在“已继续”但实际挂起。
+                if (response.awaitingUser() && depth < 2) {
+                    var next = getPendingApproval(sessionId);
+                    if (next != null && !next.calls().isEmpty()) {
+                        handleApprovals(message, sessionId, t, reader, depth + 1, List.of());
+                    } else {
+                        t.writer().println("⏸ 仍有待审批项，请刷新后再决策");
+                        t.writer().flush();
+                    }
+                }
                 return;
             }
         }
@@ -626,24 +644,27 @@ public final class TuiMain {
         if (frame == null || !"message".equals(frame.type())) return;
         for (var pending : queuedTurns) {
             if (pending.matches(frame)) {
-                pending.markActive();
+                pending.markActive(frame);
                 return;
             }
         }
     }
 
     /**
-     * 排队消息的开闸条件：等到**本客户端提交的那条 user 消息**进入事件流。
+     * 一轮事件的开闸与归属。
      *
-     * <p>不能只看 `turn_state IDLE`：排队期间服务端会先回放上一轮的终态。
-     * 也不能只看“队列变短”：同一会话前面可能还有别的排队条目。
+     * <p>事件流从 seq 0 回放，客户端不能用“时间戳大于提交时刻”判断新一轮：
+     * 迟到的旧轮终态可能恰好落在后面。这里等到本次提交的 user 消息出现，
+     * 从它的 data 里拿到 turnId；之后只放行同 turnId 的事件。
+     * 老数据/轮次外事件没有 turnId 时保持兼容，不丢。
      */
-    static final class QueuedTurnGate {
+    static final class TurnGate {
         private final String message;
         private final long queuedAt;
         private boolean active;
+        private String turnId = "";
 
-        QueuedTurnGate(String message, long queuedAt) {
+        TurnGate(String message, long queuedAt) {
             this.message = message == null ? "" : message;
             this.queuedAt = queuedAt;
         }
@@ -652,25 +673,36 @@ public final class TuiMain {
             return active;
         }
 
-        /** @return true = 该帧属于本次排队轮次（或已经开闸），可以交给渲染器 */
+        /** @return true = 该帧属于本轮（或已经开闸），可以交给渲染器 */
         boolean accept(SessionEventClient.Frame frame) {
-            if (active) return true;
-            if (!matches(frame)) return false;
-            active = true;
-            return true;
+            if (!active) {
+                if (!matches(frame)) return false;
+                active = true;
+                turnId = turnIdOf(frame);
+                return true;
+            }
+            return sameTurn(frame);
         }
 
         /** 事件是否正是这条排队消息的 user 记录（不改变开闸状态）。 */
         boolean matches(SessionEventClient.Frame frame) {
-            return isQueuedUserMessage(frame);
+            return isOwnUserMessage(frame);
         }
 
         /** 已经在流里见过这条 user 记录时，轮到该 gate 就直接进入渲染。 */
-        void markActive() {
+        void markActive(SessionEventClient.Frame frame) {
             active = true;
+            turnId = turnIdOf(frame);
         }
 
-        private boolean isQueuedUserMessage(SessionEventClient.Frame frame) {
+        private boolean sameTurn(SessionEventClient.Frame frame) {
+            if (turnId.isBlank() || frame == null || frame.data() == null) return true;
+            String other = turnIdOf(frame);
+            // 没有 turnId 的是旧数据/轮次外事件，不能因为缺失就丢掉。
+            return other.isBlank() || turnId.equals(other);
+        }
+
+        private boolean isOwnUserMessage(SessionEventClient.Frame frame) {
             if (frame == null || !"message".equals(frame.type()) || frame.data() == null) {
                 return false;
             }
@@ -678,6 +710,12 @@ public final class TuiMain {
             if (!message.equals(String.valueOf(frame.data().get("text")))) return false;
             // 旧历史里可能有一模一样的文本；用入队时间做下界（留 500ms 时钟偏差）。
             return frame.at() <= 0 || frame.at() >= queuedAt - 500;
+        }
+
+        private static String turnIdOf(SessionEventClient.Frame frame) {
+            if (frame == null || frame.data() == null) return "";
+            Object raw = frame.data().get("turnId");
+            return raw == null ? "" : String.valueOf(raw);
         }
     }
 
@@ -696,7 +734,7 @@ public final class TuiMain {
         record Call(String callId, String tool) { }
     }
 
-    private record DecisionResult(boolean resumed, String text) { }
+    private record DecisionResult(boolean resumed, String text, boolean awaitingUser) { }
 
     private PendingApproval getPendingApproval(String sessionId) {
         try {
@@ -738,9 +776,10 @@ public final class TuiMain {
                 return null;
             }
             var root = JsonUtils.parseObject(resp.body());
-            if (root == null) return new DecisionResult(false, null);
+            if (root == null) return new DecisionResult(false, null, false);
             return new DecisionResult(Boolean.TRUE.equals(root.getBoolean("resumed")),
-                root.getString("text"));
+                root.getString("text"),
+                Boolean.TRUE.equals(root.getBoolean("awaitingUser")));
         } catch (Exception e) {
             t(t, "✗ 审批失败：" + e.getMessage());
             return null;
@@ -805,6 +844,45 @@ public final class TuiMain {
         t.writer().flush();
     }
 
+    private void printSessionStatus(Terminal t, String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            t.writer().println("还没有会话（先发一条消息，或用 /status <id>）");
+            t.writer().flush();
+            return;
+        }
+        for (String line : TuiPanels.sessionStatus(
+            get("/api/sessions/" + encode(sessionId) + "/status"))) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    private void resumeSchedule(Terminal t, String scheduleId) {
+        if (scheduleId.isBlank()) {
+            t.writer().println("用法：/sched resume <scheduleId>（ID 见 /sched 列表）");
+            t.writer().flush();
+            return;
+        }
+        try {
+            var req = request("/api/schedules/" + encode(scheduleId))
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            boolean resumed = resp.statusCode() / 100 == 2
+                && resp.body() != null && resp.body().contains("\"resumed\":true");
+            if (resumed) {
+                t.writer().println("✓ 已恢复定时任务 " + scheduleId);
+            } else if (resp.statusCode() == 404) {
+                t.writer().println("✗ 未找到定时任务 " + scheduleId);
+            } else {
+                t.writer().println("✗ 恢复失败：HTTP " + resp.statusCode());
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 恢复失败：" + e.getMessage());
+        }
+        t.writer().flush();
+    }
+
     private void printSchedules(Terminal t) {
         for (String line : TuiPanels.schedules(get("/api/schedules"))) {
             t.writer().println(line);
@@ -824,9 +902,12 @@ public final class TuiMain {
         // 想看完整辩论必须显式要 —— 默认值应该是"便宜的那个"。
         String[] a = args.isBlank() ? new String[0] : args.split("\\s+");
         String code = a.length > 0 ? a[0] : "";
-        String mode = a.length > 1 && "full".equalsIgnoreCase(a[1]) ? "full" : "light";
+        String mode = a.length > 1 ? a[1].strip().toLowerCase(java.util.Locale.ROOT) : "light";
+        if (!"light".equals(mode) && !"full".equals(mode) && !"agent".equals(mode)) {
+            mode = "light";
+        }
         if (code.isBlank()) {
-            t.writer().println("用法：/diag 600519 [light|full]（默认 light）");
+            t.writer().println("用法：/diag 600519 [light|full|agent]（默认 light）");
             t.writer().flush();
             return;
         }
@@ -1275,7 +1356,7 @@ public final class TuiMain {
      */
     private void submitWhileBusy(Terminal t, String message) {
         // 先登记再做请求：服务端可能在这条请求返回前就把事件推过来。
-        var gate = new QueuedTurnGate(message, System.currentTimeMillis());
+        var gate = new TurnGate(message, System.currentTimeMillis());
         queuedTurns.add(gate);
         try {
             var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";

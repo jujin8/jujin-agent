@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **2138 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **2141 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -35,6 +35,15 @@
 
 ## 1. 已完成
 
+### R41 TUI P1 收口（2026-11-17）
+
+- 事件流从“按时间戳猜”改为 `TurnGate`：等本次 user 消息出现，捕获 `turnId`，只放行同轮事件；旧轮迟到事件不能污染本轮；
+- 新增 `/status [id]`：显示 turnState / running / 待审批 / 待答问题 / 队列 / 插话 / 接收能力；
+- HITL resume 处理新一批 ASK，不再停在“已继续”但实际挂起；
+- `/sched` 列表带任务 id 与暂停/自动停用标记，新增 `/sched resume <id>`；
+- `/diag` 支持 `agent` 模式（`/diag 600519 agent`）；
+- 新增 TurnGate 1 个 + 面板 2 个测试；测试 Agent 2138 → 2141。
+
 ### R40 TUI 显示校准置信度（2026-11-17）
 
 - `TuiDiagnosis.onResult` 接收校准值、是否应用和样本数；结论行同时显示校准/原始/样本；
@@ -46,7 +55,7 @@
 
 - 202 queued 不再立即返回提示符，而是继续订阅同一会话事件流；
 - 流式期间 TUI 自己排队（`submitWhileBusy`）的消息在当前轮结束后接力等待，不丢第二条结果；
-- 新增 `QueuedTurnGate`：只等本次提交的 user 消息出现，忽略回放的上一轮终态；
+- 新增 `TurnGate`：只等本次提交的 user 消息出现，忽略回放的上一轮终态；
 - 排队期间仍支持 Ctrl+C 停止、`/continue` 恢复暂停队列；
 - 排队等待中遇到前一轮审批会停下并进入统一审批流程，不占住输入区；
 - 上一轮 `finished` 的 3 秒兜底按轮次代数作废，不会误停接力轮；

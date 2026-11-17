@@ -48,6 +48,33 @@ class TuiPanelsTest {
         assertTrue(lines.get(0).contains("每天早上"), "要给出怎么建的提示: " + lines.get(0));
     }
 
+    /** `/status`：把运行、审批、队列和接收能力放在一眼能读的几行里。 */
+    @Test
+    void sessionStatusShowsApprovalQueueAndAdmission() {
+        var lines = TuiPanels.sessionStatus("""
+            {"sessionId":"s1","turnState":"AWAITING_USER","live":true,"running":true,
+             "awaitingApproval":true,"questionCount":2,"queued":1,"inflight":1,
+             "steerPending":0,"queuePaused":false,"queueFull":false,
+             "canAccept":false,"admission":"blocked"}""");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("AWAITING_USER"), all);
+        assertTrue(all.contains("待审批 是"), all);
+        assertTrue(all.contains("待答问题 2"), all);
+        assertTrue(all.contains("队列 1"), all);
+        assertTrue(all.contains("可接收 否（blocked）"), all);
+    }
+
+    /** 定时任务列表必须带 id，否则用户无法对某条任务执行 /sched resume。 */
+    @Test
+    void scheduleListShowsIdAndPausedState() {
+        var lines = TuiPanels.schedules("""
+            {"schedules":[{"id":"sch-1","name":"盘后简报","cron":"30 15 * * 1-5",
+              "paused":true,"autoDisabled":true,"nextFireAt":null,"lastStatus":"failed"}]}""");
+        assertTrue(lines.get(0).contains("id"), lines.get(0));
+        assertTrue(lines.get(1).contains("sch-1"), lines.get(1));
+        assertTrue(lines.get(1).contains("自动停用"), lines.get(1));
+    }
+
     @Test
     void channelsMarksThrottlingAndBlocking() {
         var lines = TuiPanels.channels("""

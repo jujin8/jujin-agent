@@ -34,10 +34,12 @@ public final class TuiPanels {
                 return List.of("（还没有定时任务 —— 在对话里说「每天早上 9 点给我一份简报」即可创建）");
             }
             var out = new ArrayList<String>();
-            out.add(String.format("%-18s %-14s %-13s %-8s %s", "名称", "cron", "下次触发", "上次", "结果"));
+            out.add(String.format("%-18s %-12s %-14s %-13s %-8s %s",
+                "名称", "id", "cron", "下次触发", "上次", "结果"));
             for (int i = 0; i < arr.size(); i++) {
                 var s = arr.getObject(i);
                 String name = cut(str(s, "name"), 18);
+                String id = cut(str(s, "id"), 12);
                 String cron = cut(str(s, "cron"), 14);
                 // 这两个字段是 **ISO 字符串**（不是 epoch 数字）—— 用 num() 会静默取到 0，
                 // 面板就显示成"未排期"，而任务其实排得好好的（实测踩到）
@@ -49,11 +51,38 @@ public final class TuiPanels {
                 if ("ok".equals(status)) status = "成功";
                 if ("failed".equals(status)) status = "失败";
                 String err = str(s, "lastError");
-                out.add(String.format("%-18s %-14s %-13s %-8s %s%s",
-                    name, cron, next != null ? TIME.format(next) : "未排期",
+                String state = bool(s, "paused")
+                    ? (bool(s, "autoDisabled") ? " ［自动停用］" : " ［已暂停］") : "";
+                out.add(String.format("%-18s %-12s %-14s %-13s %-8s %s%s",
+                    name + state, id, cron, next != null ? TIME.format(next) : "未排期",
                     last != null ? TIME.format(last) : "—",
                     status, err == null || err.isBlank() ? "" : " · " + cut(err, 30)));
             }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（解析失败：" + e.getMessage() + "）");
+        }
+    }
+
+    /** `/status`：会话只读状态快照（running/审批/问题/队列/插话/接收）。 */
+    public static List<String> sessionStatus(String json) {
+        if (json == null || json.isBlank()) return List.of("（/api/sessions/{id}/status 不可用）");
+        try {
+            var s = JsonUtils.parseObject(json);
+            var out = new ArrayList<String>();
+            out.add("会话 " + str(s, "sessionId"));
+            out.add("  状态 " + orUnknown(str(s, "turnState"))
+                + " · live " + yesNo(bool(s, "live"))
+                + " · 运行 " + yesNo(bool(s, "running")));
+            out.add("  待审批 " + yesNo(bool(s, "awaitingApproval"))
+                + " · 待答问题 " + num(s, "questionCount"));
+            out.add("  队列 " + num(s, "queued")
+                + " · 执行中 " + num(s, "inflight")
+                + " · 插话 " + num(s, "steerPending")
+                + " · 暂停 " + yesNo(bool(s, "queuePaused"))
+                + " · 满 " + yesNo(bool(s, "queueFull")));
+            out.add("  可接收 " + yesNo(bool(s, "canAccept"))
+                + "（" + orUnknown(str(s, "admission")) + "）");
             return out;
         } catch (RuntimeException e) {
             return List.of("（解析失败：" + e.getMessage() + "）");
@@ -387,6 +416,22 @@ public final class TuiPanels {
     /** `-1/null` 是"没有可计算样本"，不能打印成 0%。 */
     private static String rate(Double v) {
         return v == null || v < 0 ? "—" : String.format("%.1f%%", v * 100);
+    }
+
+    private static String orUnknown(String s) {
+        return s == null || s.isBlank() ? "?" : s;
+    }
+
+    private static String yesNo(boolean v) {
+        return v ? "是" : "否";
+    }
+
+    private static boolean bool(com.jujin.freeway.commons.json.JsonObject o, String k) {
+        try {
+            return Boolean.TRUE.equals(o.getBoolean(k));
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private static String cut(String s, int n) {
