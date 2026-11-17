@@ -404,12 +404,21 @@ public final class TuiMain {
         }
 
         // ── 人在环：HITL pending → 按 callId 决策，服务端 resume 原 tool call，不重发原消息 ──
-        if (awaiting.get().isEmpty()) return;
+        if (!awaiting.get().isEmpty()) {
+            handleApprovals(message, sessionId, t, reader, depth, awaiting.get());
+        }
+        // 独立问题不属于审批，也不阻塞 turn；流结束后单独捞 pending 并允许回答。
+        handlePendingQuestions(sessionId, t, reader);
+    }
+
+    /** 处理审批；旧服务端路径仍保留自动重发，但独立问题必须继续处理。 */
+    private void handleApprovals(String message, String sessionId, Terminal t,
+                                 LineReader reader, int depth, List<String> awaiting) {
         var pending = getPendingApproval(sessionId);
         if (pending == null) {
             // 旧服务端/没有 pending 事件时保留旧授权路径，至少能继续。
             if (depth >= 2) return;
-            String tool = awaiting.get().get(0);
+            String tool = awaiting.get(0);
             t.writer().println("⏸ 需要你确认：模型要调用 " + tool + "（本次**未执行**）");
             t.writer().flush();
             boolean allow = askYesNo(reader, "允许执行 " + tool + "？(y/N) ");
@@ -436,6 +445,123 @@ public final class TuiMain {
         }
         t.writer().println("✓ 决策已记录；若还有未决工具，请继续处理");
         t.writer().flush();
+    }
+
+    private void handlePendingQuestions(String sessionId, Terminal t, LineReader reader) {
+        var questions = pendingQuestions(sessionId);
+        if (questions.isEmpty()) return;
+        for (var q : questions) {
+            t.writer().println("❓ " + q.text());
+            for (int i = 0; i < q.options().size(); i++) {
+                t.writer().println("  " + (i + 1) + ") " + q.options().get(i));
+            }
+            String prompt = q.options().isEmpty()
+                ? "回答（Enter 跳过，/withdraw 撤回）："
+                : "输入选项编号或自由回答（Enter 跳过，/withdraw 撤回）：";
+            String input;
+            try {
+                input = reader.readLine(prompt);
+            } catch (org.jline.reader.EndOfFileException
+                     | org.jline.reader.UserInterruptException e) {
+                return;
+            }
+            if (input == null) return;
+            String answer = input.strip();
+            if (answer.isEmpty()) continue;
+            if ("/withdraw".equalsIgnoreCase(answer)) {
+                if (withdrawQuestion(t, sessionId, q.questionId())) {
+                    t.writer().println("✓ 问题已撤回");
+                }
+                t.writer().flush();
+                continue;
+            }
+            if (!q.options().isEmpty()) {
+                try {
+                    int index = Integer.parseInt(answer);
+                    if (index >= 1 && index <= q.options().size()) {
+                        answer = q.options().get(index - 1);
+                    }
+                } catch (NumberFormatException ignored) {
+                    // 自由回答
+                }
+            }
+            if (answerQuestion(t, sessionId, q.questionId(), answer)) {
+                t.writer().println("✓ 回答已记录；发送下一条消息继续。");
+            }
+            t.writer().flush();
+        }
+    }
+
+    record PendingQuestion(String questionId, String text, List<String> options) { }
+
+    List<PendingQuestion> pendingQuestions(String sessionId) {
+        try {
+            var body = get("/api/sessions/" + encode(sessionId) + "/questions?status=pending");
+            if (body == null) return List.of();
+            var root = JsonUtils.parseObject(body);
+            var arr = root == null ? null : root.getArray("questions");
+            if (arr == null) return List.of();
+            var out = new java.util.ArrayList<PendingQuestion>();
+            for (int i = 0; i < arr.size(); i++) {
+                var q = arr.getObject(i);
+                if (q == null) continue;
+                String id = q.getString("questionId");
+                if (id == null || id.isBlank()) continue;
+                var options = new java.util.ArrayList<String>();
+                var oa = q.getArray("options");
+                if (oa != null) {
+                    for (int j = 0; j < oa.size(); j++) {
+                        String option = oa.getString(j);
+                        if (option != null && !option.isBlank()) options.add(option);
+                    }
+                }
+                String text = q.getString("text");
+                out.add(new PendingQuestion(id, text == null ? "" : text, List.copyOf(options)));
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    boolean answerQuestion(Terminal t, String sessionId, String questionId, String answer) {
+        try {
+            var body = "{\"answer\":\"" + esc(answer) + "\",\"continue\":false}";
+            var req = request("/api/sessions/" + encode(sessionId)
+                    + "/questions/" + encode(questionId) + "/answer")
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 == 2) return true;
+            t(t, "✗ 回答失败：HTTP " + resp.statusCode() + " " + oneLine(resp.body()));
+            return false;
+        } catch (Exception e) {
+            t(t, "✗ 回答失败：" + e.getMessage());
+            return false;
+        }
+    }
+
+    boolean withdrawQuestion(Terminal t, String sessionId, String questionId) {
+        try {
+            var req = request("/api/sessions/" + encode(sessionId)
+                    + "/questions/" + encode(questionId) + "/withdraw")
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 == 2) return true;
+            t(t, "✗ 撤回失败：HTTP " + resp.statusCode() + " " + oneLine(resp.body()));
+            return false;
+        } catch (Exception e) {
+            t(t, "✗ 撤回失败：" + e.getMessage());
+            return false;
+        }
+    }
+
+    private static String oneLine(String s) {
+        if (s == null) return "";
+        String v = s.replaceAll("\\s+", " ").strip();
+        return v.length() <= 120 ? v : v.substring(0, 120) + "…";
     }
 
     private boolean askYesNo(LineReader reader, String prompt) {

@@ -361,7 +361,7 @@ question_withdrawn
   `POST .../{questionId}/answer`、`POST .../{questionId}/withdraw`；回答同时写
   `[用户回答]` user 消息，下一轮模型可见。可选 `continue=true` 才显式启动下一轮，
   Stop 不自动续跑。
-- UI：ChatView 问题卡支持选项/自由回答/回答并继续/忽略；TUI 渲染问题事件。
+- UI：ChatView 问题卡支持选项/自由回答/回答并继续/忽略；TUI 渲染问题事件，流结束后支持选项/自由回答/撤回（不自动续跑）。
 - 路由 137 → 140，OpenAPI snapshot 同步；测试 Agent 2029 → 2038。
 
 ---
