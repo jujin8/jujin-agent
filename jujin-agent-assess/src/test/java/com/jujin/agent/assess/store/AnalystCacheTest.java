@@ -24,36 +24,36 @@ class AnalystCacheTest {
 
     @Test
     void differentModelsDoNotShareCache() {
-        AnalystCache.save("local", CODE, Market.CN, "role_market", DAY,
+        AnalystCache.save("local", CODE, Market.CN, "analyst_technical", DAY,
             "真实模型给的结论", "bullish", 72, "value", "model-a");
 
-        var same = AnalystCache.load("local", CODE, Market.CN, "role_market", DAY, "value", "model-a");
+        var same = AnalystCache.load("local", CODE, Market.CN, "analyst_technical", DAY, "value", "model-a");
         assertNotNull(same, "同模型必须命中");
         assertEquals("真实模型给的结论", same.summary());
 
-        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_market", DAY, "value", "model-b"),
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "analyst_technical", DAY, "value", "model-b"),
             "换模型不能命中旧缓存");
-        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_market", DAY, "value", ""),
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "analyst_technical", DAY, "value", ""),
             "未声明模型（测试替身/桩）与具名模型互不命中");
     }
 
     /** 空模型统一落成 unknown 段，文件名可读、不出现空段。 */
     @Test
     void blankModelGetsStableSegment() {
-        AnalystCache.save("local", CODE, Market.CN, "role_news", DAY, "桩内容", "neutral", 50, "value", "");
-        assertNotNull(AnalystCache.load("local", CODE, Market.CN, "role_news", DAY, "value", ""));
-        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_news", DAY, "value", "deepseek-v4-flash"));
+        AnalystCache.save("local", CODE, Market.CN, "analyst_news", DAY, "桩内容", "neutral", 50, "value", "");
+        assertNotNull(AnalystCache.load("local", CODE, Market.CN, "analyst_news", DAY, "value", ""));
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "analyst_news", DAY, "value", "deepseek-v4-flash"));
     }
     /** 账户记忆/心法会进分析师 prompt —— 不同账户绝不能复用同一份缓存。 */
     @Test
     void differentAccountsDoNotShareCache() {
-        AnalystCache.save("alice", CODE, Market.CN, "role_market", DAY,
+        AnalystCache.save("alice", CODE, Market.CN, "analyst_technical", DAY,
             "alice 的结论", "bullish", 70, "value", "model-a");
-        assertNotNull(AnalystCache.load("alice", CODE, Market.CN, "role_market", DAY, "value", "model-a"));
-        assertNull(AnalystCache.load("bob", CODE, Market.CN, "role_market", DAY, "value", "model-a"));
+        assertNotNull(AnalystCache.load("alice", CODE, Market.CN, "analyst_technical", DAY, "value", "model-a"));
+        assertNull(AnalystCache.load("bob", CODE, Market.CN, "analyst_technical", DAY, "value", "model-a"));
     }
 
-    /** 失败态/空洞缓存不能被当成“今天已有分析”：否则 error_role_* 不会写，PM 看不到缺失维度。 */
+    /** 失败态/空洞缓存不能被当成“今天已有分析”：否则 error_analyst_* 不会写，PM 看不到缺失维度。 */
     @Test
     void failureEntriesAreNotReusedOrWritten() {
         assertFalse(new AnalystCache.Entry("政策分析暂不可用", "neutral", 50).usable());
@@ -61,29 +61,29 @@ class AnalystCacheTest {
         assertFalse(new AnalystCache.Entry("有效结论", "neutral", 0).usable());
         assertTrue(new AnalystCache.Entry("政策面平稳", "neutral", 55).usable());
 
-        AnalystCache.save("local", CODE, Market.CN, "role_policy", DAY,
+        AnalystCache.save("local", CODE, Market.CN, "analyst_policy", DAY,
             "政策分析暂不可用", "neutral", 50, "value", "model-a");
-        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_policy", DAY,
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "analyst_policy", DAY,
             "value", "model-a"), "失败态不能被写入并复用");
     }
 
     /** 旧版本已经把失败文案写进磁盘：读取时也必须拒绝，而不是当天继续复用。 */
     @Test
     void legacyFailureCacheIsIgnoredOnLoad() throws Exception {
-        AnalystCache.save("local", CODE, Market.CN, "role_policy", DAY,
+        AnalystCache.save("local", CODE, Market.CN, "analyst_policy", DAY,
             "有效政策结论", "neutral", 55, "value", "legacy-model");
         Path dir = StoragePaths.home().resolve(
             StoragePaths.accountDiagnosisAnalystCache("local"));
         Path file;
         try (var files = Files.list(dir)) {
             file = files.filter(p -> p.getFileName().toString().contains(CODE))
-                .filter(p -> p.getFileName().toString().contains("role_policy"))
+                .filter(p -> p.getFileName().toString().contains("analyst_policy"))
                 .findFirst().orElseThrow();
         }
         Files.writeString(file, Files.readString(file)
             .replace("有效政策结论", "政策分析暂不可用"));
 
-        assertNull(AnalystCache.load("local", CODE, Market.CN, "role_policy", DAY,
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "analyst_policy", DAY,
             "value", "legacy-model"), "旧失败缓存必须在读取时被丢弃");
     }
 

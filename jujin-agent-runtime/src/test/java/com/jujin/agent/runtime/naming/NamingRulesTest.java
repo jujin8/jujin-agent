@@ -56,7 +56,7 @@ class NamingRulesTest {
 
     @Test
     void acceptsRoleWithCategoryPrefix() {
-        assertDoesNotThrow(() -> NamingRules.requireRoleName("role_market"));
+        assertDoesNotThrow(() -> NamingRules.requireRoleName("analyst_technical"));
         assertDoesNotThrow(() -> NamingRules.requireRoleName("analyst_fundamentals"));
         assertDoesNotThrow(() -> NamingRules.requireRoleName("risk_aggressive"));
     }

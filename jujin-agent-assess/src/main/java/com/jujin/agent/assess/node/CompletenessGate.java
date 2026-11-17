@@ -31,7 +31,7 @@ public final class CompletenessGate {
     /**
      * 拥有 {@code error_*} 锚点的节点标记 —— 与各调用点的 errorMarker 一致。
      *
-     * <p><b>2026-11-11 补进七位分析师</b>：它们失败时也写 {@code error_role_xxx}
+     * <p><b>2026-11-11 补进七位分析师</b>：它们失败时也写 {@code error_analyst_xxx}
      * （{@code AnalystBase} 统一写），但这份清单原先只列了推理类节点。后果是
      * "政策分析师被模型拒答、整维缺失"这件事**不会出现在完整性摘要里** ——
      * 端到端用拒答桩实跑时发现的：质量门如实算 6/7，PM 看到的"降级节点"却是空的。
@@ -75,7 +75,7 @@ public final class CompletenessGate {
         String summary = String.format("管线完整性: %d/%d (%.0f%%)%s",
             present, expected.size(), completeness,
             degraded.isEmpty() ? "" : " · 降级: " + degraded.stream()
-                .map(m -> m.startsWith("role_") ? m.substring("role_".length()) : m)
+                .map(com.jujin.agent.assess.core.AnalystRole::shortName)
                 .collect(java.util.stream.Collectors.joining(",")));
         String sentiment = !degraded.isEmpty() ? "neutral"
             : completeness >= 90 ? "bullish"

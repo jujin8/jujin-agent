@@ -141,8 +141,8 @@ public final class LedgerImport {
                 if (rep == null) continue;
                 String role = str(rep, "role");
                 if (role == null) continue;
-                // 旧数据用 `role_market` 这种前缀，统计时去掉，展示更干净
-                if (role.startsWith("role_")) role = role.substring(5);
+                // 旧数据用 `role_market`，新数据用 `analyst_technical`；统一成短名。
+                role = com.jujin.agent.assess.core.AnalystRole.shortName(role);
                 ledger.recordRoleOpinions(accountId, diagnosisId,
                     new RoleOpinion(asOf, market == null ? "CN" : market, ticker,
                         role, SentimentStance.normalize(str(rep, "sentiment")), str(rep, "summary")));

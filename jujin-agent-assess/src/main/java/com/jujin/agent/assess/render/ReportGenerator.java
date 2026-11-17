@@ -284,15 +284,19 @@ public final class ReportGenerator {
         case BUY -> "买入"; case OVERWEIGHT -> "增持"; case HOLD -> "持有";
         case UNDERWEIGHT -> "减持"; case SELL -> "卖出"; }; }
 
-    private static String roleLabel(String r) { return switch (r) {
-        case AnalystRole.MARKET       -> "技术面";
-        case AnalystRole.FUNDAMENTALS -> "基本面";
-        case AnalystRole.SENTIMENT    -> "市场情绪";
-        case AnalystRole.NEWS         -> "财经新闻";
-        case AnalystRole.POLICY       -> "政策分析";
-        case AnalystRole.LOCKUP       -> "解禁监控";
-        case AnalystRole.HOT_MONEY     -> "游资追踪";
-        default -> r; }; }
+    private static String roleLabel(String r) {
+        String role = AnalystRole.canonical(r);
+        return switch (role) {
+            case AnalystRole.TECHNICAL    -> "技术面";
+            case AnalystRole.FUNDAMENTALS -> "基本面";
+            case AnalystRole.SENTIMENT    -> "市场情绪";
+            case AnalystRole.NEWS         -> "财经新闻";
+            case AnalystRole.POLICY       -> "政策分析";
+            case AnalystRole.LOCKUP       -> "解禁监控";
+            case AnalystRole.HOT_MONEY    -> "游资追踪";
+            default -> role;
+        };
+    }
 
     private static String esc(String s) {
         return s == null ? "" : s.replace("&","&amp;").replace("<","&lt;")

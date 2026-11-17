@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  *   <li>只允许 {@code lower_snake_case}：小写字母、数字、下划线；</li>
  *   <li>每段必须以小写字母或数字开头，段之间只能有一个下划线，不能以下划线结尾；</li>
  *   <li>工具名不加 {@code tool_} 前缀——工具集合本身就是命名空间；</li>
- *   <li>角色 ID 必须带分类前缀，例如 {@code role_market}、{@code analyst_market}。</li>
+ *   <li>角色 ID 必须带分类前缀，例如 {@code analyst_technical}、{@code analyst_fundamentals}。</li>
  * </ul>
  */
 public final class NamingRules {
@@ -45,7 +45,7 @@ public final class NamingRules {
         requireSegmented(role, "角色 ID");
         if (role.indexOf('_') < 0) {
             throw new IllegalArgumentException(
-                "角色 ID 必须带分类前缀（如 role_market / analyst_market）: " + role);
+                "角色 ID 必须带分类前缀（如 analyst_technical / analyst_fundamentals）: " + role);
         }
     }
 

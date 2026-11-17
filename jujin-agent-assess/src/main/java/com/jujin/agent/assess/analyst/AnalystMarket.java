@@ -21,8 +21,8 @@ import com.jujin.agent.storage.StockInfo;
 
 public final class AnalystMarket extends AnalystBase {
 
-    public static final String ROLE = AnalystRole.MARKET;
-    public static final String LABEL = AnalystRole.MARKET_LABEL;
+    public static final String ROLE = AnalystRole.TECHNICAL;
+    public static final String LABEL = AnalystRole.TECHNICAL_LABEL;
 
     @Inject
     public AnalystMarket(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {

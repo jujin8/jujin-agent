@@ -128,9 +128,9 @@ public final class PipelineAssembly {
     }
 
     /**
-     * 分析师角色 → 图里的短名：{@code role_market} → {@code market}。
+     * 分析师角色 → 图里的短名：{@code analyst_technical} → {@code technical}。
      *
-     * <p>图用的是短名（{@code analyst:market}），角色常量带 {@code role_} 前缀
+     * <p>图用的是短名（{@code analyst:technical}），角色常量带 {@code analyst_} 前缀
      * （权重表按它查）。这一处映射是全管线唯一一次"两种名字"的换算，
      * 放在装配器里而不是散在两边。
      */
@@ -138,6 +138,6 @@ public final class PipelineAssembly {
         if (role == null || role.isBlank()) {
             throw new IllegalStateException("分析师没有声明角色名 —— 无法在图上定位它");
         }
-        return role.startsWith("role_") ? role.substring("role_".length()) : role;
+        return com.jujin.agent.assess.core.AnalystRole.shortName(role);
     }
 }

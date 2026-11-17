@@ -21,7 +21,7 @@ class PipelineContractHangReproTest {
             "core:collect", "core:quality_gate", "core:assumptions", "core:manager",
             "core:catalyst", "core:plan", "core:trader", "core:completeness", "core:pm",
             "core:neutral_debate", "core:observer",
-            "analyst:market", "analyst:fundamentals", "analyst:sentiment", "analyst:news",
+            "analyst:technical", "analyst:fundamentals", "analyst:sentiment", "analyst:news",
             "analyst:policy", "analyst:lockup", "analyst:hot_money"));
         for (int r = 0; r < 3; r++) {
             set.add("debate:bull_" + r);

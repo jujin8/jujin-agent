@@ -18,7 +18,7 @@ public interface Analyst extends DagNode {
      */
     String ask(FlowContext ctx, String question);
 
-    /** DAG node name, e.g. "market", "sentiment". */
+    /** DAG node name, e.g. "technical", "sentiment". */
     String role();
 
     /** Human-readable label, e.g. "技术面", "情绪". */

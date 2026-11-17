@@ -31,80 +31,80 @@
       }
     },
     {
-      "id": "role_market",
+      "id": "analyst_technical",
       "type": "activity",
       "title": "技术面分析",
-      "task": "@analyst:market",
+      "task": "@analyst:technical",
       "meta": {
         "progress": "10",
         "phase": "analyst",
-        "role": "role_market"
+        "role": "analyst_technical"
       }
     },
     {
-      "id": "role_fundamentals",
+      "id": "analyst_fundamentals",
       "type": "activity",
       "title": "基本面分析",
       "task": "@analyst:fundamentals",
       "meta": {
         "progress": "16",
         "phase": "analyst",
-        "role": "role_fundamentals"
+        "role": "analyst_fundamentals"
       }
     },
     {
-      "id": "role_sentiment",
+      "id": "analyst_sentiment",
       "type": "activity",
       "title": "情绪分析",
       "task": "@analyst:sentiment",
       "meta": {
         "progress": "22",
         "phase": "analyst",
-        "role": "role_sentiment"
+        "role": "analyst_sentiment"
       }
     },
     {
-      "id": "role_news",
+      "id": "analyst_news",
       "type": "activity",
       "title": "新闻分析",
       "task": "@analyst:news",
       "meta": {
         "progress": "28",
         "phase": "analyst",
-        "role": "role_news"
+        "role": "analyst_news"
       }
     },
     {
-      "id": "role_policy",
+      "id": "analyst_policy",
       "type": "activity",
       "title": "政策分析",
       "task": "@analyst:policy",
       "meta": {
         "progress": "34",
         "phase": "analyst",
-        "role": "role_policy"
+        "role": "analyst_policy"
       }
     },
     {
-      "id": "role_lockup",
+      "id": "analyst_lockup",
       "type": "activity",
       "title": "解禁分析",
       "task": "@analyst:lockup",
       "meta": {
         "progress": "40",
         "phase": "analyst",
-        "role": "role_lockup"
+        "role": "analyst_lockup"
       }
     },
     {
-      "id": "role_hot_money",
+      "id": "analyst_hot_money",
       "type": "activity",
       "title": "游资分析",
       "task": "@analyst:hot_money",
       "meta": {
         "progress": "46",
         "phase": "analyst",
-        "role": "role_hot_money"
+        "role": "analyst_hot_money"
       }
     },
     {
@@ -423,58 +423,58 @@
     },
     {
       "from": "fork",
-      "to": "role_market"
+      "to": "analyst_technical"
     },
     {
       "from": "fork",
-      "to": "role_fundamentals"
+      "to": "analyst_fundamentals"
     },
     {
       "from": "fork",
-      "to": "role_sentiment"
+      "to": "analyst_sentiment"
     },
     {
       "from": "fork",
-      "to": "role_news"
+      "to": "analyst_news"
     },
     {
       "from": "fork",
-      "to": "role_policy"
+      "to": "analyst_policy"
     },
     {
       "from": "fork",
-      "to": "role_lockup"
+      "to": "analyst_lockup"
     },
     {
       "from": "fork",
-      "to": "role_hot_money"
+      "to": "analyst_hot_money"
     },
     {
-      "from": "role_market",
+      "from": "analyst_technical",
       "to": "join"
     },
     {
-      "from": "role_fundamentals",
+      "from": "analyst_fundamentals",
       "to": "join"
     },
     {
-      "from": "role_sentiment",
+      "from": "analyst_sentiment",
       "to": "join"
     },
     {
-      "from": "role_news",
+      "from": "analyst_news",
       "to": "join"
     },
     {
-      "from": "role_policy",
+      "from": "analyst_policy",
       "to": "join"
     },
     {
-      "from": "role_lockup",
+      "from": "analyst_lockup",
       "to": "join"
     },
     {
-      "from": "role_hot_money",
+      "from": "analyst_hot_money",
       "to": "join"
     },
     {

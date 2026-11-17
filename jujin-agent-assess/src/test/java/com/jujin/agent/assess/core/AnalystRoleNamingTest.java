@@ -29,7 +29,13 @@ class AnalystRoleNamingTest {
     }
 
     @Test
+    void rejectsLegacyRolePrefixForNewRecords() {
+        assertThrows(IllegalArgumentException.class,
+            () -> AnalystRegistry.validateRole("role_market"));
+    }
+
+    @Test
     void acceptsCategoryPrefixedRole() {
-        assertDoesNotThrow(() -> AnalystRegistry.validateRole("analyst_market"));
+        assertDoesNotThrow(() -> AnalystRegistry.validateRole("analyst_technical"));
     }
 }

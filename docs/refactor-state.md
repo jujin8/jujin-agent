@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **2107 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **2108 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -41,8 +41,13 @@
 - 三个历史驼峰工具改名：`searchNews → search_news`、`getFundFlow → get_fund_flow`、
   `deepenData → deepen_data`；提示词、测试与 stub 同步；
 - 新增 `NamingRules`，在 `ToolRegistry.register` 和 `AnalystRegistry`/动态分析师装配点校验；
-- 角色 ID 保留分类前缀约定（如 `role_market`），拒绝 `roleMarket` 和无前缀角色；
-- 新增 `NamingRulesTest` 与 `AnalystRoleNamingTest`；测试 Agent 2096 → 2107；
+- 角色 ID 从 `role_*` 迁移到 `analyst_*`：`role_market` 改为 `analyst_technical`，
+  其余六位统一 `analyst_fundamentals` / `analyst_sentiment` / `analyst_news` /
+  `analyst_policy` / `analyst_lockup` / `analyst_hot_money`；
+- DAG 节点 ID 与任务名同步为 `analyst_technical` / `@analyst:technical` 等；
+- 提示词、前端角色标签和测试 fixture 同步；旧数据里的 `role_*` 只在读取入口归一，
+  不生成新记录；
+- 新增 `NamingRulesTest` 与 `AnalystRoleNamingTest`；测试 Agent 2096 → 2108；
 - 约定文档：`docs/naming-conventions.md`。
 
 ### R28 多副本基础设施调度开关（2026-11-16）
@@ -505,7 +510,7 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 | 剧本 | 观察 | 结论 |
 |---|---|---|
 | 429 一次 | 日志 `政策 retrying: LLM API error 429` → 第二次成功；质量门 **7/7** | **瞬时故障会被重试救回来**，维度不丢 |
-| 429 一直 | 2 次调用都 429 → `failed after 2 attempts`；质量门 6/7、完整性 `降级节点: [role_policy]` | 持续故障如实降级，不假装正常 |
+| 429 一直 | 2 次调用都 429 → `failed after 2 attempts`；质量门 6/7、完整性 `降级节点: [analyst_policy]` | 持续故障如实降级，不假装正常 |
 | 超时一次 | 1 次 `TIMEOUT` + 1 次 `OK`；日志 `政策 retrying: request timed out`（约 123 秒后）→ 第二次成功；质量门 **7/7** | 超时同样被重试救回，代价是两分钟 |
 
 **发现并修掉的一处**：429 的重试**没有任何退避** —— 日志时间戳显示它 2.8 秒就打出去了
@@ -752,7 +757,7 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 
 | | 修复前 | 修复后 |
 |---|---|---|
-| 结果 | 300 秒仍未返回（`HTTP 000`） | **304 秒返回 HTTP 200**，质量门 6/7、降级 `[role_policy]` |
+| 结果 | 300 秒仍未返回（`HTTP 000`） | **304 秒返回 HTTP 200**，质量门 6/7、降级 `[analyst_policy]` |
 | 调用 | 1 次后无声无息 | 2 次（150 秒超时 → 退避 1.5s → 再 150 秒超时） |
 | 日志 | 只有 "starting" | `retrying（瞬时故障，1500ms 后）: LLM request deadline exceeded (150s)` → `failed after 2 attempts` |
 
@@ -782,8 +787,8 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 2. 空 content 那条：和上一节的截断是同一个模式 —— **客户端内部已经有阶梯，上层不要再重走**。
    `callLlmWithRetry` 现在对 `empty content` / `truncated` 直接返回空，不再重试。
 
-**实跑复验**：空 body → 2 次调用（1 次失败 + 1.5s 退避后重试）、质量门 6/7、降级 `[role_policy]`；
-空 content → **3 次**调用（原 6 次）、6/7、降级 `[role_policy]`。
+**实跑复验**：空 body → 2 次调用（1 次失败 + 1.5s 退避后重试）、质量门 6/7、降级 `[analyst_policy]`；
+空 content → **3 次**调用（原 6 次）、6/7、降级 `[analyst_policy]`。
 两条都是"持续失败"的剧本，所以降级是正确结果；换成 `--fail-count 1` 都能恢复（与 5xx/429 同构）。
 
 **测试**：`LlmEmptyResponseTest`（真 HTTP 桩）钉住"空 body 说清是空的、带回状态码"与
@@ -797,7 +802,7 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 | 剧本 | 观察 | 结论 |
 |---|---|---|
 | 500 一次 | `政策 retrying（瞬时故障，1500ms 后）: LLM API error 500` → **1.5 秒后**重试成功；质量门 **7/7** | 退避生效，维度不丢 |
-| 500 一直 | 2 次调用都 500 → `failed after 2 attempts`；质量门 6/7、降级 `[role_policy]` | 持续故障如实降级 |
+| 500 一直 | 2 次调用都 500 → `failed after 2 attempts`；质量门 6/7、降级 `[analyst_policy]` | 持续故障如实降级 |
 
 **一个已知取舍**：持续 5xx 只有 **2 次**尝试（分析师层的 `maxAttempts()`），没有按次数递增的重试。
 网关抖动通常几秒就恢复，2 次 + 1.5 秒退避能覆盖大部分；再多就是拿诊断耗时换一个不确定的恢复，
@@ -808,7 +813,7 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 桩加第四种剧本 `--fail trunc`：HTTP 200、`finish_reason=length`、正文是**半截 JSON**
 （字符串不闭合、对象缺右括号）—— 这正是模型 reasoning 吃满预算时回来的形状。
 
-**实跑（修复前）**：政策只被调用 **1 次**，质量门 6/7、降级 `[role_policy]`。
+**实跑（修复前）**：政策只被调用 **1 次**，质量门 6/7、降级 `[analyst_policy]`。
 原因有两层，都值得记：
 
 1. **抬预算那套机制只对"正文为空"生效**：`callForContent` 只在 `content` 为空时才看
@@ -826,7 +831,7 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 | 剧本 | 修复前 | 修复后 |
 |---|---|---|
 | 截断一次 | 1 次调用，维度丢失（6/7） | **2 次调用**（抬预算 → 成功），质量门 **7/7** |
-| 一直截断 | 1 次调用，维度丢失 | **3 次调用**（12288→24576→32768 后抛），6/7、降级 `[role_policy]` |
+| 一直截断 | 1 次调用，维度丢失 | **3 次调用**（12288→24576→32768 后抛），6/7、降级 `[analyst_policy]` |
 
 第三行值得单说：最初修完是 **6 次**调用（客户端 3 次 × 分析师重试 2 次），而重试必然重复同一阶梯 ——
 纯浪费。加了"已到顶不重试"后回到 3 次。
@@ -850,14 +855,14 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 | 政策节点打了几个请求 | **2 个**（拒答重试一次后停手，不是无限重打） |
 | 日志措辞 | `政策 被模型端拒答，重试一次：模型拒答（供应商内容策略）：…` → `连续被模型端拒答，本维度缺失` |
 | 质量门 | **6/7**（如实把政策算成不通过） |
-| 完整性摘要 | 第一次跑：**降级节点为空**（见下）；修好后：`降级节点: [role_policy]` |
+| 完整性摘要 | 第一次跑：**降级节点为空**（见下）；修好后：`降级节点: [analyst_policy]` |
 | 政策是否落缓存 | **0 个文件**（其余 6 位分析师都落了）→ 下次诊断会再试 |
 | 诊断结论 | HOLD / 置信 50（其余维度由桩的 JSON 顶上） |
 
 **第一次跑暴露的问题（已修）**：`CompletenessGate` 的 `ERROR_MARKERS` 只列了推理类节点
 （collect/plan/trader/pm…），**没有七位分析师** —— 于是"政策这一维因拒答缺失"在 PM 的
 上下文里完全看不到，而质量门那边是如实算的。修法：`ERROR_MARKERS` 由 `AnalystRegistry.ALL`
-动态补全，摘要里把 `role_` 前缀去掉（对 PM 说话写成 `policy` 而不是 `role_policy`）。
+动态补全，摘要里把 `analyst_` 前缀去掉（对 PM 说话写成 `policy` 而不是 `analyst_policy`）。
 新增 `CompletenessGateDegradedTest`：钉住"分析师失败进降级名单"，并逐个遍历七位角色 ——
 漏一个就等于那个维度的失败永远看不见。
 
@@ -870,7 +875,7 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 Java 的可以（同样一行命令）。实测结论，不是偏好。
 
 **入库后的复验**（用仓库里这份，重新起应用跑 `601988?mode=light`）：
-`REFUSED:policy` **2 次**、其余角色各 1 次，完整性摘要 `降级节点: [role_policy]`，
+`REFUSED:policy` **2 次**、其余角色各 1 次，完整性摘要 `降级节点: [analyst_policy]`，
 结论 HOLD/50 —— 与手工版行为一致。
 
 ### 模型拒答与"格式坏了"要分开（2026-11-11）
@@ -1262,7 +1267,7 @@ content / market / indicators / session / effects / runtime / account / cli` 中
 **两处反转**
 
 - 分析师：装配器不再逐个注入，改为从容器已有的 `List<Analyst>` 展开成 `analyst:<role>`
-  （`role_market` → `market`，这是全管线唯一一次"两种名字"的换算，放在装配器里）。
+  （`analyst_technical` → `technical`，这是全管线唯一一次"两种名字"的换算，放在装配器里）。
   加一个分析师 = 写类 + 接线里 `contribute(Analyst.class)`，装配器不动。
 - 其余节点：`NodeTasks` 声明名字，装配器只认 `TaskProvider` 接口。加一个任务 =
   写 provider / 扩 `NodeTasks` + `contribute`，装配器不动。
@@ -5314,16 +5319,16 @@ SSE + Webhook，无问题只记 INFO。审计仍只报告、不自动修复。
   「暂不可用 / retry exhausted / 模型拒答 / LLM 超时」等；
 - 读取旧缓存时命中失败态按未命中处理并打日志；写入时直接拒绝，避免当天复用；
 - 失败仍由 `AnalystBase` 写 `error_role_*` + 降级文案，质量门/完整性摘要可见；
-- `role_policy` 的拒答 fallback 已在前一轮接入；真实 `LLM_BACKUP_URL` 当前为空，
+- `analyst_policy` 的拒答 fallback 已在前一轮接入；真实 `LLM_BACKUP_URL` 当前为空，
   `retry exhausted` 仍需配置备份网关后复测；
 - 测试 1839 → 1841。
 
 
-### role_policy 备份网关 fallback 验证（2026-11-13）
+### analyst_policy 备份网关 fallback 验证（2026-11-13）
 
 - 本地 LLM stub 临时双网关：主网关 policy 拒答、备份网关正常返回；
 - 实测主网关 `REFUSED:policy` → 备份网关 `OK:policy`，诊断结果
-  `role_policy.summary=桩输出`、`confidence=50`，节点归因 `role_policy ok=1`，
+  `analyst_policy.summary=桩输出`、`confidence=50`，节点归因 `analyst_policy ok=1`，
   决策质量 `OK/coverage=7`；
 - 验证数据仅用于本地 stub；已清理 3 条测试诊断、节点/角色/缓存/历史/报告，
   真实账户恢复 35 条决策、0 条回填；

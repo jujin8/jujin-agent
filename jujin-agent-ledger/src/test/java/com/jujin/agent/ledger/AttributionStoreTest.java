@@ -46,7 +46,7 @@ class AttributionStoreTest {
         store.recordNode(ACC, new NodeRun(
             D, "CN", "600519", "value", "bull_0", "多头辩论", 1200, true, null));
         store.recordNode(ACC, new NodeRun(
-            D, "CN", "600519", "value", "role_market", "市场分析师", 800, true, null));
+            D, "CN", "600519", "value", "analyst_technical", "市场分析师", 800, true, null));
 
         var slow = store.slowestNodes(ACC, D, "CN", "600519", "value", 10);
         assertEquals(2, slow.size());

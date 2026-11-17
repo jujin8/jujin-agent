@@ -7,8 +7,10 @@
 - 工具名统一 lower_snake_case，禁止驼峰/短横线/空段，不添加冗余 `tool_` 前缀；
 - `searchNews` / `getFundFlow` / `deepenData` 改名为 `search_news` / `get_fund_flow` / `deepen_data`；
 - 新增 `NamingRules` 注册校验：`ToolRegistry` 与分析角色装配点拒绝非法名称；
-- 角色 ID 保留分类前缀约定，拒绝 `roleMarket`、`market` 等写法；
-- 约定文档：`docs/naming-conventions.md`；测试 Agent 2096 → 2107。
+- 角色 ID 从 `role_*` 迁移到 `analyst_*`：`role_market` 改为 `analyst_technical`，
+  其余六位统一 `analyst_*`；DAG 节点/任务名、提示词、前端标签同步；
+- 旧数据里的 `role_*` 只在读取入口归一，不再作为新 ID；
+- 约定文档：`docs/naming-conventions.md`；测试 Agent 2096 → 2108。
 
 ---
 ## R28 多副本基础设施调度开关（2026-11-16）

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class AnalystPromptsTest {
 
     private static final List<String> ROLES = List.of(
-        AnalystRole.MARKET, AnalystRole.FUNDAMENTALS, AnalystRole.SENTIMENT,
+        AnalystRole.TECHNICAL, AnalystRole.FUNDAMENTALS, AnalystRole.SENTIMENT,
         AnalystRole.NEWS, AnalystRole.POLICY, AnalystRole.LOCKUP, AnalystRole.HOT_MONEY);
 
     @Test
@@ -38,8 +38,8 @@ class AnalystPromptsTest {
     @Test
     void unknownRoleFailsLoudly() {
         var e = assertThrows(IllegalStateException.class,
-            () -> AnalystPrompts.forRole("role_not_registered", Market.CN, "value"));
-        assertTrue(e.getMessage().contains("role_not_registered"), e.getMessage());
+            () -> AnalystPrompts.forRole("analyst_not_registered", Market.CN, "value"));
+        assertTrue(e.getMessage().contains("analyst_not_registered"), e.getMessage());
     }
 
     /** 流派只影响基本面那一段：其余角色换流派应逐字相同。 */

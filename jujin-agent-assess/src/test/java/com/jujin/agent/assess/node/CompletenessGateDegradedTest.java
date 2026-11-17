@@ -33,7 +33,7 @@ class CompletenessGateDegradedTest {
         assertNotNull(summary);
         assertTrue(summary.contains("降级"), "摘要里必须有降级段：" + summary);
         assertTrue(summary.contains("policy"), "降级名单里必须点名政策维度：" + summary);
-        assertFalse(summary.contains("role_policy"), "对 PM 说话的原文里不该出现内部前缀：" + summary);
+        assertFalse(summary.contains("analyst_policy"), "对 PM 说话的原文里不该出现内部前缀：" + summary);
     }
 
     /** 七位分析师都要被覆盖 —— 漏一个就等于那个维度的失败永远看不见。 */
@@ -48,8 +48,7 @@ class CompletenessGateDegradedTest {
             new CompletenessGate().check(ctx);
 
             String summary = NodeOutput.output(ctx, "completeness");
-            String shortName = entry.role().startsWith("role_")
-                ? entry.role().substring("role_".length()) : entry.role();
+            String shortName = com.jujin.agent.assess.core.AnalystRole.shortName(entry.role());
             assertTrue(summary.contains(shortName),
                 entry.role() + " 的失败没进降级名单：" + summary);
         }

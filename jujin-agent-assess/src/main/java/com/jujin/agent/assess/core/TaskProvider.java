@@ -26,6 +26,6 @@ import java.util.Map;
  */
 public interface TaskProvider {
 
-    /** 任务名（{@code core:plan}、{@code analyst:market} 这类）→ 执行体。 */
+    /** 任务名（{@code core:plan}、{@code analyst:technical} 这类）→ 执行体。 */
     Map<String, TaskHandler> tasks();
 }

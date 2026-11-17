@@ -158,7 +158,7 @@ class DiagnosisRunServiceTest {
         var store = runs(home);
         var result = new DiagnosisResult("600519", "贵州茅台", "2026-11-11",
             DiagnosisResult.Decision.BUY, BigDecimal.valueOf(82), "估值合理，维持买入",
-            List.of(new DiagnosisResult.AnalystReport("market",
+            List.of(new DiagnosisResult.AnalystReport("analyst_technical",
                 "技术面长文 ".repeat(900), "bullish", 80)),
             "辩论摘要", "计划", "交易方案", "风险摘要",
             BigDecimal.valueOf(30), "回调超 15%", "跌破成本 20% 止损", "分三批建仓", null, "[]", false, "");

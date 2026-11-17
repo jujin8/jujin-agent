@@ -80,12 +80,12 @@ public final class PipelineContract {
 
         // ── 7 位分析师 ──
         for (var a : AnalystRegistry.ALL) {
-            // 短名 = ROLE 去 "role_" 前缀（"role_market" → "market"）—
-            // 修复：旧实现用 "analyst:" + role() 作 key（analyst:role_market），
-            // 与 consumed()/PipelineAssembly 注册的短名（analyst:market）不一致 →
+            // 短名 = 角色 ID 去 analyst_ 前缀（"analyst_technical" → "technical"）—
+            // 修复：旧实现用 "analyst:" + role() 作 key（analyst:technical），
+            // 与 consumed()/PipelineAssembly 注册的短名（analyst:technical）不一致 →
             // nodeContract 查 produced 恒 miss，分析师产出校验整体失效 + 启动 WARN 噪音；
             // 且 "fundamentals".equals(role()) 恒 false，STRUCTURED_FINANCIALS 从未入表。
-            String shortName = a.role().startsWith("role_") ? a.role().substring(5) : a.role();
+            String shortName = com.jujin.agent.assess.core.AnalystRole.shortName(a.role());
             var keys = new HashSet<>(Set.of(
                 KEY.summary(a.role()),
                 KEY.sentiment(a.role()),
@@ -157,7 +157,7 @@ public final class PipelineContract {
         // ── 数据采集（读系统注入）─ 无数据依赖
 
         // ── 7 位分析师 ── 首选 DATA 会话现查，各自再读 collect 的派生数据
-        m.put("analyst:market", Set.of(
+        m.put("analyst:technical", Set.of(
             KEY.DATA_SESSION, KEY.DATA_STORE,
             KEY.BARS, KEY.TECHNICAL_SUMMARY,
             KEY.WEEKLY_SUMMARY, KEY.MONTHLY_SUMMARY,
@@ -303,7 +303,7 @@ public final class PipelineContract {
      *   <li>风险节点（risk_agg_N / risk_con_N / risk_neu_N）— 动态推导 stance+round</li>
      * </ol>
      *
-     * @param marker 节点 marker（如 "analyst:market", "debate:bull_0"）
+     * @param marker 节点 marker（如 "analyst:technical", "debate:bull_0"）
      * @return (produces, consumes) 对，空集表示无声明
      */
     public static Contract nodeContract(String name) {
@@ -514,7 +514,7 @@ public final class PipelineContract {
      * </ol>
      *
      * @param ctx    FlowContext
-     * @param marker 节点 marker（如 "analyst:market", "debate:bull_0"）
+     * @param marker 节点 marker（如 "analyst:technical", "debate:bull_0"）
      */
     public static void validateNode(FlowContext ctx, String marker) {
         Mode currentMode = mode;

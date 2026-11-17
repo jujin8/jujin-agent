@@ -14,7 +14,7 @@ class DecisionQualityTest {
     private static List<DiagnosisResult.AnalystReport> reports(int n, int confidence) {
         var out = new ArrayList<DiagnosisResult.AnalystReport>();
         for (int i = 0; i < n; i++) {
-            out.add(new DiagnosisResult.AnalystReport("role_" + i, "有效分析", "neutral", confidence));
+            out.add(new DiagnosisResult.AnalystReport("analyst_" + i, "有效分析", "neutral", confidence));
         }
         return out;
     }
@@ -69,7 +69,7 @@ class DecisionQualityTest {
     @Test
     void oneMissingPolicyDimensionIsPartialNotOk() {
         var mixed = reports(6, 60);
-        mixed.add(new DiagnosisResult.AnalystReport("role_policy",
+        mixed.add(new DiagnosisResult.AnalystReport("analyst_policy",
             "政策分析暂不可用", "neutral", 0));
         var q = DecisionQuality.of(result(mixed, false, ""));
         assertEquals(DecisionQuality.PARTIAL, q.quality());

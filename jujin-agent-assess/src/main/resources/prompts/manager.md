@@ -21,6 +21,6 @@ or critical data; valid topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.
 Output as JSON:
 {"llm_thesis":"<Chinese, causal chain, <=600 chars>",
  "llm_overall_sentiment":"bullish|neutral|bearish",
- "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<disagreement>","resolution":"<assessment or unresolved>","keyDisagreement":"data|timeframe|valuation|sentiment"}]}
+ "llm_conflicts":[{"between":["analyst_a","analyst_b"],"issue":"<disagreement>","resolution":"<assessment or unresolved>","keyDisagreement":"data|timeframe|valuation|sentiment"}]}
 
 AFTER tool calls, the FINAL response must be ONLY the JSON object above.

@@ -28,14 +28,14 @@ class DiagnosisEventResultTest {
     @Test
     void missingAnalystSummaryDoesNotBreakTheResultEvent() {
         var reports = List.of(
-            new DiagnosisResult.AnalystReport("role_market", "结论", "bullish", 62),
+            new DiagnosisResult.AnalystReport("analyst_technical", "结论", "bullish", 62),
             // 没被咨询的角色：摘要为 null（agent 模式的正常形态）
-            new DiagnosisResult.AnalystReport("role_policy", null, null, 50));
+            new DiagnosisResult.AnalystReport("analyst_policy", null, null, 50));
 
         var event = assertDoesNotThrow(() -> DiagnosisEvent.result(resultWith(reports)),
             "null 摘要不该让整个 result 事件发不出去");
         String json = (String) event.extra().get("analystReportsJson");
-        assertTrue(json.contains("role_policy"));
+        assertTrue(json.contains("analyst_policy"));
         assertFalse(json.contains("null"), "空摘要要落成空串，不能把 null 写进 JSON：" + json);
     }
 }

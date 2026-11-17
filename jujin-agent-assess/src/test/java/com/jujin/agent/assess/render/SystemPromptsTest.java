@@ -68,7 +68,7 @@ class SystemPromptsTest {
     void everySystemPromptUsesTheSharedDisciplineBlock() {
         for (Market m : Market.values()) {
             for (var entry : java.util.Map.of(
-                    "analyst", AnalystPrompts.systemFor(com.jujin.agent.assess.core.AnalystRole.MARKET, m, "value"),
+                    "analyst", AnalystPrompts.systemFor(com.jujin.agent.assess.core.AnalystRole.TECHNICAL, m, "value"),
                     "plan", DiagnosisPrompts.plan(m),
                     "trader", DiagnosisPrompts.trader(m),
                     "pm", DiagnosisPrompts.pm(m),

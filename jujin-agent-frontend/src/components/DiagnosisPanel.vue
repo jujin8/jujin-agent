@@ -198,7 +198,10 @@ function decisionLabel(d: string) {
   return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d
 }
 function roleLabel(role: string) {
-  return ({ role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪', role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资' } as any)[role] || role
+  return ({ analyst_technical: '技术', analyst_fundamentals: '基本', analyst_sentiment: '情绪', analyst_news: '新闻', analyst_policy: '政策', analyst_lockup: '解禁', analyst_hot_money: '游资',
+    // 兼容历史数据里的旧角色 ID
+    role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪', role_news: '新闻',
+    role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资' } as any)[role] || role
 }
 function formatDebateHtml(text: string) {
   if (!text) return ''

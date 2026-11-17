@@ -26,7 +26,7 @@ public final class AnalystRegistry {
     public record Entry(String role, String label) {}
 
     public static final List<Entry> ALL = List.of(
-        e(AnalystRole.MARKET,       AnalystRole.MARKET_LABEL),
+        e(AnalystRole.TECHNICAL,    AnalystRole.TECHNICAL_LABEL),
         e(AnalystRole.FUNDAMENTALS, AnalystRole.FUNDAMENTALS_LABEL),
         e(AnalystRole.SENTIMENT,    AnalystRole.SENTIMENT_LABEL),
         e(AnalystRole.NEWS,         AnalystRole.NEWS_LABEL),
@@ -46,11 +46,15 @@ public final class AnalystRegistry {
     /** 角色 ID 的注册校验 —— 新增分析师角色时走这里，不能只加字符串常量。 */
     public static void validateRole(String role) {
         NamingRules.requireRoleName(role);
+        if (!role.startsWith("analyst_")) {
+            throw new IllegalArgumentException(
+                "分析师角色必须以 analyst_ 开头（如 analyst_technical）: " + role);
+        }
     }
 
     /**
      * Extract analyst weight from philosophy context text.
-     * Parses "分析维度权重: role_market=1.3 role_fundamentals=0.5 ..."
+     * Parses "分析维度权重: analyst_technical=1.3 analyst_fundamentals=0.5 ..."
      * Returns 1.0 if not found (equal weight fallback).
      */
     public static double weightFor(String role, String philCtx) {

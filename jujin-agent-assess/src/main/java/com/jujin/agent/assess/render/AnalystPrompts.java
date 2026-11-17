@@ -51,7 +51,7 @@ public final class AnalystPrompts {
      */
     public static String forRole(String role, Market m, String investStyle) {
         return switch (role) {
-            case AnalystRole.MARKET -> market(m);
+            case AnalystRole.TECHNICAL -> market(m);
             case AnalystRole.FUNDAMENTALS -> fundamentals(m, investStyle);
             case AnalystRole.SENTIMENT -> sentiment(m);
             case AnalystRole.NEWS -> news(m);

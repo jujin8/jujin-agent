@@ -32,7 +32,7 @@ class PipelineAssemblyTest {
         assertTrue(e.getMessage().contains("没有实现的任务"), e.getMessage());
         // 至少要点出几个图里真实存在的名字，否则这条报错等于没说
         assertTrue(e.getMessage().contains("core:collect"), e.getMessage());
-        assertTrue(e.getMessage().contains("analyst:market"), e.getMessage());
+        assertTrue(e.getMessage().contains("analyst:technical"), e.getMessage());
         assertFalse(e.getMessage().contains("core:pm,"), "已供给的名字不该出现在缺失列表里");
     }
 

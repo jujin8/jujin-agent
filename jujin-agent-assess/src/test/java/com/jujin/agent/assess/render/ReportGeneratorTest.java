@@ -21,7 +21,7 @@ class ReportGeneratorTest {
     private static DiagnosisResult result(String tradingPlan, String investmentPlan) {
         return new DiagnosisResult("600519", "贵州茅台", "2026-09-15",
             Decision.HOLD, new BigDecimal("70"), "理由 ok",
-            List.of(new AnalystReport("market", "均线多头", "bullish", 80)),
+            List.of(new AnalystReport("analyst_technical", "均线多头", "bullish", 80)),
             "", investmentPlan, tradingPlan, "", new BigDecimal("20"),
             "现金流风险", "跌破止损离场", "25.0-26.5 分5批", null, "[]", false, "") ;
     }

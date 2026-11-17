@@ -48,19 +48,19 @@ run_result
 角色 ID 同样使用 `lower_snake_case`，但必须带**分类前缀**：
 
 ```text
-role_market
-role_fundamentals
-role_sentiment
-role_news
-role_policy
-role_lockup
-role_hot_money
+analyst_technical
+analyst_fundamentals
+analyst_sentiment
+analyst_news
+analyst_policy
+analyst_lockup
+analyst_hot_money
 ```
 
 新的角色类别使用新的分类前缀，例如：
 
 ```text
-analyst_market
+analyst_sentiment
 risk_aggressive
 stage_catalyst
 ```
@@ -74,6 +74,9 @@ market              # 非法：没有分类前缀
 ```
 
 角色前缀表达“这是哪一类角色”，不是重复类型；工具名则依赖 `tools` 命名空间，不需要 `tool_`。
+
+历史上的 `role_market` 等旧 ID 只在读取历史数据时由 `AnalystRole.canonical(...)` 归一，
+不能用于新记录或新提示词。
 
 ## 注册校验
 
@@ -89,7 +92,7 @@ market              # 非法：没有分类前缀
 ```text
 工具名必须是 lower_snake_case（小写字母/数字/下划线，不能有空段或尾随下划线）: searchNews
 工具名不要加 tool_ 前缀（工具集合已是命名空间）: tool_search_news
-角色 ID 必须带分类前缀（如 role_market / analyst_market）: market
+角色 ID 必须带分类前缀（如 analyst_technical / analyst_fundamentals）: market
 ```
 
 ## 分层约定
@@ -97,14 +100,14 @@ market              # 非法：没有分类前缀
 | 层 | 规范 | 示例 |
 |---|---|---|
 | 工具名 | lower_snake_case | `search_news` |
-| 角色 ID | lower_snake_case + 分类前缀 | `role_market` |
+| 角色 ID | lower_snake_case + 分类前缀 | `analyst_technical` |
 | Java 类型 | PascalCase | `ResearchManager` |
-| Java 常量 | UPPER_SNAKE | `ANALYST_MARKET` |
+| Java 常量 | UPPER_SNAKE | `ANALYST_TECHNICAL` |
 | 展示文案 | 本地化中文 | “基本面分析师” |
 
 工具和角色出现在同一事件流时，用字段区分类型，不要靠名字前缀：
 
 ```json
 {"kind": "tool", "name": "search_news"}
-{"kind": "role", "name": "role_market"}
+{"kind": "role", "name": "analyst_technical"}
 ```
