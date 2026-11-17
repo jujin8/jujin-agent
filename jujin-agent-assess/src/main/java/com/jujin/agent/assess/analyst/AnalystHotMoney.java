@@ -23,9 +23,6 @@ import com.jujin.agent.storage.StockInfo;
 
 public final class AnalystHotMoney extends AnalystPreSearch {
 
-    public static final String ROLE = AnalystRole.HOT_MONEY;
-    public static final String LABEL = AnalystRole.HOT_MONEY_LABEL;
-
     private static final org.slf4j.Logger HOT_LOG =
         org.slf4j.LoggerFactory.getLogger(AnalystHotMoney.class);
 
@@ -46,8 +43,7 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         this.marginClient = marginClient;
     }
 
-    @Override public String role() { return ROLE; }
-    @Override public String label() { return LABEL; }
+    @Override public String role() { return AnalystRole.HOT_MONEY; }
 
     @Override protected String skipMessage(Market m) { return "游资/资金监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 

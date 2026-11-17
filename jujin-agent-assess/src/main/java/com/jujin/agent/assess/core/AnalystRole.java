@@ -3,7 +3,7 @@ package com.jujin.agent.assess.core;
 import java.util.Map;
 
 /**
- * 分析师的**角色名与展示名** —— 唯一的定义处。
+ * 分析师的**角色 ID** —— 唯一的定义处；展示标签在 {@link RoleCatalog}。
  *
  * <p>为什么从各 {@code AnalystX} 类里提出来：{@link RoleCatalog}（角色目录）与
  * {@link InvestStyle}（各风格的角色权重表）都要引用这 7 个角色名，而它们是
@@ -18,25 +18,18 @@ public final class AnalystRole {
     private AnalystRole() { }
 
     public static final String TECHNICAL = "analyst_technical";
-    public static final String TECHNICAL_LABEL = "技术面";
 
     public static final String FUNDAMENTALS = "analyst_fundamentals";
-    public static final String FUNDAMENTALS_LABEL = "基本面";
 
     public static final String SENTIMENT = "analyst_sentiment";
-    public static final String SENTIMENT_LABEL = "情绪";
 
     public static final String NEWS = "analyst_news";
-    public static final String NEWS_LABEL = "新闻";
 
     public static final String POLICY = "analyst_policy";
-    public static final String POLICY_LABEL = "政策";
 
     public static final String LOCKUP = "analyst_lockup";
-    public static final String LOCKUP_LABEL = "解禁";
 
     public static final String HOT_MONEY = "analyst_hot_money";
-    public static final String HOT_MONEY_LABEL = "游资";
 
     /** 旧角色 ID → 新角色 ID；只用于读历史数据，不能拿来生成新记录。 */
     private static final Map<String, String> LEGACY = Map.of(

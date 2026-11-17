@@ -23,16 +23,12 @@ import com.jujin.agent.storage.StockInfo;
 
 public final class AnalystNews extends AnalystPreSearch {
 
-    public static final String ROLE = AnalystRole.NEWS;
-    public static final String LABEL = AnalystRole.NEWS_LABEL;
-
     @Inject
     public AnalystNews(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter) {
         super(fastLlm, memories, searchRouter);
     }
 
-    @Override public String role() { return ROLE; }
-    @Override public String label() { return LABEL; }
+    @Override public String role() { return AnalystRole.NEWS; }
 
     @Override protected List<DataSpec> dataSpecs() {
         return List.of(DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.NEWS_CYCLE));

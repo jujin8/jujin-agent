@@ -21,16 +21,12 @@ import com.jujin.agent.storage.StockInfo;
 
 public final class AnalystMarket extends AnalystBase {
 
-    public static final String ROLE = AnalystRole.TECHNICAL;
-    public static final String LABEL = AnalystRole.TECHNICAL_LABEL;
-
     @Inject
     public AnalystMarket(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
         super(fastLlm, memories, playbook);
     }
 
-    @Override public String role() { return ROLE; }
-    @Override public String label() { return LABEL; }
+    @Override public String role() { return AnalystRole.TECHNICAL; }
 
     @Override protected int maxAttempts() { return 2; }
 

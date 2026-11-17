@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.core.DagNode;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.freeway.flow.FlowContext;
 
 /** A single node in the diagnosis DAG. Reads from FlowContext, writes results back. */
@@ -21,8 +22,8 @@ public interface Analyst extends DagNode {
     /** DAG node name, e.g. "technical", "sentiment". */
     String role();
 
-    /** Human-readable label, e.g. "技术面", "情绪". */
-    String label();
+    /** Human-readable label; 唯一来源是 RoleCatalog。 */
+    default String label() { return RoleCatalog.STANDARD.label(role()); }
 
     @Override default String node() { return role(); }
 }

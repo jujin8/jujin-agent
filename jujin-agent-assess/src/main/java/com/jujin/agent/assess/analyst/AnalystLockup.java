@@ -25,16 +25,12 @@ import com.jujin.agent.storage.StockInfo;
 
 public final class AnalystLockup extends AnalystBase {
 
-    public static final String ROLE = AnalystRole.LOCKUP;
-    public static final String LABEL = AnalystRole.LOCKUP_LABEL;
-
     @Inject
     public AnalystLockup(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
         super(fastLlm, memories, playbook);
     }
 
-    @Override public String role() { return ROLE; }
-    @Override public String label() { return LABEL; }
+    @Override public String role() { return AnalystRole.LOCKUP; }
 
     @Override protected String skipMessage(Market m) { return "解禁/减持监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 

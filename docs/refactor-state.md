@@ -35,6 +35,13 @@
 
 ## 1. 已完成
 
+### R34 角色定义收敛（2026-11-17）
+
+- 删除 `AnalystRole` 的 `*_LABEL` 常量，展示标签唯一来源改为 `RoleCatalog.label(id)`；
+- 删除 `RoleSpec.promptId` 死字段；角色目录不再保存未使用的 prompt 指针；
+- 删除各分析师实现里的 `ROLE` / `LABEL` 别名，只保留 `role()` 返回 `AnalystRole` ID；
+- 测试 Agent 保持 2121。
+
 ### R33 角色决策边界修正（2026-11-17）
 
 - `position` 固定为**新仓目标仓位**：HOLD/UNDERWEIGHT/SELL 一律 0，BUY/OVERWEIGHT

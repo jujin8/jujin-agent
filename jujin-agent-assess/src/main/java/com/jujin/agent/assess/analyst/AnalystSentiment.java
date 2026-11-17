@@ -23,16 +23,12 @@ import java.util.List;
 
 public final class AnalystSentiment extends AnalystPreSearch {
 
-    public static final String ROLE = AnalystRole.SENTIMENT;
-    public static final String LABEL = AnalystRole.SENTIMENT_LABEL;
-
     @Inject
     public AnalystSentiment(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter) {
         super(fastLlm, memories, searchRouter);
     }
 
-    @Override public String role() { return ROLE; }
-    @Override public String label() { return LABEL; }
+    @Override public String role() { return AnalystRole.SENTIMENT; }
 
     @Override protected List<DataSpec> dataSpecs() {
         return List.of(

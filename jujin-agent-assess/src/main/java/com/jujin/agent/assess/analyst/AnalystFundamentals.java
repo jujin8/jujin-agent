@@ -28,9 +28,6 @@ import com.jujin.agent.storage.StockInfo;
 
 public final class AnalystFundamentals extends AnalystPreSearch {
 
-    public static final String ROLE = AnalystRole.FUNDAMENTALS;
-    public static final String LABEL = AnalystRole.FUNDAMENTALS_LABEL;
-
     private final FundamentalPort finDataStore;
 
     @Inject
@@ -40,8 +37,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         this.finDataStore = finDataStore;
     }
 
-    @Override public String role() { return ROLE; }
-    @Override public String label() { return LABEL; }
+    @Override public String role() { return AnalystRole.FUNDAMENTALS; }
 
     @Override protected List<DataSpec> dataSpecs() {
         return List.of(

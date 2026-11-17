@@ -29,16 +29,12 @@ public final class AnalystPolicy extends AnalystBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalystPolicy.class);
 
-    public static final String ROLE = AnalystRole.POLICY;
-    public static final String LABEL = AnalystRole.POLICY_LABEL;
-
     @Inject
     public AnalystPolicy(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
         super(fastLlm, memories, playbook);
     }
 
-    @Override public String role() { return ROLE; }
-    @Override public String label() { return LABEL; }
+    @Override public String role() { return AnalystRole.POLICY; }
 
     @Override protected String skipMessage(Market m) { return "政策分析框架当前仅适用A股市场，" + m + "市场跳过"; }
 

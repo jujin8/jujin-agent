@@ -72,17 +72,17 @@ class RoleCatalogTest {
     @Test
     void roleSpecRejectsAnalystWithWrongPrefix() {
         assertThrows(IllegalArgumentException.class, () -> new RoleSpec(
-            "risk_technical", "技术面", "职责", "prompt", "identity",
+            "risk_technical", "技术面", "职责", "identity",
             Set.of(Market.CN), AgentAccess.CONSULT, RoleKind.ANALYST, 999, true));
     }
 
     @Test
     void duplicateIdAndOrderAreRejected() {
-        var a = new RoleSpec("manager", "经理", "职责", "prompt", "identity",
+        var a = new RoleSpec("manager", "经理", "职责", "identity",
             Set.of(Market.CN), AgentAccess.NONE, RoleKind.MANAGER, 1, true);
         assertThrows(IllegalArgumentException.class,
             () -> new RoleCatalog(List.of(a, a)));
-        var b = new RoleSpec("pm", "决策", "职责", "prompt", "identity",
+        var b = new RoleSpec("pm", "决策", "职责", "identity",
             Set.of(Market.CN), AgentAccess.NONE, RoleKind.DECIDER, 1, true);
         assertThrows(IllegalArgumentException.class,
             () -> new RoleCatalog(List.of(a, b)));
