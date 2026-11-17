@@ -36,7 +36,6 @@ public final class AnalystLockup extends AnalystBase {
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
 
-    @Override protected boolean supportsMarket(Market m) { return m == Market.CN; }
     @Override protected String skipMessage(Market m) { return "解禁/减持监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 
     @Override protected List<DataSpec> dataSpecs() {
@@ -79,8 +78,8 @@ public final class AnalystLockup extends AnalystBase {
         }
 
         context.append("\n[你的任务是关注解禁、减持、大股东动向相关风险。"
-            + "可使用checkLockup工具专门搜索解禁/减持事件。"
-            + "优先从上方巨潮资讯官方公告中提取解禁/减持信息。]");
+            + "优先从上方巨潮资讯官方公告中提取解禁/减持信息；信息不足时明确说明缺失，"
+            + "不要假设可以调用工具或编造事件。]");
         return context.toString();
     }
 

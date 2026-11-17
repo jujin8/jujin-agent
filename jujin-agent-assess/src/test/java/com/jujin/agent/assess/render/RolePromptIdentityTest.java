@@ -61,6 +61,23 @@ class RolePromptIdentityTest {
     }
 
     @Test
+    void analystPromptsDoNotAdvertiseUnavailableTools() {
+        for (var role : RoleCatalog.STANDARD.analysts()) {
+            String prompt = AnalystPrompts.forRole(role.id(), Market.CN, "value");
+            assertFalseContainsTool(prompt, role.id());
+        }
+        assertFalseContainsTool(AnalystPrompts.catalyst(), "stage_catalyst");
+        assertFalseContainsTool(AnalystPrompts.assumptions(), "assumptions");
+    }
+
+    private static void assertFalseContainsTool(String prompt, String role) {
+        for (String tool : java.util.List.of("searchRegulation", "checkLockup", "search_news")) {
+            org.junit.jupiter.api.Assertions.assertFalse(prompt.contains(tool),
+                role + " 的提示词不应要求不可调用的工具: " + tool);
+        }
+    }
+
+    @Test
     void technicalIdentityMatchesTheRenamedRole() {
         String prompt = AnalystPrompts.forRole(AnalystRole.TECHNICAL, Market.CN, "value");
         assertTrue(prompt.contains("You are a professional technical analyst."));

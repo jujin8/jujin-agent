@@ -4,6 +4,7 @@ import com.jujin.agent.assess.contract.PipelineContract;
 
 import com.jujin.agent.assess.render.AnalystPrompts;
 import com.jujin.agent.assess.core.KEY;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.AnalystCache;
 import com.jujin.agent.assess.store.DiagnosisMemory;
@@ -602,8 +603,12 @@ public abstract class AnalystBase implements Analyst {
 
     protected abstract String failMessage();
 
-    /** Whether this analyst supports a given market (default true). */
-    protected boolean supportsMarket(Market m) { return true; }
+    /** 市场可用性由 RoleCatalog 统一声明，避免分析师实现和角色目录各写一份。 */
+    protected boolean supportsMarket(Market m) {
+        return RoleCatalog.STANDARD.find(role())
+            .map(spec -> spec.supportsMarket(m))
+            .orElse(true);
+    }
 
     /** Message when the market is not supported. */
     protected String skipMessage(Market m) { return ""; }

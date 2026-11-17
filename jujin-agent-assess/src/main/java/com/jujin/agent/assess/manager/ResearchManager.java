@@ -1,5 +1,6 @@
 package com.jujin.agent.assess.manager;
 
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.Texts;
 
 import com.jujin.agent.assess.render.ManagerPrompt;
@@ -112,7 +113,10 @@ public final class ResearchManager {
 
         var analyst = analysts.get(role);
         if (analyst == null) {
-            return "未知分析师：" + role + "（可用：" + String.join(", ", analysts.keySet()) + "）";
+            return "未知分析师：" + role + "（可用：" + String.join(", ", availableRoles(ctx.getAs(KEY.MARKET))) + "）";
+        }
+        if (!supportsMarket(role, ctx.getAs(KEY.MARKET))) {
+            return role + " 在当前市场不可用；可用：" + String.join(", ", availableRoles(ctx.getAs(KEY.MARKET)));
         }
 
         // 预算：按 ctx 存（一次诊断一份），不用实例字段 —— 并发诊断会串
@@ -185,7 +189,7 @@ public final class ResearchManager {
                     + "Budget: " + MAX_FOLLOWUPS + " per diagnosis, 1 per analyst.",
                 com.jujin.agent.runtime.core.Sensitivity.READ,
                 Map.of("role", Map.of("type", "string",
-                        "description", "Analyst role: " + String.join("|", analysts.keySet())),
+                        "description", "Analyst role: " + String.join("|", availableRoles(market))),
                     "question", Map.of("type", "string",
                         "description", "One specific question to that analyst")),
                 List.of("role", "question"),
@@ -325,6 +329,18 @@ public final class ResearchManager {
             LOG.error("Manager failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ManagerOutput.commitError(ctx, e.getMessage());
         }
+    }
+
+    private java.util.List<String> availableRoles(com.jujin.agent.storage.Market market) {
+        return analysts.keySet().stream()
+            .filter(role -> supportsMarket(role, market))
+            .toList();
+    }
+
+    private static boolean supportsMarket(String role, com.jujin.agent.storage.Market market) {
+        return RoleCatalog.STANDARD.find(role)
+            .map(spec -> spec.supportsMarket(market))
+            .orElse(true);
     }
 
     /** Re-fetch data for a topic with stricter freshness via DataSession.extend(). */

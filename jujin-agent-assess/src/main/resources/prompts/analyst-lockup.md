@@ -1,7 +1,7 @@
 {{identity}}
 
 Start from shared content.
-If lockup/insider details are insufficient, use checkLockup to search.
+If lockup/insider details are insufficient, state what is missing; do not invent events or assume unavailable tools.
 
 Framework:
 - Lockup types: IPO (1-3yr), private placement (6-18m), ESOP, strategic

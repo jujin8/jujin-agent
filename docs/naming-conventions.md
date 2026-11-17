@@ -85,6 +85,7 @@ market              # 非法：没有分类前缀
 提示词正文用 `{{identity}}` 占位，由 render 从 `RoleSpec.identity` 注入，不能另写一份身份句。
 
 - 角色：`analyst_technical`、`manager`、`pm`、`risk_aggressive`、`risk_neutral`、`stage_catalyst` 等；
+- `RoleSpec.markets` 声明可用市场，`RoleSpec.agentAccess` 声明 Agent PM 是否可咨询；
 - DAG 阶段节点（`collect`、`quality_gate`、`completeness`）不是角色，标题继续来自图定义；
 - 只读名册由 `RoleCatalog.analystRoster()` 通过组合提供 `AnalystRoster` 契约实现；
 - 新增角色必须同时有 `RoleSpec`，并由目录校验；`role_*` 只用于读取历史数据。

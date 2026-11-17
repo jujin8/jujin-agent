@@ -49,7 +49,6 @@ public final class AnalystHotMoney extends AnalystPreSearch {
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
 
-    @Override protected boolean supportsMarket(Market m) { return m == Market.CN; }
     @Override protected String skipMessage(Market m) { return "游资/资金监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 
     @Override protected List<DataSpec> dataSpecs() {

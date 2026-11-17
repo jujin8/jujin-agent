@@ -41,6 +41,29 @@ class StructuredOutcomeTest {
         assertFalse("[]".equals(ctx.getAs(KEY.PM_INVALIDATION)));
     }
 
+    /** position 只表示新仓目标：非看多决策必须归零，不能把现有持仓写进该字段。 */
+    @Test
+    void nonBullishDecisionsForceNewPositionToZero() {
+        var hold = ctx();
+        PmOutput.commit(hold, "HOLD", "60", "持有", 40, 15, "风险", "退出", "现有持仓可持有", "[]");
+        assertEquals("HOLD", hold.getAs(KEY.PM_DECISION));
+        assertEquals("0", hold.getAs(KEY.PM_POSITION));
+
+        var underweight = ctx();
+        PmOutput.commit(underweight, "UNDERWEIGHT", "60", "减仓", 20, 15,
+            "风险", "退出", "现有持仓减仓", "[]");
+        assertEquals("0", underweight.getAs(KEY.PM_POSITION));
+    }
+
+    /** 看多却没有新仓目标：降级成 HOLD，避免 BUY 0% 的自相矛盾。 */
+    @Test
+    void bullishDecisionWithZeroPositionDowngradesToHold() {
+        var ctx = ctx();
+        PmOutput.commit(ctx, "BUY", "70", "看多", 0, 15, "风险", "退出", "", "[]");
+        assertEquals("HOLD", ctx.getAs(KEY.PM_DECISION));
+        assertEquals("0", ctx.getAs(KEY.PM_POSITION));
+    }
+
     /** 模型没给/给空 → 写 `[]` 而不是 null：下游要能区分"给了空的"与"这版没字段"。 */
     @Test
     void missingInvalidationBecomesEmptyArray() {

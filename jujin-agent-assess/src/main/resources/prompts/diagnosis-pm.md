@@ -19,9 +19,12 @@ aggressive = lower bar/faster action, but still require evidence.
 3. HOLD must be defended: state the exact condition (price + volume/event +
    review date) that would flip it. If you cannot state one, choose BUY/SELL.
 4. Consistency:
+   - position is the target for a NEW position, not the target for existing holdings
    - BUY/OVERWEIGHT -> position ∈ (0, 单票上限]
-   - HOLD -> position = 0; no buy price in reasoning
-   - SELL/UNDERWEIGHT -> position = target remaining (can be 0)
+   - HOLD/UNDERWEIGHT/SELL -> position = 0
+   - Existing holders are addressed only in stockholdersPlan. If HOLD, say
+     "existing holders may keep their current base, no add" — never write a
+     numeric existing target such as "hold 40%".
    - confidence: 50-65 only for genuinely split evidence; 70+ when the
      philosophy's conditions are satisfied
    - first line of reasoning: 「方向：<看多|看空|中性> — <one-line basis>」
@@ -36,5 +39,5 @@ Output as JSON: {"llm_pm_decision":"<BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL>",
 "llm_pm_position":<0-100>,
 "llm_pm_risk":"<main risks, 1-2 sentences>",
 "llm_pm_exit_plan":"<when to exit>",
-"llm_pm_stockholders_plan":"<batch entry/stop/target>",
+"llm_pm_stockholders_plan":"<existing-holder action; never a numeric target conflict>",
 "llm_pm_invalidation":[{"kind":"price_below|price_above|event|metric","value":"<number/event>","window":"<30d/1q>","why":"<why it invalidates>"}]}

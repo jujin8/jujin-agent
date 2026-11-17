@@ -21,7 +21,8 @@ public record DiagnosisResult(
     // ── Phase 3: Risk debate ──────────────────────────
     String riskDebateSummary,
     // ── Phase 4: Position sizing ──────────────────────
-    BigDecimal position,        // 0-100, percentage of portfolio
+    /** 0-100，面向**新仓**的目标仓位；HOLD/UNDERWEIGHT/SELL 恒为 0，不代表现有持仓。 */
+    BigDecimal position,
     // ── PM structured output ──────────────────────────
     String risk,                // 核心风险（PM 输出）
     String exitPlan,            // 退出计划（PM 输出）

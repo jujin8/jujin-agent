@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R33 角色决策边界修正（2026-11-17）
+
+- `position` 固定为新仓目标仓位：HOLD/UNDERWEIGHT/SELL 一律 0，BUY/OVERWEIGHT 才允许正数；
+  `PmOutput` 统一归一化，现有持仓动作只进 `stockholdersPlan`；
+- 删除分析师提示词中不可调用的工具指令，只使用已提供的上下文；
+- `RoleSpec` 增加 `markets` 与 `agentAccess`，分析师可用市场、Agent 可咨询角色由目录统一声明；
+- 测试 Agent 2117 → 2121。
+
+---
 ## R32 AgentView 与角色身份单一来源（2026-11-17）
 
 - 新增前端 `/agents` AgentView 页面，读取 `GET /api/roles` 展示角色标签、职责和英文身份；

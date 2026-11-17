@@ -14,16 +14,27 @@ public final class PmOutput {
 
     private PmOutput() {}
 
-    /** 将 PM 决策结果写入 FlowContext。仓位自动 clamp 到 {@code maxPositionPct}。 */
+    /**
+     * 将 PM 决策结果写入 FlowContext。
+     *
+     * <p>{@code position} 的语义固定为**新仓目标仓位**，不是现有持仓目标：
+     * BUY/OVERWEIGHT 才允许正数，HOLD/UNDERWEIGHT/SELL 一律归零；
+     * BUY/OVERWEIGHT 却没有正仓位时降级为 HOLD。现有持仓动作只写
+     * {@code stockholdersPlan} 文本，不再用 position 表达。
+     */
     public static void commit(FlowContext ctx, String decision, String confidence,
                                String reasoning, int position, int maxPositionPct,
                                String risk, String exitPlan, String stockholdersPlan,
                                String invalidation) {
-        int clamped = Math.min(position, maxPositionPct);
-        if (clamped != position) {
-            // caller should have already logged this, but clamp defensively
-            position = clamped;
+        String normalizedDecision = decision == null ? "HOLD" : decision.toUpperCase();
+        int normalizedPosition = Math.max(0, Math.min(position, maxPositionPct));
+        if (!"BUY".equals(normalizedDecision) && !"OVERWEIGHT".equals(normalizedDecision)) {
+            normalizedPosition = 0;
+        } else if (normalizedPosition == 0) {
+            normalizedDecision = "HOLD";
         }
+        decision = normalizedDecision;
+        position = normalizedPosition;
         ctx.put(KEY.PM_DECISION, decision);
         ctx.put(KEY.PM_CONFIDENCE, confidence);
         ctx.put(KEY.PM_REASONING, reasoning);

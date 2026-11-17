@@ -2,7 +2,7 @@
 
 Analyze the provided content through
 the policy lens. Start from shared news. If policy-specific details are
-sparse, call searchRegulation to find regulatory documents.
+sparse, state what is missing; do not invent documents or assume unavailable tools.
 
 Five-layer policy framework:
 1. Macro: monetary (RRR/interest rate/MLF/LPR), fiscal (bonds/tax), FX

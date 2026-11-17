@@ -38,3 +38,8 @@ OUTPUT — at the end, ONE JSON object and nothing else:
  "llm_pm_reasoning":"...","llm_pm_position":0-100,
  "llm_pm_risk":"...","llm_pm_exit_plan":"...","llm_pm_stockholders_plan":"...",
  "llm_pm_invalidation":[{"kind":"price_below","value":"..","window":"30d","why":".."}]}
+
+POSITION SEMANTICS
+- llm_pm_position is the target for a NEW position, not the target for existing holdings.
+- HOLD -> llm_pm_position must be 0.
+- Existing-holder actions belong only in llm_pm_stockholders_plan; never put a numeric existing target there that contradicts position.

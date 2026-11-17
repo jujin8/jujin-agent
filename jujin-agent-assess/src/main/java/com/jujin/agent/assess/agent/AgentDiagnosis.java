@@ -140,7 +140,7 @@ public final class AgentDiagnosis {
         try {
             var registry = registryFor(ctx, code, market, ledger, evidence, extraTools);
             var briefing = AgentPrompts.briefing(code, ctx.getAs(KEY.NAME), market,
-                LocalDate.now().toString(), style, snapshot(ctx), roster());
+                LocalDate.now().toString(), style, snapshot(ctx), roster(market));
             var model = new LlmAgentModel(thinkingLlm, AgentPrompts.pmAgentSystem(market));
             var loop = new AgentLoop(MAX_TURNS, MAX_TOOL_CALLS_PER_TURN,
                 toolLog(), ResearchManager.TOOL_APPROVAL);
@@ -294,7 +294,7 @@ public final class AgentDiagnosis {
                 + "Budget: " + MAX_CONSULTS + " full analyst runs per diagnosis.",
             com.jujin.agent.runtime.core.Sensitivity.READ,
             Map.of("role", Map.of("type", "string",
-                    "description", "Analyst role: " + String.join("|", analysts.keySet()))),
+                    "description", "Analyst role: " + String.join("|", availableRoles(ctx.getAs(KEY.MARKET))))),
             List.of("role"),
             args -> runAnalyst(ctx, ledger, args));
     }
@@ -304,7 +304,10 @@ public final class AgentDiagnosis {
         String role = String.valueOf(args.getOrDefault("role", "")).strip();
         var analyst = analysts.get(role);
         if (analyst == null) {
-            return "未知分析师：" + role + "（可用：" + String.join(", ", analysts.keySet()) + "）";
+            return "未知分析师：" + role + "（可用：" + String.join(", ", availableRoles(ctx.getAs(KEY.MARKET))) + "）";
+        }
+        if (!supportsMarket(role, ctx.getAs(KEY.MARKET))) {
+            return role + " 在当前市场不可用；可用：" + String.join(", ", availableRoles(ctx.getAs(KEY.MARKET)));
         }
         if (ledger.count >= MAX_CONSULTS) {
             return "分析预算已用尽（" + MAX_CONSULTS + "/" + MAX_CONSULTS
@@ -365,9 +368,26 @@ public final class AgentDiagnosis {
 
     // ── 简报与花名册 ─────────────────────────────────────────
 
-    private List<String> roster() {
+    private List<String> availableRoles(Market market) {
+        return analysts.keySet().stream()
+            .filter(role -> supportsMarket(role, market))
+            .toList();
+    }
+
+    private static boolean supportsMarket(String role, Market market) {
+        return RoleCatalog.STANDARD.find(role)
+            .map(spec -> spec.supportsMarket(market))
+            .orElse(true);
+    }
+
+    private List<String> roster(Market market) {
         var lines = new ArrayList<String>();
-        for (var a : analysts.values()) lines.add(a.role() + " — " + a.label());
+        for (var analyst : analysts.values()) {
+            var spec = RoleCatalog.STANDARD.find(analyst.role());
+            if (spec.isPresent() && spec.get().supportsMarket(market)) {
+                lines.add(spec.get().id() + " — " + spec.get().label());
+            }
+        }
         return lines;
     }
 

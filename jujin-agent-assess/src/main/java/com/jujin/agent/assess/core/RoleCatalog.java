@@ -1,11 +1,14 @@
 package com.jujin.agent.assess.core;
 
 import com.jujin.agent.runtime.naming.NamingRules;
+import com.jujin.agent.storage.Market;
 
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 角色目录 —— 角色身份、职责和提示词入口的唯一目录。
@@ -18,36 +21,39 @@ import java.util.Optional;
  */
 public final class RoleCatalog {
 
+    private static final Set<Market> ALL_MARKETS = EnumSet.allOf(Market.class);
+    private static final Set<Market> CN_ONLY = EnumSet.of(Market.CN);
+
     /** 默认目录。角色是静态定义，DI 装配直接引用这个不可变实例。 */
     public static final RoleCatalog STANDARD = new RoleCatalog(List.of(
-        role(AnalystRole.TECHNICAL, "技术面",
+        analystRole(AnalystRole.TECHNICAL, "技术面",
             "读取价格、量能与趋势结构，判断短线位置和关键支撑阻力。",
             "analyst-market", "You are a professional technical analyst.",
-            RoleKind.ANALYST, 10),
-        role(AnalystRole.FUNDAMENTALS, "基本面",
+            ALL_MARKETS, 10),
+        analystRole(AnalystRole.FUNDAMENTALS, "基本面",
             "评估商业模式、盈利质量、现金流与安全边际。",
             "analyst-value", "You are a fundamentals analyst.",
-            RoleKind.ANALYST, 20),
-        role(AnalystRole.SENTIMENT, "情绪",
+            ALL_MARKETS, 20),
+        analystRole(AnalystRole.SENTIMENT, "情绪",
             "读取新闻与市场情绪，区分真实变化和情绪噪音。",
             "analyst-sentiment", "You are a sentiment analyst.",
-            RoleKind.ANALYST, 30),
-        role(AnalystRole.NEWS, "新闻",
+            ALL_MARKETS, 30),
+        analystRole(AnalystRole.NEWS, "新闻",
             "从公司公告和新闻中识别有实质影响的事件。",
             "analyst-news", "You are a news analyst.",
-            RoleKind.ANALYST, 40),
-        role(AnalystRole.POLICY, "政策",
+            ALL_MARKETS, 40),
+        analystRole(AnalystRole.POLICY, "政策",
             "跟踪监管、财政和产业政策对公司的实际影响。",
             "analyst-policy", "You are an A-share policy analyst.",
-            RoleKind.ANALYST, 50),
-        role(AnalystRole.LOCKUP, "解禁",
+            CN_ONLY, 50),
+        analystRole(AnalystRole.LOCKUP, "解禁",
             "评估解禁、减持和质押带来的供给压力。",
             "analyst-lockup", "You are an A-share lockup/reduction analyst.",
-            RoleKind.ANALYST, 60),
-        role(AnalystRole.HOT_MONEY, "游资",
+            CN_ONLY, 60),
+        analystRole(AnalystRole.HOT_MONEY, "游资",
             "跟踪主力资金、融资和短线资金的真实流向。",
             "analyst-hotmoney", "You are a hot-money / capital flow analyst for A-shares.",
-            RoleKind.ANALYST, 70),
+            CN_ONLY, 70),
 
         role("manager", "研报综合",
             "汇总各分析师报告，提炼因果链、分歧和可证伪假设。",
@@ -137,6 +143,16 @@ public final class RoleCatalog {
         return analysts;
     }
 
+    /** 当前市场可用的分析师；Agent PM 花名册和分析执行都从这里取。 */
+    public List<RoleSpec> analystsFor(Market market) {
+        return analysts.stream().filter(spec -> spec.supportsMarket(market)).toList();
+    }
+
+    /** Agent PM 可咨询的角色；非 CONSULT 角色只存在于 DAG。 */
+    public List<RoleSpec> agentConsultable() {
+        return all.stream().filter(RoleSpec::agentConsultable).toList();
+    }
+
     public List<RoleSpec> visible() {
         return all.stream().filter(RoleSpec::agentVisible).toList();
     }
@@ -171,6 +187,13 @@ public final class RoleCatalog {
 
     public static RoleSpec role(String id, String label, String responsibility, String promptId,
                                 String identity, RoleKind kind, int order) {
-        return new RoleSpec(id, label, responsibility, promptId, identity, kind, order, true);
+        return new RoleSpec(id, label, responsibility, promptId, identity,
+            ALL_MARKETS, AgentAccess.NONE, kind, order, true);
+    }
+
+    private static RoleSpec analystRole(String id, String label, String responsibility, String promptId,
+                                        String identity, Set<Market> markets, int order) {
+        return new RoleSpec(id, label, responsibility, promptId, identity,
+            markets, AgentAccess.CONSULT, RoleKind.ANALYST, order, true);
     }
 }

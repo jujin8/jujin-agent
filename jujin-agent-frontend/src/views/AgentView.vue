@@ -20,6 +20,10 @@
               <code>{{ role.id }}</code>
             </div>
             <h3>{{ role.label }}</h3>
+            <div class="role-access">
+              <span>{{ marketLabel(role.markets) }}</span>
+              <span>{{ accessLabel(role.agentAccess) }}</span>
+            </div>
             <p class="identity">{{ role.identity }}</p>
             <p class="responsibility">{{ role.responsibility }}</p>
           </NCard>
@@ -41,6 +45,8 @@ interface RoleView {
   label: string
   responsibility: string
   identity: string
+  markets: string[]
+  agentAccess: string
   kind: string
 }
 
@@ -72,6 +78,16 @@ const kindTypes: Record<string, 'default' | 'info' | 'success' | 'warning' | 'er
 
 function kindLabel(kind: string) {
   return kindLabels[kind] || kind
+}
+
+function marketLabel(markets: string[]) {
+  if (!markets || markets.length === 0) return '市场未知'
+  if (markets.length >= 3) return '全市场'
+  return markets.map((m) => ({ CN: 'A股', US: '美股', HK: '港股' } as any)[m] || m).join(' / ')
+}
+
+function accessLabel(access: string) {
+  return access === 'consult' ? 'Agent 可咨询' : '仅 DAG'
 }
 
 function tagType(kind: string) {
@@ -128,8 +144,15 @@ onMounted(load)
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.role-access {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+  opacity: 0.62;
+}
 .identity {
-  margin: 0 0 8px;
+  margin: 8px 0 8px;
   font-size: 13px;
   line-height: 1.5;
   opacity: 0.85;

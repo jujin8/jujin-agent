@@ -40,7 +40,6 @@ public final class AnalystPolicy extends AnalystBase {
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
 
-    @Override protected boolean supportsMarket(Market m) { return m == Market.CN; }
     @Override protected String skipMessage(Market m) { return "政策分析框架当前仅适用A股市场，" + m + "市场跳过"; }
 
     @Override protected List<DataSpec> dataSpecs() {
@@ -71,7 +70,7 @@ public final class AnalystPolicy extends AnalystBase {
                 .collect(java.util.stream.Collectors.joining("\n\n"));
         }
         context += "\n\n[你的任务是从政策角度分析，评估宏观/监管/产业政策影响。使用五层框架：宏观→监管→产业→地方→国际。"
-            + "可使用searchRegulation专门搜索监管文件。]";
+            + "只使用上方已提供的内容；信息不足时明确说明缺失，不要假设可以调用工具。]";
         return context;
     }
 

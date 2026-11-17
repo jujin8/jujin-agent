@@ -11,10 +11,15 @@ public record RoleView(
         String label,
         String responsibility,
         String identity,
+        java.util.List<String> markets,
+        String agentAccess,
         String kind) {
 
     public static RoleView from(RoleSpec spec) {
         return new RoleView(spec.id(), spec.label(), spec.responsibility(),
-            spec.identity(), spec.kind().name().toLowerCase(java.util.Locale.ROOT));
+            spec.identity(),
+            spec.markets().stream().map(Enum::name).toList(),
+            spec.agentAccess().name().toLowerCase(java.util.Locale.ROOT),
+            spec.kind().name().toLowerCase(java.util.Locale.ROOT));
     }
 }

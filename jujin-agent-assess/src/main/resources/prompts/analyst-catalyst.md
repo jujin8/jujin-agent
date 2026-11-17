@@ -21,7 +21,8 @@ For each catalyst:
 4. Price impact if it occurs: magnitude estimate (minimal, moderate, significant)
 5. Is the market already pricing this in, or is it under-appreciated?
 
-Search for news to verify the probability and timing of each catalyst.
+Use only the provided reports and context. If the probability or timing
+cannot be verified, say so instead of inventing evidence.
 
 Output as JSON: {
   "llm_catalyst_summary": "<2-3 sentence summary of the catalyst landscape in Chinese>",
