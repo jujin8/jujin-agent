@@ -1,4 +1,4 @@
-# 重构进度与上下文（截至 2026-11-16）
+# 重构进度与上下文（截至 2026-11-17）
 
 > 这份文件的目的：**新开会话时先读它**，不必重新翻代码与历史。
 > 每完成一项就更新对应行与"剩余"段；不确定时以代码与 `mvn verify` 为准。
@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **2096 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **2107 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -34,6 +34,16 @@
 ---
 
 ## 1. 已完成
+
+### R29 统一工具与角色命名（2026-11-17）
+
+- 工具名统一 `lower_snake_case`，禁止驼峰/短横线/空段，且不添加冗余 `tool_` 前缀；
+- 三个历史驼峰工具改名：`searchNews → search_news`、`getFundFlow → get_fund_flow`、
+  `deepenData → deepen_data`；提示词、测试与 stub 同步；
+- 新增 `NamingRules`，在 `ToolRegistry.register` 和 `AnalystRegistry`/动态分析师装配点校验；
+- 角色 ID 保留分类前缀约定（如 `role_market`），拒绝 `roleMarket` 和无前缀角色；
+- 新增 `NamingRulesTest` 与 `AnalystRoleNamingTest`；测试 Agent 2096 → 2107；
+- 约定文档：`docs/naming-conventions.md`。
 
 ### R28 多副本基础设施调度开关（2026-11-16）
 
@@ -681,13 +691,13 @@ IoC 的 `Contribution.addDeferred`。`mvn -o -DskipFrontend=true clean verify` �
 
 ### 工具调用：让经理的工具循环真的转起来（2026-11-11，同一个桩）
 
-`--fail tool-calls`：返回 `finish_reason=tool_calls` + 一个工具调用（默认 `searchNews`）。
+`--fail tool-calls`：返回 `finish_reason=tool_calls` + 一个工具调用（默认 `search_news`）。
 **这不是故障剧本，是正常的协议响应** —— 它的用途是压测 `AgentLoop` 的工具循环，
 那是全产品唯一还没被应用级验证过的 LLM 交互面（`chatTurn`/tool_calls 协议只有单测覆盖）。
 
 | 剧本 | 观察 | 结论 |
 |---|---|---|
-| 先要一次工具（`--fail-count 1`） | 桩收到 `TOOLCALL:manager(searchNews)` → 应用执行工具 → 第二次请求拿到结论 JSON；经理日志 `2 轮 / 1 次工具`，质量门 7/7、完整性 10/10 | **工具循环端到端可用**：解析 tool_calls → 执行 → 回灌 → 收尾 |
+| 先要一次工具（`--fail-count 1`） | 桩收到 `TOOLCALL:manager(search_news)` → 应用执行工具 → 第二次请求拿到结论 JSON；经理日志 `2 轮 / 1 次工具`，质量门 7/7、完整性 10/10 | **工具循环端到端可用**：解析 tool_calls → 执行 → 回灌 → 收尾 |
 | 一直要工具（`--fail-count 0`） | 4 次 `TOOLCALL` 后 `AgentLoop: 触到轮数上限 4，强制终止（已调 4 次工具，失败 0 次）`；经理 `SEVERE ... 任务未收尾`；完整性 `降级节点: [manager]` | 不收敛的模型被**有界终止**，且如实降级，不会无限循环烧钱 |
 
 **两条附带结论**
@@ -4043,7 +4053,7 @@ DAG 原样保留作为"固定顺序 + 结构化输出"的那一档。
 |---|---|---|
 | 数据 | 复用 `DataAssembler.accept(ctx, null)` | 与 DAG 同一份数据口径，否则两种模式没法对照 |
 | 找谁 | 新工具 `consult_analyst(role, question?)` | 无 question = **完整跑一遍该维度**（写进 ctx，命中当日缓存则近乎免费）；有 question = 追问 |
-| 其他工具 | 直接复用 `ResearchManager.toolsFor(...)` | searchNews / getFundFlow / deepenData / ask_analyst，同一套 schema 与敏感度 |
+| 其他工具 | 直接复用 `ResearchManager.toolsFor(...)` | search_news / get_fund_flow / deepen_data / ask_analyst，同一套 schema 与敏感度 |
 | 循环 | `AgentLoop(8 轮, 4 次/轮)` | 审批沿用经理那条"无人值守"策略 |
 | 账本 | `pm_consult` 事件 + 日志 | **问了谁、跳了谁**必须看得见 —— 否则"2 个维度就下结论"无从判断 |
 | 结果 | `PmOutput.commit` + `ResultAssembler.build` | 与 DAG 的 PM 同一套护栏：仓位压风格上限、看多零仓降级、数值 clamp |
@@ -4087,7 +4097,7 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 - `AgentLoop` 的 sink 从空实现改成**工具调用日志**（`[agent tool] name → ok/failed`）——
   首版跑完只知道"6 次工具调用"，说不出是哪六个。
 
-实跑（601169 北京银行，48s / 3 轮 / 6 次工具）：PM 选了 4 次咨询 + `getFundFlow` + `deepenData`，
+实跑（601169 北京银行，48s / 3 轮 / 6 次工具）：PM 选了 4 次咨询 + `get_fund_flow` + `deepen_data`，
 **没有用** web 工具 —— 简报足够时不查，这正是"自主"要保留的判断。
 另测 `web_fetch(siteId=bing, q=…)` 可用（HTTP 200 / 1508 字），即没有 `WEBSEARCH_PROVIDER`
 时仍有可走的路；`web_search` 在 provider=none 时会明确回"未配置 + 替代路径"，不静默空。
@@ -4257,7 +4267,7 @@ DAG 的辩论/观察员会生产 DAG 之外的新论点，而 agent 只能问已
 - 所以合并**入口**：新增 `news:finance` 源，`web_search` 的降级链改为
   `provider → news:finance → 抓 Bing 搜索页`。免费且结构化的排在抓页面之前，模型看到同一个工具、
   同一套 `[E#]`、同一套失败措辞；
-- 残留：DAG 经理的 `searchNews` 工具与分析师的 `SearchRouter` 仍直连 NewsClient（输出格式被
+- 残留：DAG 经理的 `search_news` 工具与分析师的 `SearchRouter` 仍直连 NewsClient（输出格式被
   提示词/上下文依赖）。它们与 `news:finance` 是**同源不同入口**，不是第二个源 —— 要收需先改提示词，
   留作后续。
 

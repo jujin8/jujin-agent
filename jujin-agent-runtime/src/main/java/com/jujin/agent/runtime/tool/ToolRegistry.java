@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.naming.NamingRules;
 
 /**
  * Tool 注册表 —— 工具的唯一真相。
@@ -21,6 +22,7 @@ import com.jujin.agent.runtime.core.Sensitivity;
  * <p><b>本类保证</b>：
  * <ul>
  *   <li><b>声明与执行同源</b>：{@link #specs()} 与 {@link #invoke} 走同一批 {@link Tool}。</li>
+ *   <li><b>名字必须合规</b>：注册时拒绝驼峰、短横线、空段等非法工具名（见 {@link NamingRules}）。</li>
  *   <li><b>重名即失败</b>：注册时同一名字第二次注册抛异常（静默覆盖会让调错工具变成调对）。</li>
  *   <li><b>未知名可自助纠正</b>：{@link UnknownToolException} 带全部可用名单。</li>
  *   <li><b>必填项前置校验</b>：缺参数在进实现前就被拒，错误信息指明缺哪个。</li>
@@ -45,6 +47,7 @@ public final class ToolRegistry {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("ability.name() 不得为空: " + ability.getClass().getName());
         }
+        NamingRules.requireToolName(name);
         var prev = tools.putIfAbsent(name, ability);
         if (prev != null) {
             throw new IllegalStateException("ability 重名: " + name

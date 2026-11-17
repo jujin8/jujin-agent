@@ -19,7 +19,7 @@ import java.util.Map;
  *
  * <p>同时负责经理的第一轮用户消息（{@link #synthesisInput}）。
  *
- * <p>经理是唯一一个"会调工具再收敛"的角色（searchNews / getFundFlow / deepenData），
+ * <p>经理是唯一一个"会调工具再收敛"的角色（search_news / get_fund_flow / deepen_data），
  * 因此正文里既有综合要求也有人工约定的工具使用顺序。这部分措辞属于"怎么说"，
  * 与调模型、跑工具循环无关，所以放在 render。
  */

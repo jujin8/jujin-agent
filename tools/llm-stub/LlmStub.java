@@ -86,7 +86,7 @@ import java.util.List;
  *       （{@code delta.content} 增量 + 可选 usage 帧 + {@code [DONE]}）。
  *       压的是 {@code chatTurnStream} 与 {@code LlmStreamParser} 的拼帧正确性；</li>
  *   <li>{@code --fail tool-calls}：**不是失败，是正常的协议响应** ——
- *       返回 {@code finish_reason=tool_calls} + 一个工具调用（默认 {@code searchNews}），
+ *       返回 {@code finish_reason=tool_calls} + 一个工具调用（默认 {@code search_news}），
  *       让经理的工具循环真的转起来。{@code --fail-count 1} = 先要一次工具、第二次给结论；
  *       0 = 一直要工具（看循环撞到 MAX_TURNS 之后怎么收场）。</li>
  * </ul>
@@ -174,7 +174,7 @@ public class LlmStub {
         String failMode = "none";          // …|slow|tool-calls|sse
         int failCount = 0;                 // 0 = 一直失败；N = 每个角色只失败 N 次
         long slowMs = 160_000;             // --fail slow 的拖延时长（默认超过客户端 150s deadline）
-        String toolName = "searchNews";    // --fail tool-calls 要调用的工具
+        String toolName = "search_news";    // --fail tool-calls 要调用的工具
         String toolArgs = "{\"query\":\"600519 政策\"}";
         int sseChunks = 4;                 // --fail sse 把正文切成几帧
         String refusal = DEFAULT_REFUSAL;

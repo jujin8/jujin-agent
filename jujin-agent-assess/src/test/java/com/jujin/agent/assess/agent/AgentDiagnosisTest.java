@@ -49,7 +49,7 @@ class AgentDiagnosisTest {
             }, null);
         }
 
-        @Override public String role() { return "market"; }
+        @Override public String role() { return "role_market"; }
         @Override public String label() { return "技术面"; }
 
         @Override protected String buildContext(FlowContext ctx, String code, String name, Market m) {
@@ -91,14 +91,14 @@ class AgentDiagnosisTest {
         var ledger = new AgentDiagnosis.Ledger();
         var ctx = ctx();
 
-        String answer = agent(a).consult(ctx, ledger, Map.of("role", "market"));
+        String answer = agent(a).consult(ctx, ledger, Map.of("role", "role_market"));
 
         assertEquals(1, a.analyzed.get(), "consult（无 question）= 完整跑一遍该维度");
-        assertEquals("估值有安全边际，等回踩", NodeOutput.output(ctx, "market"),
+        assertEquals("估值有安全边际，等回踩", NodeOutput.output(ctx, "role_market"),
             "结论要写进 ctx —— 最终报告里这一维才有内容");
         assertTrue(answer.contains("技术面") && answer.contains("估值有安全边际"),
             "回灌给模型的是可读结论：" + answer);
-        assertEquals(List.of("market"), ledger.entries);
+        assertEquals(List.of("role_market"), ledger.entries);
     }
 
     /** 带 question 的咨询 → 走追问，不重复跑全量。 */
@@ -108,12 +108,12 @@ class AgentDiagnosisTest {
         var ledger = new AgentDiagnosis.Ledger();
 
         String answer = agent(a).consult(ctx(), ledger,
-            Map.of("role", "market", "question", "量比怎么解释？"));
+            Map.of("role", "role_market", "question", "量比怎么解释？"));
 
         assertEquals(1, a.asked.get());
         assertEquals(0, a.analyzed.get(), "追问不该把整个维度重跑一遍");
         assertTrue(answer.contains("技术面答：量比怎么解释？"));
-        assertEquals(List.of("market·追问"), ledger.entries);
+        assertEquals(List.of("role_market·追问"), ledger.entries);
     }
 
     /** 预算用尽：不再跑分析师，只回一句"收敛吧"。 */
@@ -123,7 +123,7 @@ class AgentDiagnosisTest {
         var ledger = new AgentDiagnosis.Ledger();
         ledger.count = AgentDiagnosis.MAX_CONSULTS;
 
-        String answer = agent(a).consult(ctx(), ledger, Map.of("role", "market"));
+        String answer = agent(a).consult(ctx(), ledger, Map.of("role", "role_market"));
 
         assertEquals(0, a.analyzed.get(), "预算用尽时不能再花一次模型调用");
         assertTrue(answer.contains("预算已用尽"), answer);
@@ -136,7 +136,7 @@ class AgentDiagnosisTest {
         var ledger = new AgentDiagnosis.Ledger();
         String answer = agent(new FakeAnalyst()).consult(ctx(), ledger, Map.of("role", "nobody"));
 
-        assertTrue(answer.contains("未知分析师") && answer.contains("market"), answer);
+        assertTrue(answer.contains("未知分析师") && answer.contains("role_market"), answer);
         assertEquals(0, ledger.count);
     }
 

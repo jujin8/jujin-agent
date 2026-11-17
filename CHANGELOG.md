@@ -1,7 +1,16 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-16 | jujin-agent v0.1.12
+> 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R29 统一工具与角色命名（2026-11-17）
+
+- 工具名统一 lower_snake_case，禁止驼峰/短横线/空段，不添加冗余 `tool_` 前缀；
+- `searchNews` / `getFundFlow` / `deepenData` 改名为 `search_news` / `get_fund_flow` / `deepen_data`；
+- 新增 `NamingRules` 注册校验：`ToolRegistry` 与分析角色装配点拒绝非法名称；
+- 角色 ID 保留分类前缀约定，拒绝 `roleMarket`、`market` 等写法；
+- 约定文档：`docs/naming-conventions.md`；测试 Agent 2096 → 2107。
+
+---
 ## R28 多副本基础设施调度开关（2026-11-16）
 
 - 新增 `AGENT_SCHEDULER_ENABLED`，默认 true；false 时不注册/启动

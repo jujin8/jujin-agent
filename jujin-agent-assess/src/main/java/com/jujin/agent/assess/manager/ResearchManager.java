@@ -151,14 +151,14 @@ public final class ResearchManager {
     public com.jujin.agent.runtime.tool.ToolRegistry toolsFor(
             FlowContext ctx, String code, Market market, DataSession session) {
         return new com.jujin.agent.runtime.tool.ToolRegistry()
-            .register(com.jujin.agent.assess.core.ToolSpecs.tool("searchNews",
+            .register(com.jujin.agent.assess.core.ToolSpecs.tool("search_news",
                 "Search financial news for specific topics.",
                 com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of("query", Map.of("type", "string", "description", "Search query")),
                 List.of("query"),
                 args -> NewsClient.formatArticles(
                     newsClient.search((String) args.get("query"), market))))
-            .register(com.jujin.agent.assess.core.ToolSpecs.tool("getFundFlow",
+            .register(com.jujin.agent.assess.core.ToolSpecs.tool("get_fund_flow",
                 "Get structured capital flow data (A-shares only).",
                 com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of(KEY.CODE, Map.of("type", "string", "description", "Stock code")),
@@ -169,7 +169,7 @@ public final class ResearchManager {
                     var nb = fundFlowClient.fetchNorthboundNet();
                     return FundFlowClient.format(ff, nb);
                 }))
-            .register(com.jujin.agent.assess.core.ToolSpecs.tool("deepenData",
+            .register(com.jujin.agent.assess.core.ToolSpecs.tool("deepen_data",
                 "Re-fetch data for a topic with stricter freshness. Use when an analyst report "
                     + "appears stale or when critical claims need the most current data. "
                     + "Topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.",
@@ -334,8 +334,8 @@ public final class ResearchManager {
             var child = session.extend();
             var spec = DataSpec.of(topic, DataSpec.Freshness.DAILY);  // stricter than normal
             var items = store.query(child, spec);
-            if (items.isEmpty()) return "[deepenData] " + topicStr + ": 无新数据可用";
-            return "[deepenData] " + topicStr + " (最新数据, " + items.size() + " 条):\n"
+            if (items.isEmpty()) return "[deepen_data] " + topicStr + ": 无新数据可用";
+            return "[deepen_data] " + topicStr + " (最新数据, " + items.size() + " 条):\n"
                 + items.stream().map(DataItem::toFormattedText)
                     .collect(Collectors.joining("\n"));
         } catch (IllegalArgumentException e) {

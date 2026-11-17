@@ -123,7 +123,7 @@ class AgentLoopTest {
 
     @Test
     void unknownTool_errorWithAvailableNamesIsFedBack() {
-        var reg = new ToolRegistry().register(echo("searchNews"));
+        var reg = new ToolRegistry().register(echo("search_news"));
         var model = new ScriptedModel()
             .then(AgentReply.calls(AgentReply.call("c1", "searchNwes", Map.of("q", "x"))))
             .then(AgentReply.finalText("改用正确的工具"));
@@ -136,14 +136,14 @@ class AgentLoopTest {
         var fedBack = model.seen.get(1).stream()
             .filter(m -> m.role() == AgentMessage.Role.TOOL).findFirst().orElseThrow();
         assertTrue(fedBack.text().contains("Unknown ability"), fedBack.text());
-        assertTrue(fedBack.text().contains("searchNews"), "必须带可用名单: " + fedBack.text());
+        assertTrue(fedBack.text().contains("search_news"), "必须带可用名单: " + fedBack.text());
     }
 
     @Test
     void missingArg_isFedBackNotThrown() {
-        var reg = new ToolRegistry().register(echo("needsQ"));
+        var reg = new ToolRegistry().register(echo("needs_q"));
         var model = new ScriptedModel()
-            .then(AgentReply.calls(AgentReply.call("c1", "needsQ", Map.of())))
+            .then(AgentReply.calls(AgentReply.call("c1", "needs_q", Map.of())))
             .then(AgentReply.finalText("补参数"));
 
         var outcome = new AgentLoop().run(model, reg, "t");

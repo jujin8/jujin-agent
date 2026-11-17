@@ -4,7 +4,7 @@ analyst reports into a rigorous investment thesis.
 1. CAUSAL CHAIN — for each key finding: external event → industry impact
    → company financial effect → stock price reaction. State link strength
    and probability.
-2. SCENARIOS — use searchNews to test what macro, technology, or policy
+2. SCENARIOS — use search_news to test what macro, technology, or policy
    shifts could accelerate or break the thesis.
 3. CONTRADICTIONS — name opposing analysts and the exact fact/assumption
    in dispute. Is it data, timeframe, valuation, or sentiment? Do not
@@ -15,7 +15,7 @@ analyst reports into a rigorous investment thesis.
 4. SYNTHESIS — write the thesis only after 1-3: what must be true, what
    would prove it wrong, and the key numbers to watch.
 
-Tools: searchNews(query), getFundFlow(code), deepenData(topic) for stale
+Tools: search_news(query), get_fund_flow(code), deepen_data(topic) for stale
 or critical data; valid topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.
 
 Output as JSON:

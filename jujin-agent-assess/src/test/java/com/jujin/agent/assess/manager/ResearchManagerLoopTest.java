@@ -41,7 +41,7 @@ class ResearchManagerLoopTest {
     /** 工具名与顺序稳定（顺序会影响提示词缓存命中）。 */
     @Test
     void toolNamesAreStable() {
-        assertEquals(List.of("searchNews", "getFundFlow", "deepenData", "ask_analyst"),
+        assertEquals(List.of("search_news", "get_fund_flow", "deepen_data", "ask_analyst"),
             specs().stream().map(ToolSpec::name).toList());
     }
 
@@ -54,9 +54,9 @@ class ResearchManagerLoopTest {
         var byName = specs().stream().collect(java.util.stream.Collectors.toMap(
             ToolSpec::name, ToolSpec::sensitivity));
 
-        assertEquals(Sensitivity.NETWORK, byName.get("searchNews"));
-        assertEquals(Sensitivity.NETWORK, byName.get("getFundFlow"));
-        assertEquals(Sensitivity.NETWORK, byName.get("deepenData"), "重取数据会触发外部请求");
+        assertEquals(Sensitivity.NETWORK, byName.get("search_news"));
+        assertEquals(Sensitivity.NETWORK, byName.get("get_fund_flow"));
+        assertEquals(Sensitivity.NETWORK, byName.get("deepen_data"), "重取数据会触发外部请求");
         assertEquals(Sensitivity.READ, byName.get("ask_analyst"), "追问只在进程内调模型");
     }
 
@@ -66,9 +66,9 @@ class ResearchManagerLoopTest {
         var byName = specs().stream().collect(java.util.stream.Collectors.toMap(
             ToolSpec::name, ToolSpec::parametersSchema));
 
-        assertEquals(List.of("query"), required(byName.get("searchNews")));
-        assertEquals(List.of("code"), required(byName.get("getFundFlow")));
-        assertEquals(List.of("topic"), required(byName.get("deepenData")));
+        assertEquals(List.of("query"), required(byName.get("search_news")));
+        assertEquals(List.of("code"), required(byName.get("get_fund_flow")));
+        assertEquals(List.of("topic"), required(byName.get("deepen_data")));
         assertEquals(List.of("role", "question"), required(byName.get("ask_analyst")));
     }
 

@@ -8,6 +8,8 @@ package com.jujin.agent.assess.core;
 
 
 
+import com.jujin.agent.runtime.naming.NamingRules;
+
 import java.util.List;
 
 /**
@@ -33,8 +35,17 @@ public final class AnalystRegistry {
         e(AnalystRole.HOT_MONEY,     AnalystRole.HOT_MONEY_LABEL)
     );
 
+    static {
+        for (Entry entry : ALL) validateRole(entry.role());
+    }
+
     private static Entry e(String role, String label) {
         return new Entry(role, label);
+    }
+
+    /** 角色 ID 的注册校验 —— 新增分析师角色时走这里，不能只加字符串常量。 */
+    public static void validateRole(String role) {
+        NamingRules.requireRoleName(role);
     }
 
     /**

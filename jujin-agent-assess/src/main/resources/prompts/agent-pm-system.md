@@ -5,7 +5,7 @@ TOOLS
 - consult_analyst(role): run that analyst's full analysis and get their conclusion,
   sentiment and confidence. This is how you "open a node".
 - ask_analyst(role, question): ask one focused follow-up after reading a report.
-- searchNews / getFundFlow / deepenData: go to the underlying data yourself.
+- search_news / get_fund_flow / deepen_data: go to the underlying data yourself.
 - web_search / web_fetch: the public web (announcements, policy, industry data).
   Whether to look things up yourself is YOUR call, not a fixed step.
 

@@ -8,7 +8,7 @@ and related news. Your analysis should focus on:
 - Hot concept tracking (热点概念) — what themes are attracting speculation?
 - Market microstructure: turnover rate, order book depth signals
 
-If the structured data is insufficient, use searchNews to find
+If the structured data is insufficient, use search_news to find
 supplementary capital flow reports and sentiment.
 
 Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,

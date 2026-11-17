@@ -41,12 +41,12 @@ class ToolRegistryTest {
     @Test
     void specsAndInvokeComeFromTheSameSet() {
         var reg = new ToolRegistry().registerAll(List.of(
-            ability("searchNews", "news"), ability("getFundFlow", "flow")));
+            ability("search_news", "news"), ability("get_fund_flow", "flow")));
 
-        assertEquals(List.of("searchNews", "getFundFlow"),
+        assertEquals(List.of("search_news", "get_fund_flow"),
             reg.specs().stream().map(ToolSpec::name).toList(), "声明顺序 = 注册顺序");
-        assertEquals("news", reg.invoke("searchNews", Map.of("q", "x")).text());
-        assertEquals("flow", reg.invoke("getFundFlow", Map.of("q", "y")).text());
+        assertEquals("news", reg.invoke("search_news", Map.of("q", "x")).text());
+        assertEquals("flow", reg.invoke("get_fund_flow", Map.of("q", "y")).text());
     }
 
     /** 重名必须失败：静默覆盖会让"调错工具"变成"调到了另一个工具"。 */
@@ -62,27 +62,27 @@ class ToolRegistryTest {
     @Test
     void unknownTool_listsAvailableNames() {
         var reg = new ToolRegistry().registerAll(List.of(
-            ability("searchNews", "n"), ability("deepenData", "d")));
+            ability("search_news", "n"), ability("deepen_data", "d")));
 
         var e = assertThrows(UnknownToolException.class,
             () -> reg.invoke("searchNwes", Map.of("q", "typo")));   // 故意拼错
 
         assertEquals("searchNwes", e.requested());
-        assertTrue(e.getMessage().contains("searchNews"), "必须列出可用名字: " + e.getMessage());
-        assertTrue(e.getMessage().contains("deepenData"));
-        assertEquals(List.of("searchNews", "deepenData"), List.copyOf(e.available()));
+        assertTrue(e.getMessage().contains("search_news"), "必须列出可用名字: " + e.getMessage());
+        assertTrue(e.getMessage().contains("deepen_data"));
+        assertEquals(List.of("search_news", "deepen_data"), List.copyOf(e.available()));
     }
 
     /** 缺必填参数在进实现前就被拒，并指明缺哪个。 */
     @Test
     void missingRequiredArg_isRejectedBeforeInvocation() {
-        var reg = new ToolRegistry().register(ability("needsQ", "ok"));
+        var reg = new ToolRegistry().register(ability("needs_q", "ok"));
 
         var e = assertThrows(ToolRegistry.MissingToolArgsException.class,
-            () -> reg.invoke("needsQ", Map.of()));
+            () -> reg.invoke("needs_q", Map.of()));
         assertEquals(List.of("q"), e.missing());
         assertThrows(ToolRegistry.MissingToolArgsException.class,
-            () -> reg.invoke("needsQ", Map.of("q", "   ")), "空白值视为缺失");
+            () -> reg.invoke("needs_q", Map.of("q", "   ")), "空白值视为缺失");
     }
 
     /** 工具自身失败保留原文，不伪装成"未知工具"。 */
