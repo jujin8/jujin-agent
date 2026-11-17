@@ -50,6 +50,9 @@ public record DiagnosisEvent(
         m.put("date", r.date());
         m.put("decision", r.decision().name());
         m.put("confidence", r.confidence().toString());
+        m.put("calibratedConfidence", r.calibratedConfidence().toString());
+        m.put("calibrationApplied", String.valueOf(r.calibrationApplied()));
+        m.put("calibrationSamples", String.valueOf(r.calibrationSamples()));
         m.put("reasoning", r.reasoning());
         m.put("debateSummary", r.debateSummary() != null ? r.debateSummary() : "");
         m.put("analystReportsJson", analystReportsToJson(r));
@@ -60,8 +63,11 @@ public record DiagnosisEvent(
         m.put("exitPlan", r.exitPlan() != null ? r.exitPlan() : "");
         m.put("stockholdersPlan", r.stockholdersPlan() != null ? r.stockholdersPlan() : "");
         m.put("position", r.position() != null ? r.position().toString() : "0");
+        String confidenceText = r.calibrationApplied()
+            ? r.calibratedConfidence().intValue() + "% 校准 / 原始 " + r.confidence().intValue() + "%"
+            : r.confidence().intValue() + "%";
         return new DiagnosisEvent("", "result", "诊股完成",
-            r.decision().name() + " " + r.position().intValue() + "% (" + r.confidence().intValue() + "%)",
+            r.decision().name() + " " + r.position().intValue() + "% (" + confidenceText + ")",
             100, Collections.unmodifiableMap(m));
     }
 

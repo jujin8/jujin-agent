@@ -1,5 +1,6 @@
 package com.jujin.agent.assess.agent;
 
+import com.jujin.agent.assess.core.ConfidenceCalibrationService;
 import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.Texts;
 
@@ -83,23 +84,35 @@ public final class AgentDiagnosis {
     private final Map<String, Analyst> analysts;
     /** 辩论轮数为 0：agent 模式没有固定辩论，传进去只会去找不存在的键。 */
     private final ResultAssembler resultAssembler = new ResultAssembler(0, 0);
+    private final ConfidenceCalibrationService calibration;
 
     @Inject
     public AgentDiagnosis(@Inject("thinking") LlmClient thinkingLlm,
                           ResearchManager manager,
                           DataAssembler collector,
                           EvidenceGateway evidenceGateway,
-                          List<Analyst> analysts) {
+                          List<Analyst> analysts,
+                          ConfidenceCalibrationService calibration) {
         this.thinkingLlm = thinkingLlm;
         this.manager = manager;
         this.collector = collector;
         this.evidenceGateway = evidenceGateway;
+        this.calibration = calibration == null
+            ? new ConfidenceCalibrationService() : calibration;
         var m = new LinkedHashMap<String, Analyst>();
         for (var a : analysts) {
             RoleCatalog.STANDARD.validateAnalystRole(a.role());
             m.put(a.role(), a);
         }
         this.analysts = Map.copyOf(m);
+    }
+
+    /** 旧测试/离线构造：不接历史校准。 */
+    public AgentDiagnosis(LlmClient thinkingLlm, ResearchManager manager,
+                          DataAssembler collector, EvidenceGateway evidenceGateway,
+                          List<Analyst> analysts) {
+        this(thinkingLlm, manager, collector, evidenceGateway, analysts,
+            new ConfidenceCalibrationService());
     }
 
     /**
@@ -359,11 +372,18 @@ public final class AgentDiagnosis {
             dec = "HOLD";
             reason = "[一致性降级：看多却零仓位，按纪律改判 HOLD] " + reason;
         }
+        var calibrated = calibration.calibrate(
+            ctx.getAs(KEY.ACCOUNT_ID), ctx.getAs(KEY.INVEST_STYLE_ID), dec, confidence);
+        ctx.put(KEY.PM_CONFIDENCE_RAW, String.valueOf(calibrated.raw()));
+        ctx.put(KEY.PM_CONFIDENCE_CALIBRATED, String.valueOf(calibrated.calibrated()));
+        ctx.put(KEY.PM_CALIBRATION_APPLIED, String.valueOf(calibrated.applied()));
+        ctx.put(KEY.PM_CALIBRATION_SAMPLES, String.valueOf(calibrated.samples()));
         String invalidation = NodeOutput.nv(d, KEY.LLM_PM_INVALIDATION, "[]");
         PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct,
             risk, exitPlan, stockholdersPlan, invalidation);
-        LOG.info("[agent] PM decision for {}: {} (conf={}%, pos={}%)", ctx.getAs(KEY.CODE),
-            dec, confidence, pos);
+        LOG.info("[agent] PM decision for {}: {} (rawConf={}%, calibratedConf={}%, applied={}%, pos={}%)",
+            ctx.getAs(KEY.CODE), dec, calibrated.raw(), calibrated.calibrated(),
+            calibrated.applied(), pos);
     }
 
     // ── 简报与花名册 ─────────────────────────────────────────

@@ -89,6 +89,8 @@ final class AnalystWiring {
         b.bind(PlanMaker.class).to(PlanMaker.class);
         b.bind(TradePlanner.class).to(TradePlanner.class);
         b.bind(PmDecider.class).to(PmDecider.class);
+        b.bind(com.jujin.agent.assess.core.ConfidenceCalibrationService.class)
+            .to(com.jujin.agent.assess.core.ConfidenceCalibrationService.class);
         b.bind(DataAssembler.class).to(DataAssembler.class);
         b.bind(QualityGuard.class).to(QualityGuard.class);
         b.bind(ReflectionEngine.class).to(ReflectionEngine.class);

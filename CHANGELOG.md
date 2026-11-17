@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R36 PM 置信度运行时校准（2026-11-17）
+
+- 新增 `ConfidenceCalibrationService`，在 PM 输出后用历史回填记录校准方向性置信度；
+- HOLD 不参与校准，样本少于 10 条时原样返回；
+- `DiagnosisResult` 同时保留原始 `confidence` 和 `calibratedConfidence`；
+- 事件、API、存储、报告和前端显示两者；
+- 缓存逻辑版本提升到 `2026-11-17.2`；测试 Agent 2125 → 2128。
+
+---
 ## R35 计划与决策语义收口（2026-11-17）
 
 - `ResultAssembler` 按最终决策归一化投资计划和交易方案；

@@ -81,9 +81,17 @@ public final class ResultAssembler {
         // 结构化失效条件 + 降级标记：两样都必须进结果 ——
         // 只活在 ctx 里的话，出了这次运行就没了，下游（账本/预警/回测）用不上
         String degradedReason = ctx.<String>getOrDefault(KEY.DEGRADED_REASON, "");
+        String rawConfidence = ctx.getOrDefault(KEY.PM_CONFIDENCE, "50");
+        String calibratedConfidence = ctx.getOrDefault(
+            KEY.PM_CONFIDENCE_CALIBRATED, rawConfidence);
+        boolean calibrationApplied = Boolean.parseBoolean(
+            ctx.getOrDefault(KEY.PM_CALIBRATION_APPLIED, "false"));
+        int calibrationSamples = parseInt(
+            ctx.getOrDefault(KEY.PM_CALIBRATION_SAMPLES, "0"), 0);
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), resultDate,
-            dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
-            ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
+            dec, new BigDecimal(rawConfidence), new BigDecimal(calibratedConfidence),
+            calibrationApplied, calibrationSamples,
+            ctx.getOrDefault(KEY.PM_REASONING, ""),
             reports, debateText, plan, trader, riskSummary, pos,
             riskField, exitPlanField, stockholdersPlanField,
             ctx.<StockInfo>getAs(KEY.STOCK_INFO),
@@ -113,6 +121,14 @@ public final class ResultAssembler {
             }
         }
         return debate.length() > synth.length() ? debate.toString() : synth + "(浅度诊断)";
+    }
+
+    private static int parseInt(String value, int fallback) {
+        try {
+            return Integer.parseInt(value);
+        } catch (RuntimeException e) {
+            return fallback;
+        }
     }
 
     private String buildRiskSummary(FlowContext ctx, boolean includeRounds) {

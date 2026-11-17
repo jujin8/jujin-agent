@@ -95,6 +95,12 @@ public final class KEY {
     // ── Final PM decision ───────────────────────────────
     public static final String PM_DECISION = "pm_decision";
     public static final String PM_CONFIDENCE = "pm_confidence";
+    /** PM 原始自评置信度（未校准）。 */
+    public static final String PM_CONFIDENCE_RAW = "pm_confidence_raw";
+    /** PM 经历史可靠性分桶校准后的置信度；未校准时等于原始值。 */
+    public static final String PM_CONFIDENCE_CALIBRATED = "pm_confidence_calibrated";
+    public static final String PM_CALIBRATION_APPLIED = "pm_calibration_applied";
+    public static final String PM_CALIBRATION_SAMPLES = "pm_calibration_samples";
     public static final String PM_REASONING = "pm_reasoning";
     public static final String PM_POSITION = "pm_position";
     public static final String PM_RISK = "pm_risk";

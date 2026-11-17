@@ -9,6 +9,7 @@ import com.jujin.agent.assess.core.TokenCounter;
 import com.jujin.agent.assess.core.KEY;
 
 import com.jujin.agent.assess.core.InvestStyle;
+import com.jujin.agent.assess.core.ConfidenceCalibrationService;
 
 import com.jujin.agent.assess.render.DiagnosisPrompts;
 
@@ -41,6 +42,7 @@ public final class PmDecider {
     private final int debateRounds;
     private final int riskRounds;
     private final boolean debateCompress;
+    private final ConfidenceCalibrationService calibration;
 
     @Inject
     public PmDecider(@Inject("thinking") LlmClient thinkingLlm,
@@ -48,13 +50,23 @@ public final class PmDecider {
                      InvestStyle investStyle,
                      @Symbol("${DIAGNOSIS_DEBATE_ROUNDS:" + KEY.DEFAULT_DEBATE_ROUNDS + "}") int debateRounds,
                      @Symbol("${DIAGNOSIS_RISK_ROUNDS:" + KEY.DEFAULT_RISK_ROUNDS + "}") int riskRounds,
-                     @Symbol("${DIAGNOSIS_DEBATE_COMPRESS:false}") boolean debateCompress) {
+                     @Symbol("${DIAGNOSIS_DEBATE_COMPRESS:false}") boolean debateCompress,
+                     ConfidenceCalibrationService calibration) {
         this.thinkingLlm = thinkingLlm;
         this.memories = memories;
         this.investStyle = investStyle;
         this.debateRounds = debateRounds;
         this.riskRounds = riskRounds;
         this.debateCompress = debateCompress;
+        this.calibration = calibration == null
+            ? new ConfidenceCalibrationService() : calibration;
+    }
+
+    /** 旧测试/离线构造：不接历史校准。 */
+    public PmDecider(LlmClient thinkingLlm, DiagnosisMemories memories, InvestStyle investStyle,
+                     int debateRounds, int riskRounds, boolean debateCompress) {
+        this(thinkingLlm, memories, investStyle, debateRounds, riskRounds, debateCompress,
+            new ConfidenceCalibrationService());
     }
 
     /** 执行最终决策。被 {@code FlowEngine} 调用。 */
@@ -151,11 +163,20 @@ public final class PmDecider {
             dec = "HOLD";
             reason = "[一致性降级：看多却零仓位，按纪律改判 HOLD] " + reason;
         }
+        // 历史校准只作用于方向性决策；HOLD 不参与校准。
+        var calibrated = calibration.calibrate(
+            ctx.getAs(KEY.ACCOUNT_ID), activeStyle.id(), dec, confidence);
+        ctx.put(KEY.PM_CONFIDENCE_RAW, String.valueOf(calibrated.raw()));
+        ctx.put(KEY.PM_CONFIDENCE_CALIBRATED, String.valueOf(calibrated.calibrated()));
+        ctx.put(KEY.PM_CALIBRATION_APPLIED, String.valueOf(calibrated.applied()));
+        ctx.put(KEY.PM_CALIBRATION_SAMPLES, String.valueOf(calibrated.samples()));
         // 结构化失效条件：模型给的就是 JSON 数组文本，原样透传（不做结构化解析 ——
         // 消费方要的是"能判定的条件"，不是我们替它解释）
         String invalidation = NodeOutput.nv(d, KEY.LLM_PM_INVALIDATION, "[]");
         PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct,
             risk, exitPlan, stockholdersPlan, invalidation);
-        LOG.info("PM decision for {}: {} (conf={}%, pos={}%)", input.code(), dec, confidence, pos);
+        LOG.info("PM decision for {}: {} (rawConf={}%, calibratedConf={}%, applied={}%, pos={}%)",
+            input.code(), dec, calibrated.raw(), calibrated.calibrated(),
+            calibrated.applied(), pos);
     }
 }

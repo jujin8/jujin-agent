@@ -38,12 +38,19 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   function mapResult(evt: any) {
     let analystReports = []
     try { analystReports = JSON.parse(evt.analystReportsJson || '[]') } catch (_) {}
+    const rawConfidence = parseFloat(evt.confidence) || 0
+    const calibratedConfidence = evt.calibratedConfidence != null
+      ? (parseFloat(evt.calibratedConfidence) || rawConfidence)
+      : rawConfidence
     return {
       ticker: evt.ticker,
       tickerName: evt.tickerName,
       date: evt.date,
       decision: evt.decision,
-      confidence: parseFloat(evt.confidence) || 0,
+      confidence: calibratedConfidence,
+      rawConfidence,
+      calibratedConfidence,
+      calibrationApplied: evt.calibrationApplied === true || evt.calibrationApplied === 'true',
       position: parseFloat(evt.position) || 0,
       reasoning: evt.reasoning,
       analystReports,

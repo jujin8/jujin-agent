@@ -74,7 +74,7 @@ public final class DiagnosisFreshness {
      * 缓存此前只覆盖 dag/风格/轮数/mode：改 prompt 或换模型不失效，
      * 当日重跑静默拿旧输出 — 版本常量把"什么时候该翻新"变成一处显式动作。
      */
-    static final String LOGIC_VERSION = "2026-11-17.1";
+    static final String LOGIC_VERSION = "2026-11-17.2";
 
     /**
      * Hash of diagnosis logic — changes on config deploy; prompt/model changes

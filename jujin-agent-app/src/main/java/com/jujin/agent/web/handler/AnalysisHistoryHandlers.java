@@ -65,6 +65,8 @@ public final class AnalysisHistoryHandlers {
                     var r = graph.diagnose(requestAccounts.id(), code.trim(), mkt, null, null);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
+                        "calibratedConfidence", r.calibratedConfidence(),
+                        "calibrationApplied", r.calibrationApplied(),
                         "position", r.position()));
                 } catch (Exception e) {
                     LOG.warn("Compare failed for {}: {}", code, e.getMessage());

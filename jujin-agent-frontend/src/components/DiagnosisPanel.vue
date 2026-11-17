@@ -81,7 +81,9 @@
         <div class="diag-decision">
           <div class="dbox" :class="diagStore.diagnosis.decision">
             <div class="dl">{{ decisionLabel(diagStore.diagnosis.decision) }}</div>
-            <div class="dc">置信度 {{ diagStore.diagnosis.confidence }}%</div>
+            <div class="dc">置信度 {{ diagStore.diagnosis.confidence }}%<span
+              v-if="diagStore.diagnosis.calibrationApplied" class="raw-confidence">
+              （原始 {{ diagStore.diagnosis.rawConfidence }}%）</span></div>
             <div v-if="diagStore.diagnosis.position>0" class="dc" style="color:#a0e0a0">仓位 {{ diagStore.diagnosis.position }}%</div>
           </div>
           <p class="reason">{{ diagStore.diagnosis.reasoning }}</p>
@@ -243,7 +245,9 @@ function downloadMd() {
   if (!d) return
   const lines: string[] = []
   lines.push(`# ${d.tickerName} (${d.ticker}) 诊股报告`)
-  lines.push(`> 日期: ${d.date} | 决策: **${d.decision}** | 置信度: ${d.confidence}% | 仓位: ${d.position}%`)
+  lines.push(`> 日期: ${d.date} | 决策: **${d.decision}** | 置信度: ${d.confidence}%`
+    + (d.calibrationApplied ? `（原始 ${d.rawConfidence}%）` : '')
+    + ` | 仓位: ${d.position}%`)
   if (d.investmentPlan || d.tradingPlan) {
     lines.push('## 投资计划与交易方案')
     if (d.investmentPlan) { lines.push(d.investmentPlan); lines.push('') }
@@ -293,6 +297,10 @@ function clearDiag() {
 .card-diagnosis { margin-bottom: 8px; }
 .diag-header { display: flex; align-items: center; gap: 8px; }
 .diag-title { font-size: 15px; font-weight: 600; flex: 1; }
+.raw-confidence {
+  font-size: 11px;
+  opacity: 0.72;
+}
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
 .dbox { padding: 10px 16px; border-radius: 10px; text-align: center; min-width: 80px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }

@@ -141,7 +141,7 @@ public final class ReportGenerator {
             """.formatted(
                 esc(r.tickerName()), esc(r.ticker()), mkt, esc(r.date()), styleChip,
                 r.decision().name(), label(r.decision()),
-                meterPct(r.confidence()), meterPct(r.position()));
+                meterPct(r.calibratedConfidence()), meterPct(r.position()));
     }
 
     /** 策略卡 — 本报告所用的诊断口径：流派档案（核心理念/决策框架/上限/容差/周期/风格）。 */

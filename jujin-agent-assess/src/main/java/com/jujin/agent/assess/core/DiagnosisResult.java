@@ -11,7 +11,12 @@ public record DiagnosisResult(
     String tickerName,
     String date,
     Decision decision,
+    /** PM 原始自评置信度 0-100；保留用于历史校准与审计。 */
     BigDecimal confidence,
+    /** 经历史回填校准后的置信度；未校准时等于 {@link #confidence}。 */
+    BigDecimal calibratedConfidence,
+    boolean calibrationApplied,
+    int calibrationSamples,
     String reasoning,
     List<AnalystReport> analystReports,
     String debateSummary,
@@ -51,8 +56,27 @@ public record DiagnosisResult(
     public DiagnosisResult {
         if (position == null) position = BigDecimal.ZERO;
         if (confidence == null) confidence = BigDecimal.ZERO;
+        if (calibratedConfidence == null) calibratedConfidence = confidence;
+        if (calibrationSamples < 0) calibrationSamples = 0;
         if (invalidation == null || invalidation.isBlank()) invalidation = "[]";
         if (degradedReason == null) degradedReason = "";
+    }
+
+    /**
+     * 旧调用的便捷构造：没有校准结果时，校准值等于原始值。
+     * 测试和旧反序列化点使用；实时管线使用带 calibration 字段的 canonical 构造。
+     */
+    public DiagnosisResult(String ticker, String tickerName, String date, Decision decision,
+                           BigDecimal confidence, String reasoning,
+                           List<AnalystReport> analystReports, String debateSummary,
+                           String investmentPlan, String tradingPlan, String riskDebateSummary,
+                           BigDecimal position, String risk, String exitPlan,
+                           String stockholdersPlan, StockInfo stockInfo,
+                           String invalidation, boolean degraded, String degradedReason) {
+        this(ticker, tickerName, date, decision, confidence, confidence, false, 0,
+            reasoning, analystReports, debateSummary, investmentPlan, tradingPlan,
+            riskDebateSummary, position, risk, exitPlan, stockholdersPlan, stockInfo,
+            invalidation, degraded, degradedReason);
     }
 
     /** 是否给出了至少一条可执行失效条件（`[]` / 空 视为没给）。 */

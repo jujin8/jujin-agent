@@ -327,6 +327,10 @@ public final class DiagnosisStore implements DiagnosisStorePort {
         m.put("date", r.date());
         m.put("decision", r.decision().name());
         m.put("confidence", r.confidence() != null ? r.confidence().intValue() : 0);
+        m.put("calibratedConfidence", r.calibratedConfidence() != null
+            ? r.calibratedConfidence().intValue() : 0);
+        m.put("calibrationApplied", r.calibrationApplied());
+        m.put("calibrationSamples", r.calibrationSamples());
         m.put("position", r.position() != null ? r.position().intValue() : 0);
         m.put("reasoning", r.reasoning() != null ? r.reasoning() : "");
         m.put("investStyle", investStyle);
@@ -376,6 +380,10 @@ public final class DiagnosisStore implements DiagnosisStorePort {
         m.put("date", r.date());
         m.put("decision", r.decision().name());
         m.put("confidence", r.confidence() != null ? r.confidence().intValue() : 0);
+        m.put("calibratedConfidence", r.calibratedConfidence() != null
+            ? r.calibratedConfidence().intValue() : 0);
+        m.put("calibrationApplied", r.calibrationApplied());
+        m.put("calibrationSamples", r.calibrationSamples());
         m.put("position", r.position() != null ? r.position().intValue() : 0);
         m.put("reasoning", r.reasoning() != null ? r.reasoning() : "");
         m.put("investStyle", investStyle);
@@ -394,6 +402,13 @@ public final class DiagnosisStore implements DiagnosisStorePort {
         m.put("date", obj.getString("date"));
         m.put("decision", obj.getString("decision"));
         m.put("confidence", obj.getInt("confidence"));
+        Integer calibrated = obj.getInt("calibratedConfidence");
+        m.put("calibratedConfidence", calibrated != null
+            ? calibrated : obj.getInt("confidence"));
+        Object applied = obj.get("calibrationApplied");
+        m.put("calibrationApplied", applied != null ? applied : false);
+        Integer samples = obj.getInt("calibrationSamples");
+        m.put("calibrationSamples", samples != null ? samples : 0);
         m.put("position", obj.getInt("position"));
         m.put("reasoning", obj.getString("reasoning"));
         m.put("investStyle", obj.getString("investStyle"));

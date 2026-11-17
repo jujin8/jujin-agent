@@ -61,6 +61,8 @@ public final class AnalysisDiagnosisHandlers {
                         : graph.diagnose(requestAccounts.id(), code, m, null, null);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
+                        "calibratedConfidence", r.calibratedConfidence(),
+                        "calibrationApplied", r.calibrationApplied(),
                         "position", r.position()));
                 } catch (Exception e) {
                     LOG.warn("Batch diagnose failed for {}: {}", code, e.getMessage());
@@ -98,7 +100,11 @@ public final class AnalysisDiagnosisHandlers {
                 assembly.debateRounds(), assembly.riskRounds(), mode);
             store.save(requestAccounts.id(), result, market, investStyle, fp.orElse(null));
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
-                "confidence", result.confidence(), "position", result.position()));
+                "confidence", result.confidence(),
+                "calibratedConfidence", result.calibratedConfidence(),
+                "calibrationApplied", result.calibrationApplied(),
+                "calibrationSamples", result.calibrationSamples(),
+                "position", result.position()));
         }
     }
 }

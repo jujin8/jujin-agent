@@ -37,5 +37,8 @@ class DiagnosisEventResultTest {
         String json = (String) event.extra().get("analystReportsJson");
         assertTrue(json.contains("analyst_policy"));
         assertFalse(json.contains("null"), "空摘要要落成空串，不能把 null 写进 JSON：" + json);
+        assertEquals("62", event.extra().get("confidence"), "原始置信度必须保留");
+        assertEquals("62", event.extra().get("calibratedConfidence"), "未校准时两者相同");
+        assertEquals("false", event.extra().get("calibrationApplied"));
     }
 }

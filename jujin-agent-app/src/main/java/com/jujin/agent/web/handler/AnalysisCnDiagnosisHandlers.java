@@ -490,7 +490,11 @@ public final class AnalysisCnDiagnosisHandlers {
                 trend = prevDec.equals(curDec) ? "维持" + prevDec : prevDec + "→" + curDec;
             }
             ctx.sendJson(200, Map.of("code", code, "decision", result.decision().name(),
-                "confidence", result.confidence(), "position", result.position(),
+                "confidence", result.confidence(),
+                "calibratedConfidence", result.calibratedConfidence(),
+                "calibrationApplied", result.calibrationApplied(),
+                "calibrationSamples", result.calibrationSamples(),
+                "position", result.position(),
                 "trend", trend, "hasPrevious", hasPrev));
         }
     }
