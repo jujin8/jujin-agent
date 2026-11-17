@@ -8,7 +8,6 @@ import com.jujin.agent.assess.contract.PmOutput;
 import com.jujin.agent.assess.core.DiagnosisEvent;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.core.KEY;
-import com.jujin.agent.assess.core.LlmUsageTracker;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.core.ToolSpecs;
 import com.jujin.agent.assess.llm.LlmClient;
@@ -50,7 +49,7 @@ import org.slf4j.LoggerFactory;
  * （{@link ResearchManager#toolsFor}）、结果装配（{@link ResultAssembler}）。
  * 新写的只有三件：
  * <ol>
- *   <li>{@code consult_analyst} 工具 —— 把一个维度"完整跑一遍"并回灌给模型（缓存命中则近乎免费）；</li>
+ *   <li>{@code run_analyst} 工具 —— 把一个维度"完整跑一遍"并回灌给模型（缓存命中则近乎免费）；</li>
  *   <li>**咨询账本** —— 问了谁、跳了谁，作为一条 SSE 事件 + 日志留下（否则完整性无从判断）；</li>
  *   <li>把 PM 的最终 JSON 映射成 {@link DiagnosisResult}（与 DAG 的 PM 同一套字段与护栏）。</li>
  * </ol>
@@ -64,7 +63,7 @@ public final class AgentDiagnosis {
 
     private static final Logger LOG = LoggerFactory.getLogger(AgentDiagnosis.class);
 
-    /** 单次诊断的总咨询次数（含追问）。追问另有经理自己的 3 次预算，两者独立。 */
+    /** 单次诊断允许完整跑分析师的总次数；定向追问由 ask_analyst 的 3 次预算管理。 */
     static final int MAX_CONSULTS = 8;
     /** 循环轮数：比经理多给几轮 —— 它还要"先看谁、再看什么"。 */
     static final int MAX_TURNS = 8;
@@ -189,7 +188,7 @@ public final class AgentDiagnosis {
                 EvidenceLedger> extraTools) {
         var registry = manager.toolsFor(ctx, code, market,
                 ctx.<com.jujin.agent.market.store.DataSession>getAs(KEY.DATA_SESSION))
-            .register(consultTool(ctx, ledger))
+            .register(runAnalystTool(ctx, ledger))
             .register(marketDataTool(ctx, evidenceGateway, evidence, code, market));
         if (extraTools != null) extraTools.accept(registry, evidence);
         return registry;
@@ -287,60 +286,44 @@ public final class AgentDiagnosis {
 
     // ── 咨询 ─────────────────────────────────────────────────
 
-    private com.jujin.agent.runtime.tool.Tool consultTool(FlowContext ctx, Ledger ledger) {
-        return ToolSpecs.tool("consult_analyst",
+    private com.jujin.agent.runtime.tool.Tool runAnalystTool(FlowContext ctx, Ledger ledger) {
+        return ToolSpecs.tool("run_analyst",
             "Run ONE analyst's full analysis and get their conclusion (cached per day). "
                 + "This is how you open a node. Skip what you don't need — but say why. "
-                + "Budget: " + MAX_CONSULTS + " consultations per diagnosis.",
+                + "For a focused follow-up, use ask_analyst instead. "
+                + "Budget: " + MAX_CONSULTS + " full analyst runs per diagnosis.",
             com.jujin.agent.runtime.core.Sensitivity.READ,
             Map.of("role", Map.of("type", "string",
-                    "description", "Analyst role: " + String.join("|", analysts.keySet())),
-                "question", Map.of("type", "string",
-                    "description", "Optional follow-up question; omit to get the full report")),
+                    "description", "Analyst role: " + String.join("|", analysts.keySet()))),
             List.of("role"),
-            args -> consult(ctx, ledger, args));
+            args -> runAnalyst(ctx, ledger, args));
     }
 
-    /** 包内可见：可单独测"咨询一次"的语义，不必起整条循环。 */
-    String consult(FlowContext ctx, Ledger ledger, Map<String, Object> args) {
+    /** 包内可见：可单独测"完整跑一次分析师"的语义，不必起整条循环。 */
+    String runAnalyst(FlowContext ctx, Ledger ledger, Map<String, Object> args) {
         String role = String.valueOf(args.getOrDefault("role", "")).strip();
-        String question = String.valueOf(args.getOrDefault("question", "")).strip();
         var analyst = analysts.get(role);
         if (analyst == null) {
             return "未知分析师：" + role + "（可用：" + String.join(", ", analysts.keySet()) + "）";
         }
         if (ledger.count >= MAX_CONSULTS) {
-            return "咨询预算已用尽（" + MAX_CONSULTS + "/" + MAX_CONSULTS
+            return "分析预算已用尽（" + MAX_CONSULTS + "/" + MAX_CONSULTS
                 + "）。请基于已得信息收敛，只输出最终 JSON。";
         }
         ledger.count++;
         long t0 = System.currentTimeMillis();
-        String answer;
-        if (!question.isEmpty()) {
-            ledger.entries.add(role + "·追问");
-            LlmUsageTracker.enterRole("consult:" + role);
-            try {
-                answer = analyst.ask(ctx, question);
-            } finally {
-                LlmUsageTracker.exitRole();
-            }
-            emit(ctx, DiagnosisEvent.done("consult:" + role,
-                "咨询·" + analyst.label(), PM_PROGRESS, sentiment(ctx, role),
-                "追问：" + Texts.first(question, 60)));
-        } else {
-            ledger.entries.add(role);
-            // 完整跑一遍：写进 ctx，最终报告里这一维就有内容（与 DAG 同一份缓存）
-            analyst.analyze(ctx);
-            String summary = NodeOutput.output(ctx, role);
-            answer = "【" + analyst.label() + "｜" + sentiment(ctx, role)
-                + "｜置信 " + NodeOutput.confidence(ctx, role) + "】"
-                + (summary == null || summary.isBlank() ? "（该维度没有产出）" : summary);
-            emit(ctx, DiagnosisEvent.done("consult:" + role,
-                "咨询·" + analyst.label(), PM_PROGRESS, sentiment(ctx, role),
-                summary == null ? "" : summary));
-        }
-        LOG.info("[agent consult] {}（{} ms）：{} → {}", role, System.currentTimeMillis() - t0,
-            Texts.first(question, 40), Texts.first(answer, 80));
+        ledger.entries.add(role);
+        // 完整跑一遍：写进 ctx，最终报告里这一维就有内容（与 DAG 同一份缓存）
+        analyst.analyze(ctx);
+        String summary = NodeOutput.output(ctx, role);
+        String answer = "【" + analyst.label() + "｜" + sentiment(ctx, role)
+            + "｜置信 " + NodeOutput.confidence(ctx, role) + "】"
+            + (summary == null || summary.isBlank() ? "（该维度没有产出）" : summary);
+        emit(ctx, DiagnosisEvent.done("run:" + role,
+            "分析·" + analyst.label(), PM_PROGRESS, sentiment(ctx, role),
+            summary == null ? "" : summary));
+        LOG.info("[agent run] {}（{} ms）→ {}", role, System.currentTimeMillis() - t0,
+            Texts.first(answer, 80));
         return answer;
     }
 

@@ -25,6 +25,8 @@ class RoleCatalogTest {
         assertTrue(RoleCatalog.STANDARD.find("pm").isPresent());
         assertTrue(RoleCatalog.STANDARD.find("manager").isPresent());
         assertTrue(RoleCatalog.STANDARD.find("risk_aggressive").isPresent());
+        assertTrue(RoleCatalog.STANDARD.find("risk_neutral").isPresent());
+        assertTrue(RoleCatalog.STANDARD.find("stage_catalyst").isPresent());
         assertFalse(RoleCatalog.STANDARD.find("collect").isPresent());
         assertFalse(RoleCatalog.STANDARD.find("quality_gate").isPresent());
     }

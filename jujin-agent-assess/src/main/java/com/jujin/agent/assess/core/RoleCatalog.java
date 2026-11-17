@@ -57,7 +57,7 @@ public final class RoleCatalog {
             "检查整条研究链依赖的关键假设是否被证据支持。",
             "analyst-assumptions", "Critical reviewer testing the assumptions behind the research.",
             RoleKind.REVIEWER, 85),
-        role("catalyst", "催化事件",
+        role("stage_catalyst", "催化事件",
             "寻找有明确时点和可验证性的催化事件。",
             "analyst-catalyst", "Catalyst reviewer looking for dated, verifiable events.",
             RoleKind.REVIEWER, 90),

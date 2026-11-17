@@ -140,7 +140,7 @@ Corpus（语料）                        Retriever（检索算法）           
 
 - **节点与 agent 同一套 source**：区别只在"谁决定查什么"——DAG 固定顺序取数，PM 自主决定。
 - **预算**：一次诊断的 evidence 预算（调用数 + token）由 `EvidenceBudget` 记账；PM 自主花，
-  超了必须说"预算用尽"，不能静默跳过（与 `consult_analyst` 的 8 次预算同型）。
+  超了必须说"预算用尽"，不能静默跳过（与 `run_analyst` 的 8 次预算同型）。
 - **审批**：`Sensitivity.NETWORK` 走现有 `ToolGate`（无人值守：READ/NETWORK 放行，WRITE 拒绝）。
 - **可见性**：evidence 账本进结果（复用 agent 模式的 `pm_consult` 事件思路），
   让"这条结论引用了哪几条证据"可查 —— 这是 RAG 上线后仍然可信的前提。

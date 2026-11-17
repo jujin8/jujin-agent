@@ -9,7 +9,9 @@
 - `AnalystRoster` 作为只读名册契约，`RoleCatalog` 通过组合提供实现，不继承目录；
 - 删除 `AnalystRegistry`，角色清单一律从 `RoleCatalog` 读取，权重解析移到 `AnalystWeights`；
 - 新增 `GET /api/roles`，供 AgentView 渲染角色面；路由 147 → 148；
-- 测试 Agent 2108 → 2114。
+- `consult_analyst` 拆分为 `run_analyst`（完整分析）与 `ask_analyst`（定向追问）；
+- 角色目录补充 `stage_catalyst`，确认 `risk_neutral`；
+- 测试 Agent 2108 → 2113。
 
 ---
 ## R29 统一工具与角色命名（2026-11-17）

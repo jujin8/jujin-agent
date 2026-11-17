@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>为什么单独测这两处：循环本身（多轮、工具回灌、轮数上限）由 runtime 的
  * `AgentLoopTest` 覆盖；这里要钉的是这次切片新写的东西：
  * <ol>
- *   <li>{@code consult_analyst} 真的把某个维度跑起来、把结论回灌给模型，并记进账本；</li>
+ *   <li>{@code run_analyst} 真的把某个维度跑起来、把结论回灌给模型，并记进账本；</li>
  *   <li>预算用尽时**不再调模型**，只回一句"收敛吧"（否则"预算"形同虚设）；</li>
  *   <li>PM 的最终 JSON 走与 DAG 的 PM 相同的护栏（仓位上限、看多零仓降级、数值兜底）。</li>
  * </ol>
@@ -86,34 +86,19 @@ class AgentDiagnosisTest {
 
     /** 咨询一次完整分析：跑起来、写进 ctx、把结论回灌给模型，并记账。 */
     @Test
-    void consultRunsTheNodeAndFeedsTheConclusionBack() {
+    void runAnalystRunsTheNodeAndFeedsTheConclusionBack() {
         var a = new FakeAnalyst();
         var ledger = new AgentDiagnosis.Ledger();
         var ctx = ctx();
 
-        String answer = agent(a).consult(ctx, ledger, Map.of("role", "analyst_technical"));
+        String answer = agent(a).runAnalyst(ctx, ledger, Map.of("role", "analyst_technical"));
 
-        assertEquals(1, a.analyzed.get(), "consult（无 question）= 完整跑一遍该维度");
+        assertEquals(1, a.analyzed.get(), "run_analyst = 完整跑一遍该维度");
         assertEquals("估值有安全边际，等回踩", NodeOutput.output(ctx, "analyst_technical"),
             "结论要写进 ctx —— 最终报告里这一维才有内容");
         assertTrue(answer.contains("技术面") && answer.contains("估值有安全边际"),
             "回灌给模型的是可读结论：" + answer);
         assertEquals(List.of("analyst_technical"), ledger.entries);
-    }
-
-    /** 带 question 的咨询 → 走追问，不重复跑全量。 */
-    @Test
-    void consultWithAQuestionUsesAsk() {
-        var a = new FakeAnalyst();
-        var ledger = new AgentDiagnosis.Ledger();
-
-        String answer = agent(a).consult(ctx(), ledger,
-            Map.of("role", "analyst_technical", "question", "量比怎么解释？"));
-
-        assertEquals(1, a.asked.get());
-        assertEquals(0, a.analyzed.get(), "追问不该把整个维度重跑一遍");
-        assertTrue(answer.contains("技术面答：量比怎么解释？"));
-        assertEquals(List.of("analyst_technical·追问"), ledger.entries);
     }
 
     /** 预算用尽：不再跑分析师，只回一句"收敛吧"。 */
@@ -123,7 +108,7 @@ class AgentDiagnosisTest {
         var ledger = new AgentDiagnosis.Ledger();
         ledger.count = AgentDiagnosis.MAX_CONSULTS;
 
-        String answer = agent(a).consult(ctx(), ledger, Map.of("role", "analyst_technical"));
+        String answer = agent(a).runAnalyst(ctx(), ledger, Map.of("role", "analyst_technical"));
 
         assertEquals(0, a.analyzed.get(), "预算用尽时不能再花一次模型调用");
         assertTrue(answer.contains("预算已用尽"), answer);
@@ -134,7 +119,7 @@ class AgentDiagnosisTest {
     @Test
     void unknownRoleListsWhatIsAvailable() {
         var ledger = new AgentDiagnosis.Ledger();
-        String answer = agent(new FakeAnalyst()).consult(ctx(), ledger, Map.of("role", "nobody"));
+        String answer = agent(new FakeAnalyst()).runAnalyst(ctx(), ledger, Map.of("role", "nobody"));
 
         assertTrue(answer.contains("未知分析师") && answer.contains("analyst_technical"), answer);
         assertEquals(0, ledger.count);
@@ -192,7 +177,7 @@ class AgentDiagnosisTest {
 
         var names = reg.specs().stream().map(com.jujin.agent.runtime.core.ToolSpec::name).toList();
         assertTrue(names.contains("web_search"), "装配层给的工具必须进来：" + names);
-        assertTrue(names.contains("consult_analyst"), "内置咨询不能被挤掉：" + names);
+        assertTrue(names.contains("run_analyst"), "内置咨询不能被挤掉：" + names);
         assertTrue(names.contains("ask_analyst"), "经理那套工具仍然在：" + names);
     }
 
