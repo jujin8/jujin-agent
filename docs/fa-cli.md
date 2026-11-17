@@ -11,8 +11,8 @@ TUI 通过 HTTP 连接 agent，订阅同一条会话事件流；Web、TUI 和定
 # 默认连接 http://localhost:8080
 bin/fa.sh
 
-# 指定服务根地址和本地账户
-bin/fa.sh --base http://127.0.0.1:8080 --account local
+# 指定服务根地址、本地账户和初始会话
+bin/fa.sh --base http://127.0.0.1:8080 --account local --session main
 
 # 查看参数
 bin/fa.sh --help
@@ -59,7 +59,10 @@ FA_API_URL=http://127.0.0.1:8080/api bin/fa.sh
 | 命令 | 说明 |
 |---|---|
 | `/quit`（`/exit`、`/q`） | 退出（也可 `Ctrl+D`） |
-| `/clear` | 清屏 |
+| `/clear` | 清屏（不切换或清空服务端会话） |
+| `/sessions` | 列出会话；`*` 标记当前会话 |
+| `/use <id>` | 切换到已存在的会话 |
+| `/new [id]` | 新建本地会话；下一条消息才会落盘 |
 | `/help`（`/?`） | 命令列表 |
 | `/brief` | 今日收盘简报（走对话和工具取数） |
 | `/diag <代码> [light\|full\|agent]` | 诊断，默认 `light` |
@@ -107,6 +110,19 @@ HOLD 不参与方向性校准；历史样本少于 10 条时也不校准。
 只追加 `message_rewind` 标记并截断之后的对话上下文；报告、记忆、自选、账本、账单和
 已执行工具副作用**不会撤销**。回退前会检查运行中、待审批、待答问题、队列和插话；
 存在这些状态时返回 409，不会静默半截回退。
+
+### 会话生命周期
+
+```bash
+bin/fa.sh --session main    # 启动时选择会话
+/sessions                   # 查看当前账户的会话
+/use chat-1                 # 切换
+/new                        # 生成新的本地会话 id
+/new my-session             # 指定新会话 id
+```
+
+`/new` 只切换客户端的当前会话，不会先创建服务端空记录；发送第一条消息后才会落盘。
+`/clear` 仍然只是清屏，不会归档或清空服务端历史。
 
 ### `/status`
 

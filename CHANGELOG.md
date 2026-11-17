@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R47 TUI 会话生命周期（2026-11-17）
+
+- 新增 `--session`、`/sessions`、`/use`、`/new`；
+- 对话请求显式携带 sessionId，TUI 默认会话为 main；
+- `/clear` 只清屏；新增 5 个测试，测试 Agent 2156 → 2161。
+
+---
+
 ## R46 rewind 端到端测试（2026-11-17）
 
 - 新增真实 TurnRunner/TurnFactory 的 rewind 端到端测试；

@@ -64,6 +64,51 @@ public final class TuiPanels {
         }
     }
 
+    /** `/sessions`：会话列表；`*` 标记当前会话，归档/队列/等待态都要看得出来。 */
+    public static List<String> sessions(String json, String current) {
+        if (json == null || json.isBlank()) return List.of("（/api/sessions 不可用）");
+        try {
+            var root = JsonUtils.parseObject(json);
+            var arr = root.getArray("sessions");
+            if (arr == null || arr.isEmpty()) {
+                if (current != null && !current.isBlank()) {
+                    return List.of("会话（* = 当前）：", "* " + cut(current, 26)
+                        + "  （新会话，尚未落盘）");
+                }
+                return List.of("（还没有会话）");
+            }
+            var out = new ArrayList<String>();
+            out.add("会话（* = 当前）：");
+            boolean currentSeen = false;
+            for (int i = 0; i < arr.size(); i++) {
+                var s = arr.getObject(i);
+                String id = str(s, "id");
+                if (id == null) id = "";
+                boolean isCurrent = id.equals(current);
+                if (isCurrent) currentSeen = true;
+                Instant updated = instant(s, "updatedAt");
+                var flags = new ArrayList<String>();
+                if (str(s, "visible") != null && !bool(s, "visible")) flags.add("归档");
+                if (bool(s, "live")) flags.add("live");
+                if (num(s, "queued") > 0) flags.add("队列 " + num(s, "queued")
+                    + (bool(s, "queuePaused") ? "（暂停）" : ""));
+                if (s.containsKey("awaitingMs") && num(s, "awaitingMs") >= 0) flags.add("待确认");
+                if (bool(s, "stalled")) flags.add("停滞");
+                out.add(String.format("%s %-26s %-11s %-8s %s",
+                    isCurrent ? "*" : " ", cut(id, 26),
+                    updated == null ? "—" : TIME.format(updated),
+                    cut(str(s, "turnState"), 8),
+                    flags.isEmpty() ? "" : String.join(" · ", flags)));
+            }
+            if (!currentSeen && current != null && !current.isBlank()) {
+                out.add("* " + cut(current, 26) + "  （新会话，尚未落盘）");
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（会话列表解析失败：" + e.getMessage() + "）");
+        }
+    }
+
     /** `/status`：会话只读状态快照（running/审批/问题/队列/插话/接收）。 */
     public static List<String> sessionStatus(String json) {
         if (json == null || json.isBlank()) return List.of("（/api/sessions/{id}/status 不可用）");

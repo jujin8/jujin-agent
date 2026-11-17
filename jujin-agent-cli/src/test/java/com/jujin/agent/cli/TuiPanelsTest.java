@@ -48,6 +48,32 @@ class TuiPanelsTest {
         assertTrue(lines.get(0).contains("每天早上"), "要给出怎么建的提示: " + lines.get(0));
     }
 
+    /** `/sessions`：当前会话、归档、队列和待确认标记都要可见。 */
+    @Test
+    void sessionsMarksCurrentAndOperationalStates() {
+        var json = """
+            {"sessions":[
+              {"id":"main","updatedAt":"2026-11-17T10:00:00Z","turnState":"IDLE",
+               "visible":true,"live":false,"queued":0,"queuePaused":false,"awaitingMs":-1,"stalled":false},
+              {"id":"old","updatedAt":"2026-11-16T10:00:00Z","turnState":"AWAITING_USER",
+               "visible":false,"live":true,"queued":2,"queuePaused":true,
+               "awaitingMs":120000,"stalled":true}]}""";
+        var lines = TuiPanels.sessions(json, "main");
+        assertEquals(3, lines.size(), lines.toString());
+        assertTrue(lines.get(1).startsWith("* main"), lines.get(1));
+        assertTrue(lines.get(2).contains("old"), lines.get(2));
+        assertTrue(lines.get(2).contains("归档"), lines.get(2));
+        assertTrue(lines.get(2).contains("队列 2"), lines.get(2));
+        assertTrue(lines.get(2).contains("待确认"), lines.get(2));
+    }
+
+    /** 本地新会话尚未落盘时，/sessions 也要把它标出来，避免用户以为列表丢了。 */
+    @Test
+    void sessionsShowsUnsavedCurrentSession() {
+        var lines = TuiPanels.sessions("{\"sessions\":[]}", "tui-new");
+        assertTrue(lines.stream().anyMatch(l -> l.startsWith("* tui-new")), lines.toString());
+    }
+
     /** `/status`：把运行、审批、队列和接收能力放在一眼能读的几行里。 */
     @Test
     void sessionStatusShowsApprovalQueueAndAdmission() {

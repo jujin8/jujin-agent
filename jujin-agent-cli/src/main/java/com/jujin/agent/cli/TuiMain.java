@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <h2>用法</h2>
  * <pre>
- *   java -cp ... com.jujin.agent.cli.TuiMain [--base http://127.0.0.1:8080] [--account local]
+ *   java -cp ... com.jujin.agent.cli.TuiMain [--base http://127.0.0.1:8080] [--account local] [--session main]
  * </pre>
  * 命令：`/quit` `/help` `/clear` `/report` `/backfill` 等；其余内容作为对话提交。
  */
@@ -58,9 +58,31 @@ public final class TuiMain {
         new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     TuiMain(String base, String account) {
+        this(base, account, "main");
+    }
+
+    TuiMain(String base, String account, String session) {
         this.base = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
         this.account = account;
+        this.currentSession = validSessionId(session) ? session : "main";
         this.events = new SessionEventClient(this.base);
+    }
+
+    /** 当前会话（测试/状态栏用）。 */
+    String sessionId() {
+        return currentSession;
+    }
+
+    /** 会话 id 的 wire 规则与服务端一致：字母、数字、点、下划线、短横线，1–64。 */
+    static boolean validSessionId(String id) {
+        return id != null && id.matches("[A-Za-z0-9._-]{1,64}");
+    }
+
+    /** `/new` 的本地 id；会话在第一条消息落盘前不需要服务端先建记录。 */
+    static String newSessionId() {
+        String ts = java.time.LocalDateTime.now()
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        return "tui-" + ts + "-" + java.util.UUID.randomUUID().toString().substring(0, 4);
     }
 
     public static void main(String[] args) throws Exception {
@@ -69,19 +91,30 @@ public final class TuiMain {
         // 与 com.jujin.agent.storage.AccountContext.LOCAL_ID 一致：cli 只依赖 freeway-commons，
         // 不依赖 data，故此处只能是字面量。
         String account = "local";
+        String session = "main";
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--base" -> base = args[++i];
                 case "--account" -> account = args[++i];
+                case "--session" -> {
+                    session = args[++i];
+                    if (!validSessionId(session)) {
+                        System.out.println("✗ 非法会话 id：" + session
+                            + "（只允许字母、数字、点、下划线、短横线，最长 64）");
+                        return;
+                    }
+                }
                 case "--help", "-h" -> {
-                    System.out.println("用法: tui [--base http://127.0.0.1:8080] [--account local]\n"
-                    + "所有请求（对话/SSE/审批/报告）都按 --account 选择本地账户。");
+                    System.out.println("用法: tui [--base http://127.0.0.1:8080] "
+                        + "[--account local] [--session main]\n"
+                        + "所有请求（对话/SSE/审批/报告）都按 --account 选择本地账户；"
+                        + "--session 选择初始会话。");
                     return;
                 }
                 default -> { }
             }
         }
-        new TuiMain(base, account).run();
+        new TuiMain(base, account, session).run();
     }
 
     void run() throws Exception {
@@ -150,7 +183,10 @@ public final class TuiMain {
                 t.writer().println("""
                     命令：
                       /quit            退出（或 Ctrl+D）
-                      /clear           清屏
+                      /clear           清屏（不切换/清空服务端会话）
+                      /sessions        会话列表
+                      /use <id>        切换当前会话
+                      /new [id]        新建本地会话（下一条消息落盘）
                       /brief           今日收盘简报（走对话，工具取数）
                       /diag <代码> [light|full|agent]  诊断（默认 light；full 含辩论；agent 由 PM 自主问）
                       /bt [策略] [起] [止]  回测 + 进度
@@ -197,6 +233,9 @@ public final class TuiMain {
             case "/audit" -> printAudit(t, p.length > 1 ? p[1].strip() : null);
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
+            case "/sessions" -> printSessions(t);
+            case "/use" -> useSession(t, p.length > 1 ? p[1].strip() : "");
+            case "/new" -> newSession(t, p.length > 1 ? p[1].strip() : "");
             case "/status" -> printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
             case "/rewind" -> rewind(t, p.length > 1 ? p[1].strip() : "");
             case "/sched" -> {
@@ -218,6 +257,14 @@ public final class TuiMain {
 
     // ── 对话 ────────────────────────────────────────────────
 
+    /** 对话提交体：会话 id 是请求的一部分，不能只靠服务端默认 main。 */
+    static String chatBody(String message, String session) {
+        return "{\"message\":\"" + esc(message) + "\",\"hitl\":true"
+            + (session == null || session.isBlank()
+                ? "" : ",\"sessionId\":\"" + esc(session) + "\"")
+            + "}";
+    }
+
     private void ask(String message, Terminal t, LineReader reader) {
         ask(message, t, reader, 0);
     }
@@ -233,7 +280,7 @@ public final class TuiMain {
             // hitl=true：告诉服务端"本客户端会处理审批"，服务端才把写操作改成 ASK。
             // 不传则保持全放行 —— 没有审批界面的客户端会被挂起在 AWAITING_USER，
             // 那是"看起来在工作、其实永远等下去"的最坏形态。
-            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
+            var body = chatBody(message, currentSession);
             var req = request("/api/chat/async")
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
@@ -830,8 +877,8 @@ public final class TuiMain {
                 llm = m.find() && Long.parseLong(m.group(1)) > 0 ? "LLM ✓" : "LLM ?（还没调过）";
             }
         } catch (Exception ignored) { }
-        String title = String.format("%s · %s · %s    ⏎ 发送  / 命令  Ctrl+C 中断",
-            online, account, llm);
+        String title = String.format("%s · %s · %s · 会话 %s    ⏎ 发送  / 命令  Ctrl+C 中断",
+            online, account, llm, currentSession == null ? "main" : currentSession);
         t.writer().println("\u001b[2m" + title + "\u001b[0m");
         t.writer().flush();
     }
@@ -847,6 +894,51 @@ public final class TuiMain {
         for (String line : TuiPanels.channels(get("/api/metrics/channels"))) {
             t.writer().println(line);
         }
+        t.writer().flush();
+    }
+
+    private void printSessions(Terminal t) {
+        for (String line : TuiPanels.sessions(get("/api/sessions"), currentSession)) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    private void useSession(Terminal t, String sessionId) {
+        if (sessionId.isBlank()) {
+            t.writer().println("用法：/use <sessionId>（先用 /sessions 查看）");
+            t.writer().flush();
+            return;
+        }
+        if (!validSessionId(sessionId)) {
+            t.writer().println("✗ 非法会话 id：" + sessionId);
+            t.writer().flush();
+            return;
+        }
+        String status = get("/api/sessions/" + encode(sessionId) + "/status");
+        if (status == null) {
+            t.writer().println("✗ 会话不存在：" + sessionId + "（新建请用 /new，再发一条消息）");
+            t.writer().flush();
+            return;
+        }
+        currentSession = sessionId;
+        queuedTurns.clear();   // 旧会话的排队接力不能带到新会话
+        t.writer().println("✓ 已切换到会话 " + sessionId);
+        for (String line : TuiPanels.sessionStatus(status)) t.writer().println(line);
+        t.writer().flush();
+    }
+
+    private void newSession(Terminal t, String requestedId) {
+        String sessionId = requestedId.isBlank() ? newSessionId() : requestedId.strip();
+        if (!validSessionId(sessionId)) {
+            t.writer().println("✗ 非法会话 id：" + sessionId
+                + "（只允许字母、数字、点、下划线、短横线，最长 64）");
+            t.writer().flush();
+            return;
+        }
+        currentSession = sessionId;
+        queuedTurns.clear();
+        t.writer().println("✓ 新会话 " + sessionId + "（发送下一条消息后落盘）");
         t.writer().flush();
     }
 
@@ -1403,7 +1495,7 @@ public final class TuiMain {
         var gate = new TurnGate(message, System.currentTimeMillis());
         queuedTurns.add(gate);
         try {
-            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
+            var body = chatBody(message, currentSession);
             var req = request("/api/chat/async")
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
