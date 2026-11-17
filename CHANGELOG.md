@@ -2,6 +2,13 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R44 rewind 会话租约收紧（2026-11-17）
+
+- rewind 与轮次共用会话租约，检查和追加期间禁止新轮次启动；
+- 租约必定释放；新增并发窗口测试，测试 Agent 2151 → 2152。
+
+---
+
 ## R43 消息级 rewind（2026-11-17）
 
 - 新增 `POST /api/sessions/{id}/rewind` 与 `message_rewind` 事件；

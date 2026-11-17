@@ -54,14 +54,21 @@ class SessionRewindRoutesTest {
     }
 
     private static SessionHandlers.Rewind handler(SessionStore store, SessionHub hub,
-                                                  TurnQueue queue, RequestAccounts accounts) {
+                                                  TurnQueue queue, RequestAccounts accounts,
+                                                  com.jujin.agent.harness.loop.TurnLeaseStore leases) {
         var runner = new TurnRunner(store, hub);
         var factory = new TurnFactory(runner, new AsyncTurns(runner), null,
             new ApprovalGrants(), store, queue, 600_000);
         var approvals = new PendingApprovals(store, hub, 600_000);
         var questions = new PendingQuestions(store, hub);
         var status = new SessionStatusService(store, runner, factory, approvals, questions);
-        return new SessionHandlers.Rewind(store, status, accounts, hub);
+        return new SessionHandlers.Rewind(store, status, accounts, hub, leases);
+    }
+
+    private static SessionHandlers.Rewind handler(SessionStore store, SessionHub hub,
+                                                  TurnQueue queue, RequestAccounts accounts) {
+        return handler(store, hub, queue, accounts,
+            new com.jujin.agent.harness.loop.InMemoryTurnLeaseStore());
     }
 
     @Test
@@ -78,7 +85,10 @@ class SessionRewindRoutesTest {
         ctx.path.put("id", SID);
         ctx.body = Map.of("throughTurnId", "t1", "reason", "重新问");
         var hub = new SessionHub(store);
-        call(handler(store, hub, new TurnQueue(), accounts(dir)), ctx);
+        var leases = new com.jujin.agent.harness.loop.InMemoryTurnLeaseStore();
+        var key = com.jujin.agent.runtime.session.SessionKey.of(ACC, SID);
+        call(handler(store, hub, new TurnQueue(), accounts(dir), leases), ctx);
+        assertFalse(leases.isRunning(key), "rewind 结束必须释放会话租约");
 
         assertEquals(200, ctx.status, ctx.json);
         assertTrue(ctx.json.contains("\"rewound\":true"), ctx.json);
@@ -111,6 +121,30 @@ class SessionRewindRoutesTest {
         call(handler(store, hub, queue, accounts(dir)), busy);
         assertEquals(409, busy.status, busy.json);
         assertTrue(busy.json.contains("SESSION_QUEUED"), busy.json);
+    }
+
+    /** rewind 和 TurnRunner 共享会话租约：有活动租约时必须 409，不能越过闸写标记。 */
+    @Test
+    void activeSessionLeaseBlocksRewind(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        message(store, 1, "user", "问", "t1");
+        message(store, 2, "assistant", "答", "t1");
+        state(store, 3, "IDLE", "t1");
+        var hub = new SessionHub(store);
+        var leases = new com.jujin.agent.harness.loop.InMemoryTurnLeaseStore();
+        var key = com.jujin.agent.runtime.session.SessionKey.of(ACC, SID);
+        assertTrue(leases.tryStart(key, 42L));
+
+        var ctx = new FakeCtx();
+        ctx.path.put("id", SID);
+        ctx.body = Map.of("throughTurnId", "t1");
+        call(handler(store, hub, new TurnQueue(), accounts(dir), leases), ctx);
+
+        assertEquals(409, ctx.status, ctx.json);
+        assertTrue(ctx.json.contains("SESSION_RUNNING"), ctx.json);
+        assertTrue(store.events(ACC, SID).stream().noneMatch(e -> "message_rewind".equals(e.type())));
+
+        leases.finish(key, 42L);
     }
 
     private static final class FakeCtx {

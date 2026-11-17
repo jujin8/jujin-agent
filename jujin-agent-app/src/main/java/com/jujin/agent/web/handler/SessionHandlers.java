@@ -123,16 +123,22 @@ public final class SessionHandlers {
         private final com.jujin.agent.harness.loop.SessionStatusService status;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         private final SessionHub hub;
+        private final com.jujin.agent.harness.loop.TurnLeaseStore leases;
+        /** rewind 的租约代数仅需唯一；与 TurnRunner 的代数不需要共用。 */
+        private static final java.util.concurrent.atomic.AtomicLong REWIND_GENERATION =
+            new java.util.concurrent.atomic.AtomicLong();
 
         @Inject
         public Rewind(SessionStorePort store,
                       com.jujin.agent.harness.loop.SessionStatusService status,
                       com.jujin.agent.web.support.RequestAccounts requestAccounts,
-                      SessionHub hub) {
+                      SessionHub hub,
+                      com.jujin.agent.harness.loop.TurnLeaseStore leases) {
             this.store = store;
             this.status = status;
             this.requestAccounts = requestAccounts;
             this.hub = hub;
+            this.leases = leases;
         }
 
         @Override
@@ -156,47 +162,72 @@ public final class SessionHandlers {
                 return;
             }
 
-            Map<String, Object> snapshot = status.status(accountId, sessionId);
-            String blocked = rewindBlocked(snapshot);
-            if (blocked != null) {
+            var pre = status.status(accountId, sessionId);
+            String preBlocked = rewindBlocked(pre);
+            if (preBlocked != null) {
                 ctx.sendJson(409, Map.of(
-                    "error", "当前会话不能回退：" + blocked,
-                    "code", blockedCode(snapshot),
-                    "status", snapshot));
+                    "error", "当前会话不能回退：" + preBlocked,
+                    "code", blockedCode(pre),
+                    "status", pre));
                 return;
             }
 
-            var visible = store.visibleEvents(accountId, sessionId);
-            var target = com.jujin.agent.session.SessionRewind.findTarget(visible, throughTurnId);
-            if (target.isEmpty()) {
-                ctx.sendJson(400, Map.of(
-                    "error", "目标不是可回退的已完成 assistant 轮：" + throughTurnId,
-                    "code", "NOT_A_REWIND_ANCHOR"));
+            // 与 TurnRunner 用同一把会话租约：回退检查 + 标记追加期间，任何新轮次
+            // 都抢不到会话闸，不会出现“刚检查完 IDLE，下一轮就开始写”的窗口。
+            var key = com.jujin.agent.runtime.session.SessionKey.of(accountId, sessionId);
+            long generation = REWIND_GENERATION.incrementAndGet();
+            if (!leases.tryStart(key, generation)) {
+                ctx.sendJson(409, Map.of(
+                    "error", "会话已被另一轮占用，请稍后重试",
+                    "code", "SESSION_RUNNING"));
                 return;
             }
-            var t = target.get();
-            String reason = com.jujin.agent.web.support.ApiSupport.strField(
-                body.get("reason"), "reason");
-            if (reason == null) reason = "";
-            if (reason.length() > 500) reason = reason.substring(0, 500);
+            try {
+                // 拿租约后重新看审批/问题/队列（running 会因本次租约而变成 true，故忽略）。
+                var snapshot = status.status(accountId, sessionId);
+                String blocked = rewindBlockedWithoutRunning(snapshot);
+                if (blocked != null) {
+                    ctx.sendJson(409, Map.of(
+                        "error", "当前会话不能回退：" + blocked,
+                        "code", blockedCodeWithoutRunning(snapshot),
+                        "status", snapshot));
+                    return;
+                }
 
-            var data = new LinkedHashMap<String, Object>();
-            data.put("throughTurnId", t.turnId());
-            data.put("cutSeq", t.cutSeq());
-            data.put("hiddenTurns", t.hiddenTurns());
-            data.put("reason", reason);
-            var recorder = new com.jujin.agent.session.SessionRecorder(
-                store, accountId, sessionId, e -> hub.publish(accountId, sessionId, e));
-            recorder.progress(com.jujin.agent.runtime.event.SessionEventType
-                .MESSAGE_REWIND.type(), data);
+                var visible = store.visibleEvents(accountId, sessionId);
+                var target = com.jujin.agent.session.SessionRewind.findTarget(visible, throughTurnId);
+                if (target.isEmpty()) {
+                    ctx.sendJson(400, Map.of(
+                        "error", "目标不是可回退的已完成 assistant 轮：" + throughTurnId,
+                        "code", "NOT_A_REWIND_ANCHOR"));
+                    return;
+                }
+                var t = target.get();
+                String reason = com.jujin.agent.web.support.ApiSupport.strField(
+                    body.get("reason"), "reason");
+                if (reason == null) reason = "";
+                if (reason.length() > 500) reason = reason.substring(0, 500);
 
-            ctx.sendJson(200, Map.of(
-                "rewound", true,
-                "sessionId", sessionId,
-                "throughTurnId", t.turnId(),
-                "cutSeq", t.cutSeq(),
-                "hiddenTurns", t.hiddenTurns(),
-                "note", "只回退对话上下文；报告、记忆、自选、账本、账单和已执行工具副作用不会撤销"));
+                var data = new LinkedHashMap<String, Object>();
+                data.put("throughTurnId", t.turnId());
+                data.put("cutSeq", t.cutSeq());
+                data.put("hiddenTurns", t.hiddenTurns());
+                data.put("reason", reason);
+                var recorder = new com.jujin.agent.session.SessionRecorder(
+                    store, accountId, sessionId, e -> hub.publish(accountId, sessionId, e));
+                recorder.progress(com.jujin.agent.runtime.event.SessionEventType
+                    .MESSAGE_REWIND.type(), data);
+
+                ctx.sendJson(200, Map.of(
+                    "rewound", true,
+                    "sessionId", sessionId,
+                    "throughTurnId", t.turnId(),
+                    "cutSeq", t.cutSeq(),
+                    "hiddenTurns", t.hiddenTurns(),
+                    "note", "只回退对话上下文；报告、记忆、自选、账本、账单和已执行工具副作用不会撤销"));
+            } finally {
+                leases.finish(key, generation);
+            }
         }
 
         private static String rewindBlocked(Map<String, Object> s) {
@@ -207,6 +238,23 @@ public final class SessionHandlers {
             if (num(s.get("steerPending")) > 0) return "还有待生效的插话";
             if ("AWAITING_USER".equals(String.valueOf(s.get("turnState")))) return "会话正在等待用户";
             return null;
+        }
+
+        private static String rewindBlockedWithoutRunning(Map<String, Object> s) {
+            if (Boolean.TRUE.equals(s.get("awaitingApproval"))) return "还有待审批工具";
+            if (Boolean.TRUE.equals(s.get("awaitingQuestion"))) return "还有未回答的独立问题";
+            if (num(s.get("queued")) > 0 || num(s.get("inflight")) > 0) return "还有排队输入";
+            if (num(s.get("steerPending")) > 0) return "还有待生效的插话";
+            if ("AWAITING_USER".equals(String.valueOf(s.get("turnState")))) return "会话正在等待用户";
+            return null;
+        }
+
+        private static String blockedCodeWithoutRunning(Map<String, Object> s) {
+            if (Boolean.TRUE.equals(s.get("awaitingApproval"))) return "APPROVAL_PENDING";
+            if (Boolean.TRUE.equals(s.get("awaitingQuestion"))) return "QUESTION_PENDING";
+            if (num(s.get("queued")) > 0 || num(s.get("inflight")) > 0) return "SESSION_QUEUED";
+            if (num(s.get("steerPending")) > 0) return "STEER_PENDING";
+            return "SESSION_AWAITING_USER";
         }
 
         private static String blockedCode(Map<String, Object> s) {
