@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R35 计划与决策语义收口（2026-11-17）
+
+- `ResultAssembler` 按最终决策归一化投资计划和交易方案；
+- 仅 BUY/OVERWEIGHT 且新仓目标 > 0 保留建仓动作；
+- HOLD/UNDERWEIGHT/SELL 或 0% 新仓时只保留触发/失效条件，不再输出建仓/买入动作；
+- 提升诊断逻辑缓存版本到 `2026-11-17.1`，旧计划缓存不再命中；
+- 新增 `DecisionPlanConsistencyTest`；测试 Agent 2121 → 2125。
+
+---
 ## R34 角色定义收敛（2026-11-17）
 
 - 删除 `AnalystRole` 的标签常量，展示标签统一由 `RoleCatalog` 提供；

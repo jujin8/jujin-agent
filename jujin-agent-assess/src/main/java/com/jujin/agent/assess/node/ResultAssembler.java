@@ -60,17 +60,26 @@ public final class ResultAssembler {
         String posStr = ctx.<String>getOrDefault(KEY.PM_POSITION, "0");
         BigDecimal pos = posStr != null && !posStr.isBlank()
             ? new BigDecimal(posStr) : BigDecimal.ZERO;
+        String exitPlanField = ctx.<String>getOrDefault(KEY.PM_EXIT_PLAN, "");
+        String invalidation = ctx.<String>getOrDefault(KEY.PM_INVALIDATION, "[]");
+        boolean degraded = "true".equals(ctx.getOrDefault(KEY.DEGRADED, "false"));
+
+        // 计划/交易方案在 PM 之前生成；PmOutput 已把 HOLD/SELL 的 position 归零，
+        // 这里再把可执行建仓文本收口成触发条件，避免报告出现“HOLD 0% 但分批建仓”。
+        if (!degraded) {
+            var settled = DecisionPlanConsistency.settle(
+                dec, pos, plan, trader, invalidation, exitPlanField);
+            plan = settled.investmentPlan();
+            trader = settled.tradingPlan();
+        }
 
         // asOf 前视防护：回测/历史模式结果日期用诊断日，而非今天
         LocalDate asOf = ctx.getAs(KEY.BACKTEST_DATE);
         String resultDate = (asOf != null ? asOf : LocalDate.now()).toString();
         String riskField = ctx.<String>getOrDefault(KEY.PM_RISK, "");
-        String exitPlanField = ctx.<String>getOrDefault(KEY.PM_EXIT_PLAN, "");
         String stockholdersPlanField = ctx.<String>getOrDefault(KEY.PM_STOCKHOLDERS_PLAN, "");
         // 结构化失效条件 + 降级标记：两样都必须进结果 ——
         // 只活在 ctx 里的话，出了这次运行就没了，下游（账本/预警/回测）用不上
-        String invalidation = ctx.<String>getOrDefault(KEY.PM_INVALIDATION, "[]");
-        boolean degraded = "true".equals(ctx.getOrDefault(KEY.DEGRADED, "false"));
         String degradedReason = ctx.<String>getOrDefault(KEY.DEGRADED_REASON, "");
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), resultDate,
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
