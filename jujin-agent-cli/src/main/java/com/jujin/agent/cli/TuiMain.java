@@ -187,7 +187,9 @@ public final class TuiMain {
                       /clear           清屏（不切换/清空服务端会话）
                       /sessions        会话列表
                       /approvals [id]  查看待审批批次
+                      /approvals approve|deny [callId]  直接决策
                       /questions [id]  查看待答问题
+                      /questions answer <id> <内容> | withdraw <id>
                       /use <id>        切换当前会话
                       /new [id]        新建本地会话（下一条消息落盘）
                       /brief           今日收盘简报（走对话，工具取数）
@@ -237,10 +239,10 @@ public final class TuiMain {
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
             case "/sessions" -> printSessions(t);
-            case "/approvals" -> printApprovals(t,
-                p.length > 1 ? p[1].strip() : currentSession);
-            case "/questions" -> printQuestions(t,
-                p.length > 1 ? p[1].strip() : currentSession);
+            case "/approvals" -> approvalsCommand(t,
+                p.length > 1 ? p[1].strip() : "");
+            case "/questions" -> questionsCommand(t,
+                p.length > 1 ? p[1].strip() : "");
             case "/use" -> useSession(t, p.length > 1 ? p[1].strip() : "");
             case "/new" -> newSession(t, p.length > 1 ? p[1].strip() : "");
             case "/status" -> printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
@@ -921,15 +923,143 @@ public final class TuiMain {
         t.writer().flush();
     }
 
+    void approvalsCommand(Terminal t, String args) {
+        String sid = currentSession;
+        String[] a = args.isBlank() ? new String[0] : args.strip().split("\\s+");
+        if (a.length > 0 && ("approve".equalsIgnoreCase(a[0])
+                || "allow".equalsIgnoreCase(a[0])
+                || "deny".equalsIgnoreCase(a[0]))) {
+            boolean granted = !"deny".equalsIgnoreCase(a[0]);
+            String callId = a.length > 1 ? a[1] : "";
+            decideApproval(t, sid, callId, granted);
+            return;
+        }
+        // 兼容 /approvals <sessionId> 查看其他会话；无参数看当前会话。
+        printApprovals(t, a.length > 0 ? a[0] : sid);
+    }
+
+    private void decideApproval(Terminal t, String sessionId, String callId, boolean granted) {
+        if (sessionId == null || sessionId.isBlank()) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return;
+        }
+        var pending = getPendingApproval(sessionId);
+        if (pending == null) {
+            t.writer().println("✗ 读取待审批失败（会话不存在或接口不可用）");
+            t.writer().flush();
+            return;
+        }
+        String chosen;
+        if (callId.isBlank()) {
+            if (pending.calls().size() != 1) {
+                t.writer().println("有 " + pending.calls().size()
+                    + " 个待审批调用，请指定 callId（见 /approvals）");
+                t.writer().flush();
+                return;
+            }
+            chosen = pending.calls().get(0).callId();
+        } else {
+            chosen = callId;
+        }
+        var call = pending.calls().stream()
+            .filter(c -> chosen.equals(c.callId())).findFirst().orElse(null);
+        if (call == null) {
+            t.writer().println("✗ callId 不在待审批列表：" + chosen);
+            t.writer().flush();
+            return;
+        }
+        var response = postDecision(t, sessionId, pending.approvalId(), call.callId(), granted);
+        if (response == null) return;
+        if (response.text() != null && !response.text().isBlank()) {
+            t.writer().println();
+            t.writer().println(response.text());
+        }
+        if (response.resumed()) {
+            t.writer().println(granted ? "✓ 已允许并继续" : "✓ 已拒绝并继续");
+        } else {
+            t.writer().println("✓ 决策已记录；还有待定调用，用 /approvals 查看");
+        }
+        if (response.awaitingUser()) {
+            t.writer().println("⏸ 又产生了新的待审批项，用 /approvals 查看");
+        }
+        t.writer().flush();
+    }
+
+    void questionsCommand(Terminal t, String args) {
+        String sid = currentSession;
+        if (sid == null || sid.isBlank()) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return;
+        }
+        String[] a = args.isBlank() ? new String[0] : args.strip().split("\\s+", 3);
+        if (a.length == 0) {
+            printQuestions(t, sid);
+            return;
+        }
+        String action = a[0].toLowerCase(java.util.Locale.ROOT);
+        if ("answer".equals(action)) {
+            if (a.length < 3 || a[1].isBlank()) {
+                t.writer().println("用法：/questions answer <questionId> <回答>");
+                t.writer().flush();
+                return;
+            }
+            String questionId = a[1];
+            String raw = a[2];
+            var question = pendingQuestions(sid).stream()
+                .filter(q -> questionId.equals(q.questionId())).findFirst().orElse(null);
+            if (question == null) {
+                t.writer().println("✗ 问题不在待答列表：" + questionId);
+                t.writer().flush();
+                return;
+            }
+            String answer = mapQuestionAnswer(raw, question.options());
+            if (answerQuestion(t, sid, questionId, answer)) {
+                t.writer().println("✓ 回答已记录；需要继续请发送下一条消息");
+            }
+            t.writer().flush();
+            return;
+        }
+        if ("withdraw".equals(action)) {
+            if (a.length < 2 || a[1].isBlank()) {
+                t.writer().println("用法：/questions withdraw <questionId>");
+                t.writer().flush();
+                return;
+            }
+            if (withdrawQuestion(t, sid, a[1])) {
+                t.writer().println("✓ 问题已撤回");
+            }
+            t.writer().flush();
+            return;
+        }
+        // 兼容 /questions <sessionId> 查看其他会话。
+        printQuestions(t, a[0]);
+    }
+
+    private static String mapQuestionAnswer(String raw, List<String> options) {
+        if (options == null || options.isEmpty()) return raw;
+        try {
+            int index = Integer.parseInt(raw.strip());
+            if (index >= 1 && index <= options.size()) return options.get(index - 1);
+        } catch (NumberFormatException ignored) {
+            // 自由回答
+        }
+        return raw;
+    }
+
     private void printApprovals(Terminal t, String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             t.writer().println("还没有会话（先发一条消息，或用 /approvals <id>）");
             t.writer().flush();
             return;
         }
-        for (String line : TuiPanels.approvals(
-            get("/api/sessions/" + encode(sessionId) + "/approvals/pending"), sessionId)) {
+        var body = get("/api/sessions/" + encode(sessionId) + "/approvals/pending");
+        for (String line : TuiPanels.approvals(body, sessionId)) {
             t.writer().println(line);
+        }
+        if (body != null && body.contains("\"pending\":true")) {
+            t.writer().println("  → /approvals approve|deny <callId> 直接决策");
         }
         t.writer().flush();
     }
@@ -940,9 +1070,12 @@ public final class TuiMain {
             t.writer().flush();
             return;
         }
-        for (String line : TuiPanels.questions(
-            get("/api/sessions/" + encode(sessionId) + "/questions?status=pending"), sessionId)) {
+        var body = get("/api/sessions/" + encode(sessionId) + "/questions?status=pending");
+        for (String line : TuiPanels.questions(body, sessionId)) {
             t.writer().println(line);
+        }
+        if (body != null && !body.contains("\"questions\":[]")) {
+            t.writer().println("  → /questions answer <questionId> <回答> | withdraw <questionId>");
         }
         t.writer().flush();
     }

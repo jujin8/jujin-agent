@@ -62,7 +62,10 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/clear` | 清屏（不切换或清空服务端会话） |
 | `/sessions` | 列出会话；`*` 标记当前会话 |
 | `/approvals [id]` | 查看待审批批次与工具明细 |
+| `/approvals approve\|deny [callId]` | 直接批准/拒绝待审批调用（只有一个时可省略 callId） |
 | `/questions [id]` | 查看待答问题与选项 |
+| `/questions answer <id> <内容>` | 直接回答；有选项时可填编号 |
+| `/questions withdraw <id>` | 撤回待答问题 |
 | `/use <id>` | 切换到已存在的会话 |
 | `/new [id]` | 新建本地会话；下一条消息才会落盘 |
 | `/help`（`/?`） | 命令列表 |
@@ -123,6 +126,16 @@ HOLD 不参与方向性校准；历史样本少于 10 条时也不校准。
 ```
 
 详情使用 `/approvals`、`/questions`；也可以显式指定其他会话 id。
+
+查看后可以直接处理，不必等到下一次对话流结束：
+
+```text
+/approvals approve c1
+/approvals deny c1
+/questions answer q1 2
+/questions answer q1 我的补充说明
+/questions withdraw q1
+```
 
 ### 会话生命周期
 
