@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R51 TUI 批量审批与 /approve 简写（2026-11-17）
+
+- `/approvals approve|deny` 支持一次处理全部待定调用；
+- 新增 `/approvals approve-all`、`/approve`、`/deny`；
+- 已决策调用不再重复提交；新增 2 个测试，测试 Agent 2165 → 2167。
+
+---
+
 ## R50 TUI 待处理项直接动作（2026-11-17）
 
 - `/approvals` 支持直接批准/拒绝；

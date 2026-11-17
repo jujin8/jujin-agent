@@ -62,7 +62,10 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/clear` | 清屏（不切换或清空服务端会话） |
 | `/sessions` | 列出会话；`*` 标记当前会话 |
 | `/approvals [id]` | 查看待审批批次与工具明细 |
-| `/approvals approve\|deny [callId]` | 直接批准/拒绝待审批调用（只有一个时可省略 callId） |
+| `/approvals approve\|deny [callId\|all]` | 直接批准/拒绝；省略 callId 或写 `all` 处理全部 |
+| `/approvals approve-all` | 一次批准全部待定调用 |
+| `/approve [callId\|all]` | `/approvals approve` 的简写；无参数=全部 |
+| `/deny [callId\|all]` | 拒绝当前批次全部或指定调用 |
 | `/questions [id]` | 查看待答问题与选项 |
 | `/questions answer <id> <内容>` | 直接回答；有选项时可填编号 |
 | `/questions withdraw <id>` | 撤回待答问题 |
@@ -131,6 +134,10 @@ HOLD 不参与方向性校准；历史样本少于 10 条时也不校准。
 
 ```text
 /approvals approve c1
+/approvals approve
+/approvals approve-all
+/approve
+/approve c1
 /approvals deny c1
 /questions answer q1 2
 /questions answer q1 我的补充说明

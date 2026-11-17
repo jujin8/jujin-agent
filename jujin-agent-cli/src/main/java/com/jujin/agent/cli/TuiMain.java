@@ -187,7 +187,9 @@ public final class TuiMain {
                       /clear           清屏（不切换/清空服务端会话）
                       /sessions        会话列表
                       /approvals [id]  查看待审批批次
-                      /approvals approve|deny [callId]  直接决策
+                      /approvals approve|deny [callId|all]  直接决策/全部
+                      /approvals approve-all  一次批准全部待定调用
+                      /approve [callId|all]  批准（无参数=全部）
                       /questions [id]  查看待答问题
                       /questions answer <id> <内容> | withdraw <id>
                       /use <id>        切换当前会话
@@ -241,6 +243,8 @@ public final class TuiMain {
             case "/sessions" -> printSessions(t);
             case "/approvals" -> approvalsCommand(t,
                 p.length > 1 ? p[1].strip() : "");
+            case "/approve" -> approveCommand(t, p.length > 1 ? p[1].strip() : "");
+            case "/deny" -> denyCommand(t, p.length > 1 ? p[1].strip() : "");
             case "/questions" -> questionsCommand(t,
                 p.length > 1 ? p[1].strip() : "");
             case "/use" -> useSession(t, p.length > 1 ? p[1].strip() : "");
@@ -808,12 +812,17 @@ public final class TuiMain {
             var a = root == null ? null : root.getObject("approval");
             if (a == null) return null;
             var calls = new java.util.ArrayList<PendingApproval.Call>();
+            var decisions = a.getObject("decisions");
             var arr = a.getArray("calls");
             if (arr != null) {
                 for (int i = 0; i < arr.size(); i++) {
                     var c = arr.getObject(i);
                     if (c == null || !"ASK".equalsIgnoreCase(c.getString("decision"))) continue;
-                    calls.add(new PendingApproval.Call(c.getString("callId"), c.getString("tool")));
+                    String callId = c.getString("callId");
+                    // 已决策的调用仍在 calls 里；按 decisions 过滤，批量循环才不会重复提交。
+                    if (callId != null && decisions != null
+                        && decisions.containsKey(callId)) continue;
+                    calls.add(new PendingApproval.Call(callId, c.getString("tool")));
                 }
             }
             return new PendingApproval(a.getString("approvalId"), List.copyOf(calls));
@@ -926,16 +935,92 @@ public final class TuiMain {
     void approvalsCommand(Terminal t, String args) {
         String sid = currentSession;
         String[] a = args.isBlank() ? new String[0] : args.strip().split("\\s+");
-        if (a.length > 0 && ("approve".equalsIgnoreCase(a[0])
-                || "allow".equalsIgnoreCase(a[0])
-                || "deny".equalsIgnoreCase(a[0]))) {
-            boolean granted = !"deny".equalsIgnoreCase(a[0]);
-            String callId = a.length > 1 ? a[1] : "";
-            decideApproval(t, sid, callId, granted);
-            return;
+        if (a.length > 0) {
+            String action = a[0].toLowerCase(java.util.Locale.ROOT);
+            if ("approve-all".equals(action) || "deny-all".equals(action)) {
+                decideAllApprovals(t, sid, "approve-all".equals(action));
+                return;
+            }
+            if ("approve".equals(action) || "allow".equals(action)
+                    || "deny".equals(action)) {
+                boolean granted = !"deny".equals(action);
+                if (a.length == 1 || "all".equalsIgnoreCase(a[1])) {
+                    // /approvals approve / deny 不带 callId 时一次处理全部，
+                    // 与 /approve / /deny 简写保持同一语义。
+                    decideAllApprovals(t, sid, granted);
+                } else {
+                    decideApproval(t, sid, a[1], granted);
+                }
+                return;
+            }
         }
         // 兼容 /approvals <sessionId> 查看其他会话；无参数看当前会话。
         printApprovals(t, a.length > 0 ? a[0] : sid);
+    }
+
+    void approveCommand(Terminal t, String args) {
+        String arg = args == null ? "" : args.strip();
+        if (arg.isBlank() || "all".equalsIgnoreCase(arg)) {
+            decideAllApprovals(t, currentSession, true);
+        } else {
+            decideApproval(t, currentSession, arg, true);
+        }
+    }
+
+    void denyCommand(Terminal t, String args) {
+        String arg = args == null ? "" : args.strip();
+        if (arg.isBlank() || "all".equalsIgnoreCase(arg)) {
+            decideAllApprovals(t, currentSession, false);
+        } else {
+            decideApproval(t, currentSession, arg, false);
+        }
+    }
+
+    /** 按当前待定调用逐个决策；最后一个会让服务端 resume。 */
+    private void decideAllApprovals(Terminal t, String sessionId, boolean granted) {
+        if (sessionId == null || sessionId.isBlank()) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return;
+        }
+        var pending = getPendingApproval(sessionId);
+        if (pending == null) {
+            t.writer().println("✗ 读取待审批失败（会话不存在或接口不可用）");
+            t.writer().flush();
+            return;
+        }
+        if (pending.calls().isEmpty()) {
+            t.writer().println("✓ 当前没有待定审批调用");
+            t.writer().flush();
+            return;
+        }
+        int done = 0;
+        for (var call : pending.calls()) {
+            var response = postDecision(t, sessionId, pending.approvalId(), call.callId(), granted);
+            if (response == null) {
+                t.writer().println("✗ 已处理 " + done + "/" + pending.calls().size()
+                    + " 个，停止");
+                t.writer().flush();
+                return;
+            }
+            done++;
+            if (response.resumed()) {
+                if (response.text() != null && !response.text().isBlank()) {
+                    t.writer().println();
+                    t.writer().println(response.text());
+                }
+                t.writer().println(granted
+                    ? "✓ 已批准全部 " + done + " 个调用并继续"
+                    : "✓ 已拒绝全部 " + done + " 个调用并继续");
+                if (response.awaitingUser()) {
+                    t.writer().println("⏸ 又产生了新的待审批项，用 /approvals 查看");
+                }
+                t.writer().flush();
+                return;
+            }
+        }
+        t.writer().println("✓ 已记录 " + done + " 个决策；若仍有待定，用 /approvals 查看");
+        t.writer().flush();
     }
 
     private void decideApproval(Terminal t, String sessionId, String callId, boolean granted) {

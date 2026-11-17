@@ -151,6 +151,7 @@ public final class TuiPanels {
                 + (session == null || session.isBlank() ? "" : " · 会话 " + session)
                 + (status == null || status.isBlank() ? "" : " · " + status));
             var calls = a.getArray("calls");
+            var decisions = a.getObject("decisions");
             if (calls == null || calls.isEmpty()) {
                 out.add("  （没有工具调用明细）");
             } else {
@@ -160,8 +161,12 @@ public final class TuiPanels {
                     String decision = str(c, "decision");
                     String tool = str(c, "tool");
                     String callId = str(c, "callId");
-                    out.add("  " + (decision == null ? "?" : decision)
-                        + "  " + cut(tool, 28) + "  " + cut(callId, 32));
+                    String state = decision == null ? "?" : decision;
+                    if (decisions != null && callId != null && decisions.containsKey(callId)) {
+                        state = Boolean.TRUE.equals(decisions.getBoolean(callId))
+                            ? "已允许" : "已拒绝";
+                    }
+                    out.add("  " + state + "  " + cut(tool, 28) + "  " + cut(callId, 32));
                 }
             }
             String assistant = str(a, "assistantText");
