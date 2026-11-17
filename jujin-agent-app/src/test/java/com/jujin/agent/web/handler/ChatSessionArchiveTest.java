@@ -57,6 +57,32 @@ class ChatSessionArchiveTest {
         assertTrue(all.json.contains("archived"), all.json);
     }
 
+    /** 历史 API 必须告诉前端“回退到哪里、隐藏了多少”，否则页面无法显示回退横幅。 */
+    @Test
+    void historyReportsRewindMetadata(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        var rec = new SessionRecorder(store, ACC, "rewound", null, "t_keep");
+        rec.message("user", "保留");
+        rec.message("assistant", "保留答");
+        long cut = store.events(ACC, "rewound").stream()
+            .filter(e -> "assistant".equals(String.valueOf(
+                e.data().getOrDefault("role", "")))).findFirst().orElseThrow().seq();
+        new SessionRecorder(store, ACC, "rewound", null, "t_hide").message("user", "隐藏");
+        new SessionRecorder(store, ACC, "rewound", null, "t_hide").message("assistant", "隐藏答");
+        new SessionRecorder(store, ACC, "rewound", null).progress(
+            com.jujin.agent.session.SessionRewind.EVENT_TYPE,
+            Map.of("cutSeq", cut, "throughTurnId", "t_keep", "hiddenTurns", 1));
+
+        var ctx = new FakeCtx();
+        call(new ChatHandlers.GetHistory(store, accounts(dir)), ctx);
+
+        assertTrue(ctx.json.contains("\"rewoundThroughTurnId\":\"t_keep\""), ctx.json);
+        assertTrue(ctx.json.contains("\"hiddenTurns\":1"), ctx.json);
+        assertTrue(ctx.json.contains("\"hiddenMessageCount\":2"), ctx.json);
+        assertTrue(ctx.json.contains("\"rawMessageCount\":4"), ctx.json);
+        assertEquals(2, store.messages(ACC, "rewound").size());
+    }
+
     @Test
     void clearArchivesInsteadOfDeletingAndIsIdempotent(@TempDir Path dir) throws Exception {
         var store = new SessionStore(dir);

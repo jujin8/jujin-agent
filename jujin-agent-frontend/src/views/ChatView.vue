@@ -15,6 +15,10 @@
 
     <!-- Messages -->
     <div class="chat-messages" ref="msgContainer">
+      <div v-if="rewindInfo" class="rewind-banner">
+        <span>↩ 已回退到 {{ rewindInfo.throughTurnId.slice(0, 10) }}（隐藏 {{ rewindInfo.hiddenMessageCount }} 条消息）</span>
+        <span class="rewind-warning">只截断对话上下文，工具副作用未撤销</span>
+      </div>
       <div v-for="(m, i) in messages"
            :key="`${m.turnId || 'local'}-${m.role}-${i}`"
            :class="['chat-msg', m.role]">
@@ -53,7 +57,7 @@
             </div>
           </div>
           <div v-if="m.role === 'assistant' && m.turnId" class="chat-actions">
-            <NButton text size="tiny" :disabled="rewindBusy" @click="rewindTo(m, i)">
+            <NButton text size="tiny" :disabled="rewindBusy || thinking || diagProgress.active" @click="rewindTo(m, i)">
               ↩ 从此处重问
             </NButton>
           </div>
@@ -252,6 +256,13 @@ interface ChatMsg {
   usable?: boolean
 }
 
+interface RewindInfo {
+  throughTurnId: string
+  hiddenTurns: number
+  hiddenMessageCount: number
+  at?: string
+}
+
 interface PendingQuestion {
   questionId: string
   sessionId?: string
@@ -309,6 +320,7 @@ const archivedRestoring = ref('')
 const archivedSessions = ref<{ sessionId: string; messageCount: number; updatedAt: string }[]>([])
 const messageApi = useMessage()
 const rewindBusy = ref(false)
+const rewindInfo = ref<RewindInfo | null>(null)
 
 const diagProgress = reactive<DiagProgress>({
   active: false,
@@ -343,6 +355,12 @@ async function loadHistory() {
     if (!chosen) return
     sessionId.value = chosen.sessionId
     localStorage.setItem('chat_session', chosen.sessionId)
+    rewindInfo.value = chosen.rewoundThroughTurnId ? {
+      throughTurnId: String(chosen.rewoundThroughTurnId),
+      hiddenTurns: Number(chosen.hiddenTurns || 0),
+      hiddenMessageCount: Number(chosen.hiddenMessageCount || 0),
+      at: chosen.rewoundAt,
+    } : null
     const loaded = (chosen.messages || []).map((m: any) => ({
       role: m.role === 'user' ? 'user' : 'assistant',
       content: m.content || '',
@@ -436,7 +454,7 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
  * 服务端会追加 message_rewind 标记；这里同步裁掉本地视图并刷新待处理卡片。
  */
 async function rewindTo(target: ChatMsg, index: number) {
-  if (rewindBusy.value || !target.turnId) return
+  if (rewindBusy.value || thinking.value || diagProgress.active || !target.turnId) return
   const ok = window.confirm(
     '回退到这条回答？\n\n'
     + '只截断之后的对话上下文；报告、记忆、自选、账本、账单和已执行工具副作用不会撤销。')
@@ -452,8 +470,16 @@ async function rewindTo(target: ChatMsg, index: number) {
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
     messages.value = messages.value.slice(0, index + 1)
+    await loadHistory()
     await loadPendingQuestions()
     await loadPendingApproval()
+    if (!rewindInfo.value) {
+      rewindInfo.value = {
+        throughTurnId: String(target.turnId),
+        hiddenTurns: Number(data.hiddenTurns || 0),
+        hiddenMessageCount: Math.max(0, (index + 1 > 0 ? messages.value.length - index - 1 : 0)),
+      }
+    }
     messageApi.success(`已回退到该轮（隐藏 ${data.hiddenTurns ?? 0} 轮）`)
   } catch (e: any) {
     messageApi.error('回退失败：' + (e.message || '网络错误'))
@@ -865,6 +891,7 @@ async function clearHistory() {
     pendingApproval.value = null
     Object.keys(questionDrafts).forEach(k => delete questionDrafts[k])
     messages.value = []
+    rewindInfo.value = null
     if (data.nextSessionId) {
       sessionId.value = data.nextSessionId
       localStorage.setItem('chat_session', data.nextSessionId)
@@ -961,6 +988,12 @@ function renderMarkdown(text: string): string {
 .thinking-text { font-size: 13px; color: #888; }
 .chat-incomplete { margin-top: 8px; font-size: 12px; color: #e0a020; }
 .chat-actions { margin-top: 8px; display: flex; justify-content: flex-end; }
+.rewind-banner {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 8px 12px; border: 1px solid #a08040; border-radius: 6px;
+  background: rgba(160, 128, 64, 0.08); font-size: 12px;
+}
+.rewind-warning { color: #999; }
 .chat-sources { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sources-label { font-size: 12px; color: #888; }
 .source-link { font-size: 12px; color: #6ca8ff; text-decoration: none; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

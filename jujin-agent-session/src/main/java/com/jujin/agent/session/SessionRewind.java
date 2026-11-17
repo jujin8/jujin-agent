@@ -25,7 +25,12 @@ public final class SessionRewind {
     private SessionRewind() {}
 
     /** 一条 rewind 标记。 */
-    public record Marker(long markerSeq, long cutSeq, String throughTurnId, int hiddenTurns) { }
+    public record Marker(long markerSeq, long cutSeq, String throughTurnId, int hiddenTurns,
+                         long at) { }
+
+    /** 最新一次 rewind 的查询视图（历史 API 用）。 */
+    public record State(String throughTurnId, long cutSeq, int hiddenTurns,
+                        int hiddenMessages, long at) { }
 
     /** 可回退的目标轮。{@code cutSeq} 包含目标轮的全部事件（含最后的 turn_state）。 */
     public record Target(String turnId, long cutSeq, int hiddenTurns) { }
@@ -40,7 +45,7 @@ public final class SessionRewind {
             if (cut <= 0) continue;
             out.add(new Marker(e.seq(), cut,
                 stringValue(e.data().get("throughTurnId")),
-                (int) longValue(e.data().get("hiddenTurns"))));
+                (int) longValue(e.data().get("hiddenTurns")), e.at()));
         }
         return List.copyOf(out);
     }
@@ -92,6 +97,28 @@ public final class SessionRewind {
             if (!hiddenTurn.isBlank() && !turnId.equals(hiddenTurn)) hiddenTurns.add(hiddenTurn);
         }
         return Optional.of(new Target(turnId, cut, hiddenTurns.size()));
+    }
+
+    /**
+     * 最新一次 rewind 的摘要；没有标记返回空。
+     *
+     * <p>{@code hiddenMessages} 按当前完整事件流计算，能反映多次 rewind 的累计隐藏量。
+     */
+    public static Optional<State> latest(List<EventProtocol.Envelope> events) {
+        var marks = markers(events);
+        if (marks.isEmpty()) return Optional.empty();
+        var m = marks.get(marks.size() - 1);
+        var visibleSeqs = new java.util.HashSet<Long>();
+        for (var e : visible(events)) {
+            if (e != null) visibleSeqs.add(e.seq());
+        }
+        int hiddenMessages = 0;
+        for (var e : events) {
+            if (e == null || !"message".equals(e.type())) continue;
+            if (!visibleSeqs.contains(e.seq())) hiddenMessages++;
+        }
+        return Optional.of(new State(m.throughTurnId(), m.cutSeq(), m.hiddenTurns(),
+            hiddenMessages, m.at()));
     }
 
     /** 目标轮结束的 seq（通常已包含 turn_state IDLE）。 */

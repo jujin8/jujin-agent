@@ -215,13 +215,31 @@ public final class ChatHandlers {
                     if (!m.usable()) item.put("usable", false);
                     msgs.add(item);
                 }
-                out.add(Map.of(
-                    "sessionId", meta.sessionId(),
-                    "updatedAt", meta.updatedAt().toString(),
-                    "messageCount", all.size(),
-                    "turnState", meta.turnState().name(),
-                    "visible", meta.visible(),
-                    "messages", msgs));
+                var rawEvents = sessions.events(userId, meta.sessionId());
+                var rewind = com.jujin.agent.session.SessionRewind.latest(rawEvents);
+                var item = new java.util.LinkedHashMap<String, Object>();
+                item.put("sessionId", meta.sessionId());
+                item.put("updatedAt", meta.updatedAt().toString());
+                item.put("messageCount", all.size());
+                item.put("rawMessageCount", rawEvents.stream()
+                    .filter(e -> "message".equals(e.type())).count());
+                item.put("turnState", meta.turnState().name());
+                item.put("visible", meta.visible());
+                item.put("messages", msgs);
+                if (rewind.isPresent()) {
+                    var r = rewind.get();
+                    item.put("rewoundThroughTurnId", r.throughTurnId());
+                    item.put("rewoundAt", java.time.Instant.ofEpochMilli(r.at()).toString());
+                    item.put("hiddenTurns", r.hiddenTurns());
+                    item.put("hiddenMessageCount", r.hiddenMessages());
+                    item.put("rewind", Map.of(
+                        "throughTurnId", r.throughTurnId(),
+                        "cutSeq", r.cutSeq(),
+                        "hiddenTurns", r.hiddenTurns(),
+                        "hiddenMessageCount", r.hiddenMessages(),
+                        "at", java.time.Instant.ofEpochMilli(r.at()).toString()));
+                }
+                out.add(item);
             }
             ctx.sendJson(200, Map.of("userId", userId, "sessions", out));
         }
