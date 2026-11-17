@@ -78,12 +78,22 @@ market              # 非法：没有分类前缀
 历史上的 `role_market` 等旧 ID 只在读取历史数据时由 `AnalystRole.canonical(...)` 归一，
 不能用于新记录或新提示词。
 
+## 角色目录
+
+角色 ID、展示标签、职责说明、提示词入口和 AgentView 英文身份统一登记在
+`RoleCatalog` 的 `RoleSpec` 中；对外展示用 `RoleView`，不要把内部字段直接暴露给前端。
+
+- 角色：`analyst_technical`、`manager`、`pm`、`risk_aggressive` 等；
+- DAG 阶段节点（`collect`、`quality_gate`、`completeness`）不是角色，标题继续来自图定义；
+- 只读名册由 `RoleCatalog.analystRoster()` 通过组合提供 `AnalystRoster` 契约实现；
+- 新增角色必须同时有 `RoleSpec`，并由目录校验；`role_*` 只用于读取历史数据。
+
 ## 注册校验
 
 校验实现：
 
 - 工具：`NamingRules.requireToolName(...)`，由 `ToolRegistry.register(...)` 调用；
-- 角色：`NamingRules.requireRoleName(...)`，由 `AnalystRegistry` 和动态分析师装配点调用。
+- 角色：`NamingRules.requireRoleName(...)`，由 `RoleCatalog` 和动态分析师装配点调用。
 
 非法名字在注册阶段直接失败，不允许进入工具列表或分析师清单。
 

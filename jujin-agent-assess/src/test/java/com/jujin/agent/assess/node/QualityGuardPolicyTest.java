@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.node;
 
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.freeway.flow.FlowContext;
 import org.junit.jupiter.api.Test;
@@ -13,13 +13,13 @@ class QualityGuardPolicyTest {
     @Test
     void missingPolicyDimensionCountsAsFailure() {
         var ctx = FlowContext.of();
-        for (var a : AnalystRegistry.ALL) {
-            NodeOutput.put(ctx, a.role(), "有效分析".repeat(60), "neutral");
+        for (var a : RoleCatalog.STANDARD.analysts()) {
+            NodeOutput.put(ctx, a.id(), "有效分析".repeat(60), "neutral");
         }
         // AnalystBase 在拒答/重试耗尽后写的降级文本
         NodeOutput.put(ctx, "analyst_policy", "政策分析暂不可用", "neutral");
 
-        var snapshot = new QualityGuard().assess(ctx, AnalystRegistry.ALL, "600519");
+        var snapshot = new QualityGuard().assess(ctx, RoleCatalog.STANDARD.analystRoster(), "600519");
 
         assertEquals(1, snapshot.failCount(), "政策维度缺失必须计入失败数");
         assertTrue(snapshot.summary().contains("政策"), snapshot.summary());

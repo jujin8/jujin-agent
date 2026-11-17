@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.node;
 
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.freeway.flow.FlowContext;
@@ -39,18 +39,18 @@ class CompletenessGateDegradedTest {
     /** 七位分析师都要被覆盖 —— 漏一个就等于那个维度的失败永远看不见。 */
     @Test
     void everyAnalystRoleIsWatched() {
-        for (var entry : AnalystRegistry.ALL) {
+        for (var entry : RoleCatalog.STANDARD.analysts()) {
             var ctx = FlowContext.of();
             ctx.put(KEY.CODE, "600519");
             ctx.put(KEY.MODE, "light");
-            ctx.put(KEY.error(entry.role()), "boom");
+            ctx.put(KEY.error(entry.id()), "boom");
 
             new CompletenessGate().check(ctx);
 
             String summary = NodeOutput.output(ctx, "completeness");
-            String shortName = com.jujin.agent.assess.core.AnalystRole.shortName(entry.role());
+            String shortName = com.jujin.agent.assess.core.AnalystRole.shortName(entry.id());
             assertTrue(summary.contains(shortName),
-                entry.role() + " 的失败没进降级名单：" + summary);
+                entry.id() + " 的失败没进降级名单：" + summary);
         }
     }
 }

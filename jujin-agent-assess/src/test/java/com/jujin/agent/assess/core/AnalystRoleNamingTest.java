@@ -10,32 +10,32 @@ class AnalystRoleNamingTest {
 
     @Test
     void allRegisteredAnalystRolesAreValid() {
-        for (var entry : AnalystRegistry.ALL) {
-            assertDoesNotThrow(() -> AnalystRegistry.validateRole(entry.role()),
-                "角色不合规: " + entry.role());
+        for (var entry : RoleCatalog.STANDARD.analysts()) {
+            assertDoesNotThrow(() -> RoleCatalog.STANDARD.validateAnalystRole(entry.id()),
+                "角色不合规: " + entry.id());
         }
     }
 
     @Test
     void rejectsCamelCaseRole() {
         assertThrows(IllegalArgumentException.class,
-            () -> AnalystRegistry.validateRole("analystFundamentals"));
+            () -> RoleCatalog.STANDARD.validateAnalystRole("analystFundamentals"));
     }
 
     @Test
     void rejectsRoleWithoutCategoryPrefix() {
         assertThrows(IllegalArgumentException.class,
-            () -> AnalystRegistry.validateRole("market"));
+            () -> RoleCatalog.STANDARD.validateAnalystRole("market"));
     }
 
     @Test
     void rejectsLegacyRolePrefixForNewRecords() {
         assertThrows(IllegalArgumentException.class,
-            () -> AnalystRegistry.validateRole("role_market"));
+            () -> RoleCatalog.STANDARD.validateAnalystRole("role_market"));
     }
 
     @Test
     void acceptsCategoryPrefixedRole() {
-        assertDoesNotThrow(() -> AnalystRegistry.validateRole("analyst_technical"));
+        assertDoesNotThrow(() -> RoleCatalog.STANDARD.validateAnalystRole("analyst_technical"));
     }
 }

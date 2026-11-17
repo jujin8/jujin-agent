@@ -2,7 +2,7 @@ package com.jujin.agent.assess.assembly;
 
 import com.jujin.agent.assess.analyst.Analyst;
 import com.jujin.agent.assess.contract.PipelineContract;
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.TaskProvider;
 import com.jujin.agent.assess.flow.GraphSource;
 import com.jujin.agent.assess.flow.TaskGraphDriver;
@@ -110,7 +110,7 @@ public final class PipelineAssembly {
             }
         }
         for (var a : analysts) {
-            AnalystRegistry.validateRole(a.role());
+            RoleCatalog.STANDARD.validateAnalystRole(a.role());
             String name = "analyst:" + shortRole(a.role());
             putUnique(m, name, (c, n) -> a.analyze(c), a.getClass().getName());
         }

@@ -299,6 +299,9 @@
     "/api/reports/{id}": {
       "get": {"operationId": "GetReport", "responses": {"200": {"description": "OK"}}, "x-handler": "GetReport"}
     },
+    "/api/roles": {
+      "get": {"operationId": "ListRoles", "responses": {"200": {"description": "OK"}}, "x-handler": "ListRoles"}
+    },
     "/api/runs/{id}": {
       "get": {"operationId": "GetRun", "responses": {"200": {"description": "OK"}}, "x-handler": "GetRun"}
     },

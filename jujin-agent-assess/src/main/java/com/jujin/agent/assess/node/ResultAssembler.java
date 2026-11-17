@@ -2,7 +2,7 @@ package com.jujin.agent.assess.node;
 
 import com.jujin.agent.assess.core.NodeOutput;
 
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.RoleCatalog;
 
 import com.jujin.agent.assess.core.KEY;
 
@@ -46,11 +46,11 @@ public final class ResultAssembler {
         };
 
         List<AnalystReport> reports = new ArrayList<>();
-        for (var a : AnalystRegistry.ALL) {
-            reports.add(new AnalystReport(a.role(),
-                NodeOutput.output(ctx, a.role()),
-                NodeOutput.sentiment(ctx, a.role()),
-                NodeOutput.confidence(ctx, a.role())));
+        for (var a : RoleCatalog.STANDARD.analysts()) {
+            reports.add(new AnalystReport(a.id(),
+                NodeOutput.output(ctx, a.id()),
+                NodeOutput.sentiment(ctx, a.id()),
+                NodeOutput.confidence(ctx, a.id())));
         }
 
         String debateText = buildDebateText(ctx, !isLight);

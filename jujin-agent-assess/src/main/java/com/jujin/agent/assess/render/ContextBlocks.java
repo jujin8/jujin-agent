@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.render;
 
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.freeway.flow.FlowContext;
@@ -41,9 +41,9 @@ public final class ContextBlocks {
                 .append("\n\n");
         }
         sb.append("=== 7份原始分析师报告 ===\n");
-        for (var a : AnalystRegistry.ALL) {
+        for (var a : RoleCatalog.STANDARD.analysts()) {
             sb.append("### ").append(a.label()).append("分析师 ###\n");
-            String report = NodeOutput.output(ctx, a.role());
+            String report = NodeOutput.output(ctx, a.id());
             sb.append(report != null ? report : "无").append("\n\n");
         }
         return sb.toString();

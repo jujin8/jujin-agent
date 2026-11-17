@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.agent;
 
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.Texts;
 
 import com.jujin.agent.assess.analyst.Analyst;
@@ -97,7 +97,7 @@ public final class AgentDiagnosis {
         this.evidenceGateway = evidenceGateway;
         var m = new LinkedHashMap<String, Analyst>();
         for (var a : analysts) {
-            AnalystRegistry.validateRole(a.role());
+            RoleCatalog.STANDARD.validateAnalystRole(a.role());
             m.put(a.role(), a);
         }
         this.analysts = Map.copyOf(m);

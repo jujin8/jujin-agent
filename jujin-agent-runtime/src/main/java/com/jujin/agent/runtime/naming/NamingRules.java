@@ -40,12 +40,21 @@ public final class NamingRules {
         }
     }
 
-    /** 校验角色 ID：除 lower_snake_case 外，必须至少有一个分类前缀。 */
+    /** 校验角色/演员 ID：允许单段（如 manager、pm），但禁止旧 role_ 前缀。 */
+    public static void requireActorName(String id) {
+        requireSegmented(id, "角色 ID");
+        if (id.startsWith("role_")) {
+            throw new IllegalArgumentException(
+                "旧 role_ 前缀只能用于读取历史数据，不能注册新角色: " + id);
+        }
+    }
+
+    /** 校验分析师角色 ID：在 actor 规则之上要求分类前缀。 */
     public static void requireRoleName(String role) {
-        requireSegmented(role, "角色 ID");
+        requireActorName(role);
         if (role.indexOf('_') < 0) {
             throw new IllegalArgumentException(
-                "角色 ID 必须带分类前缀（如 analyst_technical / analyst_fundamentals）: " + role);
+                "分析师角色 ID 必须带分类前缀（如 analyst_technical / analyst_fundamentals）: " + role);
         }
     }
 

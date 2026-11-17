@@ -2,7 +2,8 @@ package com.jujin.agent.assess.node;
 
 import com.jujin.agent.assess.core.NodeOutput;
 
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.AnalystRoster;
+import com.jujin.agent.assess.core.RoleCatalog;
 
 import com.jujin.agent.assess.contract.QualityGateInput;
 import com.jujin.agent.assess.contract.QualityGateOutput;
@@ -37,7 +38,7 @@ public final class QualityGuard {
         long t0 = System.currentTimeMillis();
         try {
             LOG.info("Quality gate running for {}@{}", input.code(), input.market());
-            var snapshot = assess(ctx, AnalystRegistry.ALL, input.code());
+            var snapshot = assess(ctx, RoleCatalog.STANDARD.analystRoster(), input.code());
             QualityGateOutput.commit(ctx, snapshot.summary(), snapshot.failCount(),
                 7, snapshot.totalChars());
             long elapsed = System.currentTimeMillis() - t0;
@@ -50,12 +51,12 @@ public final class QualityGuard {
     }
 
     /** 评估所有分析师报告，按硬检查评级 A-F，返回快照。 */
-    public Snapshot assess(FlowContext ctx, List<AnalystRegistry.Entry> analysts, String code) {
+    public Snapshot assess(FlowContext ctx, AnalystRoster roster, String code) {
         var hardSummary = new StringBuilder();
         int failCount = 0, totalChars = 0;
 
-        for (var a : analysts) {
-            String report = NodeOutput.output(ctx, a.role());
+        for (var a : roster.analysts()) {
+            String report = NodeOutput.output(ctx, a.id());
             String reportText = report != null ? report : "";
             int len = reportText.length();
             totalChars += len;

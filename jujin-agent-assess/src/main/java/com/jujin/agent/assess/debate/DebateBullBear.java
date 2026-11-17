@@ -4,7 +4,6 @@ import com.jujin.agent.assess.core.NodeOutput;
 
 import com.jujin.agent.assess.core.KEY;
 
-import com.jujin.agent.assess.core.AnalystRegistry;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
@@ -20,7 +19,6 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
-import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,9 +27,6 @@ public final class DebateBullBear {
     private static final Logger LOG = LoggerFactory.getLogger(
         DebateBullBear.class
     );
-    private static final List<AnalystRegistry.Entry> ANALYSTS =
-        AnalystRegistry.ALL;
-
     private final LlmClient fastLlm;
     private final DiagnosisMemories memories;
 

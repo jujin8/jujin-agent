@@ -2,6 +2,16 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R30 角色目录与 AgentView 角色面（2026-11-17）
+
+- 新增 `RoleSpec` / `RoleCatalog` / `RoleView`，收敛角色 ID、标签、职责、提示词入口和
+  AgentView 英文身份；DAG 阶段标题仍由图定义提供；
+- `AnalystRoster` 作为只读名册契约，`RoleCatalog` 通过组合提供实现，不继承目录；
+- 删除 `AnalystRegistry`，角色清单一律从 `RoleCatalog` 读取，权重解析移到 `AnalystWeights`；
+- 新增 `GET /api/roles`，供 AgentView 渲染角色面；路由 147 → 148；
+- 测试 Agent 2108 → 2114。
+
+---
 ## R29 统一工具与角色命名（2026-11-17）
 
 - 工具名统一 lower_snake_case，禁止驼峰/短横线/空段，不添加冗余 `tool_` 前缀；

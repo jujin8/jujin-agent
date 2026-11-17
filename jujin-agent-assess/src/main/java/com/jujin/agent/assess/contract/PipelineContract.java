@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.contract;
 
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.RoleCatalog;
 
 import com.jujin.agent.assess.core.KEY;
 
@@ -79,17 +79,17 @@ public final class PipelineContract {
             KEY.summary("collect"), KEY.sentiment("collect")));
 
         // ── 7 位分析师 ──
-        for (var a : AnalystRegistry.ALL) {
+        for (var a : RoleCatalog.STANDARD.analysts()) {
             // 短名 = 角色 ID 去 analyst_ 前缀（"analyst_technical" → "technical"）—
             // 修复：旧实现用 "analyst:" + role() 作 key（analyst:technical），
             // 与 consumed()/PipelineAssembly 注册的短名（analyst:technical）不一致 →
             // nodeContract 查 produced 恒 miss，分析师产出校验整体失效 + 启动 WARN 噪音；
             // 且 "fundamentals".equals(role()) 恒 false，STRUCTURED_FINANCIALS 从未入表。
-            String shortName = com.jujin.agent.assess.core.AnalystRole.shortName(a.role());
+            String shortName = com.jujin.agent.assess.core.AnalystRole.shortName(a.id());
             var keys = new HashSet<>(Set.of(
-                KEY.summary(a.role()),
-                KEY.sentiment(a.role()),
-                KEY.confidence(a.role())));
+                KEY.summary(a.id()),
+                KEY.sentiment(a.id()),
+                KEY.confidence(a.id())));
             // STRUCTURED_FINANCIALS 不列入：fundamentals 按数据可得性条件写入，
             // 下游（ManagerInput/PmInput）null 安全读取 — 可选数据非接线契约。
             m.put("analyst:" + shortName, Collections.unmodifiableSet(keys));
@@ -184,7 +184,7 @@ public final class PipelineContract {
 
         // ── 质量闸 ── 读所有分析师的 summary
         var qgReads = new HashSet<String>();
-        for (var a : AnalystRegistry.ALL) qgReads.add(KEY.summary(a.role()));
+        for (var a : RoleCatalog.STANDARD.analysts()) qgReads.add(KEY.summary(a.id()));
         m.put("core:quality_gate", Collections.unmodifiableSet(qgReads));
 
         // ── 研报综合 ── 读分析师产出 + 结构化财务
@@ -193,9 +193,9 @@ public final class PipelineContract {
         var mgrReads = new HashSet<String>();
         mgrReads.add(KEY.QUALITY_FAILURE_COUNT);
         mgrReads.add(KEY.INVEST_STYLE_CTX);
-        for (var a : AnalystRegistry.ALL) {
-            mgrReads.add(KEY.summary(a.role()));
-            mgrReads.add(KEY.sentiment(a.role()));
+        for (var a : RoleCatalog.STANDARD.analysts()) {
+            mgrReads.add(KEY.summary(a.id()));
+            mgrReads.add(KEY.sentiment(a.id()));
         }
         m.put("core:manager", Collections.unmodifiableSet(mgrReads));
 

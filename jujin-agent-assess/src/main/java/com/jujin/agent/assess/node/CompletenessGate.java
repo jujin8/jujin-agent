@@ -42,7 +42,7 @@ public final class CompletenessGate {
         var markers = new ArrayList<>(List.of(
             "collect", "quality_gate", "neutral_debate", "observer", "manager",
             "catalyst", "assumptions", "plan", "trader", "pm"));
-        for (var a : com.jujin.agent.assess.core.AnalystRegistry.ALL) markers.add(a.role());
+        for (var a : com.jujin.agent.assess.core.RoleCatalog.STANDARD.analysts()) markers.add(a.id());
         return List.copyOf(markers);
     }
 

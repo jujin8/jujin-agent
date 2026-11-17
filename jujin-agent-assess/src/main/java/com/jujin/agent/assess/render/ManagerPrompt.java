@@ -1,7 +1,8 @@
 package com.jujin.agent.assess.render;
 
 import com.jujin.agent.assess.contract.ManagerInput;
-import com.jujin.agent.assess.core.AnalystRegistry;
+import com.jujin.agent.assess.core.RoleCatalog;
+import com.jujin.agent.assess.core.AnalystWeights;
 import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
@@ -58,8 +59,8 @@ public final class ManagerPrompt {
         var weights = new StringBuilder("=== 分析师权重 (投资风格指定) ===\n");
         weights.append("| 分析维度 | 权重 | 权重含义 |\n");
         weights.append("|----------|------|----------|\n");
-        for (var a : AnalystRegistry.ALL) {
-            double w = AnalystRegistry.weightFor(a.role(), styleCtx);
+        for (var a : RoleCatalog.STANDARD.analysts()) {
+            double w = AnalystWeights.weightFor(a.id(), styleCtx);
             String tier = w >= 1.3 ? "★★★ 核心参考" : w >= 0.9 ? "★★ 正常参考" : "★ 辅助参考";
             weights.append("| ").append(a.label()).append(" | ")
                 .append(String.format("%.1f", w)).append(" | ").append(tier).append(" |\n");
@@ -68,10 +69,10 @@ public final class ManagerPrompt {
         PromptSections.add(parts, "权重表", weights.toString());
 
         var reports = new StringBuilder();
-        for (var a : AnalystRegistry.ALL) {
+        for (var a : RoleCatalog.STANDARD.analysts()) {
             reports.append(a.label()).append(" (权重 ")
-                .append(String.format("%.1f", AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
-                .append(NodeOutput.output(ctx, a.role())).append("\n\n");
+                .append(String.format("%.1f", AnalystWeights.weightFor(a.id(), styleCtx))).append("):\n")
+                .append(NodeOutput.output(ctx, a.id())).append("\n\n");
         }
         PromptSections.add(parts, "分析师报告", reports.toString());
 

@@ -20,7 +20,7 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
   `freeway-logging.properties` 等原生机制，不另造路由/启动框架。
 - **JDK 25+**。本机 `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`，
   Maven 在 `~/tools/apache-maven-3.10.0/bin`。
-- **命名**：工具名统一 lower_snake_case（推荐动词_对象），**不加 `tool_` 前缀**；角色 ID 统一 lower_snake_case 并带分类前缀（如 `analyst_technical`）。注册边界由 `NamingRules` 校验，禁止驼峰/短横线/空段。详见 `docs/naming-conventions.md`。
+- **命名**：工具名统一 lower_snake_case（推荐动词_对象），**不加 `tool_` 前缀**；角色 ID 统一 lower_snake_case 并带分类前缀（如 `analyst_technical`）。注册边界由 `NamingRules` 校验，禁止驼峰/短横线/空段。详见 `docs/naming-conventions.md`；角色目录见 `RoleCatalog`（`RoleSpec` / `RoleView`）。
 - 审查必须验证计算逻辑与失败语义，不只看命名。
 - 文档只描述已落地事实；历史实验和踩坑写 `CHANGELOG.md` / 研究文档，并标注是否退场。
 
