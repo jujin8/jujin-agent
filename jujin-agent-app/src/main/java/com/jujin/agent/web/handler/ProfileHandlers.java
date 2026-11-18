@@ -95,7 +95,12 @@ public final class ProfileHandlers {
                 throw ApiSupport.badRequest(
                     "画像校验失败: totalCapital>0 且 maxSinglePosition<=totalCapital");
             }
-            store.save(profile);
+            try {
+                store.save(profile, store.loadVersioned(userId).version());
+            } catch (com.jujin.agent.abilities.support.profile.UserProfilePort.ConflictException e) {
+                throw new com.jujin.agent.web.support.ApiException(409,
+                    "画像已被其他请求修改，请刷新后重试");
+            }
             ctx.sendJson(200, Map.of("success", true));
         }
 

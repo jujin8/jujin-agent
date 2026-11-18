@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **2225 个（3 skipped），`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **2227 个（3 skipped），`mvn -o -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -45,12 +45,14 @@
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；
 - `DataFeed` FIRST_HIT 透传 asOfDate；审批授权 cloud 加 `expires_at` TTL（V19），归档清理；
+- 自选（V21）、组合（V22）、长期记忆（V23）、画像（V24）全部改用版本号 CAS；
+  组合/记忆冲突后重载重放，画像冲突回 409；agent-memory 读缓存加 5s TTL；
 - analyst JSON 输出块统一到 `analyst-json.md`，FUNDAMENTALS 三种风格共用骨架；
 - 文档数字/模块表/路由数/图节点数与前端 `:deep` 修正；移除 market 重复 sqlite 依赖；
-- 测试 2214 → 2225，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
+- 测试 2214 → 2227，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
 
-剩余（下一轮）：P0-4 portfolio/memory/profile 的整快照 CAS（watchlist 已加 V21 版本号 CAS）、P0-3 回测/批量/预计算/回填共享状态、
-P1-4 LLM replay 异步化、P1-8 配置来源收口、P2-2/3/4/5 的契约/大文件/重复/前端测试。
+剩余（下一轮）：P0-3 回测/批量/预计算/回填共享状态、P1-4 LLM replay 异步化、
+P1-8 配置来源收口、P2-2/3/4/5 的契约/大文件/重复/前端测试。
 
 ### R66 真实语料门禁修复（2026-11-18）
 

@@ -233,8 +233,12 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     private final Path home;
     private final AgentMemoryRepository repository;
 
-    /** accountId → 条目表（一次性载入，写时同步回盘）。本地单用户，量小到不值得做增量加载。 */
-    private final Map<String, List<Entry>> cache = new ConcurrentHashMap<>();
+    /** 跨副本缓存最多 5s 陈旧；写入仍以 DB 版本 CAS 为准。 */
+    private static final long CACHE_TTL_MS = 5_000;
+    private record Cached(AgentMemoryRepository.Versioned value, long at) { }
+
+    /** accountId → 条目表（有 TTL 的读缓存；写时同步回盘并刷新版本）。 */
+    private final Map<String, Cached> cache = new ConcurrentHashMap<>();
 
     /** 写锁：读-改-写整份文件必须串行，否则并发 remember 会互相覆盖（丢记忆且不报错）。 */
     private final Object lock = new Object();
@@ -621,6 +625,13 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     public Entry remember(String accountId, String kind, String text, String source,
                           MemoryEntryScope scope, String symbol,
                           String observedAt, String expiresAt) {
+        return write(accountId, () -> rememberOnce(accountId, kind, text, source,
+            scope, symbol, observedAt, expiresAt));
+    }
+
+    private Entry rememberOnce(String accountId, String kind, String text, String source,
+                               MemoryEntryScope scope, String symbol,
+                               String observedAt, String expiresAt) {
         String clean = clean(text);
         if (clean.isEmpty()) return null;
         String k = normalizeKind(kind);
@@ -684,6 +695,10 @@ public final class AgentMemoryStore implements AgentMemoryPort {
      * 再决定是否 apply。
      */
     public Consolidation consolidate(String accountId, boolean dryRun) {
+        return write(accountId, () -> consolidateOnce(accountId, dryRun));
+    }
+
+    private Consolidation consolidateOnce(String accountId, boolean dryRun) {
         synchronized (lock) {
             var list = new ArrayList<>(load(accountId));
             var kept = new ArrayList<Entry>();
@@ -750,6 +765,10 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     /** 删一条。返回是否真的删掉了。 */
     @Override
     public boolean forget(String accountId, String id) {
+        return write(accountId, () -> forgetOnce(accountId, id));
+    }
+
+    private boolean forgetOnce(String accountId, String id) {
         if (id == null || id.isBlank()) return false;
         synchronized (lock) {
             var list = new ArrayList<>(load(accountId));
@@ -766,15 +785,40 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     private List<Entry> load(String accountId) {
         if (accountId == null || accountId.isBlank()) return List.of();
         var cached = cache.get(accountId);
-        if (cached != null) return cached;
-        var frozen = List.copyOf(repository.load(accountId));
-        cache.put(accountId, frozen);
-        return frozen;
+        if (cached != null && System.currentTimeMillis() - cached.at() < CACHE_TTL_MS) {
+            return cached.value().entries();
+        }
+        var loaded = repository.loadVersioned(accountId);
+        cache.put(accountId, new Cached(loaded, System.currentTimeMillis()));
+        return loaded.entries();
     }
 
     private void save(String accountId, List<Entry> list) {
-        repository.save(accountId, List.copyOf(list));
-        cache.put(accountId, List.copyOf(list));
+        long next = repository.save(accountId, List.copyOf(list), version(accountId));
+        cache.put(accountId, new Cached(new AgentMemoryRepository.Versioned(List.copyOf(list), next), System.currentTimeMillis()));
+    }
+
+    private long version(String accountId) {
+        var cached = cache.get(accountId);
+        if (cached != null && System.currentTimeMillis() - cached.at() < CACHE_TTL_MS) {
+            return cached.value().version();
+        }
+        var loaded = repository.loadVersioned(accountId);
+        cache.put(accountId, new Cached(loaded, System.currentTimeMillis()));
+        return loaded.version();
+    }
+
+    /** 跨副本 CAS 冲突时丢掉本地快照并重放整个 mutation。 */
+    private <T> T write(String accountId, java.util.function.Supplier<T> op) {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            try {
+                return op.get();
+            } catch (MemoryConflictException conflict) {
+                cache.remove(accountId);
+                LOG.info("[memory] CAS 冲突，重载后重试（account={}，attempt={}）", accountId, attempt + 1);
+            }
+        }
+        throw new IllegalStateException("记忆并发更新冲突，请稍后重试（account=" + accountId + "）");
     }
 
     /** 去掉换行与多余空白，并截断到 {@link #MAX_TEXT_CHARS}。 */

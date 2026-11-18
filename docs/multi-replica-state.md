@@ -14,12 +14,14 @@
 | 因子预计算 | static/volatile 进度 | 同左 | **不共享** | 同上 |
 | 数据回填 | 实例 running/cancelled | 同左 | **不共享** | 同上 |
 | 自选 | 文件 | `cloud_watchlist` + `version`（V21） | CAS 重试，并发添加/删除不互相覆盖 | — |
-| 持仓/记忆/画像 | 文件/账户库 | 整行 JSON 快照 | **last-write-wins 风险** | 版本号 CAS + 重试，或行级事务 |
+| 组合 | 文件 | `cloud_portfolio` + `version`（V22） | 服务层 CAS 冲突重载重试 | — |
+| 长期记忆 | 文件 | `cloud_memory` + `version`（V23） | 写入 CAS 重试；读缓存 5s TTL | — |
+| 画像 | 文件 | `cloud_user_profile` + `version`（V24） | PUT 冲突回 409，不静默覆盖 | — |
 
 ## 当前部署建议
 
 1. 多副本只用于**无长任务**的流量分担，或给 BFF/Nginx 配置按 jobId 的粘性路由；
 2. 不要在没有共享 job store 时把 `/api/backtest/*`、`/api/batch/*`、`/api/precompute/*`、
    `/api/data/backfill` 的提交与查询拆到不同副本；
-3. portfolio/watchlist/memory 的并发写仍按单副本语义使用；
-4. 下一步优先做 `PortfolioService`/`AgentMemoryStore` 的版本 CAS，再统一 long-job store。
+3. 自选/组合/记忆/画像已加版本 CAS；并发写冲突会重试或明确 409；
+4. 下一步统一 long-job store（回测/批量/预计算/回填）。

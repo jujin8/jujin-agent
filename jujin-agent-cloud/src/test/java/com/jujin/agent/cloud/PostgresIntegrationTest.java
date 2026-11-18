@@ -17,6 +17,9 @@ import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.cloud.store.PostgresMemoryRepository;
+import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
 import com.jujin.agent.storage.port.Decision;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
@@ -259,6 +262,49 @@ class PostgresIntegrationTest {
         } finally {
             secondary.close();
         }
+    }
+
+
+    @Test
+    void memoryConcurrentWritesDoNotLoseEntries() throws Exception {
+        var db = db();
+        var a = new AgentMemoryStore(new PostgresMemoryRepository(db));
+        var secondary = new CloudDatabase(
+            SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
+        try {
+            var b = new AgentMemoryStore(new PostgresMemoryRepository(secondary));
+            String account = "it-mem-" + System.nanoTime();
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                var f1 = pool.submit(() -> a.remember(account, "note", "并发记忆 A", "test"));
+                var f2 = pool.submit(() -> b.remember(account, "note", "并发记忆 B", "test"));
+                f1.get(); f2.get();
+            } finally {
+                pool.shutdownNow();
+            }
+            // 独立 reader：模拟另一个副本在 TTL 外重新读取；写缓存不是跨副本真相。
+            var reader = new AgentMemoryStore(new PostgresMemoryRepository(db));
+            var texts = reader.all(account).stream().map(AgentMemoryStore.Entry::text).toList();
+            assertTrue(texts.contains("并发记忆 A"), texts.toString());
+            assertTrue(texts.contains("并发记忆 B"), texts.toString());
+        } finally {
+            secondary.close();
+        }
+    }
+
+
+    @Test
+    void portfolioVersionCasRejectsStaleSnapshot() {
+        var db = db();
+        var repo = new PostgresPortfolioRepository(db);
+        String account = "it-pf-" + System.nanoTime();
+        var initial = repo.load(account);
+        assertEquals(0, initial.version());
+        repo.save(account, initial, 0);
+
+        assertThrows(com.jujin.agent.abilities.portfolio.PortfolioRepository.ConflictException.class,
+            () -> repo.save(account, initial, 0),
+            "旧版本快照不能覆盖新交易");
     }
 
 }

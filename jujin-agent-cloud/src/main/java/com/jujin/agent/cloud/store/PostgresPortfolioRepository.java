@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 组合快照的 Postgres 实现（每个账户一行 JSON；现金/交易/持仓原子落盘）。 */
+/** 组合快照的 Postgres 实现（每个账户一行 JSON + 版本号 CAS）。 */
 public final class PostgresPortfolioRepository implements PortfolioRepository {
 
     private static final BigDecimal INITIAL_CASH = new BigDecimal("1000000");
@@ -27,9 +27,11 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
 
     @Override
     public Snapshot load(String accountId) {
-        var payload = db.query("SELECT payload FROM cloud_portfolio WHERE account_id = ?", accountId)
-            .one(Row.class).map(r -> r.asString("payload")).orElse(null);
-        if (payload == null) return new Snapshot(INITIAL_CASH, List.of(), List.of());
+        var row = db.query("SELECT payload, version FROM cloud_portfolio WHERE account_id = ?", accountId)
+            .one(Row.class).orElse(null);
+        if (row == null) return new Snapshot(INITIAL_CASH, List.of(), List.of(), 0);
+        String payload = row.asString("payload");
+        long version = row.asLong("version") == null ? 0 : row.asLong("version");
         try {
             JsonObject obj = JsonUtils.parseObject(payload);
             BigDecimal cash = obj.getString("cash") == null
@@ -50,7 +52,7 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
                 holdings.add(new PortfolioService.Holding(h.getString("code"), h.getString("name"),
                     h.getInt("shares"), new BigDecimal(h.getString("costBasis"))));
             }
-            return new Snapshot(cash, trades, holdings);
+            return new Snapshot(cash, trades, holdings, version);
         } catch (RuntimeException e) {
             throw new IllegalStateException("cloud_portfolio 数据无法解析: " + accountId, e);
         }
@@ -58,6 +60,30 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
 
     @Override
     public void save(String accountId, Snapshot snapshot) {
+        save(accountId, snapshot, snapshot.version());
+    }
+
+    @Override
+    public long save(String accountId, Snapshot snapshot, long expectedVersion) {
+        String json = payload(snapshot);
+        int rows = db.execute("UPDATE cloud_portfolio SET payload = ?, updated_at = ?, "
+                + "version = version + 1 WHERE account_id = ? AND version = ?",
+            json, System.currentTimeMillis(), accountId, expectedVersion).rows();
+        if (rows > 0) return expectedVersion + 1;
+        if (expectedVersion == 0) {
+            try {
+                db.execute("INSERT INTO cloud_portfolio(account_id, payload, updated_at, version) "
+                        + "VALUES (?, ?, ?, 1)",
+                    accountId, json, System.currentTimeMillis());
+                return 1;
+            } catch (RuntimeException conflict) {
+                throw new ConflictException("组合首次写入冲突: " + accountId);
+            }
+        }
+        throw new ConflictException("组合快照版本冲突: " + accountId);
+    }
+
+    private static String payload(Snapshot snapshot) {
         var m = new LinkedHashMap<String, Object>();
         m.put("cash", snapshot.cash().toString());
         m.put("trades", snapshot.trades().stream().map(t -> Map.of(
@@ -68,12 +94,6 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
         m.put("holdings", snapshot.holdings().stream().map(h -> Map.of(
             "code", h.code(), "name", h.name(), "shares", h.shares(),
             "costBasis", h.costBasis().toString())).toList());
-        String json = JsonUtils.toJson(m);
-        int rows = db.execute("UPDATE cloud_portfolio SET payload = ?, updated_at = ? "
-                + "WHERE account_id = ?", json, System.currentTimeMillis(), accountId).rows();
-        if (rows == 0) {
-            db.execute("INSERT INTO cloud_portfolio(account_id, payload, updated_at) VALUES (?, ?, ?)",
-                accountId, json, System.currentTimeMillis());
-        }
+        return JsonUtils.toJson(m);
     }
 }

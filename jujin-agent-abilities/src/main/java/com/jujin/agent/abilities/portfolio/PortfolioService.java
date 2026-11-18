@@ -44,6 +44,7 @@ public final class PortfolioService implements PortfolioPort {
     private final PortfolioRepository repository;
     /** 当前已加载的账户 id；每次操作都按显式 accountId 检查，不同则重载。 */
     private String loadedAccountId;
+    private long loadedVersion;
     private final List<Trade> trades = new ArrayList<>();
     private final Map<String, List<Holding>> holdings = new LinkedHashMap<>();
     private BigDecimal cash = INITIAL_CASH;
@@ -93,6 +94,7 @@ public final class PortfolioService implements PortfolioPort {
         holdings.clear();
         var snapshot = repository.load(accountId);
         cash = snapshot.cash() == null ? INITIAL_CASH : snapshot.cash();
+        loadedVersion = snapshot.version();
         loadedAccountId = accountId;
         if (snapshot.trades() != null) trades.addAll(snapshot.trades());
         if (snapshot.holdings() != null) {
@@ -118,7 +120,23 @@ public final class PortfolioService implements PortfolioPort {
     @Override
     public synchronized Trade execute(String accountId, DiagnosisResult result,
                                        BigDecimal currentPrice, Market market) {
-        bind(accountId);
+        if (result == null || currentPrice == null) return null;
+        for (int attempt = 0; attempt < 8; attempt++) {
+            bind(accountId);
+            try {
+                return executeOnce(accountId, result, currentPrice, market);
+            } catch (PortfolioRepository.ConflictException conflict) {
+                // 另一个副本先写了：丢掉本地快照，重载后重放这次交易。
+                loadedAccountId = null;
+                LOG.info("Portfolio CAS 冲突，重载后重试（account={}，attempt={}）",
+                    accountId, attempt + 1);
+            }
+        }
+        throw new IllegalStateException("组合并发更新冲突，请稍后重试（account=" + accountId + "）");
+    }
+
+    private Trade executeOnce(String accountId, DiagnosisResult result,
+                              BigDecimal currentPrice, Market market) {
         if (result == null || currentPrice == null) return null;
 
         int positionPct = result.position() != null ? result.position().intValue() : 0;
@@ -230,10 +248,13 @@ public final class PortfolioService implements PortfolioPort {
 
     private void save() {
         try {
-            repository.save(loadedAccountId, new PortfolioRepository.Snapshot(
-                cash, List.copyOf(trades), flattenHoldings()));
+            loadedVersion = repository.save(loadedAccountId, new PortfolioRepository.Snapshot(
+                cash, List.copyOf(trades), flattenHoldings(), loadedVersion), loadedVersion);
+        } catch (PortfolioRepository.ConflictException e) {
+            throw e;
         } catch (RuntimeException e) {
             LOG.error("持仓保存失败 {} —— 本次交易未落盘", loadedAccountId, e);
+            throw e;
         }
     }
 

@@ -20,25 +20,59 @@ public final class PostgresUserProfileStore implements UserProfilePort {
 
     @Override
     public void save(InvestorProfile profile) {
-        if (profile == null || !profile.isValid()) return;
+        save(profile, -1);
+    }
+
+    @Override
+    public long save(InvestorProfile profile, long expectedVersion) {
+        if (profile == null || !profile.isValid()) return expectedVersion;
         String json = JsonUtils.toJson(profile);
-        int rows = db.execute("UPDATE cloud_user_profile SET payload = ?, updated_at = ? "
-                + "WHERE user_id = ?", json, System.currentTimeMillis(), profile.userId()).rows();
-        if (rows == 0) {
-            db.execute("INSERT INTO cloud_user_profile(user_id, payload, updated_at) VALUES (?, ?, ?)",
-                profile.userId(), json, System.currentTimeMillis());
+        if (expectedVersion < 0) {
+            int rows = db.execute("UPDATE cloud_user_profile SET payload = ?, updated_at = ?, "
+                    + "version = version + 1 WHERE user_id = ?",
+                json, System.currentTimeMillis(), profile.userId()).rows();
+            if (rows > 0) return expectedVersion + 1;
+            try {
+                db.execute("INSERT INTO cloud_user_profile(user_id, payload, updated_at, version) "
+                        + "VALUES (?, ?, ?, 1)",
+                    profile.userId(), json, System.currentTimeMillis());
+                return 1;
+            } catch (RuntimeException conflict) {
+                throw new ConflictException("画像首次写入冲突: " + profile.userId());
+            }
         }
+        int rows = db.execute("UPDATE cloud_user_profile SET payload = ?, updated_at = ?, "
+                + "version = version + 1 WHERE user_id = ? AND version = ?",
+            json, System.currentTimeMillis(), profile.userId(), expectedVersion).rows();
+        if (rows > 0) return expectedVersion + 1;
+        if (expectedVersion == 0) {
+            try {
+                db.execute("INSERT INTO cloud_user_profile(user_id, payload, updated_at, version) "
+                        + "VALUES (?, ?, ?, 1)",
+                    profile.userId(), json, System.currentTimeMillis());
+                return 1;
+            } catch (RuntimeException conflict) {
+                throw new ConflictException("画像首次写入冲突: " + profile.userId());
+            }
+        }
+        throw new ConflictException("画像版本冲突: " + profile.userId());
     }
 
     @Override
     public Optional<InvestorProfile> load(String userId) {
-        var json = db.query("SELECT payload FROM cloud_user_profile WHERE user_id = ?", userId)
-            .one(Row.class).map(r -> r.asString("payload")).orElse(null);
-        if (json == null) return Optional.empty();
+        return loadVersioned(userId).profile();
+    }
+
+    @Override
+    public Versioned loadVersioned(String userId) {
+        var row = db.query("SELECT payload, version FROM cloud_user_profile WHERE user_id = ?", userId)
+            .one(Row.class).orElse(null);
+        if (row == null) return new Versioned(Optional.empty(), 0);
         try {
-            return Optional.of(UserProfileStore.parseProfile(JsonUtils.parse(json)));
+            var profile = Optional.of(UserProfileStore.parseProfile(JsonUtils.parse(row.asString("payload"))));
+            return new Versioned(profile, row.asLong("version") == null ? 0 : row.asLong("version"));
         } catch (RuntimeException e) {
-            return Optional.empty();
+            return new Versioned(Optional.empty(), row.asLong("version") == null ? 0 : row.asLong("version"));
         }
     }
 
