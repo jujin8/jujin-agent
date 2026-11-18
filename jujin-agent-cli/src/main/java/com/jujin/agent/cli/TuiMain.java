@@ -1,6 +1,5 @@
 package com.jujin.agent.cli;
 
-import com.jujin.freeway.commons.json.JsonUtils;
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
 import org.jline.reader.LineReaderBuilder;
@@ -51,6 +50,8 @@ public final class TuiMain {
     private final TuiReportCommands reports = new TuiReportCommands(this);
     private final TuiApprovalController approvals = new TuiApprovalController(this, sessions);
     private final TuiQuestionController questions = new TuiQuestionController(this);
+    private final TuiBusyInput busy = new TuiBusyInput(this);
+    private final TuiQueueFollow queueFollow = new TuiQueueFollow(this);
 
     // 兼容测试直接调用；实现已移入 TuiApprovalController。
     void approvalsCommand(Terminal t, String args) {
@@ -582,7 +583,7 @@ public final class TuiMain {
     }
 
     /** 处理审批；旧服务端路径仍保留自动重发，但独立问题必须继续处理。 */
-    private void handleApprovals(String message, String sessionId, Terminal t,
+    void handleApprovals(String message, String sessionId, Terminal t,
                                  LineReader reader, int depth, List<String> awaiting) {
         var pending = approvals.getPendingApproval(sessionId);
         if (pending == null) {
@@ -836,7 +837,7 @@ public final class TuiMain {
         return questions.withdrawQuestion(t, sessionId, questionId);
     }
 
-    private void handlePendingQuestions(String sessionId, Terminal t, LineReader reader) {
+    void handlePendingQuestions(String sessionId, Terminal t, LineReader reader) {
         questions.handlePendingQuestions(sessionId, t, reader);
     }
 
@@ -852,171 +853,34 @@ public final class TuiMain {
      * `/status.lastSeq` 作为游标，从继续之前的位置之后订阅，既不重放旧历史，
      * 也不会漏掉随后才写出的 queued user 消息。
      */
+    // ── 队列跟随 —— 实现见 TuiQueueFollow ──
+
     void continueAndFollow(Terminal t, LineReader reader) {
-        continueAndFollow(t, currentSession, reader);
+        queueFollow.continueAndFollow(t, reader);
     }
 
     void continueAndFollow(Terminal t, String sessionId, LineReader reader) {
-        String sid = sessionId;
-        if (sid == null || sid.isBlank()) {
-            t.writer().println("还没有会话（先发一条消息）");
-            t.writer().flush();
-            return;
-        }
-        long startedAt = System.currentTimeMillis();
-        TuiSessionController.QueueSnapshot before = sessions.queueSnapshot(sid);
-        int queued = continueQueue(t, sid);
-        if (queued < 0) return;
-        currentSession = sid;
-        t.writer().println("▶ 已继续发送（队列恢复）");
-        t.writer().flush();
-
-        boolean running = before != null && (before.running() || before.inflight() > 0);
-        boolean hadQueued = (before != null && before.queued() > 0) || queued > 0;
-        if (!running && !hadQueued) return;
-
-        long after = before == null ? 0 : before.lastSeq();
-        if (before == null) {
-            // 旧服务端没有 lastSeq：从 0 订阅，但过滤掉继续之前的事件。
-            after = 0;
-        }
-        followQueue(sid, after, startedAt, t, reader);
+        queueFollow.continueAndFollow(t, sessionId, reader);
     }
 
-    /**
-     * 跟随队列的事件流，直到队列跑空。与 ask() 的区别：
-     * 不按某条本地提交消息开闸，队列里的 user 消息由事件流自己给出。
-     */
-    private void followQueue(String sessionId, long after, long startedAt,
-                             Terminal t, LineReader reader) {
-        if (streaming.get()) return;
-        streaming.set(true);
-        t.writer().println("▶ 已重新订阅事件流，等待恢复的队列" +
-            (after > 0 ? "（从 seq " + after + " 之后）" : "") +
-            " —— Ctrl+C 停止");
-        t.writer().flush();
-
-        final var awaiting = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
-        final var lastUser = new java.util.concurrent.atomic.AtomicReference<String>("");
-        final var deltaTurn = new java.util.concurrent.atomic.AtomicReference<String>("");
-        final var following = new AtomicBoolean(true);
-        final var atLineStart = new AtomicBoolean(true);
-        var prevAttrs = t.getAttributes();
-        try { t.enterRawMode(); } catch (Exception ignored) { }
-
-        Thread.ofVirtual().start(() -> {
-            try {
-                while (following.get()) {
-                    int c = t.reader().read(200);
-                    if (c == 3) {
-                        following.set(false);
-                        interruptServer(t);
-                        t.writer().println("\n⏹ 已请求停止（队列已暂停；/continue 继续发送）");
-                        t.writer().flush();
-                        return;
-                    }
-                }
-            } catch (Exception ignored) { }
-        });
-
-        var mdWidth = Math.max(40, t.getWidth() > 0 ? t.getWidth() - 2 : 78);
-        var markdown = new MarkdownRenderer(mdWidth, ansiColors(t));
-        try {
-            var options = new SessionEventClient.Options(
-                after, 2, 500, seq -> { }, () -> !following.get());
-            events.stream(account, sessionId, options, frame -> {
-                // 旧服务端没有 lastSeq 时从 0 回放：跳过继续之前的历史。
-                // 有 lastSeq 时服务端只给新事件，不做这个基于时钟的过滤。
-                if (after == 0 && frame.at() > 0 && frame.at() < startedAt - 1000) return;
-
-                if ("message".equals(frame.type())) {
-                    String role = String.valueOf(frame.data().getOrDefault("role", ""));
-                    String text = String.valueOf(frame.data().getOrDefault("text", ""));
-                    if ("user".equals(role) && !text.isBlank()) {
-                        lastUser.set(text);
-                        if (!atLineStart.get()) t.writer().println();
-                        t.writer().println("▸ " + text.strip());
-                        atLineStart.set(true);
-                        t.writer().flush();
-                    }
-                    if ("assistant".equals(role) && !text.isBlank()) {
-                        String tid = String.valueOf(frame.data().getOrDefault("turnId", ""));
-                        // 正常轮次有 model_delta；从运行中的其他客户端接管时可能错过
-                        // 前面的 delta，此时用最终 message 兜底，避免只看到用户消息。
-                        if (!tid.equals(deltaTurn.get())) {
-                            if (!atLineStart.get()) t.writer().println();
-                            t.writer().println("▸ " + text.strip());
-                            atLineStart.set(true);
-                            t.writer().flush();
-                        }
-                    }
-                    return;
-                }
-
-                if ("turn_state".equals(frame.type())) {
-                    String st = String.valueOf(frame.data().get("state"));
-                    captureAwaiting(frame, awaiting);
-                    if ("AWAITING_USER".equals(st)) {
-                        following.set(false);
-                    } else if ("IDLE".equals(st)) {
-                        var q = sessions.queueSnapshot(sessionId);
-                        if (q == null || !q.hasWork()) following.set(false);
-                    }
-                }
-                if ("finished".equals(frame.type())) {
-                    // turn_state 应由 TurnRunner 随后写出；漏发时用状态接口兜底。
-                    Thread.ofVirtual().start(() -> {
-                        try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
-                        if (!following.get()) return;
-                        var q = sessions.queueSnapshot(sessionId);
-                        if (q == null || !q.hasWork()) following.set(false);
-                    });
-                }
-                if ("finished".equals(frame.type()) || "turn_state".equals(frame.type())) {
-                    for (var l : markdown.flush()) printRendered(t, l, atLineStart);
-                    t.writer().flush();
-                }
-                if ("model_delta".equals(frame.type())) {
-                    String text = frame.data() == null ? "" : String.valueOf(
-                        frame.data().getOrDefault("text", ""));
-                    if (!text.isBlank()) {
-                        deltaTurn.set(String.valueOf(frame.data().getOrDefault("turnId", "")));
-                        for (var l : markdown.feed(text)) printRendered(t, l, atLineStart);
-                        t.writer().flush();
-                    }
-                    return;
-                }
-                for (var line : TuiRenderer.render(frame).lines()) {
-                    if (line.inline()) {
-                        t.writer().print(line.text());
-                    } else {
-                        if (!atLineStart.get()) t.writer().println();
-                        t.writer().println(line.text());
-                        atLineStart.set(true);
-                    }
-                    if (line.inline()) atLineStart.set(false);
-                    t.writer().flush();
-                }
-            });
-        } catch (Exception e) {
-            if (following.get()) {
-                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                t.writer().println("✗ 队列事件流中断：" + why);
-                t.writer().flush();
-            }
-        } finally {
-            following.set(false);
-            streaming.set(false);
-            try { t.setAttributes(prevAttrs); } catch (Exception ignored) { }
-        }
-
-        if (!awaiting.get().isEmpty()) {
-            String msg = lastUser.get() == null || lastUser.get().isBlank()
-                ? "（恢复排队任务）" : lastUser.get();
-            handleApprovals(msg, sessionId, t, reader, 0, awaiting.get());
-        }
-        handlePendingQuestions(sessionId, t, reader);
+    /** 只换当前会话（不清队列）：/continue 恢复的正是旧队列。 */
+    void setCurrentSession(String sessionId) {
+        currentSession = sessionId;
+        completer.addSession(sessionId);
     }
+
+    boolean streaming() {
+        return streaming.get();
+    }
+
+    void streaming(boolean value) {
+        streaming.set(value);
+    }
+
+    TuiSessionController sessions() {
+        return sessions;
+    }
+
 
     void runCommand(Terminal t, String args) {
         String arg = args == null ? "" : args.strip();
@@ -1264,186 +1128,50 @@ public final class TuiMain {
         return text.strip().startsWith("/") ? BusyInput.COMMAND : BusyInput.MESSAGE;
     }
 
+    // ── 忙时插话 / 停止 / 继续 —— 实现见 TuiBusyInput ──
+
     private boolean commandWhileBusy(Terminal t, String line) {
-        var cmd = line.strip().split("\\s+")[0];
-        switch (cmd) {
-            case "/stop" -> {
-                interruptServer(t);
-                t.writer().println("⏹ 已请求停止（队列已暂停；/continue 继续发送）");
-                t.writer().flush();
-                return true;
-            }
-            case "/steer" -> {
-                // 老终端里 Shift+Enter 和 Enter 发的是同一个字节，这条是那些环境的兜底入口
-                var text = line.strip().substring("/steer".length()).strip();
-                if (text.isEmpty()) {
-                    t.writer().println("用法：/steer 补充的内容");
-                } else {
-                    steerServer(t, text);
-                }
-                t.writer().flush();
-                return true;
-            }
-            case "/continue" -> {
-                continueQueue(t);
-                t.writer().println("▶ 已继续发送（队列恢复）");
-                t.writer().flush();
-                return true;
-            }
-            default -> {
-                t.writer().println("忙时只支持 /stop、/continue、/steer（其余命令等这一轮结束）");
-                t.writer().flush();
-                return true;
-            }
-        }
+        return busy.commandWhileBusy(t, line);
     }
 
-    /**
-     * 读掉一个 ESC 序列，判断是不是 Shift+Enter。
-     *
-     * <p>终端差异（都实测过才知道要认两种）：kitty / iTerm2「Report modify keys」/
-     * WezTerm / Ghostty 发 {@code CSI 13;2u}；xterm 的 modifyOtherKeys=2 发
-     * {@code CSI 27;2;13~}。**老终端根本分不出来**（和 Enter 一模一样）——
-     * 那种情况用 {@code /steer 内容} 兜底。
-     */
     private boolean isShiftEnter(Terminal t) throws Exception {
-        var seq = new StringBuilder();
-        int c;
-        while ((c = t.reader().read(30)) != -1 && seq.length() < 16) {
-            seq.append((char) c);
-            if (seq.length() >= 2 && (seq.charAt(seq.length() - 1) == 'u'
-                    || seq.charAt(seq.length() - 1) == '~')) break;
-        }
-        return shiftEnterSequence(seq.toString());
+        return busy.isShiftEnter(t);
     }
 
-    /**
-     * ESC 之后的字节是否构成 Shift+Enter。
-     *
-     * <p>只认两种已知写法：{@code [13;2u}（kitty / iTerm2 / WezTerm / Ghostty）
-     * 与 {@code [27;2;13~}（xterm modifyOtherKeys=2）。**不做模糊匹配** ——
-     * 认错一个序列的后果是"按方向键把消息发出去了"。
-     */
+    /** ESC 之后的字节是否构成 Shift+Enter（实现见 TuiBusyInput；测试直接引用）。 */
     static boolean shiftEnterSequence(String afterEsc) {
-        return "[13;2u".equals(afterEsc) || "[27;2;13~".equals(afterEsc);
+        return TuiBusyInput.shiftEnterSequence(afterEsc);
     }
 
-    /**
-     * 流式期间**补充一句**（不打断本轮，模型下一次思考时带上）。
-     *
-     * <p>与 {@link #submitWhileBusy} 的区别是语义：排队是"下一轮再做"，
-     * 插话是"这一轮就考虑进去"。失败自动回落到排队（服务端返回 {@code queued}）。
-     */
     private void steerServer(Terminal t, String message) {
-        var sid = currentSession;
-        if (sid == null) {
-            t.writer().println("还没有会话（先发一条消息）");
-            t.writer().flush();
-            return;
-        }
-        try {
-            var body = "{\"message\":\"" + esc(message) + "\",\"hitl\":true}";
-            var req = request("/api/sessions/" + encode(sid) + "/steer")
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            var out = resp.body() == null ? "" : resp.body();
-            if (out.contains("\"mode\":\"steered\"")) {
-                t.writer().println("↩ 已补充到本轮（模型下一次思考时生效）");
-            } else if (out.contains("\"mode\":\"queued\"")) {
-                t.writer().println("📥 本轮放不下了，已转为排队");
-            } else if (out.contains("\"mode\":\"turn\"")) {
-                t.writer().println("✓ 这一轮刚好结束，已作为新一轮发送");
-            } else if (resp.statusCode() == 429) {
-                t.writer().println("⚠ 补充没送达（排队已满）—— 请重新发送");
-            } else {
-                t.writer().println("✗ 补充失败：HTTP " + resp.statusCode());
-            }
-        } catch (Exception e) {
-            t.writer().println("✗ 补充失败：" + e.getMessage());
-        }
+        busy.steerServer(t, message);
     }
 
-    /**
-     * 流式期间提交一条消息 —— 服务端此刻正忙，会把它排进队列。
-     *
-     * <p>用与正常发送相同的端点：客户端不需要区分"空闲发送"和"忙时排队"，
-     * 那本来就是服务端的判定。
-     */
     private void submitWhileBusy(Terminal t, String message) {
-        // 先登记再做请求：服务端可能在这条请求返回前就把事件推过来。
-        var gate = new TurnGate(message, System.currentTimeMillis());
+        busy.submitWhileBusy(t, message);
+    }
+
+    boolean interruptServer(Terminal t) {
+        return busy.interruptServer(t);
+    }
+
+    int continueQueue(Terminal t) {
+        return busy.continueQueue(t);
+    }
+
+    int continueQueue(Terminal t, String sessionId) {
+        return busy.continueQueue(t, sessionId);
+    }
+
+    /** 排队闸登记（TurnGate 归 ask() 的流循环所有，这里只提供集合操作）。 */
+    void queueGate(TurnGate gate) {
         queuedTurns.add(gate);
-        try {
-            var body = chatBody(message, currentSession);
-            var req = request("/api/chat/async")
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            var pos = queuedPosition(resp.body());
-            if (pos != null) {
-                t.writer().println("📥 已排队（第 " + pos + " 位）—— 本轮结束后自动继续显示");
-            } else if (resp.statusCode() == 429) {
-                queuedTurns.remove(gate);
-                t.writer().println("⚠ 排队已满，这条没发出去");
-            } else if (resp.statusCode() / 100 != 2) {
-                queuedTurns.remove(gate);
-                t.writer().println("✗ 提交失败：HTTP " + resp.statusCode());
-            } else {
-                // 竞态下服务端可能已经把它当成新一轮开始；保留 gate 等事件。
-                t.writer().println("✓ 已提交");
-            }
-        } catch (Exception e) {
-            queuedTurns.remove(gate);
-            t.writer().println("✗ 提交失败：" + e.getMessage());
-        }
     }
 
-    /** 通知服务端停止当前这一轮（会同时暂停队列）。 */
-    private boolean interruptServer(Terminal t) {
-        var sid = currentSession;
-        if (sid == null) {
-            t.writer().println("还没有会话（先发一条消息）");
-            t.writer().flush();
-            return false;
-        }
-        return post(t, "/api/sessions/" + encode(sid) + "/interrupt");
+    void dropGate(TurnGate gate) {
+        queuedTurns.remove(gate);
     }
 
-    /** 继续发送（解除暂停）。返回队列入队数；失败返回 -1。 */
-    private int continueQueue(Terminal t) {
-        return continueQueue(t, currentSession);
-    }
-
-    private int continueQueue(Terminal t, String sessionId) {
-        var sid = sessionId;
-        if (sid == null || sid.isBlank()) {
-            t.writer().println("还没有会话（先发一条消息）");
-            t.writer().flush();
-            return -1;
-        }
-        try {
-            var req = request("/api/sessions/" + encode(sid) + "/continue")
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.noBody()).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() / 100 != 2) {
-                t.writer().println("✗ 请求失败：HTTP " + resp.statusCode()
-                    + " " + (resp.body() == null ? "" : resp.body()));
-                t.writer().flush();
-                return -1;
-            }
-            var root = JsonUtils.parseObject(resp.body());
-            Long n = root == null ? null : root.getLong("queued");
-            return n == null ? 0 : n.intValue();
-        } catch (Exception e) {
-            t.writer().println("✗ 请求失败：" + e.getMessage());
-            t.writer().flush();
-            return -1;
-        }
-    }
 
     /** 所有 TUI 请求都带账户头；否则 --account 只对报告生效。 */
     HttpRequest.Builder request(String path) {
@@ -1458,7 +1186,7 @@ public final class TuiMain {
         return java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    private boolean post(Terminal t, String path) {
+    boolean post(Terminal t, String path) {
         try {
             var req = request(path)
                 .timeout(Duration.ofSeconds(10))
