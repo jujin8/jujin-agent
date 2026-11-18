@@ -305,3 +305,19 @@ sudo systemctl daemon-reload
 sudo systemctl enable jujin-agent
 sudo systemctl start jujin-agent
 ```
+
+## Cloud Agent 完整诊断 E2E
+
+`full` 档是 **3 轮多空 + 2 轮风险、约 27 次 LLM 调用**；历史完整基线约 649s，
+2026-11-18 Cloud 600519 实测 546s。因此 **300s 不是合理的 E2E 超时**，也不是产品失败。
+
+使用脚本跑可重复的 E2E：
+
+```bash
+set -a; . ~/.jujin-agent/cloud-agent.env; set +a
+./scripts/check-cloud-diagnosis-e2e.sh
+```
+
+默认超时 1200s、account `acc_cloud_e2e`、mode `full`；可通过
+`CLOUD_DIAGNOSIS_TIMEOUT_SECONDS` / `CLOUD_DIAGNOSIS_MODE` / `CLOUD_DIAGNOSIS_CODE`
+调整。同账户同标的同 mode 命中诊断缓存时通常 0–2s；首次完整跑用真实耗时。

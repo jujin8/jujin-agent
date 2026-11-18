@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R59 Cloud Agent 完整诊断 E2E 耗时基线（2026-11-18）
+
+- Cloud full 600519 实测 546s / HTTP 200；历史基线 649s，300s 超时不合理；
+- 新增 `scripts/check-cloud-diagnosis-e2e.sh`，默认 1200s 并校验最终 result；
+- 文档记录 full 的 LLM 调用规模与缓存复跑行为。
+
+---
+
 ## R58 P1-1 提示词去重与角色 ID 收口（2026-11-18）
 
 - 抽出 `PromptRules.PM_DECISION_CORE` 与 `ANALYST_JSON`；

@@ -35,6 +35,14 @@
 
 ## 1. 已完成
 
+### R59 Cloud Agent 完整诊断 E2E 耗时基线（2026-11-18）
+
+- 实测 Cloud `600519 mode=full`：**546s / HTTP 200 / 最终 result**，与历史基线 649s 同量级；
+- 明确 300s 是过短的客户端超时，不是完整诊断的耗时上限；repeat 同账户同标的命中缓存 0–2s；
+- 新增 `scripts/check-cloud-diagnosis-e2e.sh`：生成内部 JWT、默认 1200s 超时、校验最终 `status:"result"`，
+  失败时打印最后事件并提示调整超时；
+- 文档记录 full 的调用规模与基线；测试 Agent 保持 2190。
+
 ### R58 P1-1 提示词去重与角色 ID 收口（2026-11-18）
 
 - 新增 `PromptRules.PM_DECISION_CORE`，DAG PM 与 agent PM 共用一份决策纪律；
