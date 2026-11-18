@@ -39,9 +39,9 @@ public final class SchedulerCoordinator {
     record Timing(long leaseTtlMs, long tickMs, long jobTtlMs) {
         static Timing from(SymbolSource cfg) {
             return new Timing(
-                seconds(cfg, "agent.scheduler.lease.ttl-seconds", 30) * 1000,
-                seconds(cfg, "agent.scheduler.lease.tick-seconds", 10) * 1000,
-                seconds(cfg, "agent.scheduler.job.ttl-seconds", 120) * 1000);
+                seconds(cfg, SchedulerSettings.LEASE_TTL, 30) * 1000,
+                seconds(cfg, SchedulerSettings.LEASE_TICK, 10) * 1000,
+                seconds(cfg, SchedulerSettings.JOB_TTL, 120) * 1000);
         }
 
         private static long seconds(SymbolSource cfg, String key, long fallback) {

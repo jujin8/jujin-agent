@@ -52,13 +52,18 @@ public class LlmClientDefault implements LlmClient {
     /**
      * 全局 LLM 并发上限 — 7 分析师并行 + 多请求并发 + 批量重放时防止打满上游配额
      * （429 风暴）。所有 LlmClientDefault 实例共享同一信号量。
-     * 可用 {@code LLM_MAX_CONCURRENCY} 调整（默认 8），EnvCascade 三级级联
-     * （static 初始化期容器未就绪）+ SymbolSpec 类型化解析。
+     * 可用 {@code LLM_MAX_CONCURRENCY} 调整（默认 8）：**由容器启动钩子从
+     * SymbolSource 写入**（-D / env / config.json / CLI 都可见），static 初始化
+     * 不读环境（2026-11-18 配置来源收口）。
      */
+    public static final String MAX_CONCURRENCY_KEY = "LLM_MAX_CONCURRENCY";
+    public static final int DEFAULT_MAX_CONCURRENCY = 8;
     private static final com.jujin.freeway.ioc.symbol.SymbolSpec<Integer> MAX_CONCURRENCY =
-        com.jujin.freeway.ioc.symbol.SymbolSpec.of("LLM_MAX_CONCURRENCY", Integer.class, 8,
-            Integer::parseInt);
-    private static final java.util.concurrent.Semaphore GLOBAL_CONCURRENCY = createGlobalSemaphore();
+        com.jujin.freeway.ioc.symbol.SymbolSpec.of(MAX_CONCURRENCY_KEY, Integer.class,
+            DEFAULT_MAX_CONCURRENCY, Integer::parseInt);
+    /** 只在启动钩子里替换一次；acquire/release 都拿同一个引用（见 acquirePermit）。 */
+    private static volatile java.util.concurrent.Semaphore GLOBAL_CONCURRENCY =
+        new java.util.concurrent.Semaphore(DEFAULT_MAX_CONCURRENCY, true);
 
     /**
      * keep-alive 空闲超时（秒）— JDK HttpClient 连接池属性，必须在任何 HttpClient
@@ -79,15 +84,23 @@ public class LlmClientDefault implements LlmClient {
         System.setProperty("jdk.httpclient.keepalive.timeout.h", String.valueOf(KEEPALIVE_SECONDS));
     }
 
-    private static java.util.concurrent.Semaphore createGlobalSemaphore() {
-        int permits;
-        try {
-            permits = Math.max(1, MAX_CONCURRENCY.parse(
-                com.jujin.agent.storage.EnvCascade.resolve(MAX_CONCURRENCY.key())));
-        } catch (IllegalArgumentException e) {
-            permits = MAX_CONCURRENCY.defaultValue();
+    /** 容器启动钩子调用；{@code null} = 复位为默认值（测试/离线装配）。 */
+    public static void configureGlobalConcurrency(
+            com.jujin.freeway.ioc.symbol.SymbolSource cfg) {
+        int permits = DEFAULT_MAX_CONCURRENCY;
+        if (cfg != null) {
+            try {
+                permits = Math.max(1, cfg.resolve(MAX_CONCURRENCY));
+            } catch (RuntimeException e) {
+                permits = DEFAULT_MAX_CONCURRENCY;
+            }
         }
-        return new java.util.concurrent.Semaphore(permits, true);
+        GLOBAL_CONCURRENCY = new java.util.concurrent.Semaphore(permits, true);
+    }
+
+    /** 当前全局并发槽位数（启动日志/测试；运行中会被已占用槽位扣减）。 */
+    public static int globalConcurrencyPermits() {
+        return GLOBAL_CONCURRENCY.availablePermits();
     }
 
     @Override
@@ -325,7 +338,8 @@ public class LlmClientDefault implements LlmClient {
                 + ",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
             : built;
 
-        if (!acquirePermit()) {
+        var streamPermit = acquirePermit();
+        if (streamPermit == null) {
             throw new IOException("LLM 并发槽位等待超时（" + acquireTimeoutSeconds
                 + "s）：上游占用未释放，本次流式请求未发出");
         }
@@ -486,7 +500,7 @@ public class LlmClientDefault implements LlmClient {
             }
             return parser.toReply();
         } finally {
-            GLOBAL_CONCURRENCY.release();
+            streamPermit.release();
         }
     }
 
@@ -680,10 +694,11 @@ public class LlmClientDefault implements LlmClient {
      *
      * @return false = 等满了上限也没拿到（调用方负责把这件事说出来）
      */
-    private boolean acquirePermit() throws IOException {
+    private java.util.concurrent.Semaphore acquirePermit() throws IOException {
+        var sem = GLOBAL_CONCURRENCY;
         try {
-            return GLOBAL_CONCURRENCY.tryAcquire(acquireTimeoutSeconds,
-                java.util.concurrent.TimeUnit.SECONDS);
+            return sem.tryAcquire(acquireTimeoutSeconds,
+                java.util.concurrent.TimeUnit.SECONDS) ? sem : null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw LlmApiException.interrupted("LLM 并发槽位等待被中断", e);
@@ -691,7 +706,8 @@ public class LlmClientDefault implements LlmClient {
     }
 
     private Message callRaw(String body) throws IOException, InterruptedException {
-        if (!acquirePermit()) {
+        var permit = acquirePermit();
+        if (permit == null) {
             throw new IOException("LLM 并发槽位等待超时（" + acquireTimeoutSeconds
                 + "s）：上游占用未释放，本次请求未发出");
         }
@@ -717,7 +733,7 @@ public class LlmClientDefault implements LlmClient {
                 }
             }
         } finally {
-            GLOBAL_CONCURRENCY.release();
+            permit.release();
         }
     }
 

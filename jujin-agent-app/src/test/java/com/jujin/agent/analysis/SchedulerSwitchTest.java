@@ -20,8 +20,12 @@ class SchedulerSwitchTest {
     }
 
     private static SymbolSource source(Map<String, String> values) {
+        // 与容器同形：sysprop(5) → AGENT_SCHEDULER_* 别名(10) → 文件(20)
         return SymbolSource.of(new CoercerDefault(),
-            SymbolProvider.of(() -> values, 0));
+            SymbolProvider.systemProperties(),
+            new com.jujin.agent.scheduler.SchedulerEnvAliases(
+                com.jujin.agent.scheduler.SchedulerSettings.KEYS),
+            SymbolProvider.of(() -> values, SymbolProvider.TIER_FILES));
     }
 
     @Test

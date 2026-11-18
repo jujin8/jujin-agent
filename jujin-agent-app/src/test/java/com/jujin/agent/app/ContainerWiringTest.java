@@ -41,11 +41,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class ContainerWiringTest {
 
     private static final List<String> SYS_PROPS = List.of(
-        "freeway.http.server.port", "freeway.data.warmup.skip");
+        "freeway.http.server.port", "freeway.data.warmup.skip",
+        "LLM_ANALYST_TIMEOUT_SECONDS", "LLM_MAX_CONCURRENCY");
 
     @AfterEach
     void cleanup() {
         SYS_PROPS.forEach(System::clearProperty);
+        com.jujin.agent.assess.analyst.AnalystBudgetConfig.reset();
+        com.jujin.agent.assess.llm.LlmClientDefault.configureGlobalConcurrency(null);
     }
 
     /**
@@ -78,6 +81,9 @@ class ContainerWiringTest {
         int port = freePort();
         System.setProperty("freeway.http.server.port", String.valueOf(port));
         System.setProperty("freeway.data.warmup.skip", "true");
+        // 静态全局配置必须由启动钩子从容器链初始化（不是 static 初始化读环境）
+        System.setProperty("LLM_ANALYST_TIMEOUT_SECONDS", "123");
+        System.setProperty("LLM_MAX_CONCURRENCY", "5");
 
         // 启动前埋一条"上次进程挂着时没跑完"的 run —— 用来验证启动钩子真的会改写它
         var leftover = seedLeftoverRun();
@@ -107,6 +113,10 @@ class ContainerWiringTest {
             // 长期记忆的两半：存储（storage）与抽取器（abilities 调模型）
             assertNotNull(app.get(com.jujin.agent.storage.memory.AgentMemoryStore.class));
             assertNotNull(app.get(com.jujin.agent.abilities.memory.MemoryExtractor.class));
+            assertEquals(123, com.jujin.agent.assess.analyst.AnalystBudgetConfig.seconds(),
+                "启动钩子必须从容器 SymbolSource 初始化分析师预算");
+            assertEquals(5, com.jujin.agent.assess.llm.LlmClientDefault.globalConcurrencyPermits(),
+                "启动钩子必须从容器 SymbolSource 初始化 LLM 并发槽位");
 
             // 2) 真的在服务：列表接口能答（这也是 2026-11-10 出过事的那条路由）
             var resp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()

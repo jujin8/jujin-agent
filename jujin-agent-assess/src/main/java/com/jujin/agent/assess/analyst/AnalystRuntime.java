@@ -36,11 +36,6 @@ final class AnalystRuntime {
     private static final ExecutorService LLM_WORKER =
         Executors.newVirtualThreadPerTaskExecutor();
 
-    private static final com.jujin.freeway.ioc.symbol.SymbolSpec<Integer> BUDGET_SECONDS =
-        com.jujin.freeway.ioc.symbol.SymbolSpec.of("LLM_ANALYST_TIMEOUT_SECONDS", Integer.class, 240,
-            Integer::parseInt);
-    private static final int ANALYST_BUDGET_SECONDS = resolveBudget();
-
     record SessionCtx(DataSession session, TopicDataResolver store,
                       String investStyle, LocalDate asOf) { }
 
@@ -326,14 +321,6 @@ final class AnalystRuntime {
         return null;
     }
 
-    static int defaultBudgetSeconds() { return ANALYST_BUDGET_SECONDS; }
-
-    private static int resolveBudget() {
-        try {
-            return Math.max(10, BUDGET_SECONDS.parse(
-                com.jujin.agent.storage.EnvCascade.resolve(BUDGET_SECONDS.key())));
-        } catch (IllegalArgumentException e) {
-            return BUDGET_SECONDS.defaultValue();
-        }
-    }
+    /** 预算由容器启动钩子从 SymbolSource 写入（见 AnalystBudgetConfig），静态初始化不读环境。 */
+    static int defaultBudgetSeconds() { return AnalystBudgetConfig.seconds(); }
 }

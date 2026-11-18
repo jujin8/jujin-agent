@@ -49,6 +49,11 @@
 - P1-4 收口：LLM 历史重放改为异步 run（`diagnosis.replay`，复用 RunStore），
   路由移出 `/api/backtest`（改为 `/api/diagnosis-replay/*`）；提交前按"股票数 × 交易日"
   估算并限制总预算 60 次完整诊断；结果 JSON 落对象存储，状态/取消跨副本可见；
+- P1-8 收口：运行时配置只读容器 `SymbolSource`；`AGENT_SCHEDULER_*` 改为
+  `SchedulerEnvAliases`（配置链的一层），删除 `TickFlowClient` 无参构造与
+  `AnalystRuntime` 的 static `EnvCascade`；分析师预算 / LLM 并发槽位改由启动钩子
+  `analysis.runtime-config` 初始化；`BootstrapConfig` 收敛启动期环境读取，
+  新增 `ConfigSourceGuardTest` 守住例外清单；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；
@@ -57,10 +62,10 @@
   组合/记忆冲突后重载重放，画像冲突回 409；agent-memory 读缓存加 5s TTL；
 - analyst JSON 输出块统一到 `analyst-json.md`，FUNDAMENTALS 三种风格共用骨架；
 - 文档数字/模块表/路由数/图节点数与前端 `:deep` 修正；移除 market 重复 sqlite 依赖；
-- 测试 2214 → 2249，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
+- 测试 2214 → 2258，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
 
 剩余（下一轮）：长任务 execution lease、批量结果正文共享、
-P1-8 配置来源收口、P2-2/3/4/5 的契约/大文件/重复/前端测试。
+P2-2/3/4/5 的契约/大文件/重复/前端测试。
 
 ### R66 真实语料门禁修复（2026-11-18）
 

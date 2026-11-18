@@ -10,6 +10,7 @@ import com.jujin.agent.scheduler.SchedulerCoordinator;
 import com.jujin.agent.scheduler.SchedulerJobPort;
 import com.jujin.agent.scheduler.SchedulerLeasePort;
 import com.jujin.agent.scheduler.SchedulerMode;
+import com.jujin.agent.scheduler.SchedulerEnvAliases;
 import com.jujin.agent.scheduler.SchedulerSettings;
 import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.freeway.ioc.Binder;
@@ -56,6 +57,19 @@ final class RuntimeWiring {
     }
 
     void bind(Binder b) {
+        // 静态全局业务配置（分析师 LLM 预算 / LLM 并发槽位）的唯一初始化点：
+        // 走容器 SymbolSource（-D/env/config.json/CLI 同一条链），避免各自在
+        // static 初始化里读环境导致优先级分叉。
+        b.contribute(RuntimeHook.class).add("analysis.runtime-config", new RuntimeHook() {
+            @Override public void start(Container c) {
+                var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
+                com.jujin.agent.assess.analyst.AnalystBudgetConfig.configure(cfg);
+                com.jujin.agent.assess.llm.LlmClientDefault.configureGlobalConcurrency(cfg);
+                LOG.info("[config] analyst budget={}s, llm concurrency={}",
+                    com.jujin.agent.assess.analyst.AnalystBudgetConfig.seconds(),
+                    com.jujin.agent.assess.llm.LlmClientDefault.globalConcurrencyPermits());
+            }
+        });
         b.contribute(RuntimeHook.class).add("analysis.graph.warmup", new RuntimeHook() {
             @Override public void start(Container c) { c.get(PipelineAssembly.class).ensureReady(); }
         });
@@ -79,6 +93,9 @@ final class RuntimeWiring {
         b.bind(SchedulerLeasePort.class).to(InMemorySchedulerLease.class);
         b.bind(SchedulerJobPort.class).to(InMemorySchedulerJobs.class);
         b.bind(SchedulerCoordinator.class).to(SchedulerCoordinator.class);
+        // 历史 AGENT_SCHEDULER_* 别名：作为配置链的一层接入，而不是在业务类里直接读 env。
+        b.contribute(com.jujin.freeway.ioc.symbol.SymbolProvider.class)
+            .add(new SchedulerEnvAliases(SchedulerSettings.KEYS));
         // 长任务记录：一条 run 一个文件（runtime/runs/<id>.json），跨重启可见。
         // 放这里而不是 StorageWiring：它不是行情数据，是运行时基础设施。
         b.bind(com.jujin.agent.runtime.run.RunStore.class)
@@ -154,35 +171,35 @@ final class RuntimeWiring {
                 var coordinator = c.get(SchedulerCoordinator.class);
 
                 // ── collect: full market stale-only K-line + sector + alerts ──
-                coordinator.register("collect", SchedulerSettings.get(cfg, "agent.scheduler.collect", "30 15 * * 1-5"),
+                coordinator.register("collect", SchedulerSettings.get(cfg, SchedulerSettings.COLLECT, "30 15 * * 1-5"),
                     () -> ScheduledTasks.collect(c));
 
                 // ── watch: 事件盯盘（价格/公告/财报/资金流；合并后只读复核）──
-                coordinator.register("watch", SchedulerSettings.get(cfg, "agent.scheduler.watch",
+                coordinator.register("watch", SchedulerSettings.get(cfg, SchedulerSettings.WATCH,
                         "0,10,20,30,40,50 9,10,11,13,14,15 * * 1-5"),
                     () -> ScheduledTasks.watch(c));
 
                 // ── weekly-collect: 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）──
-                coordinator.register("weekly-collect", SchedulerSettings.get(cfg, "agent.scheduler.weekly-collect", "0 14 * * 6"),
+                coordinator.register("weekly-collect", SchedulerSettings.get(cfg, SchedulerSettings.WEEKLY_COLLECT, "0 14 * * 6"),
                     () -> ScheduledTasks.weeklyCollect(c));
 
                 // ── batch: full quantitative scoring + recommendations ──
-                coordinator.register("batch", SchedulerSettings.get(cfg, "agent.scheduler.batch", "0 17 * * 1-5"),
+                coordinator.register("batch", SchedulerSettings.get(cfg, SchedulerSettings.BATCH, "0 17 * * 1-5"),
                     () -> ScheduledTasks.batch(c));
 
                 // ── reflect: resolve pending memory entries ──
-                coordinator.register("reflect", SchedulerSettings.get(cfg, "agent.scheduler.reflect", "0 6 * * 1-5"),
+                coordinator.register("reflect", SchedulerSettings.get(cfg, SchedulerSettings.REFLECT, "0 6 * * 1-5"),
                     () -> ScheduledTasks.reflect(c));
 
                 // ── cleanup: purge old checkpoints + stale outputs ──
                 // 修复：注释声明"cleanup 0 3 * * *"但从未注册 → 检查点/批量输出/节点缓存
                 // 无限累积。TTL：checkpoint 1 天；batch 输出 / 回测快照 / 节点缓存 /
                 // 分析师会话缓存 14 天。
-                coordinator.register("cleanup", SchedulerSettings.get(cfg, "agent.scheduler.cleanup", "0 3 * * *"),
+                coordinator.register("cleanup", SchedulerSettings.get(cfg, SchedulerSettings.CLEANUP, "0 3 * * *"),
                     () -> ScheduledTasks.cleanup(c));
 
                 // ── content-audit: 账户内容索引与对象正文一致性（每日）──
-                coordinator.register("content-audit", SchedulerSettings.get(cfg, "agent.scheduler.content-audit", "0 4 * * *"),
+                coordinator.register("content-audit", SchedulerSettings.get(cfg, SchedulerSettings.CONTENT_AUDIT, "0 4 * * *"),
                     () -> ScheduledTasks.auditContentIndex(c));
 
                 coordinator.start();

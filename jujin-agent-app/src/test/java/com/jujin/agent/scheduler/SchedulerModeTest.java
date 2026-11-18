@@ -13,16 +13,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class SchedulerModeTest {
 
     private static final String TTL_KEY = "agent.scheduler.lease.ttl-seconds";
+    private static final String TTL_ENV_ALIAS = "AGENT_SCHEDULER_LEASE_TTL_SECONDS";
 
     @AfterEach
     void clear() {
         System.clearProperty(SchedulerMode.MODE_KEY);
         System.clearProperty(SchedulerMode.ENABLED_KEY);
         System.clearProperty(TTL_KEY);
+        System.clearProperty(TTL_ENV_ALIAS);
     }
 
+    /** 与容器同形的一条链：sysprop(5) → AGENT_SCHEDULER_* 别名(10) → 文件(20)。 */
     private static SymbolSource source(Map<String, String> values) {
-        return SymbolSource.of(new CoercerDefault(), SymbolProvider.of(() -> values, 0));
+        return SymbolSource.of(new CoercerDefault(),
+            SymbolProvider.systemProperties(),
+            new SchedulerEnvAliases(SchedulerSettings.KEYS),
+            SymbolProvider.of(() -> values, SymbolProvider.TIER_FILES));
     }
 
     @Test
@@ -33,11 +39,17 @@ class SchedulerModeTest {
     }
 
     @Test
-    void schedulerSettingsUsesSyspropAndMapsEnvAlias() {
-        assertEquals("AGENT_SCHEDULER_LEASE_TTL_SECONDS", SchedulerSettings.envName(TTL_KEY));
+    void canonicalSyspropBeatsFileAndEnvAliasBeatsFile() {
+        assertEquals(TTL_ENV_ALIAS, SchedulerSettings.envName(TTL_KEY));
+
         System.setProperty(TTL_KEY, "45");
         assertEquals("45", SchedulerSettings.get(source(Map.of(TTL_KEY, "30")), TTL_KEY, "30"),
-            "sysprop 必须优先于 config 文件");
+            "规范键的 -D 必须优先于文件与别名");
+
+        System.clearProperty(TTL_KEY);
+        System.setProperty(TTL_ENV_ALIAS, "40");
+        assertEquals("40", SchedulerSettings.get(source(Map.of(TTL_KEY, "30")), TTL_KEY, "30"),
+            "AGENT_SCHEDULER_* 别名（env 层）必须压过 config 文件");
     }
 
     @Test

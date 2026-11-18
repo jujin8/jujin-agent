@@ -75,10 +75,7 @@ public final class AgentApp {
         //   然后 java -jar 跑的是上一份产物，于是"改了没生效"。
         //   放在最前面：容器一建就会跑钩子、拉数据，那时候再报错已经晚了。
         // ═══════════════════════════════════════════════════════════
-        BuildFreshness.enforce(
-            System.getProperty("jj.jar.freshness",
-                System.getenv().getOrDefault("JJ_JAR_FRESHNESS", "error")),
-            LOG::warn);
+        BuildFreshness.enforce(BootstrapConfig.jarFreshness(), LOG::warn);
 
         // ═══════════════════════════════════════════════════════════
         // 第 0 步：定下三个根 —— **必须早于任何目录创建与容器构建**

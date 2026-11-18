@@ -290,28 +290,36 @@ export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x
 
 ## 配置提供机制(架构)
 
-jujin-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
+jujin-agent 建立在 Freeway 之上，**容器 `SymbolSource` 是运行时配置的唯一入口**:
 
-- `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,产出**完整的** `AppConfig`:
-  合并 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名)+ 框架级联(application.* → profiles → `FREEWAY_*` env → CLI)
-  + API key 补全（`FREEWAY_` 前缀）。
-- 各层通过 `@Value`/注入从容器消费配置,**不 import 任何配置类**。
-- 解析级联封装在 `app/ConfigBootstrap.java`,供 `AgentConfigLoader` 与少数「容器启动前」的门控使用
-  (`AppModule` / `AnalysisModule` / `AgentApp` 判断 LLM key 是否就绪)。
+- `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)构造 provider 链:
+  application.* / profiles / `FREEWAY_*` env / CLI / `-D` / `config.json` / 内置默认;
+- 业务对象通过 `@Value`/`@Symbol`/注入的 `SymbolSource` 读配置,**不直接读环境变量**;
+- 历史扁平别名(`LLM_*`、`AGENT_BILLING_*`、`AGENT_SCHEDULER_*`)也挂在同一条链上:
+  `AGENT_SCHEDULER_*` 由 `scheduler/SchedulerEnvAliases`(order = `TIER_ENV`)映射回规范键;
+- 优先级(高 → 低):CLI → `-D` → 环境变量(含别名层)→ application.* / profiles →
+  `config.json` → 内置默认。
 
-> 历史上的 `ConfigStore`(data-store)与 `Config`(app)已移除;配置权威统一收归 app 入口。
+> 历史上的 `ConfigStore`/`Config`/`ConfigBootstrap` 已移除;配置权威统一收归 app 入口 +
+> 容器 `SymbolSource`。
 
-## 启动期配置例外（2026-11-18 审计登记）
+## 启动期配置例外(2026-11-18 审计登记)
 
-业务对象默认只注入 `SymbolSource`；以下是**启动期/非 IoC 兼容**的显式例外，
-不要据此在新增业务代码里直接读环境变量。
+业务代码默认只读 `SymbolSource`。以下是**容器尚未构建**时的显式例外,
+由 `ConfigSourceGuardTest` 在 `mvn verify` 时守住:新增一处直接读取会让构建失败。
 
 | 位置 | 读取方式 | 为什么保留 |
 |---|---|---|
-| `AgentApp` 的 `JJ_JAR_FRESHNESS` | sysprop / env | jar 新鲜度检查必须早于容器构建 |
-| `CloudApp` 的 `JJ_CLOUD_*` | env → sysprop | 数据库/JWT 是容器本身的 bootstrap 配置 |
-| `SchedulerSettings` | sysprop → `AGENT_SCHEDULER_*` → `SymbolSource` | 兼容历史 `AGENT_SCHEDULER_*` 别名；读取顺序有专门测试 |
-| `TickFlowClient` 无参构造 | `EnvCascade` | 只服务非 IoC 的独立调用；容器路径走 `@Symbol` 构造 |
-| `AnalystRuntime.resolveBudget` | `EnvCascade` | **残留项**：下次改分析师配置时改为注入 `SymbolSource` |
+| `app/BootstrapConfig` | sysprop / env | 启动期配置的唯一读取点(jar 新鲜度、cloud JWT/Postgres 桥接) |
+| `app/AgentConfigLoader` | `EnvCascade` / `user.home` | 唯一 config provider 本身 |
+| `storage/EnvCascade` | sysprop / env / `FREEWAY_` | 容器未就绪时的底层 provider |
+| `storage/StoragePaths`、`storage/db/LayoutMigration`、`market/wiring/StorageWiring` | `user.home` / OS 平台目录 | 三个数据根与旧版目录探测必须早于容器 |
+| `scheduler/SchedulerEnvAliases` | `EnvCascade` | 把 `AGENT_SCHEDULER_*` 别名接进配置链(只做映射) |
 
-新增业务配置如果绕过 `SymbolSource`，视为配置来源漂移；优先修读取点，不要扩大例外表。
+`jujin-agent-cli` 是独立可执行程序(TUI),不参与 Agent 容器的配置链,守卫单独排除。
+
+静态全局资源(分析师 LLM 预算 `LLM_ANALYST_TIMEOUT_SECONDS`、LLM 并发槽位
+`LLM_MAX_CONCURRENCY`)由启动钩子 `analysis.runtime-config` 从 `SymbolSource` 初始化,
+不在 static 初始化里读环境。
+
+新增业务配置如果绕过 `SymbolSource`,视为配置来源漂移:优先修读取点,不要扩大例外表。

@@ -74,8 +74,8 @@ public final class CloudApp {
 
 
     private static void bridgeEnv(String env, String property) {
-        if (System.getProperty(property) == null) {
-            String value = System.getenv(env);
+        if (com.jujin.agent.app.BootstrapConfig.property(property) == null) {
+            String value = com.jujin.agent.app.BootstrapConfig.env(env);
             if (value != null && !value.isBlank()) System.setProperty(property, value);
         }
     }

@@ -151,7 +151,8 @@ class ModuleAssemblyShapeTest {
         try (var c = assemble()) {
             var names = c.extension(RuntimeHook.class).asMap().keySet();
             for (var hook : List.of(
-                "analysis.graph.warmup", "analysis.contract-mode", "agent.scheduler",
+                "analysis.runtime-config", "analysis.graph.warmup", "analysis.contract-mode",
+                "agent.scheduler",
                 "data.warmup", "data.infoway-enrich", "data.cache.shutdown")) {
                 assertTrue(names.contains(hook), "启动钩子缺失: " + hook + "（实际: " + names + "）");
             }
