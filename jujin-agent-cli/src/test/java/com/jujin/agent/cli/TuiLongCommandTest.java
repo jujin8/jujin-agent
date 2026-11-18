@@ -99,6 +99,8 @@ class TuiLongCommandTest {
         try (Terminal t = TerminalBuilder.builder()
                 .dumb(true).streams(InputStream.nullInputStream(), out).build()) {
             new TuiMain(base(), "alice", "s1").diagnose("600519 light", t);
+            t.writer().flush();
+            Thread.sleep(100);   // 等 dumb terminal 输出泵把最终结论刷完
         }
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("BUY"),
             out.toString(StandardCharsets.UTF_8));
