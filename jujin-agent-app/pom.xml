@@ -86,6 +86,17 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>frontend-style-guard</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <workingDirectory>${project.basedir}/../jujin-agent-frontend</workingDirectory>
+                            <executable>node</executable>
+                            <arguments><argument>scripts/check-vue-styles.mjs</argument></arguments>
+                            <skip>${skipFrontend}</skip>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>frontend-build</id>
                         <phase>generate-resources</phase>
                         <goals><goal>exec</goal></goals>

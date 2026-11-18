@@ -54,6 +54,9 @@
   `AnalystRuntime` 的 static `EnvCascade`；分析师预算 / LLM 并发槽位改由启动钩子
   `analysis.runtime-config` 初始化；`BootstrapConfig` 收敛启动期环境读取，
   新增 `ConfigSourceGuardTest` 守住例外清单；
+- P2-1 收口：`App.vue` 的全局 `:deep` 已在 R67 首批改为普通选择器；新增前端样式守卫
+  `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
+  `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；
