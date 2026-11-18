@@ -23,14 +23,19 @@ die() {
 # ── 触发门槛：AGENTS.md 是唯一来源 ──────────────────────────
 AGENTS_FILE="${AGENTS_FILE:-$ROOT/AGENTS.md}"
 [ -f "$AGENTS_FILE" ] || die "找不到 $AGENTS_FILE"
-TRIGGER_LINE="$(grep -m1 '触发.*真实长会话' "$AGENTS_FILE" 2>/dev/null || true)"
-[ -n "$TRIGGER_LINE" ] || die "AGENTS.md 里找不到「触发 ... 真实长会话」那一行（格式变了？）"
+# 当前文档写法："触发线：单条 ≥8 消息且 ≥5000 字符，累计 12 条。"
+# 历史写法："... ≥N 条消息、≥M 字符）达到 **K 条**"。两种都接受。
+TRIGGER_LINE="$(grep -m1 '长会话.*触发\|触发.*长会话' "$AGENTS_FILE" 2>/dev/null || true)"
+[ -n "$TRIGGER_LINE" ] || die "AGENTS.md 里找不到含「长会话」与「触发线」的那一行（格式变了？）"
 
-P_MIN_MSGS="$(printf '%s\n' "$TRIGGER_LINE" | sed -n 's/.*≥\([0-9][0-9]*\) 条消息.*/\1/p')"
-P_MIN_CHARS="$(printf '%s\n' "$TRIGGER_LINE" | sed -n 's/.*≥\([0-9][0-9]*\) 字符.*/\1/p')"
-P_SESSIONS="$(printf '%s\n' "$TRIGGER_LINE" | sed -n 's/.*达到 \*\*\([0-9][0-9]*\) 条\*\*.*/\1/p')"
+P_MIN_MSGS="$(printf '%s\n' "$TRIGGER_LINE" | sed -n 's/.*≥\([0-9][0-9]*\)[^0-9]*消息.*/\1/p')"
+P_MIN_CHARS="$(printf '%s\n' "$TRIGGER_LINE" | sed -n 's/.*≥\([0-9][0-9]*\)[^0-9]*字符.*/\1/p')"
+P_SESSIONS="$(printf '%s\n' "$TRIGGER_LINE" | sed -n 's/.*累计[^0-9]*\([0-9][0-9]*\)[^0-9]*条.*/\1/p')"
+if [ -z "$P_SESSIONS" ]; then
+  P_SESSIONS="$(printf '%s\n' "$TRIGGER_LINE" | sed -n 's/.*达到 \*\*\([0-9][0-9]*\) 条\*\*.*/\1/p')"
+fi
 [ -n "$P_MIN_MSGS" ] && [ -n "$P_MIN_CHARS" ] && [ -n "$P_SESSIONS" ] \
-  || die "无法从 AGENTS.md 解析门槛（需要「≥N 条消息、≥M 字符）达到 **K 条**」）：$TRIGGER_LINE"
+  || die "无法从 AGENTS.md 解析门槛（需要「≥N 消息、≥M 字符，累计 K 条」）：$TRIGGER_LINE"
 
 THRESHOLD="${THRESHOLD:-$P_SESSIONS}"
 MIN_MSGS="${MIN_MSGS:-$P_MIN_MSGS}"
@@ -56,7 +61,7 @@ echo "---"
 COUNT="$(printf '%s\n' "$LIST" | grep -c '^✅' || true)"
 [[ "$COUNT" =~ ^[0-9]+$ ]] || die "无法从输出里解析会话数量（格式可能变了）"
 
-echo "合格真实长会话：$COUNT / 触发线：$THRESHOLD（来自 AGENTS.md：每条 ≥$MIN_MSGS 条消息、≥$MIN_CHARS 字符）"
+echo "合格真实长会话：$COUNT / 触发线：${THRESHOLD}（来自 AGENTS.md：每条 ≥$MIN_MSGS 条消息、≥$MIN_CHARS 字符）"
 
 if [ "$COUNT" -lt "$THRESHOLD" ]; then
   echo "结论：未到触发线（还差 $((THRESHOLD - COUNT)) 条）；退出码 1。继续正常使用攒会话，不要伪造语料。"

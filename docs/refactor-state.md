@@ -35,6 +35,12 @@
 
 ## 1. 已完成
 
+### R66 真实语料门禁修复（2026-11-18）
+
+- `check-real-corpus.sh` 适配 AGENTS 当前触发线格式（`≥8 消息且 ≥5000 字符，累计 12 条`）；
+- 修掉 `$THRESHOLD（` 被 bash 当成变量名的一部分（Linux bash 5 下报 unbound variable）；
+- 机械扫描当前 2/12；仍低于触发线，且这 2 条是否算有效真实语料需人工确认。
+
 ### R65 CI 流水线与端到端冒烟（2026-11-18）
 
 - `jujin-bff` 新增 `verify.yml`：PostgreSQL service + `mvn clean verify` + 失败报告/jar artifact；

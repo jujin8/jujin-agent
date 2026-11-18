@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-18 | jujin-agent v0.1.12
 
+## R66 真实语料门禁修复（2026-11-18）
+
+- `check-real-corpus.sh` 适配 AGENTS 当前触发线格式；
+- 修复 `$THRESHOLD（` 被 bash 当成变量名导致的 unbound variable；
+- 机械扫描 2/12，仍低于 12 条触发线。
+
+---
+
 ## R65 CI 流水线与端到端冒烟（2026-11-18）
 
 - `jujin-bff` 新增 verify workflow（PostgreSQL + 全量测试 + artifact）；
