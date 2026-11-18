@@ -65,6 +65,11 @@
   `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
   `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到
   `ActionRules`，匹配逻辑留 435 行。其余大文件按审计顺序后续处理；
+- P2-4 重复代码收敛：PM 输出规范化统一到 `PmDecisionNormalizer`；因子均值/便宜度统一到
+  `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
+  `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到
+  `EastMoneyHttp`；AbilityContext → 账户/市场统一到 `AbilityContexts`；
+  剩余：`Ability.toolsFor` 与 `registerInto/registryFor` 两条注册路径待删 legacy；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；
@@ -73,7 +78,7 @@
   组合/记忆冲突后重载重放，画像冲突回 409；agent-memory 读缓存加 5s TTL；
 - analyst JSON 输出块统一到 `analyst-json.md`，FUNDAMENTALS 三种风格共用骨架；
 - 文档数字/模块表/路由数/图节点数与前端 `:deep` 修正；移除 market 重复 sqlite 依赖；
-- 测试 2214 → 2265，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
+- 测试 2214 → 2277，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
 
 剩余（下一轮）：长任务 execution lease、批量结果正文共享、
 P2-2/3/4/5 的契约/大文件/重复/前端测试。

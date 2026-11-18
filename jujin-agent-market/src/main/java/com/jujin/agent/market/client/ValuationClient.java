@@ -1,6 +1,5 @@
 package com.jujin.agent.market.client;
 
-import com.jujin.agent.storage.DataUtils;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -10,9 +9,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -62,17 +58,8 @@ public final class ValuationClient {
             + "&pageSize=" + size + "&pageNumber=1"
             + "&source=WEB&client=WEB";
 
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(Duration.ofSeconds(15))
-            .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://data.eastmoney.com/")
-            .GET().build();
-        var resp = http.send(req);
-        if (resp.statusCode() != 200) {
-            throw new IOException("valuation API error " + resp.statusCode());
-        }
-        return parse(resp.body(), days);
+        var resp = http.send(EastMoneyHttp.get(url, Duration.ofSeconds(15)));
+        return parse(EastMoneyHttp.bodyOrThrow(resp, "valuation"), days);
     }
 
     /** 增量：只取 {@code after} 之后的新数据。 */
@@ -113,17 +100,8 @@ public final class ValuationClient {
             + "&sortColumns=TRADE_DATE&sortTypes=-1"
             + "&pageSize=" + size + "&pageNumber=" + pageNumber
             + "&source=WEB&client=WEB";
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(Duration.ofSeconds(20))
-            .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://data.eastmoney.com/")
-            .GET().build();
-        var resp = http.send(req);
-        if (resp.statusCode() != 200) {
-            throw new IOException("valuation API error " + resp.statusCode());
-        }
-        return parse(resp.body(), Integer.MAX_VALUE);
+        var resp = http.send(EastMoneyHttp.get(url, Duration.ofSeconds(20)));
+        return parse(EastMoneyHttp.bodyOrThrow(resp, "valuation"), Integer.MAX_VALUE);
     }
 
     private List<Valuation> parse(String body, int days) {

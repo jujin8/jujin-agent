@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import com.jujin.agent.quant.factor.Factor;
 import com.jujin.agent.quant.factor.StockFactors;
+import com.jujin.agent.quant.factor.FactorScoreUtil;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyDef;
 import com.jujin.agent.quant.factor.FactorEngine;
@@ -126,14 +127,14 @@ public final class BatchScoreEngine {
         double aiguStrike = factors.has(Factor.AIGU_STRIKE) ? factors.get(Factor.AIGU_STRIKE) : 0;
         double aiguPullback = factors.has(Factor.AIGU_PULLBACK) ? factors.get(Factor.AIGU_PULLBACK) : 0;
 
-        double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
+        double fundamentalScore = FactorScoreUtil.mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
         double techScore       = factors.get(Factor.MOMENTUM);
         // 时效性数据源因子已移除（SENTIMENT/FLOW），评分维度中性化
         double sentimentScore  = 50;
         double flowScore       = 50;
 
-        double valuationScore = cheapness(factors);
+        double valuationScore = FactorScoreUtil.cheapness(factors);
 
         return new StockScore(
             stock.code(), stock.name(), industry,
@@ -160,23 +161,6 @@ public final class BatchScoreEngine {
         return factorEngine.compute(stock, asOf);
     }
 
-    /** 有效因子均值 — 只计有真实值的因子（与 cheapness 同口径；旧实现把缺失的 50 当真值平均）。 */
-    private static double mean(StockFactors f, Factor... fs) {
-        double s = 0;
-        int n = 0;
-        for (var x : fs) {
-            if (f.has(x)) { s += f.get(x); n++; }
-        }
-        return n == 0 ? 50 : s / n;
-    }
-
-    private static double cheapness(StockFactors f) {
-        double sum = 0;
-        int n = 0;
-        if (f.has(Factor.PE)) { sum += 100 - f.get(Factor.PE); n++; }
-        if (f.has(Factor.PB)) { sum += 100 - f.get(Factor.PB); n++; }
-        return n == 0 ? 50 : sum / n;
-    }
 
     private static double round(double v) {
         return new BigDecimal(v).setScale(1, RoundingMode.HALF_UP).doubleValue();

@@ -347,43 +347,17 @@ public final class AgentDiagnosis {
 
     /** 包内可见：结果映射与 DAG 的 PM 同护栏，单独测比走整条循环便宜。 */
     void commit(FlowContext ctx, JsonObject d) {
-        String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
-        String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
-        String risk = NodeOutput.nv(d, KEY.LLM_PM_RISK, "");
-        String exitPlan = NodeOutput.nv(d, KEY.LLM_PM_EXIT_PLAN, "");
-        String stockholdersPlan = NodeOutput.nv(d, KEY.LLM_PM_STOCKHOLDERS_PLAN, "");
-        int confidence;
-        int pos;
-        try {
-            confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
-            pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
-        } catch (NumberFormatException e) {
-            LOG.warn("[agent] PM 数值字段不可解析，回退 50/0：{}", e.getMessage());
-            confidence = 50;
-            pos = 0;
-        }
-        confidence = Math.max(0, Math.min(100, confidence));
-        int maxPct = com.jujin.agent.assess.core.InvestStyle
-            .of(ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"))
-            .risk().maxPositionPct();
-        pos = Math.max(0, Math.min(pos, maxPct));
-        if (("BUY".equals(dec) || "OVERWEIGHT".equals(dec)) && pos <= 0) {
-            LOG.warn("[agent] PM {} 而仓位为 0 —— 一致性降级为 HOLD", dec);
-            dec = "HOLD";
-            reason = "[一致性降级：看多却零仓位，按纪律改判 HOLD] " + reason;
-        }
+        var style = com.jujin.agent.assess.core.InvestStyle
+            .of(ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"));
+        var n = com.jujin.agent.assess.contract.PmDecisionNormalizer.normalize(
+            d, style, "[agent] " + ctx.getAs(KEY.CODE));
         var calibrated = calibration.calibrate(
-            ctx.getAs(KEY.ACCOUNT_ID), ctx.getAs(KEY.INVEST_STYLE_ID), dec, confidence);
-        ctx.put(KEY.PM_CONFIDENCE_RAW, String.valueOf(calibrated.raw()));
-        ctx.put(KEY.PM_CONFIDENCE_CALIBRATED, String.valueOf(calibrated.calibrated()));
-        ctx.put(KEY.PM_CALIBRATION_APPLIED, String.valueOf(calibrated.applied()));
-        ctx.put(KEY.PM_CALIBRATION_SAMPLES, String.valueOf(calibrated.samples()));
-        String invalidation = NodeOutput.nv(d, KEY.LLM_PM_INVALIDATION, "[]");
-        PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct,
-            risk, exitPlan, stockholdersPlan, invalidation);
+            ctx.getAs(KEY.ACCOUNT_ID), ctx.getAs(KEY.INVEST_STYLE_ID),
+            n.decision(), n.confidence());
+        com.jujin.agent.assess.contract.PmDecisionNormalizer.commit(ctx, n, calibrated);
         LOG.info("[agent] PM decision for {}: {} (rawConf={}%, calibratedConf={}%, applied={}%, pos={}%)",
-            ctx.getAs(KEY.CODE), dec, calibrated.raw(), calibrated.calibrated(),
-            calibrated.applied(), pos);
+            ctx.getAs(KEY.CODE), n.decision(), calibrated.raw(), calibrated.calibrated(),
+            calibrated.applied(), n.position());
     }
 
     // ── 简报与花名册 ─────────────────────────────────────────

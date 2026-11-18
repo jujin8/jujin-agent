@@ -29,7 +29,9 @@ public final class CloudDatabase implements AutoCloseable {
         SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_MIN, Integer.class, 2);
     private static final SymbolSpec<Duration> TIMEOUT =
         SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_TIMEOUT, Duration.class,
-            Duration.ofSeconds(30), CloudDatabase::parseDuration);
+            Duration.ofSeconds(30),
+            v -> com.jujin.agent.storage.DurationParser.parse(
+                v, com.jujin.agent.cloud.CloudPostgresConfig.POOL_TIMEOUT));
 
     private final Database db;
 
@@ -61,24 +63,5 @@ public final class CloudDatabase implements AutoCloseable {
     @Override
     public void close() {
         db.close();
-    }
-
-    static Duration parseDuration(String raw) {
-        String v = raw == null ? "30s" : raw.strip();
-        try {
-            return Duration.parse(v);
-        } catch (Exception ignored) {
-        }
-        var m = java.util.regex.Pattern.compile("^(\\d+)\\s*([smhd]?)$").matcher(v);
-        if (m.matches()) {
-            long n = Long.parseLong(m.group(1));
-            return switch (m.group(2)) {
-                case "m" -> Duration.ofMinutes(n);
-                case "h" -> Duration.ofHours(n);
-                case "d" -> Duration.ofDays(n);
-                default -> Duration.ofSeconds(n);
-            };
-        }
-        throw new IllegalArgumentException("无法解析 agent.cloud.postgres.pool.connection-timeout: " + raw);
     }
 }

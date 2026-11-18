@@ -31,7 +31,6 @@ import java.util.Map;
 public final class PortfolioService implements PortfolioPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioService.class);
-    private static final BigDecimal INITIAL_CASH = new BigDecimal("1000000");
 
     /** 组合文件格式版本（见 {@link StoreFormat}），顶层 {@code "v": 1}。 */
     public static final int FORMAT_VERSION = 1;
@@ -47,7 +46,7 @@ public final class PortfolioService implements PortfolioPort {
     private long loadedVersion;
     private final List<Trade> trades = new ArrayList<>();
     private final Map<String, List<Holding>> holdings = new LinkedHashMap<>();
-    private BigDecimal cash = INITIAL_CASH;
+    private BigDecimal cash = PortfolioCodec.INITIAL_CASH;
 
     public record Trade(String date, String code, String name, Decision decision,
                         int position, BigDecimal price, int shares,
@@ -93,7 +92,7 @@ public final class PortfolioService implements PortfolioPort {
         trades.clear();
         holdings.clear();
         var snapshot = repository.load(accountId);
-        cash = snapshot.cash() == null ? INITIAL_CASH : snapshot.cash();
+        cash = snapshot.cash() == null ? PortfolioCodec.INITIAL_CASH : snapshot.cash();
         loadedVersion = snapshot.version();
         loadedAccountId = accountId;
         if (snapshot.trades() != null) trades.addAll(snapshot.trades());
@@ -219,9 +218,9 @@ public final class PortfolioService implements PortfolioPort {
             holdingsValue = holdingsValue.add(avgCost.multiply(BigDecimal.valueOf(totalShares)));
         }
         BigDecimal totalValue = cash.add(holdingsValue);
-        BigDecimal pnl = totalValue.subtract(INITIAL_CASH);
-        double pnlPct = INITIAL_CASH.signum() != 0
-            ? pnl.divide(INITIAL_CASH, 4, RoundingMode.HALF_UP).doubleValue() * 100 : 0;
+        BigDecimal pnl = totalValue.subtract(PortfolioCodec.INITIAL_CASH);
+        double pnlPct = PortfolioCodec.INITIAL_CASH.signum() != 0
+            ? pnl.divide(PortfolioCodec.INITIAL_CASH, 4, RoundingMode.HALF_UP).doubleValue() * 100 : 0;
         return new PortfolioState(cash, List.copyOf(trades), flattenHoldings(),
             totalValue, pnl, pnlPct);
     }

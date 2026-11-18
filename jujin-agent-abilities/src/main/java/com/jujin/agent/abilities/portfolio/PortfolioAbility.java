@@ -67,20 +67,13 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     @Override public String whenToUse() { return "用户问「我的整体风险/是不是押在一个方向」时"; }
 
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        var a = accountOf(ctx);
-        var m = marketOf(ctx);
+        var a = com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx);
+        var m = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
         return java.util.List.of(portfolioRisk(a, m), holdingReview(a, m));
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-    private static AccountContext accountOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.storage.Market.valueOf(ctx.market()));
-    }
 
-    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return com.jujin.agent.storage.Market.valueOf(ctx.market());
-    }
 
 public void registerInto(ToolRegistry reg, AccountContext account, Market market) {
         reg.register(portfolioRisk(account, market));

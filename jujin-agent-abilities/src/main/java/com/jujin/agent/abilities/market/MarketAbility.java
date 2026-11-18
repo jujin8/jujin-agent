@@ -59,21 +59,14 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
     @Override public String whenToUse() { return "用户问价格/消息/找代码，或要改自选时"; }
 
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        var a = accountOf(ctx);
-        var m = marketOf(ctx);
+        var a = com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx);
+        var m = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
         return java.util.List.of(getQuote(m), searchNews(m), searchStock(m),
             listWatchlist(a, m), addToWatchlist(a, m), removeFromWatchlist(a, m));
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-    private static AccountContext accountOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.storage.Market.valueOf(ctx.market()));
-    }
 
-    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return com.jujin.agent.storage.Market.valueOf(ctx.market());
-    }
 
 public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.Market market) {
         var m = market == null ? account.defaultMarket() : market;

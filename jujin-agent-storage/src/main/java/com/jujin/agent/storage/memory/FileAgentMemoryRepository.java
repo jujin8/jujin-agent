@@ -45,21 +45,8 @@ public final class FileAgentMemoryRepository implements AgentMemoryRepository {
                 JsonArray arr = root.getArray("entries");
                 if (arr != null) {
                     for (int i = 0; i < arr.size(); i++) {
-                        JsonObject o = arr.getObject(i);
-                        if (o == null) continue;
-                        String text = AgentMemoryStore.clean(o.getString("text"));
-                        if (text.isEmpty()) continue;
-                        list.add(new AgentMemoryStore.Entry(
-                            o.getString("id") == null ? "m-" + i : o.getString("id"),
-                            AgentMemoryStore.normalizeKind(o.getString("kind")),
-                            text,
-                            o.getString("createdAt") == null ? "" : o.getString("createdAt"),
-                            o.getString("updatedAt") == null ? "" : o.getString("updatedAt"),
-                            o.getString("source") == null ? "manual" : o.getString("source"),
-                            o.getString("scope") == null ? "account" : o.getString("scope"),
-                            o.getString("symbol") == null ? "" : o.getString("symbol"),
-                            o.getString("observedAt") == null ? "" : o.getString("observedAt"),
-                            o.getString("expiresAt") == null ? "" : o.getString("expiresAt")));
+                        var entry = EntryCodec.fromJson(arr.getObject(i), i);
+                        if (entry != null) list.add(entry);
                     }
                 }
             }

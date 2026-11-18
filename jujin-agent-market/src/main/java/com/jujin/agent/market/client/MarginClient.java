@@ -1,6 +1,5 @@
 package com.jujin.agent.market.client;
 
-import com.jujin.agent.storage.DataUtils;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -11,9 +10,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -59,17 +55,8 @@ public final class MarginClient {
             + "&pageSize=" + size + "&pageNumber=1"
             + "&source=WEB&client=WEB";
 
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(Duration.ofSeconds(15))
-            .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://data.eastmoney.com/")
-            .GET().build();
-        var resp = http.send(req);
-        if (resp.statusCode() != 200) {
-            throw new IOException("margin API error " + resp.statusCode());
-        }
-        return parse(resp.body(), days);
+        var resp = http.send(EastMoneyHttp.get(url, Duration.ofSeconds(15)));
+        return parse(EastMoneyHttp.bodyOrThrow(resp, "margin"), days);
     }
 
     /** 取上一次采集之后的新数据（增量）— 日期严格大于 {@code after}。 */

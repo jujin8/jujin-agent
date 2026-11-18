@@ -1,5 +1,6 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.storage.DurationParser;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
@@ -32,9 +33,10 @@ public final class MarketDatabase implements AutoCloseable {
         SymbolSpec.of("freeway.db.pool.max-size", Integer.class, 20);
     private static final SymbolSpec<Integer> POOL_MIN_IDLE =
         SymbolSpec.of("freeway.db.pool.min-idle", Integer.class, 2);
+    private static final String POOL_CONN_TIMEOUT_KEY = "freeway.db.pool.connection-timeout";
     private static final SymbolSpec<Duration> POOL_CONN_TIMEOUT =
-        SymbolSpec.of("freeway.db.pool.connection-timeout", Duration.class,
-            Duration.ofSeconds(30), MarketDatabase::parseDuration);
+        SymbolSpec.of(POOL_CONN_TIMEOUT_KEY, Duration.class,
+            Duration.ofSeconds(30), v -> DurationParser.parse(v, POOL_CONN_TIMEOUT_KEY));
 
     private final Database db;
 
@@ -55,25 +57,5 @@ public final class MarketDatabase implements AutoCloseable {
     @Override
     public void close() {
         db.close();
-    }
-
-    /** 时长解析 — 支持 30s/30（秒）、2m/1h/1d、ISO-8601（PT30S）。 */
-    static Duration parseDuration(String raw) {
-        String v = raw.strip();
-        try {
-            return Duration.parse(v);
-        } catch (Exception ignored) {
-        }
-        var m = java.util.regex.Pattern.compile("^(\\d+)\\s*([smhd]?)$").matcher(v);
-        if (m.matches()) {
-            long n = Long.parseLong(m.group(1));
-            return switch (m.group(2)) {
-                case "m" -> Duration.ofMinutes(n);
-                case "h" -> Duration.ofHours(n);
-                case "d" -> Duration.ofDays(n);
-                default -> Duration.ofSeconds(n);
-            };
-        }
-        throw new IllegalArgumentException("无法解析时长: '" + raw + "'");
     }
 }

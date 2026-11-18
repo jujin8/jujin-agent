@@ -60,19 +60,12 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
     @Override public String whenToUse() { return "用户说「我刚发的那份/我上传的报告」时"; }
 
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        var a = accountOf(ctx);
+        var a = com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx);
         return java.util.List.of(listInbox(a), readDocument(a));
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-    private static AccountContext accountOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.storage.Market.valueOf(ctx.market()));
-    }
 
-    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return com.jujin.agent.storage.Market.valueOf(ctx.market());
-    }
 
 public void registerInto(ToolRegistry reg, AccountContext account) {
         reg.register(listInbox(account));

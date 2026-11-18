@@ -3,6 +3,7 @@ package com.jujin.agent.quant.backtest;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StockScoreJson;
 import com.jujin.agent.quant.factor.StockFactors;
+import com.jujin.agent.quant.factor.FactorScoreUtil;
 import com.jujin.agent.quant.factor.Factor;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.precompute.FactorPrecomputeService;
@@ -716,7 +717,7 @@ public class ScoringSignalProvider implements SignalProvider {
     /** 从因子构建 StockScore。仅计算当前策略分，其余填充中性 50。 */
     private static StockScore buildScore(StockFactors factors, StockIdentity identity, StrategyPlugin plugin) {
         double tech = factors.get(Factor.MOMENTUM);
-        double fund = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
+        double fund = FactorScoreUtil.mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
         // 时效性数据源因子已移除（SENTIMENT/FLOW），评分维度中性化
         double sent = 50;
@@ -729,7 +730,7 @@ public class ScoringSignalProvider implements SignalProvider {
             case GARP -> gs = mine;
             case AIGU -> as = mine;
         }
-        double valScore = cheapness(factors);
+        double valScore = FactorScoreUtil.cheapness(factors);
         double bearStrike = factors.has(Factor.BEAR_STRIKE) ? factors.get(Factor.BEAR_STRIKE) : 50;
         double counterStrike = factors.has(Factor.COUNTER_STRIKE) ? factors.get(Factor.COUNTER_STRIKE) : 50;
         double consolZone = factors.has(Factor.CONSOL_ZONE) ? factors.get(Factor.CONSOL_ZONE) : 50;
@@ -752,21 +753,4 @@ public class ScoringSignalProvider implements SignalProvider {
         return StockFactors.of(map);
     }
 
-    /** 有效因子均值 — 只计有真实值的因子（与 cheapness 同口径；旧实现把缺失的 50 当真值平均）。 */
-    private static double mean(StockFactors f, Factor... fs) {
-        double s = 0;
-        int n = 0;
-        for (var x : fs) {
-            if (f.has(x)) { s += f.get(x); n++; }
-        }
-        return n == 0 ? 50 : s / n;
-    }
-
-    private static double cheapness(StockFactors f) {
-        double sum = 0;
-        int n = 0;
-        if (f.has(Factor.PE)) { sum += 100 - f.get(Factor.PE); n++; }
-        if (f.has(Factor.PB)) { sum += 100 - f.get(Factor.PB); n++; }
-        return n == 0 ? 50 : sum / n;
-    }
 }

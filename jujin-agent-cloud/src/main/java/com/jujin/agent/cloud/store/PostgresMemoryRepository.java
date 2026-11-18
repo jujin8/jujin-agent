@@ -2,9 +2,9 @@ package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.storage.memory.AgentMemoryRepository;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.storage.memory.EntryCodec;
 import com.jujin.agent.storage.memory.MemoryConflictException;
 import com.jujin.freeway.commons.json.JsonArray;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -83,19 +83,8 @@ public final class PostgresMemoryRepository implements AgentMemoryRepository {
             var out = new ArrayList<AgentMemoryStore.Entry>();
             JsonArray arr = JsonUtils.parseArray(json);
             if (arr != null) for (int i = 0; i < arr.size(); i++) {
-                JsonObject o = arr.getObject(i);
-                if (o == null) continue;
-                String text = AgentMemoryStore.clean(o.getString("text"));
-                if (text.isEmpty()) continue;
-                out.add(new AgentMemoryStore.Entry(
-                    o.getString("id"), AgentMemoryStore.normalizeKind(o.getString("kind")), text,
-                    o.getString("createdAt") == null ? "" : o.getString("createdAt"),
-                    o.getString("updatedAt") == null ? "" : o.getString("updatedAt"),
-                    o.getString("source") == null ? "manual" : o.getString("source"),
-                    o.getString("scope") == null ? "account" : o.getString("scope"),
-                    o.getString("symbol") == null ? "" : o.getString("symbol"),
-                    o.getString("observedAt") == null ? "" : o.getString("observedAt"),
-                    o.getString("expiresAt") == null ? "" : o.getString("expiresAt")));
+                var entry = EntryCodec.fromJson(arr.getObject(i), i);
+                if (entry != null) out.add(entry);
             }
             return List.copyOf(out);
         } catch (RuntimeException e) {

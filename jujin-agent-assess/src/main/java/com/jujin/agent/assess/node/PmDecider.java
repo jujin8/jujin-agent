@@ -19,6 +19,7 @@ import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.llm.LlmClient;
 
 import com.jujin.agent.assess.contract.PmInput;
+import com.jujin.agent.assess.contract.PmDecisionNormalizer;
 import com.jujin.agent.assess.contract.PmOutput;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
@@ -129,54 +130,12 @@ public final class PmDecider {
             PmOutput.commitNull(ctx);
             return;
         }
-        String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
-        String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
-        String risk = NodeOutput.nv(d, KEY.LLM_PM_RISK, "");
-        String exitPlan = NodeOutput.nv(d, KEY.LLM_PM_EXIT_PLAN, "");
-        String stockholdersPlan = NodeOutput.nv(d, KEY.LLM_PM_STOCKHOLDERS_PLAN, "");
-        int confidence;
-        int pos;
-        try {
-            confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
-            pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
-        } catch (NumberFormatException e) {
-            // LLM 输出 "50%"/"85.5" 等非整数时不再让整条诊断在最后一步崩掉 — 兜底 + clamp
-            LOG.warn("PM numeric field unparsable (conf/pos), falling back: {}", e.getMessage());
-            confidence = 50;
-            pos = 0;
-        }
-        // LLM 数值兜底 + 区间收敛（防 "50%"/"85.5"/越界值让整条诊断在最后一步崩掉）
-        confidence = Math.max(0, Math.min(100, confidence));
-
-        int maxPct = activeStyle.risk().maxPositionPct();
-        if (pos > maxPct) {
-            LOG.warn("PM position {}%% exceeds philosophy limit {}%% for {} — clamping",
-                pos, maxPct, activeStyle.id());
-        }
-        pos = Math.max(0, Math.min(pos, maxPct));
-        // 一致性护栏：BUY/OVERWEIGHT 却零仓位是 hedging 自相矛盾（提示词的
-        // CONSISTENCY 条款的代码兜底）— 降级为诚实的 HOLD，并在 reasoning 标注，
-        // 不伪造仓位。
-        if (("BUY".equals(dec) || "OVERWEIGHT".equals(dec)) && pos <= 0) {
-            LOG.warn("PM {} with 0% position for {} — hedging contradiction, downgraded to HOLD",
-                dec, input.code());
-            dec = "HOLD";
-            reason = "[一致性降级：看多却零仓位，按纪律改判 HOLD] " + reason;
-        }
-        // 历史校准只作用于方向性决策；HOLD 不参与校准。
+        var n = PmDecisionNormalizer.normalize(d, activeStyle, input.code());
         var calibrated = calibration.calibrate(
-            ctx.getAs(KEY.ACCOUNT_ID), activeStyle.id(), dec, confidence);
-        ctx.put(KEY.PM_CONFIDENCE_RAW, String.valueOf(calibrated.raw()));
-        ctx.put(KEY.PM_CONFIDENCE_CALIBRATED, String.valueOf(calibrated.calibrated()));
-        ctx.put(KEY.PM_CALIBRATION_APPLIED, String.valueOf(calibrated.applied()));
-        ctx.put(KEY.PM_CALIBRATION_SAMPLES, String.valueOf(calibrated.samples()));
-        // 结构化失效条件：模型给的就是 JSON 数组文本，原样透传（不做结构化解析 ——
-        // 消费方要的是"能判定的条件"，不是我们替它解释）
-        String invalidation = NodeOutput.nv(d, KEY.LLM_PM_INVALIDATION, "[]");
-        PmOutput.commit(ctx, dec, String.valueOf(confidence), reason, pos, maxPct,
-            risk, exitPlan, stockholdersPlan, invalidation);
+            ctx.getAs(KEY.ACCOUNT_ID), activeStyle.id(), n.decision(), n.confidence());
+        PmDecisionNormalizer.commit(ctx, n, calibrated);
         LOG.info("PM decision for {}: {} (rawConf={}%, calibratedConf={}%, applied={}%, pos={}%)",
-            input.code(), dec, calibrated.raw(), calibrated.calibrated(),
-            calibrated.applied(), pos);
+            input.code(), n.decision(), calibrated.raw(), calibrated.calibrated(),
+            calibrated.applied(), n.position());
     }
 }

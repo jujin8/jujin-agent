@@ -93,7 +93,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
 
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var base = new java.util.ArrayList<Tool>();
-        base.add(deepDiagnosis(accountOf(ctx), marketOf(ctx), ctx.events()));
+        base.add(deepDiagnosis(com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx), com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx), ctx.events()));
         base.add(diagnosisTiming(ctx));
         String accountId = ctx.accountId();
         if (runStore != null) base.add(runStatus(accountId));
@@ -103,14 +103,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     }
 
     /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-    private static AccountContext accountOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return new AccountContext(ctx.accountId(), ctx.accountName(), null,
-            com.jujin.agent.storage.Market.valueOf(ctx.market()));
-    }
 
-    private static com.jujin.agent.storage.Market marketOf(com.jujin.agent.runtime.tool.AbilityContext ctx) {
-        return com.jujin.agent.storage.Market.valueOf(ctx.market());
-    }
 
 public void registerInto(ToolRegistry reg, AccountContext account, Market market) {
         reg.register(deepDiagnosis(account, market));
