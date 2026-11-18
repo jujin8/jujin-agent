@@ -62,6 +62,8 @@ class TuiRunWatchCommandTest {
             tui.runCommand(t, "r1");
             tui.cancelRun(t, "r1");
             tui.printWatch(t);
+            t.writer().flush();
+            Thread.sleep(100);   // 等 JLine 的 dumb terminal 输出泵把最后一段刷完
         }
         String text = out.toString(StandardCharsets.UTF_8);
         assertTrue(text.contains("执行中"), text);
