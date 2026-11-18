@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R61 D14 评分缓存启用与 AnalystBase 组合化（2026-11-18）
+
+- 生产工厂启用磁盘评分缓存；原子写入、按文件时间清理历史 as-of 缓存；
+- `AnalystBase` 的执行状态/LLM 预算/模板抽到 `AnalystRuntime` 组合组件；
+- 新增缓存测试 2 个，测试 Agent 2190 → 2192。
+
+---
+
 ## R60 BFF 旧计费表 drop 与告警 A1–A3（2026-11-18）
 
 - 删除 `bff_billing_reservation` / `bff_model_price`；

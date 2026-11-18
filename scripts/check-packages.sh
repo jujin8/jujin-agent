@@ -376,8 +376,8 @@ fi
 # 扫不到东西 = 断言失效：这两个"有上限"的写法本来就必须在
 bounded_wait=$(grep -c 'tryAcquire(' \
     jujin-agent-assess/src/main/java/com/jujin/agent/assess/llm/LlmClientDefault.java 2>/dev/null || true)
-budgeted_call=$(grep -c 'future.get(budgetSeconds()' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/analyst/AnalystBase.java 2>/dev/null || true)
+budgeted_call=$(grep -c 'future.get(owner.budgetSeconds()' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/analyst/AnalystRuntime.java 2>/dev/null || true)
 if [ "${bounded_wait:-0}" -lt 1 ] || [ "${budgeted_call:-0}" -lt 1 ]; then
     echo "❌ 扫不到有上限的等待（槽位 tryAcquire=$bounded_wait，分析师预算=$budgeted_call）—— 这条断言可能扫空了"
     fail=1

@@ -115,8 +115,8 @@ public class ScoringSignalProvider implements SignalProvider {
      * {@code DATA_VERSION} 不变的情况下改变数值（2026-11-09 财报深度修复就是如此），
      * 不纳入就会静默复用旧评分。
      *
-     * <p><b>当前状态</b>：生产入口没有调用 {@link #withAppDir}，磁盘评分缓存实际未启用；
-     * 这里修的是"一旦启用就正确"，不改变现存行为。
+     * <p>生产入口通过 {@code ScoringSignalProviderFactory} 调用 {@link #withAppDir}，
+     * 磁盘评分缓存已启用；指纹保证同一份数据复用、数据或权重一变就失效。
      */
     private String dataFingerprint() {
         String sector = sectorHeatService == null ? "" : sectorHeatService.sectorSignature();
@@ -252,6 +252,9 @@ public class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+    /** 诊断/测试：磁盘缓存是否启用。 */
+    public boolean diskCacheEnabled() { return homeDir != null; }
+
     /** 启用市场择时门控（按每日市场择时分过滤新开仓/加仓）。 */
     public ScoringSignalProvider withTimingGate(TimingGate gate) {
         this.timingGate = gate;
@@ -360,7 +363,7 @@ public class ScoringSignalProvider implements SignalProvider {
     // ═══════════════════════════════════════════════════════════════
 
     /** 从磁盘加载指定日期的评分结果。无文件或解析失败返回 null。 */
-    private List<StockScore> loadFromDisk(LocalDate date) {
+    List<StockScore> loadFromDisk(LocalDate date) {
         if (homeDir == null) return null;
         var dir = homeDir.resolve("outputs/batch/cache");
         String prefix = STRATEGY_SCOPED_CACHE
@@ -391,7 +394,7 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     /** 将评分结果写入磁盘，并清理旧版本缓存。 */
-    private void saveToDisk(LocalDate date, List<StockScore> scores) {
+    void saveToDisk(LocalDate date, List<StockScore> scores) {
         if (homeDir == null || scores.isEmpty()) return;
         try {
             var dir = homeDir.resolve("outputs/batch/cache");
@@ -403,8 +406,21 @@ public class ScoringSignalProvider implements SignalProvider {
             var sb = new StringBuilder(scores.size() * 120);
             for (var s : scores)
                 sb.append(com.jujin.freeway.commons.json.JsonUtils.toJson(s.toJson())).append('\n');
-            java.nio.file.Files.writeString(file, sb.toString(),
-                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+            // 先写临时文件再原子替换：另一个回测进程可能同时读写同一版本，
+            // 直接 TRUNCATE 会让读者看到半截 JSONL。
+            var tmp = java.nio.file.Files.createTempFile(dir, file.getFileName().toString(), ".tmp");
+            try {
+                java.nio.file.Files.writeString(tmp, sb.toString(),
+                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+                try {
+                    java.nio.file.Files.move(tmp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                    java.nio.file.Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                java.nio.file.Files.deleteIfExists(tmp);
+            }
             LOG.info("磁盘缓存写入: {} 只股票 @{}", scores.size(), date);
             // 保存成功后清理旧缓存
             cleanStaleCache(dir, date);
@@ -421,18 +437,18 @@ public class ScoringSignalProvider implements SignalProvider {
      *   <li>对于当前日期，只保留最新版本的缓存（删除同日期旧版本）</li>
      * </ul>
      */
-    private void cleanStaleCache(java.nio.file.Path dir, LocalDate currentDate) {
+    void cleanStaleCache(java.nio.file.Path dir, LocalDate currentDate) {
         try (var stream = java.nio.file.Files.list(dir)) {
             var files = stream
                 .filter(p -> p.toString().endsWith(".jsonl"))
                 .toList();
-            var today = LocalDate.now();
+            long staleBefore = System.currentTimeMillis()
+                - cacheMaxDays * 24L * 60L * 60L * 1000L;
             int deletedCount = 0;
             long freedBytes = 0;
 
             // 按日期分组，找出每个日期的最新版本文件
             var latestByVersion = new HashMap<String, java.nio.file.Path>();
-            var oldFiles = new ArrayList<java.nio.file.Path>();
 
             for (var file : files) {
                 String fileName = file.getFileName().toString();
@@ -446,8 +462,9 @@ public class ScoringSignalProvider implements SignalProvider {
                     continue;
                 }
 
-                // 超过保留天数的文件直接删除
-                if (fileDate.isBefore(today.minusDays(cacheMaxDays))) {
+                // 保留期按**文件写入时间**，不是文件名里的 as-of 日期。
+                // 回测缓存的是历史交易日；按日期删会把刚写入的历史缓存立即删掉。
+                if (java.nio.file.Files.getLastModifiedTime(file).toMillis() < staleBefore) {
                     long size = java.nio.file.Files.size(file);
                     java.nio.file.Files.delete(file);
                     deletedCount++;

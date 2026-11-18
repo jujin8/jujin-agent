@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
-| 测试 | **2190 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
+| 测试 | **2192 个，`mvn -o clean -DskipFrontend=true verify` BUILD SUCCESS**（五道构建护栏 + 上下文压缩离线评测 + 启动守卫） |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
 | 端口化债务 | **0** —— `abilities` / `app` 主源码对 `storage.db` 表级实现的 import 为 0；基线文件 `scripts/port-debt.txt` 为空，守卫**零容忍**（不是"只减不增"）。里程碑见「M1」 |
 | 成品 jar | `jujin-agent-app/target/jujin-agent.jar` 16.0 MB；TUI `jujin-agent-cli-0.1.12.jar` 1.7 MB |
@@ -34,6 +34,14 @@
 ---
 
 ## 1. 已完成
+
+### R61 D14 评分缓存启用与 AnalystBase 组合化（2026-11-18）
+
+- D14：`ScoringSignalProviderFactory` 调用 `withAppDir`，生产启用 `outputs/batch/cache`；
+- 缓存写入改用临时文件 + 原子替换；清理改为按文件写入时间，历史回测的 as-of 缓存不会被 7 天规则误删；
+- 新增 `ScoringSignalProviderCacheTest` 2 例，覆盖生产工厂启用与历史缓存保留；
+- `AnalystBase` 抽出 `AnalystRuntime` 组合组件：线程绑定会话/输出、LLM 预算/重试、拒答状态、模型指纹和 analyze/ask 模板移入运行时；基类只保留 hooks 与数据工具；
+- `check-packages` ⑬ 的分析师预算断言改扫 `AnalystRuntime`；测试 Agent 2190 → 2192。
 
 ### R60 BFF 旧计费表 drop 与告警 A1–A3（2026-11-18）
 
@@ -2254,7 +2262,7 @@ backtest → backtest.trade, contract, factor, precompute
 
 ## 3. D 阶段：可靠性（2026-11-09）
 
-**D14 可复现性证据**（已完成一部分）
+**D14 可复现性证据**（已完成；评分缓存已于 2026-11-18 生产启用）
 
 实时补算只改内存、不回写 H2（2026-10-15 修复，正确），代价是"这次回测的因子一部分
 来自 H2、一部分来自现算"只出现在日志里。日志会滚掉，而同参数两次跑出不同收益时，
@@ -2954,7 +2962,7 @@ MountSource/LSP/workspace/ACP（与股票分析无关）。
 - A 批 / B 批 / C1–C6 / C10 / C12 / C13 全部收口。
 - **C11 端口化：完成**（quant + assess 双向，主源码对 `storage.db` 的 import 为 0，脚本阻断）。
   上层债务**已清零**（22 → 0，2026-11-10）——见「M1」。
-- **D14 可复现性：完成一部分**，剩下的"评分缓存生产启用"需单独验收。
+- **D14 可复现性：完成**（评分缓存生产启用，2026-11-18）。
 - **D15 线程所有权：前半完成（作业作用域试点 + 归属声明），后半 `ExecutorRegistry` 评估后不做**
   —— 理由见 D15 段：已无不设主的池，收益只是"名字集中"，代价是 40+ 处并发语义搬动。
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
@@ -3038,7 +3046,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 
 - `AdjFactorStore(Path)` 构造器仍在测试/工具里用 —— 但它现在打开的就是 `quote.db`，
   与生产同一个后端，**不是**第二套存储实现了。
-- 磁盘评分缓存**生产未启用**（没有调用 `withAppDir`），指纹只影响测试；要启用需单独验收。
+- 磁盘评分缓存已生产启用（工厂调用 `withAppDir`）；写入原子化，清理按文件写入时间。
 - `MarketDailyStore.encode`/`decode`（旧 chunk 载荷编解码）只剩测试在用，
   生产读写走 `daily_universe` + `bars`；保留作历史载荷格式参考。
 </details>

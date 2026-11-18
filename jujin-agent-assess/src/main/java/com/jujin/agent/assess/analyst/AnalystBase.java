@@ -43,112 +43,18 @@ public abstract class AnalystBase implements Analyst {
     protected final LlmClient fastLlm;
     protected final DiagnosisMemories memories;
 
-    /**
-     * 输出上下文（线程绑定）— 与 SESSION_CTX 对称。
-     *
-     * <p>修复：旧实现 mySummary/mySentiment/myConfidence 是容器单例的实例字段，
-     * 并发诊断在"写字段"与"NodeOutput.put 读回"之间存在跨诊断脏写窗口 —
-     * A 股诊断可能把 B 股的摘要写进 A 的 ctx（低概率跨股结果污染）。
-     * 输出改走 ThreadLocal 后彻底无实例字段。
-     */
-    private static final ThreadLocal<OutputState> OUTPUT_CTX = new ThreadLocal<>();
+    /** 执行运行时（线程绑定上下文、输出、LLM 预算/重试、模型指纹）。 */
+    private final AnalystRuntime runtime;
 
-    /**
-     * 本节点被模型端**拒答**的原话（没有拒答就是 null）。
-     *
-     * <p>为什么用 ThreadLocal 而不是改 {@code callLlm} 的返回类型：拒答与"格式坏了"最终
-     * 都表现为"没拿到 JSON"，差别只在**怎么解释**。为解释去改所有调用签名不值得，
-     * 而这条信息必须能到达错误串（它进 PM 的上下文）—— 与分析输出一样是线程绑定的一次性事实。
-     */
-    private static final ThreadLocal<String> REFUSAL_CTX = new ThreadLocal<>();
+    private AnalystRuntime.OutputState out() { return runtime.output(); }
 
-    /** 当前诊断的输出状态（线程绑定）。 */
-    private static final class OutputState {
-        String summary;
-        String sentiment = "neutral";
-        int confidence = 50;
-    }
+    protected DataSession currentSession() { return runtime.currentSession(); }
+    protected TopicDataResolver currentStore() { return runtime.currentStore(); }
+    protected String currentInvestStyle() { return runtime.currentInvestStyle(); }
+    protected LocalDate currentAsOf() { return runtime.currentAsOf(); }
 
-    private static OutputState out() { return OUTPUT_CTX.get(); }
-
-    /**
-     * 每诊断线程绑定的会话上下文（session/store/investStyle）。
-     *
-     * <p>修复：分析师是容器单例，若用实例字段保存 currentSession/currentInvestStyle，
-     * 并发诊断（/stream、/trend、批量重放）会互相覆盖 —— A 股诊断的 callLlm 在
-     * LLM 调用间隙可能读到 B 股写入的 session，把另一只股票的数据拼进 prompt
-     * （跨股数据污染）。callLlm/prompt 均在 analyze() 同线程内同步调用，
-     * ThreadLocal 即可完全隔离。
-     */
-    private static final ThreadLocal<SessionCtx> SESSION_CTX = new ThreadLocal<>();
-
-    /**
-     * 单个分析师**整次 LLM 会话**的预算（秒）—— 超时按缺失处理，不拖住整条管线。
-     *
-     * <h2>为什么必须有</h2>
-     * 一次 {@code chatStructured} 内部有自己的阶梯（空内容最多 3 次，每次 150s deadline），
-     * 外面还套着分析师级的 {@link #maxAttempts()}（基本面 = 3）。最坏情况是
-     * 3 × 3 × 150s ≈ 22 分钟没有任何输出。
-     *
-     * <p>2026-11-11 真模型实跑抓到的正是这个形态：旧实例上「基本面 analyst starting」
-     * 之后再没有 done，六个同批分析师早就完成了，整条诊断因此停在原地 —— 前端只有
-     * 一个不再变化的进度条，HTTP 请求也没有回音。
-     *
-     * <p>超时**不是**再等一轮：这一维按缺失处理（降级文案 + error 锚点 → SSE error 事件），
-     * 管线继续跑。一条挂住的连接不该决定整次诊断的结局。
-     */
-    private static final com.jujin.freeway.ioc.symbol.SymbolSpec<Integer> BUDGET_SECONDS =
-        com.jujin.freeway.ioc.symbol.SymbolSpec.of("LLM_ANALYST_TIMEOUT_SECONDS", Integer.class, 240,
-            Integer::parseInt);
-
-    /** 预算的生效值（环境变量覆盖，下限 10s —— 再短会把正常调用剪掉）。 */
-    private static final int ANALYST_BUDGET_SECONDS = resolveBudget();
-
-    private static int resolveBudget() {
-        try {
-            return Math.max(10, BUDGET_SECONDS.parse(
-                com.jujin.agent.storage.EnvCascade.resolve(BUDGET_SECONDS.key())));
-        } catch (IllegalArgumentException e) {
-            return BUDGET_SECONDS.defaultValue();
-        }
-    }
-
-    /**
-     * LLM 调用跑在这里 —— 虚拟线程按任务创建，超时后立刻放手（不占平台线程）。
-     *
-     * <p>为什么不是 {@code future.orTimeout} 之类：我们要的是"**不再等**这个结果"，
-     * 而不是"把调用杀掉"——底层 HTTP 有自己的 150s deadline，会自己收尾并归还
-     * 全局并发槽位；这里只负责让节点在一个上界内返回。
-     */
-    private static final java.util.concurrent.ExecutorService LLM_WORKER =
-        java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
-
-    /** 每诊断上下文快照。 */
-    protected record SessionCtx(DataSession session, TopicDataResolver store, String investStyle,
-                                LocalDate asOf) {}
-
-    /** 当前诊断的 DataSession（线程绑定，无则 null）。 */
-    protected DataSession currentSession() {
-        var c = SESSION_CTX.get();
-        return c != null ? c.session() : null;
-    }
-
-    /** 当前诊断的 TopicDataResolver（线程绑定，无则 null）。 */
-    protected TopicDataResolver currentStore() {
-        var c = SESSION_CTX.get();
-        return c != null ? c.store() : null;
-    }
-
-    /** 当前诊断的投资风格 id（线程绑定，缺省 value）。 */
-    protected String currentInvestStyle() {
-        var c = SESSION_CTX.get();
-        return c != null ? c.investStyle() : "value";
-    }
-
-    /** 当前诊断的 as-of 日期（线程绑定；回测/历史模式非 null，实时模式 null）。 */
-    protected LocalDate currentAsOf() {
-        var c = SESSION_CTX.get();
-        return c != null ? c.asOf() : null;
+    private JsonObject callLlmWithRetry(String context, String name, Market market) {
+        return runtime.callWithRetry(context, name, market);
     }
 
     /** 心法库（active 条目进 context）。可空：回测/离线/测试场景。 */
@@ -166,121 +72,19 @@ public abstract class AnalystBase implements Analyst {
         this.fastLlm = fastLlm;
         this.memories = memories;
         this.playbook = playbook;
+        this.runtime = new AnalystRuntime(this, fastLlm);
     }
 
-    @Override public String summary()  { var o = out(); return o != null ? o.summary : null; }
-    @Override public String sentiment() { var o = out(); return o != null ? o.sentiment : "neutral"; }
+    @Override public String summary()  { return runtime.summary(); }
+    @Override public String sentiment() { return runtime.sentiment(); }
     /** Analyst's self-assessed confidence (0-100). */
-    public int confidence() { var o = out(); return o != null ? o.confidence : 50; }
+    public int confidence() { return runtime.confidence(); }
 
     /* ── Template method ────────────────────────────────────── */
 
     @Override
     public void analyze(FlowContext ctx) {
-        long t0 = System.currentTimeMillis();
-        String code  = ctx.getAs(KEY.CODE);
-        String name  = ctx.<String>getAs(KEY.NAME);
-        Market market = ctx.getAs(KEY.MARKET);
-        // 线程绑定会话上下文（见 SESSION_CTX 注释 — 防止并发诊断串扰）
-        SESSION_CTX.set(new SessionCtx(
-            ctx.<DataSession>getAs(KEY.DATA_SESSION),
-            ctx.<TopicDataResolver>getAs(KEY.DATA_STORE),
-            ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"),
-            ctx.<LocalDate>getAs(KEY.BACKTEST_DATE)));
-        OUTPUT_CTX.set(new OutputState());
-        try {
-            analyzeInner(ctx, t0, code, name, market);
-        } finally {
-            SESSION_CTX.remove();
-            OUTPUT_CTX.remove();
-        }
-    }
-
-    private void analyzeInner(FlowContext ctx, long t0, String code, String name, Market market) {
-        LOG.info("{} analyst starting for {}", label(), code);
-
-        if (!supportsMarket(market)) {
-            out().sentiment = "neutral";
-            out().summary = skipMessage(market);
-            NodeOutput.put(ctx, this);
-            ctx.put(KEY.error(node()), "跳过");
-            return;
-        }
-
-        // ── 分析师缓存：同账户/股票/风格/模型当天已诊断过 → 直接复用 ──
-        // 命中后跳过 LLM 调用。AnalystCache 现在会拒绝“暂不可用/retry exhausted/
-        // confidence=0”等失败态（读和写都拒绝），历史脏缓存不会被当日复用。
-        LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
-        if (asOfDate == null) asOfDate = LocalDate.now();
-        String accountId = ctx.getAs(KEY.ACCOUNT_ID);
-        AnalystCache.Entry cached = accountId == null ? null
-            : AnalystCache.load(accountId, code, market, node(), asOfDate,
-                ctxStyleId(ctx), modelKey());
-        if (cached != null) {
-            out().sentiment = cached.sentiment();
-            out().summary = cached.summary();
-            out().confidence = cached.confidence();
-            NodeOutput.put(ctx, this);
-            LOG.info("{} analyst reused from cache for {} @{}", label(), code, asOfDate);
-            return;
-        }
-
-        String context = contextFor(ctx, code, name, market);
-
-        // 留一份已构建的上下文给**定向追问**复用：追问只是加一个问题，
-        // 若重建上下文要再付一次数据/搜索的 token（实测单次追问 = 全量 19%）。
-        // 这是内部传输键，不进 PipelineContract（validateNode 只校验声明过的键）。
-        ctx.put(contextKey(role()), context);
-
-        REFUSAL_CTX.remove();
-        final String prompt = context;          // 上面的拼接改了 context 的引用，lambda 要一个不变量
-        Budgeted call = callWithinBudget(() -> (maxAttempts() > 1)
-            ? callLlmWithRetry(prompt, name, market)
-            : callLlmOnce(prompt, name, market));
-        JsonObject r = call.value();
-        String refusal = REFUSAL_CTX.get();
-        REFUSAL_CTX.remove();
-
-        if (r != null && !isEmptyResult(r)) {
-            out().sentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
-            out().summary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "");
-            if (out().summary.isBlank()) {
-                // LLM 返回了 JSON 但摘要为空（截断/幻觉空壳）— 按失败处理，不缓存
-                LOG.warn("{} returned empty summary for {} — treating as failure", label(), code);
-                out().summary = failMessage();
-                out().confidence = 0;
-                ctx.put(KEY.error(node()), "empty summary");
-                NodeOutput.put(ctx, this);
-                LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
-                return;
-            }
-            try {
-                Object c = r.get(KEY.LLM_CONFIDENCE);
-                if (c != null) out().confidence = Integer.parseInt(c.toString());
-            } catch (NumberFormatException ignored) {}
-        } else {
-            out().sentiment = "neutral";
-            out().summary  = failMessage();
-            out().confidence = 0;
-            // 拒答与"格式坏了"是两件事：前者是供应商内容策略，重新调也不会变；
-            // 后者可能是提示词/模型问题。错误串会进 PM 的上下文，必须能分辨。
-            // 超时是第三种：不是模型说的，是"我们不再等了"—— 也要说清楚。
-            ctx.put(KEY.error(node()), call.timedOut()
-                ? "LLM 超时：预算 " + budgetSeconds() + "s 用尽（该维度按缺失处理）"
-                : refusal != null
-                    ? "模型拒答（供应商内容策略）：" + refusal
-                    : (r == null ? "retry exhausted" : "unparseable LLM output"));
-        }
-        NodeOutput.put(ctx, this);
-        if (r != null && !isEmptyResult(r)) {
-            // 只缓存成功结果（失败态"暂不可用"不缓存，下次重试；
-            // 坏输出/空摘要同样不缓存 — 否则"无分析"会污染当日该角色缓存）
-            if (accountId != null) {
-                AnalystCache.save(accountId, code, market, node(), asOfDate, out().summary,
-                    out().sentiment, out().confidence, ctxStyleId(ctx), modelKey());
-            }
-        }
-        LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+        runtime.analyze(ctx);
     }
 
     // ── 定向追问（ask_analyst）────────────────────────────────
@@ -305,50 +109,11 @@ public abstract class AnalystBase implements Analyst {
      */
     @Override
     public String ask(FlowContext ctx, String question) {
-        if (question == null || question.isBlank()) return "追问问题为空，未执行。";
-        String code = ctx.getAs(KEY.CODE);
-        String name = ctx.<String>getAs(KEY.NAME);
-        Market market = ctx.getAs(KEY.MARKET);
-
-        SESSION_CTX.set(new SessionCtx(
-            ctx.<DataSession>getAs(KEY.DATA_SESSION),
-            ctx.<TopicDataResolver>getAs(KEY.DATA_STORE),
-            ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"),
-            ctx.<LocalDate>getAs(KEY.BACKTEST_DATE)));
-        try {
-            // 优先复用 analyze 时已构建的上下文；没有才重建（例如被单独点名追问但本次未跑该分析师）
-            String cached = ctx.getAs(contextKey(role()));
-            String context = cached != null && !cached.isBlank()
-                ? cached
-                : contextFor(ctx, code, name, market);
-            // 用户消息的拼法在 render（纪律块追加在末尾，理由见 AnalystPrompts#followup）
-            String asked = AnalystPrompts.followup(context, question);
-
-            Budgeted call = callWithinBudget(() -> callLlmOnce(asked, name, market));
-            if (call.timedOut()) {
-                return label() + "未能回答（超时 " + budgetSeconds()
-                    + "s，已放弃这次追问）。可以基于已有报告继续判断。";
-            }
-            JsonObject r = call.value();
-            if (r == null) {
-                return label() + "未能回答（LLM 调用失败）。可以基于已有报告继续判断。";
-            }
-            String answer = NodeOutput.nv(r, "llm_followup_answer", "");
-            if (answer.isBlank()) {
-                return label() + "未能回答（返回为空）。可以基于已有报告继续判断。";
-            }
-            String conf = NodeOutput.nv(r, "llm_followup_confidence", "medium");
-            return label() + "答（置信 " + conf + "）：" + answer;
-        } catch (RuntimeException e) {
-            LOG.warn("{} follow-up failed: {}", label(), e.getMessage());
-            return label() + "追问失败：" + e.getMessage();
-        } finally {
-            SESSION_CTX.remove();
-        }
+        return runtime.ask(ctx, question);
     }
 
     /** LLM 返回空对象（非 JSON/解析兜底产物）视为失败。 */
-    private static boolean isEmptyResult(JsonObject r) {
+    static boolean isEmptyResult(JsonObject r) {
         if (r == null) return true;
         try {
             return r.isEmpty();
@@ -358,19 +123,7 @@ public abstract class AnalystBase implements Analyst {
     }
 
     private JsonObject callLlmOnce(String context, String name, Market market) {
-        try {
-            return callLlm(context, name, market);
-        } catch (com.jujin.agent.assess.llm.LlmRefusalException e) {
-            LOG.warn("{} 被模型端拒答：{}", label(), e.getMessage());
-            REFUSAL_CTX.set(e.getMessage());
-            return null;
-        } catch (Exception e) {
-            // 中断（预算到点被取消）的 message 是 null —— 只打 null 会让人以为"没原因"，
-            // 而这条日志正是事后判断"是超时还是网络错"的依据
-            LOG.warn("{} analysis failed: {}", label(),
-                e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-            return null;
-        }
+        return runtime.callOnce(context, name, market);
     }
 
     /** 瞬时故障的重试间隔 —— 429/5xx 紧跟一次立刻重试，多半还是同样的结果。 */
@@ -401,45 +154,6 @@ public abstract class AnalystBase implements Analyst {
         }
     }
 
-    private JsonObject callLlmWithRetry(String context, String name, Market market) {
-        int attempts = maxAttempts();
-        for (int a = 0; a < attempts; a++) {
-            try {
-                return callLlm(context, name, market);
-            } catch (com.jujin.agent.assess.llm.LlmRefusalException e) {
-                // 拒答**不是**确定性的：同一提示词在另一时刻能通过（2026-11-11 实测：
-                // 08:28 的 full 深挖被拒，08:45 用同一段提示词直接调又正常返回）。
-                // 所以给它一次重试机会（总量仍受 maxAttempts 约束），两次都被拒才认定本维度缺失。
-                if (a + 1 < attempts) {
-                    LOG.warn("{} 被模型端拒答，重试一次：{}", label(), e.getMessage());
-                    continue;
-                }
-                LOG.warn("{} 连续被模型端拒答，本维度缺失：{}", label(), e.getMessage());
-                REFUSAL_CTX.set(e.getMessage());
-                return null;
-            } catch (Exception e) {
-                String msg = e.getMessage() == null ? "" : e.getMessage();
-                if (msg.contains("empty content") || msg.contains("truncated")) {
-                    // 这两类错误客户端内部已经走过完整阶梯（空内容：3 次带退避；截断：抬预算到顶）。
-                    // 从分析师这层再重试一次，等于把同一条阶梯从头再走一遍 ——
-                    // 实测（截断/空内容桩，2026-11-11）都是 6 次调用换同一个结果。
-                    LOG.warn("{} 客户端阶梯已用完（空内容/截断），不再重试：{}", label(), msg);
-                    return null;
-                }
-                boolean transientError = transientError(e.getMessage());
-                if (a == 0) {
-                    LOG.warn("{} retrying{}: {}", label(),
-                        transientError ? "（瞬时故障，" + RETRY_BACKOFF_MS + "ms 后）" : "",
-                        e.getMessage());
-                    if (transientError) backoff();
-                } else {
-                    LOG.error("{} failed after {} attempts", label(), attempts, e);
-                }
-            }
-        }
-        return null;
-    }
-
     // ── 预算 ─────────────────────────────────────────────────
 
     /**
@@ -448,21 +162,10 @@ public abstract class AnalystBase implements Analyst {
      * <p>只带模型不够：故障桩那次模型名与真实一致（都是默认模型），区别只在 base URL。
      * 任何一处为空都统一写 unknown，保证键稳定可读。
      */
-    String modelKey() {
-        if (fastLlm == null) return "unknown";
-        String m = fastLlm.modelId();
-        String p = fastLlm.providerId();
-        String model = m == null || m.isBlank() ? "unknown" : m.trim();
-        String provider = p == null || p.isBlank() ? "unknown" : p.trim();
-        String base = model + "@" + provider;
-        // 供应商给了指纹才拼进键：回显模型与配置模型通常相同，拼进去只是同一件事写两遍。
-        // 指纹变化 ⇒ 键变化 ⇒ 旧条目失联（这正是要的效果）。
-        String token = com.jujin.agent.assess.core.ModelVersion.tokenFor(model, provider);
-        return token != null && token.startsWith("fp:") ? base + "#" + token.substring(3) : base;
-    }
+    String modelKey() { return runtime.modelKey(); }
 
     /** 本分析师的 LLM 预算（秒）。测试覆盖成 1 秒来钉住超时路径。 */
-    protected int budgetSeconds() { return ANALYST_BUDGET_SECONDS; }
+    protected int budgetSeconds() { return AnalystRuntime.defaultBudgetSeconds(); }
 
     /**
      * 一次 LLM 会话的结果：值、或"预算用尽"。
@@ -487,36 +190,7 @@ public abstract class AnalystBase implements Analyst {
      * 主线程已经写了降级结果"的竞态。
      */
     protected Budgeted callWithinBudget(java.util.function.Supplier<JsonObject> work) {
-        SessionCtx session = SESSION_CTX.get();
-        var refusal = new java.util.concurrent.atomic.AtomicReference<String>();
-        var future = LLM_WORKER.submit(() -> {
-            SESSION_CTX.set(session);
-            try {
-                return work.get();
-            } finally {
-                refusal.set(REFUSAL_CTX.get());
-                REFUSAL_CTX.remove();
-                SESSION_CTX.remove();
-            }
-        });
-        try {
-            JsonObject r = future.get(budgetSeconds(), java.util.concurrent.TimeUnit.SECONDS);
-            REFUSAL_CTX.set(refusal.get());
-            return Budgeted.of(r);
-        } catch (java.util.concurrent.TimeoutException e) {
-            future.cancel(true);
-            LOG.warn("{} 的 LLM 会话超过 {}s 预算，本次按缺失处理（不拖住管线）",
-                label(), budgetSeconds());
-            return Budgeted.timeout();
-        } catch (InterruptedException e) {
-            future.cancel(true);
-            Thread.currentThread().interrupt();
-            return Budgeted.timeout();
-        } catch (java.util.concurrent.ExecutionException e) {
-            Throwable cause = e.getCause() != null ? e.getCause() : e;
-            LOG.warn("{} 的 LLM 工作线程异常：{}", label(), cause.getMessage());
-            return Budgeted.timeout();
-        }
+        return runtime.callWithinBudget(work);
     }
 
     /* ── Hook methods ───────────────────────────────────────── */
@@ -551,7 +225,7 @@ public abstract class AnalystBase implements Analyst {
      * <p>顺序与原实现一致（后加的段落更靠近模型要回答的问题），但不再用
      * {@code "\n\n---\n\n"} 手工拼接；所有段落由 {@link PromptSections} 统一分隔。
      */
-    private String contextFor(FlowContext ctx, String code, String name, Market market) {
+    String contextFor(FlowContext ctx, String code, String name, Market market) {
         var sections = new ArrayList<PromptSection>();
         if (memories != null) {
             PromptSections.add(sections, "history",

@@ -196,15 +196,16 @@ com.jujin.agent.quant.backtest.level = FINE
 
 ### 7. 缓存清理
 
-评分缓存（`outputs/batch/cache/`）在每次写入新缓存时自动清理：
+评分缓存（`outputs/batch/cache/`）**生产已启用**，在每次写入新缓存时自动清理：
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
 | `agent.cache.max-days` | 缓存保留天数，超过该天数的旧文件自动删除 | `7` |
 
 **清理策略**：
-- 删除超过 `cacheMaxDays` 天的所有缓存文件
+- 按**文件写入时间**删除超过 `cacheMaxDays` 天的缓存；回测的历史 as-of 日期不会被误删
 - 对于当前日期，只保留最新版本的缓存（删除同日期旧版本）
+- 写入使用临时文件 + 原子替换，避免并发回测读到半截 JSONL
 
 ---
 
