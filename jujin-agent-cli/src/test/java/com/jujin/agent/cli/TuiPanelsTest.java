@@ -155,6 +155,44 @@ class TuiPanelsTest {
             "{\"questions\":[]}", "s1").get(0));
     }
 
+    /** `/run`：状态、步骤、耗时、摘要与取消入口都要可见。 */
+    @Test
+    void runShowsStatusAndCancelHint() {
+        var lines = TuiPanels.run("""
+            {"runId":"r1","title":"深度诊断 600519","status":"RUNNING",
+             "currentStep":"risk_debate","stepsDone":7,"elapsedMs":12500,
+             "summary":null,"error":null,"terminal":false}""");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("r1"), all);
+        assertTrue(all.contains("执行中"), all);
+        assertTrue(all.contains("7 步"), all);
+        assertTrue(all.contains("12.5s"), all);
+        assertTrue(all.contains("/run-cancel r1"), all);
+
+        var failed = TuiPanels.run("""
+            {"runId":"r2","status":"FAILED","terminal":true,
+             "error":"数据不足","summary":null}""");
+        assertTrue(String.join("\n", failed).contains("失败"), failed.toString());
+        assertTrue(String.join("\n", failed).contains("数据不足"), failed.toString());
+    }
+
+    /** `/watch`：待复核、今日次数、最近事件和复核结果。 */
+    @Test
+    void watchShowsPendingAndRecentEvents() {
+        var lines = TuiPanels.watch("""
+            {"pending":2,"running":false,"reviewsToday":3,"maxReviewsPerDay":20,
+             "lastReviewAt":"2026-11-17T10:00:00Z",
+             "events":[{"kind":"PRICE","code":"600519","name":"贵州茅台",
+               "summary":"价格预警","observedAt":"2026-11-17T09:59:00Z"}],
+             "reviews":[{"ok":true,"text":"建议观察","reviewedAt":"2026-11-17T10:00:00Z"}]}""");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("待复核 2"), all);
+        assertTrue(all.contains("今日 3/20"), all);
+        assertTrue(all.contains("价格"), all);
+        assertTrue(all.contains("贵州茅台"), all);
+        assertTrue(all.contains("建议观察"), all);
+    }
+
     @Test
     void channelsMarksThrottlingAndBlocking() {
         var lines = TuiPanels.channels("""

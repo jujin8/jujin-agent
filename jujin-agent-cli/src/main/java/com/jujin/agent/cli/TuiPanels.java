@@ -109,6 +109,139 @@ public final class TuiPanels {
         }
     }
 
+    /** `/run`：长任务状态；只给事实，不把 summary 当完整正文。 */
+    public static List<String> run(String json) {
+        if (json == null || json.isBlank()) return List.of("（/api/runs/{id} 不可用）");
+        try {
+            var r = JsonUtils.parseObject(json);
+            var out = new ArrayList<String>();
+            String id = str(r, "runId");
+            String title = str(r, "title");
+            out.add("run " + (id == null ? "?" : id)
+                + (title == null || title.isBlank() ? "" : " · " + title));
+            String status = str(r, "status");
+            long done = num(r, "stepsDone");
+            long elapsed = num(r, "elapsedMs");
+            out.add("  状态 " + statusText(status)
+                + " · 已完成 " + done + " 步"
+                + (elapsed > 0 ? " · " + seconds(elapsed) : ""));
+            String step = str(r, "currentStep");
+            if (step != null && !step.isBlank()) out.add("  当前步骤 " + cut(oneLine(step), 100));
+            String summary = str(r, "summary");
+            if (summary != null && !summary.isBlank()) out.add("  摘要 " + cut(oneLine(summary), 180));
+            String error = str(r, "error");
+            if (error != null && !error.isBlank()) out.add("  错误 " + cut(oneLine(error), 180));
+            if (Boolean.TRUE.equals(r.getBoolean("terminal"))) {
+                out.add("  （已结束；完整正文用 run_result 工具按 offset 分页取）");
+            } else {
+                out.add("  → /run-cancel " + (id == null ? "<runId>" : id) + " 可取消");
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（run 解析失败：" + e.getMessage() + "）");
+        }
+    }
+
+    /** `/run-cancel`：成功/已结束/失败都明确说清，不把 409 当异常。 */
+    public static List<String> runCancel(String json) {
+        if (json == null || json.isBlank()) return List.of("（取消失败：响应为空）");
+        try {
+            var r = JsonUtils.parseObject(json);
+            boolean cancelled = Boolean.TRUE.equals(r.getBoolean("cancelled"));
+            String status = statusText(str(r, "status"));
+            String message = str(r, "message");
+            return List.of((cancelled ? "✓ 已取消" : "! 未取消")
+                + " · " + status
+                + (message == null || message.isBlank() ? "" : " —— " + cut(message, 120)));
+        } catch (RuntimeException e) {
+            return List.of("（取消响应解析失败：" + e.getMessage() + "）");
+        }
+    }
+
+    /** `/watch`：事件盯盘快照。事件是线索，不是结论。 */
+    public static List<String> watch(String json) {
+        if (json == null || json.isBlank()) return List.of("（/api/watch 不可用）");
+        try {
+            var r = JsonUtils.parseObject(json);
+            var out = new ArrayList<String>();
+            long pending = num(r, "pending");
+            boolean running = Boolean.TRUE.equals(r.getBoolean("running"));
+            long today = num(r, "reviewsToday");
+            long max = num(r, "maxReviewsPerDay");
+            Instant last = instant(r, "lastReviewAt");
+            out.add("盯盘 · 待复核 " + pending
+                + " · 复核中 " + yesNo(running)
+                + " · 今日 " + today + "/" + (max > 0 ? max : "?")
+                + (last == null ? "" : " · 上次 " + TIME.format(last)));
+            var events = r.getArray("events");
+            out.add("最近事件：");
+            if (events == null || events.isEmpty()) {
+                out.add("  （还没有事件）");
+            } else {
+                int from = Math.max(0, events.size() - 8);
+                for (int i = from; i < events.size(); i++) {
+                    var e = events.getObject(i);
+                    Instant at = instant(e, "observedAt");
+                    String kind = watchKind(str(e, "kind"));
+                    String code = str(e, "code");
+                    String name = str(e, "name");
+                    String label = code == null ? "" : code;
+                    if (name != null && !name.isBlank()) label += " " + name;
+                    out.add("  " + (at == null ? "—" : TIME.format(at)) + "  "
+                        + kind + "  " + cut(label, 24) + "  "
+                        + cut(oneLine(str(e, "summary")), 90));
+                }
+            }
+            var reviews = r.getArray("reviews");
+            out.add("最近复核：");
+            if (reviews == null || reviews.isEmpty()) {
+                out.add("  （还没有复核记录）");
+            } else {
+                int from = Math.max(0, reviews.size() - 5);
+                for (int i = from; i < reviews.size(); i++) {
+                    var v = reviews.getObject(i);
+                    boolean ok = !Boolean.FALSE.equals(v.getBoolean("ok"));
+                    Instant at = instant(v, "reviewedAt");
+                    String text = str(v, "text");
+                    String error = str(v, "error");
+                    out.add("  " + (at == null ? "—" : TIME.format(at)) + "  "
+                        + (ok ? "✓ " : "✗ ") + cut(oneLine(ok ? text : error), 100));
+                }
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（盯盘解析失败：" + e.getMessage() + "）");
+        }
+    }
+
+    private static String statusText(String status) {
+        if (status == null || status.isBlank()) return "?";
+        return switch (status) {
+            case "QUEUED" -> "排队中";
+            case "RUNNING" -> "执行中";
+            case "SUCCEEDED" -> "已完成";
+            case "FAILED" -> "失败";
+            case "CANCELLED" -> "已取消";
+            case "INTERRUPTED" -> "被中断";
+            case "SKIPPED" -> "未启动";
+            default -> status;
+        };
+    }
+
+    private static String watchKind(String kind) {
+        return switch (kind == null ? "" : kind) {
+            case "PRICE" -> "价格";
+            case "ANNOUNCEMENT" -> "公告";
+            case "EARNINGS" -> "财报";
+            case "FUND_FLOW" -> "资金流";
+            default -> kind == null || kind.isBlank() ? "盯盘" : kind;
+        };
+    }
+
+    private static String seconds(long ms) {
+        return String.format(java.util.Locale.ROOT, "%.1fs", ms / 1000.0);
+    }
+
     /** `/status`：会话只读状态快照（running/审批/问题/队列/插话/接收）。 */
     public static List<String> sessionStatus(String json) {
         if (json == null || json.isBlank()) return List.of("（/api/sessions/{id}/status 不可用）");
@@ -643,6 +776,11 @@ public final class TuiPanels {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    private static String oneLine(String s) {
+        if (s == null) return "";
+        return s.replaceAll("\\s+", " ").strip();
     }
 
     private static String cut(String s, int n) {

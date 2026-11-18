@@ -149,6 +149,80 @@ public final class TuiRenderer {
                 }
                 return line("✗ 盯盘复核失败：" + oneLine(error.isBlank() ? "未知原因" : error));
             }
+            case "diagnosis_node" -> {
+                String node = strOr(data, "node", "");
+                String label = strOr(data, "label", node.isBlank() ? "诊断节点" : node);
+                String status = strOr(data, "status", "");
+                long progress = num(data, "progress");
+                String icon = switch (status) {
+                    case "start" -> "▶";
+                    case "done" -> "✓";
+                    case "failed" -> "✗";
+                    case "skipped" -> "−";
+                    default -> "·";
+                };
+                var sb = new StringBuilder("  ").append(icon).append(' ')
+                    .append(oneLine(label));
+                String code = strOr(data, "code", "");
+                if (!code.isBlank()) sb.append(" [").append(code).append(']');
+                if (progress > 0) sb.append(" · ").append(progress).append('%');
+                return line(sb.toString());
+            }
+            case "turn_bill" -> {
+                var billing = map(data, "billing");
+                var usage = map(data, "usage");
+                String amount = value(billing, "amount");
+                String currency = value(billing, "currency");
+                String version = value(billing, "priceVersion");
+                long in = numAny(usage, "inputTokens");
+                long out = numAny(usage, "outputTokens");
+                long cache = numAny(usage, "cacheReadTokens")
+                    + numAny(usage, "cacheCreationTokens");
+                var sb = new StringBuilder("💳 本轮账单 ");
+                if (!amount.isBlank()) sb.append(amount);
+                if (!currency.isBlank()) sb.append(' ').append(currency);
+                if (in > 0 || out > 0) sb.append(" · ").append(in).append(" in / ")
+                    .append(out).append(" out");
+                if (cache > 0) sb.append(" · 缓存 ").append(cache);
+                if (!version.isBlank()) sb.append(" · ").append(version);
+                return line(sb.toString());
+            }
+            case "context_digest" -> {
+                boolean degraded = Boolean.TRUE.equals(data.get("degraded"));
+                long covers = num(data, "coversUpTo");
+                long dropped = num(data, "droppedChars");
+                String text = strOr(data, "text", "");
+                var sb = new StringBuilder("⤓ 跨轮摘要")
+                    .append(degraded ? "失败，保留旧摘要" : "已更新");
+                if (covers > 0) sb.append(" · 覆盖到 seq ").append(covers);
+                if (dropped > 0) sb.append(" · 丢弃 ").append(dropped).append(" 字符");
+                if (!text.isBlank()) sb.append(" · 摘要 ").append(text.length()).append(" 字符");
+                return line(sb.toString());
+            }
+            case "tool_freshness_alert" -> {
+                long count = num(data, "count");
+                long realtime = num(data, "realtime");
+                var entries = list(data, "entries");
+                var first = entries.isEmpty() ? "" : value(mapOf(entries.get(0)), "tool");
+                return line("⚠ 工具证据过期 " + count + " 条"
+                    + (realtime > 0 ? "（实时 " + realtime + "）" : "")
+                    + (first.isBlank() ? "" : " · " + oneLine(first))
+                    + " —— 需要刷新");
+            }
+            case "grounding_warn" -> {
+                long checked = num(data, "checked");
+                var numbers = list(data, "numbers");
+                return line("⚠ 数字接地：检查 " + checked + " 个，"
+                    + numbers.size() + " 个未找到工具出处"
+                    + (numbers.isEmpty() ? "" : "（" + joinHead(numbers, 3) + "）")
+                    + "；回答已附脚注");
+            }
+            case "action_warn" -> {
+                var issues = list(data, "issues");
+                return line("⚠ 动作接地：" + issues.size() + " 个声明找不到本轮工具记录"
+                    + (issues.isEmpty() ? "" : "（" + oneLine(joinHead(issues, 2)) + "）")
+                    + "；回答已附脚注");
+            }
             case "run_status" -> {
                 String id = strOr(data, "runId", strOr(data, "id", "?"));
                 String status = strOr(data, "status", "");
@@ -220,6 +294,44 @@ public final class TuiRenderer {
             }
             default -> { return NOTHING; }   // 未知类型不打印：宁可少显示，不要刷屏
         }
+    }
+
+    private static java.util.Map<?, ?> map(Map<String, Object> d, String k) {
+        Object v = d == null ? null : d.get(k);
+        return v instanceof java.util.Map<?, ?> m ? m : null;
+    }
+
+    private static java.util.Map<?, ?> mapOf(Object o) {
+        return o instanceof java.util.Map<?, ?> m ? m : null;
+    }
+
+    private static java.util.List<?> list(Map<String, Object> d, String k) {
+        Object v = d == null ? null : d.get(k);
+        return v instanceof java.util.List<?> l ? l : java.util.List.of();
+    }
+
+    private static String value(java.util.Map<?, ?> m, String k) {
+        Object v = m == null ? null : m.get(k);
+        return v == null ? "" : String.valueOf(v);
+    }
+
+    private static long numAny(java.util.Map<?, ?> m, String k) {
+        Object v = m == null ? null : m.get(k);
+        if (v instanceof Number n) return n.longValue();
+        try { return v == null ? 0 : Long.parseLong(String.valueOf(v)); }
+        catch (RuntimeException e) { return 0; }
+    }
+
+    private static String joinHead(java.util.List<?> items, int max) {
+        var out = new java.util.ArrayList<String>();
+        for (int i = 0; i < Math.min(max, items.size()); i++) {
+            Object v = items.get(i);
+            String s = v instanceof java.util.Map<?, ?> m
+                ? value(m, "tool") : String.valueOf(v);
+            if (s.isBlank() && v instanceof java.util.Map<?, ?> m) s = value(m, "id");
+            if (!s.isBlank()) out.add(s);
+        }
+        return String.join("、", out);
     }
 
     private static String oneLine(String s) {

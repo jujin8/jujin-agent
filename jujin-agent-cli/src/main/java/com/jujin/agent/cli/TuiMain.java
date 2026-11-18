@@ -208,6 +208,9 @@ public final class TuiMain {
                       /data            渠道限流与压力
                       /status [id]     会话状态（默认当前会话）
                       /history [id]    对话历史、turnId 与回退点
+                      /run <id>        查看长任务（deep_diagnosis full）
+                      /run-cancel <id>  取消长任务
+                      /watch           事件盯盘快照
                       /rewind <turnId> [原因] 回退对话上下文（执行前确认）
                       /sched [resume <id>] 定时任务列表 / 恢复自动停用任务
                       /help            本帮助
@@ -248,6 +251,9 @@ public final class TuiMain {
             case "/new" -> newSession(t, p.length > 1 ? p[1].strip() : "");
             case "/status" -> printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
             case "/history" -> printHistory(t, p.length > 1 ? p[1].strip() : currentSession);
+            case "/run" -> runCommand(t, p.length > 1 ? p[1].strip() : "");
+            case "/run-cancel" -> cancelRun(t, p.length > 1 ? p[1].strip() : "");
+            case "/watch" -> printWatch(t);
             case "/rewind" -> rewind(t, p.length > 1 ? p[1].strip() : "", reader);
             case "/sched" -> {
                 String arg = p.length > 1 ? p[1].strip() : "";
@@ -542,13 +548,21 @@ public final class TuiMain {
             if (allow) ask(message, t, reader, depth + 1);
             return;
         }
-        for (var call : pending.calls()) {
+        int total = pending.calls().size();
+        for (int i = 0; i < total; i++) {
+            var call = pending.calls().get(i);
+            boolean finalCall = i == total - 1;
             t.writer().println("⏸ 需要你确认：" + call.tool() + "（本次**未执行**）");
             t.writer().flush();
             boolean allow = askYesNo(reader, "允许执行 " + call.tool() + "？(y/N) ");
-            var response = postDecision(t, sessionId, pending.approvalId(), call.callId(), allow);
+            DecisionStream streamed = finalCall
+                ? decideWithStream(t, sessionId, pending.approvalId(), call.callId(), allow)
+                : new DecisionStream(postDecision(t, sessionId, pending.approvalId(),
+                    call.callId(), allow), null);
+            var response = streamed.response();
             if (response == null) return;
-            if (response.text() != null && !response.text().isBlank()) {
+            if (response.text() != null && !response.text().isBlank()
+                    && (streamed.view() == null || !streamed.view().sawText())) {
                 t.writer().println();
                 t.writer().println(response.text());
                 t.writer().flush();
@@ -983,6 +997,131 @@ public final class TuiMain {
         }
     }
 
+    private record ResumeView(boolean sawText, List<String> awaiting) { }
+    private record DecisionStream(DecisionResult response, ResumeView view) { }
+
+    /**
+     * 最后一个决策会触发服务端 resume；在发请求前先起一个事件流跟随线程。
+     * HTTP decide 是同步的（服务端要等恢复轮跑完才返回），所以不能等响应再订阅。
+     */
+    private DecisionStream decideWithStream(Terminal t, String sessionId, String approvalId,
+                                            String callId, boolean granted) {
+        long after = 0;
+        var status = queueSnapshot(sessionId);
+        if (status == null) {
+            // 旧服务端/状态接口异常：至少保留同步决策，不能因此拒绝审批。
+            return new DecisionStream(postDecision(t, sessionId, approvalId, callId, granted), null);
+        }
+        after = status.lastSeq();
+        final long afterSeq = after;
+        long startedAt = System.currentTimeMillis();
+        var stop = new AtomicBoolean(false);
+        var view = new java.util.concurrent.atomic.AtomicReference<ResumeView>();
+        Thread follower = Thread.ofVirtual().start(
+            () -> view.set(streamResume(sessionId, afterSeq, startedAt, t, stop)));
+        t.writer().println("⏳ 已提交恢复，订阅过程流…");
+        t.writer().flush();
+        DecisionResult response;
+        try {
+            response = postDecision(t, sessionId, approvalId, callId, granted);
+        } catch (RuntimeException e) {
+            stop.set(true);
+            throw e;
+        }
+        if (response == null) stop.set(true);
+        try {
+            // 正常恢复轮会以 turn_state IDLE 自行结束；先给它一点时间把最后的
+            // 正文/账单事件读完，再强制收口。
+            follower.join(2000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (follower.isAlive()) {
+            stop.set(true);
+            follower.interrupt();
+        }
+        var v = view.get();
+        if (response != null && response.text() != null && !response.text().isBlank()
+                && (v == null || !v.sawText())) {
+            t.writer().println();
+            t.writer().println(response.text());
+        }
+        return new DecisionStream(response, v);
+    }
+
+    /** HITL resume 的事件流：只渲染过程与最终正文，退出/审批由调用方处理。 */
+    private ResumeView streamResume(String sessionId, long after, long startedAt,
+                                    Terminal t, AtomicBoolean stop) {
+        final var awaiting = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
+        final var sawText = new AtomicBoolean(false);
+        final var deltaTurn = new java.util.concurrent.atomic.AtomicReference<String>("");
+        final var atLineStart = new AtomicBoolean(true);
+        var mdWidth = Math.max(40, t.getWidth() > 0 ? t.getWidth() - 2 : 78);
+        var markdown = new MarkdownRenderer(mdWidth, ansiColors(t));
+        try {
+            var options = new SessionEventClient.Options(
+                after, 2, 500, seq -> { }, () -> stop.get());
+            events.stream(account, sessionId, options, frame -> {
+                if (after == 0 && frame.at() > 0 && frame.at() < startedAt - 1000) return;
+                if ("message".equals(frame.type())) {
+                    String role = String.valueOf(frame.data().getOrDefault("role", ""));
+                    String text = String.valueOf(frame.data().getOrDefault("text", ""));
+                    if ("assistant".equals(role) && !text.isBlank()) {
+                        String tid = String.valueOf(frame.data().getOrDefault("turnId", ""));
+                        if (!tid.equals(deltaTurn.get())) {
+                            if (!atLineStart.get()) t.writer().println();
+                            t.writer().println("▸ " + text.strip());
+                            atLineStart.set(true);
+                            sawText.set(true);
+                            t.writer().flush();
+                        }
+                    }
+                    return;
+                }
+                if ("turn_state".equals(frame.type())) {
+                    String st = String.valueOf(frame.data().get("state"));
+                    captureAwaiting(frame, awaiting);
+                    if ("IDLE".equals(st) || "AWAITING_USER".equals(st)) stop.set(true);
+                }
+                if ("finished".equals(frame.type()) || "turn_state".equals(frame.type())) {
+                    for (var l : markdown.flush()) printRendered(t, l, atLineStart);
+                    t.writer().flush();
+                }
+                if ("model_delta".equals(frame.type())) {
+                    String text = frame.data() == null ? "" : String.valueOf(
+                        frame.data().getOrDefault("text", ""));
+                    if (!text.isBlank()) {
+                        deltaTurn.set(String.valueOf(frame.data().getOrDefault("turnId", "")));
+                        sawText.set(true);
+                        for (var l : markdown.feed(text)) printRendered(t, l, atLineStart);
+                        t.writer().flush();
+                    }
+                    return;
+                }
+                for (var line : TuiRenderer.render(frame).lines()) {
+                    if (line.inline()) {
+                        t.writer().print(line.text());
+                    } else {
+                        if (!atLineStart.get()) t.writer().println();
+                        t.writer().println(line.text());
+                        atLineStart.set(true);
+                    }
+                    if (line.inline()) atLineStart.set(false);
+                    t.writer().flush();
+                }
+            });
+        } catch (Exception e) {
+            if (!stop.get()) {
+                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                t.writer().println("✗ HITL 过程流中断：" + why);
+                t.writer().flush();
+            }
+        } finally {
+            stop.set(true);
+        }
+        return new ResumeView(sawText.get(), awaiting.get());
+    }
+
     /** 按当前待定调用逐个决策；最后一个会让服务端 resume。 */
     private void decideAllApprovals(Terminal t, String sessionId, boolean granted) {
         if (sessionId == null || sessionId.isBlank()) {
@@ -1002,17 +1141,24 @@ public final class TuiMain {
             return;
         }
         int done = 0;
-        for (var call : pending.calls()) {
-            var response = postDecision(t, sessionId, pending.approvalId(), call.callId(), granted);
+        int total = pending.calls().size();
+        for (int i = 0; i < total; i++) {
+            var call = pending.calls().get(i);
+            boolean finalCall = i == total - 1;
+            DecisionStream streamed = finalCall
+                ? decideWithStream(t, sessionId, pending.approvalId(), call.callId(), granted)
+                : new DecisionStream(postDecision(t, sessionId, pending.approvalId(),
+                    call.callId(), granted), null);
+            var response = streamed.response();
             if (response == null) {
-                t.writer().println("✗ 已处理 " + done + "/" + pending.calls().size()
-                    + " 个，停止");
+                t.writer().println("✗ 已处理 " + done + "/" + total + " 个，停止");
                 t.writer().flush();
                 return;
             }
             done++;
             if (response.resumed()) {
-                if (response.text() != null && !response.text().isBlank()) {
+                if (response.text() != null && !response.text().isBlank()
+                        && (streamed.view() == null || !streamed.view().sawText())) {
                     t.writer().println();
                     t.writer().println(response.text());
                 }
@@ -1061,9 +1207,14 @@ public final class TuiMain {
             t.writer().flush();
             return;
         }
-        var response = postDecision(t, sessionId, pending.approvalId(), call.callId(), granted);
+        boolean finalCall = pending.calls().size() == 1;
+        DecisionStream streamed = finalCall
+            ? decideWithStream(t, sessionId, pending.approvalId(), call.callId(), granted)
+            : new DecisionStream(postDecision(t, sessionId, pending.approvalId(), call.callId(), granted), null);
+        var response = streamed.response();
         if (response == null) return;
-        if (response.text() != null && !response.text().isBlank()) {
+        if (response.text() != null && !response.text().isBlank()
+                && (streamed.view() == null || !streamed.view().sawText())) {
             t.writer().println();
             t.writer().println(response.text());
         }
@@ -1358,12 +1509,13 @@ public final class TuiMain {
                     t.writer().flush();
                 }
                 if ("model_delta".equals(frame.type())) {
-                    deltaTurn.set(String.valueOf(frame.data().getOrDefault("turnId", "")));
-                    Object raw = frame.data() == null ? null : frame.data().get("text");
-                    for (var l : markdown.feed(raw == null ? "" : String.valueOf(raw))) {
-                        printRendered(t, l, atLineStart);
+                    String text = frame.data() == null ? "" : String.valueOf(
+                        frame.data().getOrDefault("text", ""));
+                    if (!text.isBlank()) {
+                        deltaTurn.set(String.valueOf(frame.data().getOrDefault("turnId", "")));
+                        for (var l : markdown.feed(text)) printRendered(t, l, atLineStart);
+                        t.writer().flush();
                     }
-                    t.writer().flush();
                     return;
                 }
                 for (var line : TuiRenderer.render(frame).lines()) {
@@ -1439,6 +1591,54 @@ public final class TuiMain {
         }
         for (String line : TuiPanels.sessionStatus(
             get("/api/sessions/" + encode(sessionId) + "/status"))) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    void runCommand(Terminal t, String args) {
+        String arg = args == null ? "" : args.strip();
+        if (arg.startsWith("cancel ")) {
+            cancelRun(t, arg.substring("cancel ".length()).strip());
+            return;
+        }
+        if (arg.isBlank()) {
+            t.writer().println("用法：/run <runId>（深度诊断提交后会返回 runId）");
+            t.writer().flush();
+            return;
+        }
+        for (String line : TuiPanels.run(get("/api/runs/" + encode(arg)))) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
+    void cancelRun(Terminal t, String runId) {
+        if (runId == null || runId.isBlank()) {
+            t.writer().println("用法：/run-cancel <runId>（先用 /run <runId> 确认状态）");
+            t.writer().flush();
+            return;
+        }
+        try {
+            var req = request("/api/runs/" + encode(runId) + "/cancel")
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            String body = resp.body() == null ? "" : resp.body();
+            if (resp.statusCode() == 200 || resp.statusCode() == 409) {
+                for (String line : TuiPanels.runCancel(body)) t.writer().println(line);
+            } else {
+                t.writer().println("✗ 取消请求失败：HTTP " + resp.statusCode()
+                    + " " + oneLine(body));
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 取消请求失败：" + e.getMessage());
+        }
+        t.writer().flush();
+    }
+
+    void printWatch(Terminal t) {
+        for (String line : TuiPanels.watch(get("/api/watch"))) {
             t.writer().println(line);
         }
         t.writer().flush();

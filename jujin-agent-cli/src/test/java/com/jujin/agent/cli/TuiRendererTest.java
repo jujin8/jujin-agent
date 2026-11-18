@@ -172,6 +172,46 @@ class TuiRendererTest {
         assertFalse(result.contains("完整正文"), "TUI 不能把长正文整段打印");
     }
 
+    /** P1：诊断进度、账单、摘要、证据时效和接地告警都必须可见。 */
+    @Test
+    void progressBillingAndGroundingEventsAreVisible() {
+        var node = TuiRenderer.render(f("diagnosis_node", Map.of(
+            "code", "600519", "node", "fundamental", "label", "基本面", "status", "done",
+            "progress", 42))).texts().get(0);
+        assertTrue(node.contains("基本面"), node);
+        assertTrue(node.contains("42%"), node);
+
+        var bill = TuiRenderer.render(f("turn_bill", Map.of(
+            "billing", Map.of("amount", "0.0123", "currency", "CNY", "priceVersion", "v1"),
+            "usage", Map.of("inputTokens", 120, "outputTokens", 30,
+                "cacheReadTokens", 50)))).texts().get(0);
+        assertTrue(bill.contains("0.0123"), bill);
+        assertTrue(bill.contains("CNY"), bill);
+        assertTrue(bill.contains("120 in"), bill);
+        assertTrue(bill.contains("缓存 50"), bill);
+
+        var digest = TuiRenderer.render(f("context_digest", Map.of(
+            "coversUpTo", 12, "droppedChars", 3000, "text", "旧对话摘要"))).texts().get(0);
+        assertTrue(digest.contains("seq 12"), digest);
+        assertTrue(digest.contains("3000"), digest);
+
+        var fresh = TuiRenderer.render(f("tool_freshness_alert", Map.of(
+            "count", 2, "realtime", 1,
+            "entries", List.of(Map.of("tool", "get_quote"))))).texts().get(0);
+        assertTrue(fresh.contains("2 条"), fresh);
+        assertTrue(fresh.contains("get_quote"), fresh);
+
+        var ground = TuiRenderer.render(f("grounding_warn", Map.of(
+            "checked", 3, "numbers", List.of("12.5", "7.2")))).texts().get(0);
+        assertTrue(ground.contains("3 个"), ground);
+        assertTrue(ground.contains("2 个未找到"), ground);
+
+        var action = TuiRenderer.render(f("action_warn", Map.of(
+            "issues", List.of("声称已保存但没有工具记录")))).texts().get(0);
+        assertTrue(action.contains("动作接地"), action);
+        assertTrue(action.contains("1 个"), action);
+    }
+
     @Test
     void approvalEventsShowPendingTool() {
         assertTrue(TuiRenderer.render(f("approval_requested", Map.of(

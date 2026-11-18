@@ -50,6 +50,7 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 ### 审批与问题
 
 - 需要审批的工具会暂停在 `AWAITING_USER`，TUI 会逐个询问允许/拒绝；
+- 最后一个决策触发 resume 时，TUI 会先订阅事件流，继续显示恢复轮的工具进度和正文，不再只等最终文本；
 - 审批通过后只执行被批准的原 tool call，不重发原问题；
 - 模型提出的独立问题会在流结束后显示；支持选项编号、自由回答和 `/withdraw` 撤回；
 - 回答独立问题默认只记录，不自动开启下一轮；继续对话请发送下一条消息。
@@ -86,9 +87,38 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/data` | 渠道限流与压力 |
 | `/status [sessionId]` | 会话状态（默认当前会话） |
 | `/history [sessionId]` | 对话历史、turnId 与最近回退点（默认当前会话） |
+| `/run <runId>` | 查看长任务状态、当前步骤和摘要 |
+| `/run-cancel <runId>` | 取消长任务 |
+| `/watch` | 事件盯盘快照：待复核、今日次数、最近事件与复核 |
 | `/rewind <turnId> [原因]` | 回退对话上下文；执行前必须确认（不撤销工具副作用） |
 | `/sched` | 定时任务列表 |
 | `/sched resume <id>` | 恢复被自动停用的定时任务 |
+
+### 事件渲染
+
+对话事件流中的这些事件会直接出现在 TUI：
+
+- `diagnosis_node`：深度诊断的节点进度；
+- `turn_bill`：本轮 token 与费用；
+- `context_digest`：跨轮摘要更新（失败时明确标注保留旧摘要）；
+- `tool_freshness_alert`：过期工具证据；
+- `grounding_warn` / `action_warn`：数字/动作接地告警；
+- `watch_event` / `watch_review`：盯盘事件与复核结果。
+
+长正文不会整段刷屏：`turn_bill`、摘要和告警只显示元信息与摘要。
+
+### `/run` 与 `/watch`
+
+```bash
+/run r_xxxxxxxx
+/run-cancel r_xxxxxxxx
+/watch
+```
+
+`/run` 查询 `GET /api/runs/{id}`，显示状态、当前步骤、已完成步数、耗时和摘要；
+完整正文不在 TUI 一次打印，需要在对话里用 `run_result` 工具按 offset 分页取。
+`/run-cancel` 对已结束任务会明确显示“未取消”，而不是把它当成异常。
+`/watch` 查询 `GET /api/watch`，事件是线索不是结论，正文压成一行摘要。
 
 ### `/diag`
 
