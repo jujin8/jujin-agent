@@ -8782,8 +8782,10 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 - WebFetcher 逐跳 SSRF + 有界响应体；Run API/工具账户隔离 + cloud 共享 RunStore；
 - P0-3 长任务共享状态：新增 `JobStore`（local `runtime/jobs` 文件实现，cloud `cloud_job` + V25），
   回测/批量评分/预计算/回填的进度与取消跨副本可见；启动钩子把残留 RUNNING 改成 INTERRUPTED；
+- P1-4 LLM 历史重放改为异步 run（`diagnosis.replay`），路由从 `/api/backtest/*` 迁到
+  `/api/diagnosis-replay/*`；提交按股票数 × 交易日估预算（上限 60 次诊断），结果落对象存储；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
-- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2241。
+- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2249。
 
 ---

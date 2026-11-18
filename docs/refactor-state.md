@@ -46,6 +46,9 @@
   `/api/backtest/progress`、`/api/batch/status`、`/api/precompute/status`、`/api/data/backfill/progress`
   可在任意副本查询，跨副本取消在执行边界生效；启动钩子 `agent.jobs.sweep` 把残留 RUNNING 改成 INTERRUPTED；
   执行仍在本副本，分布式互斥与结果正文共享留待下一轮；
+- P1-4 收口：LLM 历史重放改为异步 run（`diagnosis.replay`，复用 RunStore），
+  路由移出 `/api/backtest`（改为 `/api/diagnosis-replay/*`）；提交前按"股票数 × 交易日"
+  估算并限制总预算 60 次完整诊断；结果 JSON 落对象存储，状态/取消跨副本可见；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；
@@ -54,9 +57,9 @@
   组合/记忆冲突后重载重放，画像冲突回 409；agent-memory 读缓存加 5s TTL；
 - analyst JSON 输出块统一到 `analyst-json.md`，FUNDAMENTALS 三种风格共用骨架；
 - 文档数字/模块表/路由数/图节点数与前端 `:deep` 修正；移除 market 重复 sqlite 依赖；
-- 测试 2214 → 2241，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
+- 测试 2214 → 2249，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
 
-剩余（下一轮）：长任务 execution lease、批量结果正文共享、P1-4 LLM replay 异步化、
+剩余（下一轮）：长任务 execution lease、批量结果正文共享、
 P1-8 配置来源收口、P2-2/3/4/5 的契约/大文件/重复/前端测试。
 
 ### R66 真实语料门禁修复（2026-11-18）

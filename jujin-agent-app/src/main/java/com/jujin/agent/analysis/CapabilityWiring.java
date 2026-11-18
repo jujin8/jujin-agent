@@ -108,6 +108,9 @@ final class CapabilityWiring {
         // 深挖的 run 服务：提交即返回（DiagnosisAbility 的 full 档依赖它）
         b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisRunService.class)
             .to(com.jujin.agent.abilities.diagnosis.DiagnosisRunService.class);
+        // LLM 历史重放的异步编排：提交即返回 runId，结果落对象存储。
+        b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisReplayRunService.class)
+            .to(com.jujin.agent.abilities.diagnosis.DiagnosisReplayRunService.class);
         b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class)
             .to(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
         b.bind(com.jujin.agent.abilities.portfolio.PortfolioAbility.class)

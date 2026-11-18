@@ -31,7 +31,8 @@ class LlmGateTest {
     void permanentEndpointsAreNeverGated() {
         for (var path : new String[]{
             "/api/backtest/run", "/api/backtest/progress", "/api/backtest/results",
-            "/api/backtest/latest", "/api/analysis/history", "/api/analysis/stats",
+            "/api/backtest/latest", "/api/diagnosis-replay/runs/r-abc",
+            "/api/analysis/history", "/api/analysis/stats",
             "/api/analysis/latest", "/api/analysis/batch/status", "/api/dag"}) {
             assertFalse(LlmGate.isLlmPath(path), "常驻端点被误门控: " + path);
         }
@@ -41,8 +42,8 @@ class LlmGateTest {
     void llmEndpointsAreGated() {
         assertTrue(LlmGate.isLlmPath("/api/analysis/600519"));
         assertTrue(LlmGate.isLlmPath("/api/analysis/600519/stream"));
-        assertTrue(LlmGate.isLlmPath("/api/backtest/600519"));
-        assertTrue(LlmGate.isLlmPath("/api/backtest/batch/CN"));
+        assertTrue(LlmGate.isLlmPath("/api/diagnosis-replay/600519"));
+        assertTrue(LlmGate.isLlmPath("/api/diagnosis-replay/batch/CN"));
         assertTrue(LlmGate.isLlmPath("/api/chat"));
         // 尾斜杠不穿透
         assertTrue(LlmGate.isLlmPath("/api/analysis/600519/"));

@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.assess.engine.DiagnosisReplayService;
+import com.jujin.agent.assess.engine.DiagnosisReplayPort;
 
 import com.jujin.agent.assess.core.SearchRouter;
 
@@ -102,6 +103,8 @@ final class AnalystWiring {
         b.contribute(TaskProvider.class).addDeferred(NodeTasks.class);
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
+        // 异步重放编排只依赖端口（测试可替换），实现仍是同一个逐日重放服务。
+        b.bind(DiagnosisReplayPort.class).to(DiagnosisReplayService.class);
         // LLM client bindings (fast / deep / thinking)
         b.bind(LlmClient.class).id("fast").to(LlmClientDefault.FastLlmClient.class).primary();
         b.bind(LlmClient.class).id("deep").to(LlmClientDefault.DeepLlmClient.class);

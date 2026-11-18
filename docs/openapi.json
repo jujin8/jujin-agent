@@ -56,12 +56,6 @@
     "/api/analysis/{code}/trend": {
       "get": {"operationId": "Trend", "responses": {"200": {"description": "OK"}}, "x-handler": "Trend"}
     },
-    "/api/backtest/batch/{market}": {
-      "get": {"operationId": "BatchBacktest", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchBacktest"}
-    },
-    "/api/backtest/batch/{market}/csv": {
-      "get": {"operationId": "BatchBacktestCsv", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchBacktestCsv"}
-    },
     "/api/backtest/cancel": {
       "post": {"operationId": "CancelBacktest", "responses": {"200": {"description": "OK"}}, "x-handler": "CancelBacktest"}
     },
@@ -79,9 +73,6 @@
     },
     "/api/backtest/run": {
       "post": {"operationId": "BacktestRun", "responses": {"200": {"description": "OK"}}, "x-handler": "BacktestRun"}
-    },
-    "/api/backtest/{code}": {
-      "get": {"operationId": "Backtest", "responses": {"200": {"description": "OK"}}, "x-handler": "Backtest"}
     },
     "/api/batch": {
       "delete": {"operationId": "BatchStop", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchStop"}
@@ -164,6 +155,21 @@
     },
     "/api/datafeed": {
       "get": {"operationId": "DataFeedInfo", "responses": {"200": {"description": "OK"}}, "x-handler": "DataFeedInfo"}
+    },
+    "/api/diagnosis-replay/batch/{market}": {
+      "post": {"operationId": "SubmitBatch", "responses": {"200": {"description": "OK"}}, "x-handler": "SubmitBatch"}
+    },
+    "/api/diagnosis-replay/runs/{runId}": {
+      "get": {"operationId": "Status", "responses": {"200": {"description": "OK"}}, "x-handler": "Status"}
+    },
+    "/api/diagnosis-replay/runs/{runId}/cancel": {
+      "post": {"operationId": "Cancel", "responses": {"200": {"description": "OK"}}, "x-handler": "Cancel"}
+    },
+    "/api/diagnosis-replay/runs/{runId}/csv": {
+      "get": {"operationId": "Csv", "responses": {"200": {"description": "OK"}}, "x-handler": "Csv"}
+    },
+    "/api/diagnosis-replay/{code}": {
+      "post": {"operationId": "SubmitOne", "responses": {"200": {"description": "OK"}}, "x-handler": "SubmitOne"}
     },
     "/api/events/stream": {
       "get": {"operationId": "SseStream", "responses": {"200": {"description": "OK"}}, "x-handler": "SseStream"}

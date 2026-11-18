@@ -260,7 +260,11 @@ Offset  Size   Type     Field         说明
 | GET | `/api/analysis/{code}/history` | 诊断历史 |
 | GET | `/api/analysis/{code}/report` | HTML报告 |
 | GET | `/api/compare?codes=...` | 多股对比 |
-| GET | `/api/backtest/{code}` | 单股回测 |
+| POST | `/api/diagnosis-replay/{code}` | 提交 LLM 历史重放（202 + runId；每交易日一次完整诊断） |
+| POST | `/api/diagnosis-replay/batch/{market}` | 提交自选股批量重放（总预算 60 次诊断） |
+| GET | `/api/diagnosis-replay/runs/{runId}` | 重放状态 + 结果 |
+| GET | `/api/diagnosis-replay/runs/{runId}/csv` | 重放结果 CSV（成功结束后） |
+| POST | `/api/diagnosis-replay/runs/{runId}/cancel` | 取消重放 |
 
 ### 8.3 存储/管理
 

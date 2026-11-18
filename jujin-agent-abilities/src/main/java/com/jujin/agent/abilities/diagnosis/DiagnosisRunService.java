@@ -228,7 +228,8 @@ public final class DiagnosisRunService {
         return id.value() + ".md";
     }
 
-    private static String accountSegment(String accountId) {
+    /** 账户分区段（对象 key 的第一段）—— 同包的重放结果存储复用同一口径。 */
+    static String accountSegment(String accountId) {
         String value = accountId == null || accountId.isBlank() ? "_unknown" : accountId;
         return value.replaceAll("[^A-Za-z0-9._-]", "_");
     }

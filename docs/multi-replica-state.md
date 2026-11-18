@@ -6,6 +6,7 @@
 | 状态 | local | cloud 当前实现 | 跨副本语义 | 下一步 |
 |---|---|---|---|---|
 | deep_diagnosis run | `FileRunStore`（文件） | **`PostgresRunStore`（V20）** | 查询/取消跨副本可见；执行仍在本副本 | 取消信号改为 DB 轮询/lease，彻底停手 |
+| LLM 历史重放 | `FileRunStore` | **`PostgresRunStore`（V20）** | 查询/取消跨副本可见；执行仍在本副本 | 同上；结果 JSON 已在对象存储共享 |
 | 用户定时任务 | `ScheduleStore` + lease | `PostgresScheduleStore` | 共享，CAS 认领 | — |
 | 基础设施调度 | 内存租约 | `cloud_scheduler_lease` + job lock | 共享，自动选主 | — |
 | 会话审批授权 | 内存 + TTL | `cloud_approval_grant` + `expires_at`（V19） | 共享，24h TTL；归档/永久删除清理 | — |
