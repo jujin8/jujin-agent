@@ -11,7 +11,6 @@ import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 一轮对话的**唯一装配点**：审批策略选择 → body 组装 → 消息记录 → 失败判定。
@@ -44,6 +43,8 @@ public final class TurnFactory {
     private final TurnSteerInbox steers;
     /** 停止/恢复/跑空队列（同一会话一条执行线）。 */
     private final TurnQueueDrain drain;
+    /** 交互式入口（同步/流式/恢复/异步提交）。 */
+    private final TurnInteractive interactive;
     /**
      * 待确认多久算过期（默认 10 分钟）。
      *
@@ -86,6 +87,7 @@ public final class TurnFactory {
             this.pendingApprovals, this::submitInteractive);
         this.drain = new TurnQueueDrain(turns, asyncTurns, this.queue, this.steers,
             this::runBody);
+        this.interactive = new TurnInteractive(this);
     }
 
     /**
@@ -118,169 +120,57 @@ public final class TurnFactory {
      * <p>user 消息**先写**：流式过程中会话时间线里就该看到"用户刚说了什么"，
      * 而不是等这一轮跑完才补上（异步路径一直如此，这里对齐）。
      */
+    // ── 交互式入口 —— 实现见 TurnInteractive；名字与签名保持不变 ──
+
     public TurnOutcome runInteractive(AccountContext account, String sessionId,
                                       String message, boolean hitl) {
-        return runInteractive(account, sessionId, message, hitl, null);
+        return interactive.runInteractive(account, sessionId, message, hitl);
     }
 
-    /**
-     * 同步跑一轮，并把本轮事件旁路给请求级 sink。
-     *
-     * <p>单请求 SSE 用这个入口：执行、写盘、失败判定仍全在 TurnFactory 一处；
-     * sink 只拿到已经写成功的 envelope，不另造一套事件。
-     */
     public TurnOutcome runInteractiveStreaming(AccountContext account, String sessionId,
                                                String message, boolean hitl,
             java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
             java.util.function.BooleanSupplier preCancelled) {
-        return runInteractive(account, sessionId, message, hitl, onEvent, preCancelled, null);
+        return interactive.runInteractiveStreaming(account, sessionId, message, hitl,
+            onEvent, preCancelled);
     }
 
-    /** SSE 入口带显式 turnId：turn_start 与落盘事件必须用同一个值。 */
     public TurnOutcome runInteractiveStreaming(AccountContext account, String sessionId,
                                                String message, boolean hitl,
             java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
             java.util.function.BooleanSupplier preCancelled, String turnId) {
-        return runInteractive(account, sessionId, message, hitl, onEvent, preCancelled, turnId);
+        return interactive.runInteractiveStreaming(account, sessionId, message, hitl,
+            onEvent, preCancelled, turnId);
     }
 
-    private TurnOutcome runInteractive(AccountContext account, String sessionId,
-                                       String message, boolean hitl,
-            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent) {
-        return runInteractive(account, sessionId, message, hitl, onEvent, null, null);
-    }
-
-    private TurnOutcome runInteractive(AccountContext account, String sessionId,
-                                       String message, boolean hitl,
-            java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
-            java.util.function.BooleanSupplier preCancelled, String turnId) {
-        var recorder = recorder(account.accountId(), sessionId);
-        if (pendingApprovals.pending(account.accountId(), sessionId).isPresent()) {
-            return new TurnOutcome(null, "会话有未处理的工具审批，请先允许或拒绝", false,
-                RejectReason.APPROVAL_PENDING, false, null, java.util.List.of(), null, null);
-        }
-        expireStaleApproval(account, recorder, sessionId);
-        var ref = new AtomicReference<TurnExecution.Result>();
-        var turn = turns.run(account.accountId(), sessionId,
-            ctx -> {
-                // user 消息只能在抢到会话闸之后写：turns.run 在忙时会直接拒绝，
-                // 先写会把“没被接纳的输入”留在历史上，重发还会出现两遍。
-                recorder.message("user", message, java.util.List.of(), "", "", true,
-                    ctx.turnId());
-                var r = runBody(account, message, hitl, ctx);
-                ref.set(r);
-                return r;
-            },
-            TurnExecution::awaitingTools, TurnExecution::failureReason,
-            TurnRunner.Kind.INTERACTIVE, onEvent, preCancelled, turnId);
-        // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
-        settleSteers(account, sessionId, turn.stoppedByUser());
-        var turnRecorder = recorder(account.accountId(), sessionId, turn.turnId());
-        if (!turn.ok()) {
-            if (turn.reason() == null) turnRecorder.assistantStatus(false, null, "ERROR");
-            return new TurnOutcome(null, turn.error(), false, turn.reason(), turn.stoppedByUser(),
-                null, java.util.List.of(), null, turn.turnId());
-        }
-        var r = ref.get();
-        String text = r == null || r.text() == null ? "" : r.text();
-        // 被停止的轮次不写 assistant 消息：半截文本进了历史，下一轮模型会把
-        // "我刚才说到一半"当成已经说完的话往下接
-        if (turn.stoppedByUser()) {
-            turnRecorder.assistantStatus(false, r == null ? "ABORTED" : r.stop(), "ABORTED");
-        } else if (r == null || text.isBlank()) {
-            turnRecorder.assistantStatus(false, r == null ? null : r.stop(),
-                r == null ? "ERROR" : r.messageKind());
-        } else {
-            turnRecorder.message("assistant", text, r.citations(), r.stop(),
-                r.messageKind(), r.usableForContext());
-        }
-        return new TurnOutcome(text, null, turn.awaitingUser(), null, turn.stoppedByUser(),
-            r == null ? null : r.stop(),
-            r == null ? java.util.List.of() : r.citations(),
-            r == null ? null : r.billing(), turn.turnId());
-    }
-
-    /**
-     * HITL 恢复：不写新的 user 消息，只执行用户已决定的精确 tool calls，再让模型继续。
-     *
-     * <p>调用前必须已完成整批决策；本方法不负责再次询问。若恢复过程中又遇到新的
-     * ASK，TurnExecution 会再次写 approval_requested，本轮重新进入 AWAITING_USER。
-     */
     public TurnOutcome resumeApproval(AccountContext account, String sessionId,
                                       PendingApprovals.Snapshot pending, boolean hitl) {
-        var recorder = recorder(account.accountId(), sessionId);
-        var ref = new AtomicReference<TurnExecution.Result>();
-        var turn = turns.run(account.accountId(), sessionId, ctx -> {
-            // resume 后模型仍可能发起新的写工具：必须继续走交互式审批策略，
-            // 不能因为调用方少传 hitl 就退回 permissive。
-            var turner = baseTurn.withApprovals(
-                policyFor(ctx.accountId(), ctx.sessionId(), true));
-            com.jujin.agent.runtime.loop.AgentLoop.SteerFeed steers =
-                this.steers.feed(SessionKey.of(ctx.accountId(), ctx.sessionId()));
-            var r = turner.bodyResume(account, account.defaultMarket(), pending, ctx.events(), steers)
-                .run(ctx);
-            ref.set(r);
-            return r;
-        }, TurnExecution::awaitingTools, TurnExecution::failureReason,
-            TurnRunner.Kind.INTERACTIVE);
-        var turnRecorder = recorder(account.accountId(), sessionId, turn.turnId());
-        if (!turn.ok()) {
-            if (turn.reason() == null) turnRecorder.assistantStatus(false, null, "ERROR");
-            return new TurnOutcome(null, turn.error(), false, turn.reason(),
-                turn.stoppedByUser(), null, java.util.List.of(), null, turn.turnId());
-        }
-        var r = ref.get();
-        String text = r == null || r.text() == null ? "" : r.text();
-        if (turn.stoppedByUser()) {
-            turnRecorder.assistantStatus(false, r == null ? "ABORTED" : r.stop(), "ABORTED");
-        } else if (r == null || text.isBlank()) {
-            turnRecorder.assistantStatus(false, r == null ? null : r.stop(),
-                r == null ? "ERROR" : r.messageKind());
-        } else {
-            turnRecorder.message("assistant", text, r.citations(), r.stop(),
-                r.messageKind(), r.usableForContext());
-        }
-        return new TurnOutcome(text, null, turn.awaitingUser(), null, turn.stoppedByUser(),
-            r == null ? null : r.stop(),
-            r == null ? java.util.List.of() : r.citations(),
-            r == null ? null : r.billing(), turn.turnId());
+        return interactive.resumeApproval(account, sessionId, pending, hitl);
     }
+
+    public AsyncTurns.Accepted submitInteractive(AccountContext account, String sessionId,
+                                                 String message, boolean hitl) {
+        return interactive.submitInteractive(account, sessionId, message, hitl);
+    }
+
+    // ── 协作者的包内访问器（TurnInteractive 用；不对外）──
+
+    TurnRunner turns() { return turns; }
+    AsyncTurns asyncTurns() { return asyncTurns; }
+    TurnExecution baseTurn() { return baseTurn; }
+    TurnQueue queue() { return queue; }
+    PendingApprovals pendingApprovals() { return pendingApprovals; }
+    TurnSteerInbox steers() { return steers; }
+    TurnQueueDrain drain() { return drain; }
+    long approvalTtlMs() { return approvalTtlMs; }
+    SessionStorePort sessions() { return sessions; }
+
 
     /**
      * 异步入队一轮：同样先写 user 消息；assistant 消息在成功时由执行线程写入。
      *
      * @return 入队结果（忙或已接收）
      */
-    public AsyncTurns.Accepted submitInteractive(AccountContext account, String sessionId,
-                                                 String message, boolean hitl) {
-        var recorder = recorder(account.accountId(), sessionId);
-        if (pendingApprovals.pending(account.accountId(), sessionId).isPresent()) {
-            return AsyncTurns.Accepted.rejected(AsyncTurns.Accepted.Kind.INVALID,
-                "会话有未处理的工具审批，请先允许或拒绝");
-        }
-        expireStaleApproval(account, recorder, sessionId);
-        var accepted = asyncTurns.submit(account.accountId(), sessionId, ctx -> {
-            // user 消息在**真正轮到时**才写：排队的那条不能提前出现，
-            // 否则时间线上会先看到"第二条"，再看到它自己的回答（而且排队的还会写两遍）。
-            recorder.message("user", message, java.util.List.of(), "", "", true,
-                ctx.turnId());
-            var r = runBody(account, message, hitl, ctx);
-            drain.writeAssistant(recorder, r, ctx.turnId());
-            return r;
-        }, TurnExecution::awaitingTools, TurnExecution::failureReason,
-            // **跑完这一轮的那个线程继续取队头** —— 但不能放在 body 里：
-            // 那时本轮还占着会话闸，续跑会被自己的闸拒掉。afterTurn 在闸释放后执行。
-            () -> {
-                settleSteers(account, sessionId, false);
-                drain.drain(account, sessionId, hitl);
-            });
-
-        // 会话忙 → 排队；队列也满 → 明确拒绝
-        if (!accepted.accepted() && accepted.kind() == AsyncTurns.Accepted.Kind.SESSION_BUSY) {
-            return enqueue(queue, new TurnQueue.Item(account.accountId(), sessionId, message, hitl));
-        }
-        return accepted;
-    }
 
     /** 插话投递（实现见 TurnSteerInbox）；三种归宿的判定与事件写入都在那里。 */
     public SteerReceipt steer(AccountContext account, String sessionId, String text, boolean hitl) {
@@ -293,7 +183,7 @@ public final class TurnFactory {
     }
 
     /** 本轮结束：邮箱残余转排队（实现见 TurnSteerInbox）。 */
-    private void settleSteers(AccountContext account, String sessionId, boolean interrupted) {
+    void settleSteers(AccountContext account, String sessionId, boolean interrupted) {
         steers.settle(account, sessionId, interrupted);
     }
 
@@ -339,18 +229,6 @@ public final class TurnFactory {
      * <p>为什么在"新一轮开始"这个时刻说：这是我们唯一自然的交互点。
      * 为此单起一个定时器，扫所有会话，成本远大于收益（而且要枚举账户）。
      */
-    private void expireStaleApproval(AccountContext account, SessionRecorder recorder,
-                                     String sessionId) {
-        long since = sessions.awaitingSinceMs(account.accountId(), sessionId);
-        if (since < 0) return;
-        long age = System.currentTimeMillis() - since;
-        if (age < approvalTtlMs) return;
-        LOG.info("会话 {} 的待确认已过期（等了 {}s），新一轮开始时提示", sessionId, age / 1000);
-        recorder.progress("approval_expired", java.util.Map.of(
-            "ageMs", age,
-            "ageSeconds", age / 1000,
-            "hint", "上一轮的待确认已经等了很久，价格/数据可能已经变化 —— 需要就重新发起"));
-    }
 
     /** 包内入口：把队列跑空（测试用，等价于 {@code afterTurn} 里那一步）。 */
 
@@ -452,7 +330,7 @@ public final class TurnFactory {
             tool -> grants.isGranted(key, tool));
     }
 
-    private TurnExecution.Result runBody(AccountContext account, String message, boolean hitl,
+    TurnExecution.Result runBody(AccountContext account, String message, boolean hitl,
                                      TurnRunner.Context ctx) throws Exception {
         var turner = hitl
             ? baseTurn.withApprovals(policyFor(ctx.accountId(), ctx.sessionId(), true))
@@ -465,11 +343,11 @@ public final class TurnFactory {
     }
 
     /** 统一走 TurnRunner 的工厂：写盘 + 广播，别再自己 new（漏 hub 就是静默丢推送）。 */
-    private SessionRecorder recorder(String accountId, String sessionId) {
+    SessionRecorder recorder(String accountId, String sessionId) {
         return turns.recorderFor(accountId, sessionId);
     }
 
-    private SessionRecorder recorder(String accountId, String sessionId, String turnId) {
+    SessionRecorder recorder(String accountId, String sessionId, String turnId) {
         return turns.recorderFor(accountId, sessionId, null, turnId);
     }
 }
