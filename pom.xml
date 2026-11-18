@@ -271,26 +271,6 @@
                             </execution>
                         </executions>
                     </plugin>
-                    <plugin>
-                        <groupId>org.codehaus.mojo</groupId>
-                        <artifactId>exec-maven-plugin</artifactId>
-                        <version>3.7.0</version>
-                        <inherited>false</inherited>
-                        <executions>
-                            <execution>
-                                <id>check-coverage</id>
-                                <phase>verify</phase>
-                                <goals><goal>exec</goal></goals>
-                                <configuration>
-                                    <executable>python3</executable>
-                                    <arguments>
-                                        <argument>${project.basedir}/scripts/check-coverage.py</argument>
-                                    </arguments>
-                                    <workingDirectory>${project.basedir}</workingDirectory>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
                 </plugins>
             </build>
         </profile>

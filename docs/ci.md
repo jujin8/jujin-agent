@@ -15,8 +15,9 @@
 # Java：2277 测试 + 五道架构守卫（快速迭代）
 mvn -o -DskipFrontend=true verify
 
-# 覆盖率门：关键模块最低线（CI 使用这一条）
+# 覆盖率门：关键模块最低线（CI 使用这两条）
 mvn -Pcoverage -DskipFrontend=true verify
+python3 scripts/check-coverage.py
 
 # 前端：样式守卫 + Vitest + vue-tsc + vite build
 cd jujin-agent-frontend && npm run build

@@ -74,7 +74,8 @@
 - P2-5 首批：前端新增 Vitest（10 个纯函数用例，覆盖 `safeHttpUrl`/`escapeHtml`/
   `renderMarkdown`/引用渲染），接入 `npm run build` 与 Maven `frontend-test`；
   JaCoCo `-Pcoverage` 报告 + 关键模块覆盖率门（market 20 / indicators 5 /
-  quant 48 / cloud 64），CI 改用 `-Pcoverage clean verify`；
+  quant 48 / cloud 64）；CI 用 `-Pcoverage clean verify` 生成报告后跑
+  `scripts/check-coverage.py`；
   剩余：port contract suite、格式门（spotless/checkstyle）；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；

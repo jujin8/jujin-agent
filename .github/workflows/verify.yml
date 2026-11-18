@@ -68,8 +68,11 @@ jobs:
           cache-dependency-path: jujin-agent-frontend/package-lock.json
 
       # 不跳过前端：SiteRecipes/SettingsView 这类界面的类型错误只有跑 vue-tsc 才能发现。
-      - name: mvn clean verify（含覆盖率门）
+      - name: mvn clean verify（生成覆盖率）
         run: mvn -B -ntp -Pcoverage clean verify
+
+      - name: 关键模块覆盖率门
+        run: python3 scripts/check-coverage.py
 
       - name: 失败时留下测试报告
         if: failure()
