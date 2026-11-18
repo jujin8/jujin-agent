@@ -74,7 +74,7 @@ class PdfBoxTextExtractorTest {
     }
 
     @Test
-    void nonPdfInputReportsParseFailure(){ 
+    void nonPdfInputReportsParseFailure(){
         var e = assertThrows(Exception.class,
             () -> extractor.extract("not a pdf".getBytes(StandardCharsets.UTF_8)));
         assertTrue(e.getMessage() != null && !e.getMessage().isBlank());

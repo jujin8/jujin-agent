@@ -12,7 +12,7 @@ public final class TickerResolver {
 
     private static final Map<String, String> NAME_TO_CODE = new ConcurrentHashMap<>();
 
-    static { 
+    static {
         // Seed with common names
         NAME_TO_CODE.put("贵州茅台", "600519");
         NAME_TO_CODE.put("五粮液", "000858");

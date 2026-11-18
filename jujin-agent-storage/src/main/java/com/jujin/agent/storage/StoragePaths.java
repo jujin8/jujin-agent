@@ -393,7 +393,7 @@ public final class StoragePaths {
         return true;
     }
 
-    
+
     /**
      * 账户目录：{@code <私有根>/accounts/<id>}。
      *

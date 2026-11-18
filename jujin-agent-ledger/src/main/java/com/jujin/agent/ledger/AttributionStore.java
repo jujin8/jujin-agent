@@ -77,7 +77,7 @@ public final class AttributionStore implements AttributionStorePort {
     // ═══════════════════════════════════════════════════════════
 
     /** 一个角色在某次诊断里的立场。`stance` 归一成 BULLISH / BEARISH / NEUTRAL。 */
-    
+
 
     /**
      * 记录各角色观点（与账本同一个 `diagnosis_id`）。
@@ -458,7 +458,7 @@ public final class AttributionStore implements AttributionStorePort {
     }
 
     /** 一条决策（诊断落库时写入；收益字段当天为空，Phase 3 回填）。 */
-    
+
 
     /**
      * 记录一次决策（同 {@code diagnosis_id} 幂等）。

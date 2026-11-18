@@ -56,7 +56,7 @@ public final class FuyaoClient {
         return parseConcepts(fetchJson(url));
     }
 
-    
+
 
     // ── HTTP ─────────────────────────────────────────────────
 
@@ -143,7 +143,7 @@ public final class FuyaoClient {
         return sb.toString();
     }
 
-    
+
 
     // ── Helpers ──────────────────────────────────────────────
 

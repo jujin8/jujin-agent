@@ -196,7 +196,7 @@ public final class AdjFactorStore implements com.jujin.agent.storage.port.AdjFac
         return points;
     }
 
-    
+
 
     // ── IO ──────────────────────────────────────────────
 

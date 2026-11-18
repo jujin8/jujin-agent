@@ -179,4 +179,3 @@ public final class AdjFactorValidator {
     public record Discrepancy(String code, LocalDate from, LocalDate to,
                               double ours, double sina, double dev) {}
 }
-

@@ -21,6 +21,9 @@ python3 scripts/check-coverage.py
 
 # 前端：样式守卫 + Vitest + vue-tsc + vite build
 cd jujin-agent-frontend && npm run build
+
+# 格式门：行尾空白 / EOF 换行 / Java 制表符
+python3 scripts/check-format.py
 ```
 
 覆盖率门只对高风险模块设最低线（不追求全仓一个数）：

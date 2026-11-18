@@ -8798,8 +8798,10 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
   统一走 `toolsFor`；
 - P2-5 质量门：前端 Vitest 10 例（安全 URL/HTML 转义/Markdown/引用渲染）；
   JaCoCo `-Pcoverage` + 关键模块覆盖率下限，CI 改为 `-Pcoverage clean verify`；
+- P2-5 收尾：port contract suite（RunStore/JobStore/记忆/组合 各跑 local 与
+  Postgres，共 40 例）；格式门 `scripts/check-format.py` 接入 verify；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
-- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2277。
+- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2317。
 
 ---

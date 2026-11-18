@@ -203,7 +203,7 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
         return out;
     }
 
-    
+
 
     /**
      * 一天的合并视图：`bars`（价格/量）+ `daily_universe`（标记）。

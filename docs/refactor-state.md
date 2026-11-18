@@ -76,7 +76,8 @@
   JaCoCo `-Pcoverage` 报告 + 关键模块覆盖率门（market 20 / indicators 5 /
   quant 48 / cloud 64）；CI 用 `-Pcoverage clean verify` 生成报告后跑
   `scripts/check-coverage.py`；
-  剩余：port contract suite、格式门（spotless/checkstyle）；
+  port contract suite（RunStore/JobStore/记忆/组合 × local/Postgres，40 例）与
+  `scripts/check-format.py` 格式门（行尾空白/EOF 换行/Java tab）已完成；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；
@@ -85,7 +86,7 @@
   组合/记忆冲突后重载重放，画像冲突回 409；agent-memory 读缓存加 5s TTL；
 - analyst JSON 输出块统一到 `analyst-json.md`，FUNDAMENTALS 三种风格共用骨架；
 - 文档数字/模块表/路由数/图节点数与前端 `:deep` 修正；移除 market 重复 sqlite 依赖；
-- 测试 2214 → 2277，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
+- 测试 2214 → 2317，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
 
 剩余（下一轮）：长任务 execution lease、批量结果正文共享、
 P2-2/3/4/5 的契约/大文件/重复/前端测试。

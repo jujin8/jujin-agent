@@ -83,7 +83,7 @@ public final class TencentFqKLineClient {
         return fetchPaged(symbol, "day", start, end);
     }
 
-    
+
 
     private List<TencentFqKLine> fetchPaged(String symbol, String mode, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
