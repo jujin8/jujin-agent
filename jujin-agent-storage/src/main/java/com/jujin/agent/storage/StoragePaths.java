@@ -524,6 +524,14 @@ public final class StoragePaths {
     public static final String RUNTIME_RUNS = "runtime/runs";
 
     /**
+     * 长任务（回测/批量评分/预计算/回填）的状态目录 —— {@code runtime/jobs/<id>.json}。
+     *
+     * <p>同样是**观察记录**：只存状态/进度/少量业务快照，删掉不影响结论；
+     * 但必须跨重启可读，否则状态面会挂着一个永远"进行中"的任务。
+     */
+    public static final String RUNTIME_JOBS = "runtime/jobs";
+
+    /**
      * 诊断断点 — DAG 中间状态持久化。
      * <p>中断的诊断可从上次完成的节点恢复，而非从头重跑。
      * <p>格式: {@code runtime/checkpoint/{C}_{M}.json}，24h TTL 自动清理。

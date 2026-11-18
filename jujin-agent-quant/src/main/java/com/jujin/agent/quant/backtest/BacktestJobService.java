@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.jujin.agent.quant.contract.StrategyParams;
+import com.jujin.agent.runtime.job.JobStore;
 
 /**
  * 回测任务的**唯一编排点** —— 提交、校验、并发闸、进度、持久化都在这里。
@@ -144,18 +145,26 @@ public final class BacktestJobService {
     /** 实际生效的并发上限（测试可用 0 构造）—— 拒绝文案读它，别读常量。 */
     private final int maxConcurrent;
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
+    private final JobStore jobs;
     /** 已请求取消、但还没在下一个交易日边界停下的 run。 */
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final AtomicInteger seq = new AtomicInteger();
 
-    // 显式 @Inject：本类有两个构造器（另一个是给测试用的并发上限口子），
-    // 不标注的话容器无法判断该用哪个 —— 实测会让 BacktestAbility 装配直接失败。
-    @com.jujin.freeway.ioc.annotation.Inject
+    // 显式 @Inject 只标在带 JobStore 的构造器上：容器要求本类**恰好一个** @Inject，
+    // 其余构造器（含这个无 JobStore 的 5 参版本与测试用的并发上限口子）都只走显式调用。
     public BacktestJobService(List<StrategyPlugin> plugins, BacktestEngine engine,
                               ScoringSignalProviderFactory signals,
                               KlineMarketDataAccessFactory market,
                               BacktestSerializer serializer) {
-        this(plugins, engine, signals, market, serializer, MAX_CONCURRENT);
+        this(plugins, engine, signals, market, serializer, null, MAX_CONCURRENT);
+    }
+
+    @com.jujin.freeway.ioc.annotation.Inject
+    public BacktestJobService(List<StrategyPlugin> plugins, BacktestEngine engine,
+                              ScoringSignalProviderFactory signals,
+                              KlineMarketDataAccessFactory market,
+                              BacktestSerializer serializer, JobStore jobs) {
+        this(plugins, engine, signals, market, serializer, jobs, MAX_CONCURRENT);
     }
 
     /**
@@ -169,11 +178,19 @@ public final class BacktestJobService {
                        ScoringSignalProviderFactory signals,
                        KlineMarketDataAccessFactory market,
                        BacktestSerializer serializer, int maxConcurrent) {
+        this(plugins, engine, signals, market, serializer, null, maxConcurrent);
+    }
+
+    BacktestJobService(List<StrategyPlugin> plugins, BacktestEngine engine,
+                       ScoringSignalProviderFactory signals,
+                       KlineMarketDataAccessFactory market,
+                       BacktestSerializer serializer, JobStore jobs, int maxConcurrent) {
         this.plugins = plugins == null ? List.of() : List.copyOf(plugins);
         this.engine = engine;
         this.signals = signals;
         this.market = market;
         this.serializer = serializer;
+        this.jobs = jobs;
         this.slots = new Semaphore(Math.max(0, maxConcurrent));
         this.maxConcurrent = Math.max(0, maxConcurrent);
     }
@@ -228,6 +245,7 @@ public final class BacktestJobService {
         int totalDays = tradingDaysBetween(req.from(), req.to());
         track(new Run(runId, State.RUNNING, plugin.id(), req.from(), req.to(),
             0, null, 0, 0, totalDays, ""));
+        persist(runs.get(runId), null);
 
         // 组装只做一次 —— 两个入口共用同一份口径
         var config = new BacktestConfig(req.from(), req.to(), req.capital(),
@@ -284,16 +302,19 @@ public final class BacktestJobService {
                 md.preloadRange(req.from(), req.to());
                 var dayCounter = new AtomicInteger();
                 var result = engine.run(config, provider, md, portfolio, day -> {
-                    if (cancelled.contains(runId)) {
+                    if (cancelled.contains(runId)
+                            || (jobs != null && jobs.isCancelled(runId))) {
                         throw new java.util.concurrent.CancellationException("回测已取消");
                     }
                     int done = dayCounter.incrementAndGet();
                     int pct = (int) Math.min(99, done * 100L / totalDays);
                     var cur = runs.get(runId);
                     if (cur != null) {
-                        runs.put(runId, new Run(cur.runId(), State.RUNNING, cur.strategyId(),
+                        var updated = new Run(cur.runId(), State.RUNNING, cur.strategyId(),
                             cur.from(), cur.to(), pct, null, 0,
-                            done, totalDays, day.toString()));
+                            done, totalDays, day.toString());
+                        runs.put(runId, updated);
+                        persist(updated, null);
                     }
                     listener.progress(runId, day, done, totalDays);
                 }, new BacktestEventSink() {
@@ -336,10 +357,12 @@ public final class BacktestJobService {
                     : (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
                 var cur = runs.get(runId);
                 if (cur != null) {
-                    runs.put(runId, new Run(cur.runId(),
+                    var failed = new Run(cur.runId(),
                         wasCancelled ? State.CANCELLED : State.FAILED, cur.strategyId(),
                         cur.from(), cur.to(), 0, why, elapsed,
-                        cur.currentDay(), cur.totalDays(), cur.lastDate()));
+                        cur.currentDay(), cur.totalDays(), cur.lastDate());
+                    runs.put(runId, failed);
+                    persist(failed, why);
                 }
                 if (wasCancelled) {
                     LOG.info("Backtest cancelled runId={}", runId);
@@ -390,6 +413,7 @@ public final class BacktestJobService {
                 String.format("区间收益 %.2f%%", result.metrics().totalReturn() * 100),
                 elapsed, cur.currentDay(), cur.totalDays(), cur.lastDate());
             runs.put(runId, done);
+            persist(done, done.summary());
             LOG.info("Backtest done runId={} strategy={} elapsed={}ms 收益={}%",
                 runId, cur.strategyId(), elapsed, result.metrics().totalReturn() * 100);
         }
@@ -411,18 +435,82 @@ public final class BacktestJobService {
      */
     public boolean cancel(String runId) {
         var run = runId == null ? null : runs.get(runId);
-        if (run == null || run.state() != State.RUNNING) return false;
-        cancelled.add(runId);
-        return true;
+        boolean local = run != null && run.state() == State.RUNNING;
+        if (local) cancelled.add(runId);
+        boolean shared = jobs != null && jobs.cancel(runId, "已取消：用户主动停止");
+        return local || shared;
     }
 
-    /** 进度快照（未知 runId 返回 null）。 */
+    /**
+     * 进度快照（未知 runId 返回 null）。
+     *
+     * <p>本副本还在跑、但共享状态已终态（典型：另一个副本取消了它）—— 以共享为准，
+     * 否则取消后仍会显示 RUNNING，直到下一个交易日边界才被发现。
+     */
     public Run status(String runId) {
-        return runId == null ? null : runs.get(runId);
+        var local = runId == null ? null : runs.get(runId);
+        if (local != null) {
+            if (local.state() == State.RUNNING && jobs != null) {
+                var shared = jobs.get(runId).orElse(null);
+                // 只认"取消"这种明确的外部意图：INTERRUPTED 可能是别的副本启动清理时的误标，
+                // 本副本既然还在跑，就以本地为准（下一次进度写入会把共享状态刷回 RUNNING）。
+                if (shared != null && JobStore.CANCELLED.equals(shared.state())) {
+                    return fromJob(shared);
+                }
+            }
+            return local;
+        }
+        if (jobs == null) return null;
+        return jobs.get(runId).map(BacktestJobService::fromJob).orElse(null);
     }
 
     /** 正在跑的数量（运维/诊断用）。 */
     public long runningCount() {
+        if (jobs != null) {
+            return jobs.recent("backtest", 200).stream()
+                .filter(j -> JobStore.RUNNING.equals(j.state())).count();
+        }
         return runs.values().stream().filter(r -> r.state() == State.RUNNING).count();
+    }
+
+    private void persist(Run run, String message) {
+        if (jobs == null || run == null) return;
+        var data = new java.util.LinkedHashMap<String, Object>();
+        data.put("strategyId", run.strategyId());
+        data.put("from", run.from().toString());
+        data.put("to", run.to().toString());
+        data.put("currentDay", run.currentDay());
+        data.put("totalDays", run.totalDays());
+        data.put("lastDate", run.lastDate());
+        data.put("elapsedMs", run.elapsedMs());
+        jobs.save(new JobStore.Job(run.runId(), "backtest", jobState(run.state()),
+            run.percent(), message, data, System.currentTimeMillis(), 0));
+    }
+
+    private static String jobState(State state) {
+        return switch (state) {
+            case RUNNING -> JobStore.RUNNING;
+            case DONE -> JobStore.DONE;
+            case FAILED -> JobStore.FAILED;
+            case CANCELLED -> JobStore.CANCELLED;
+        };
+    }
+
+    private static Run fromJob(JobStore.Job job) {
+        var d = job.data();
+        String strategy = String.valueOf(d.getOrDefault("strategyId", ""));
+        LocalDate from = LocalDate.parse(String.valueOf(d.getOrDefault("from", "1970-01-01")));
+        LocalDate to = LocalDate.parse(String.valueOf(d.getOrDefault("to", "1970-01-01")));
+        int current = ((Number) d.getOrDefault("currentDay", 0)).intValue();
+        int total = ((Number) d.getOrDefault("totalDays", 0)).intValue();
+        long elapsed = ((Number) d.getOrDefault("elapsedMs", 0L)).longValue();
+        State state = switch (job.state()) {
+            case JobStore.DONE -> State.DONE;
+            case JobStore.FAILED -> State.FAILED;
+            case JobStore.CANCELLED, JobStore.INTERRUPTED -> State.CANCELLED;
+            default -> State.RUNNING;
+        };
+        return new Run(job.id(), state, strategy, from, to, job.percent(),
+            job.message(), elapsed, current, total, String.valueOf(d.getOrDefault("lastDate", "")));
     }
 }

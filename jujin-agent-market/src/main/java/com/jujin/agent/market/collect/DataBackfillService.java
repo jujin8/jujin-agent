@@ -39,6 +39,7 @@ import com.jujin.agent.storage.StoreFormat;
 import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.market.collect.ValuationCollector;
 import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.runtime.job.JobStore;
 
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。
@@ -86,6 +87,8 @@ public final class DataBackfillService {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean cancelled;
+    private final JobStore jobs;
+    private volatile String currentJobId;
     /** If non-null, re-check all stocks for coverage back to this date. */
     private volatile LocalDate sinceDate;
 
@@ -106,7 +109,8 @@ public final class DataBackfillService {
             ConsensusCollector consensusCollector,
             MarginCollector marginCollector,
             AdjFactorRebuildService adjFactorRebuild,
-            ValuationCollector valuationCollector) {
+            ValuationCollector valuationCollector,
+            JobStore jobs) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
@@ -122,6 +126,7 @@ public final class DataBackfillService {
         this.marginCollector = marginCollector;
         this.adjFactorRebuild = adjFactorRebuild;
         this.valuationCollector = valuationCollector;
+        this.jobs = jobs;
         this.progressFile = homeDir.resolve(StoragePaths.RUNTIME_BACKFILL);
     }
 
@@ -129,8 +134,18 @@ public final class DataBackfillService {
     // 公开 API
     // ═══════════════════════════════════════════════════════════════
 
-    public boolean isRunning() { return running.get(); }
-    public void cancel() { cancelled = true; }
+    /** 是否正在运行 —— 本副本在跑，或共享 job 状态里还有 RUNNING（其他副本在跑）。 */
+    public boolean isRunning() {
+        return running.get() || (jobs != null && jobs.running("data-backfill").isPresent());
+    }
+    public void cancel() {
+        cancelled = true;
+        String jobId = currentJobId;
+        if (jobs != null && jobId == null) {
+            jobId = jobs.cancellable("data-backfill").map(JobStore.Job::id).orElse(null);
+        }
+        if (jobs != null && jobId != null) jobs.cancel(jobId, "已取消：用户主动停止");
+    }
 
     /**
      * 启动回填。
@@ -147,22 +162,56 @@ public final class DataBackfillService {
         }
         cancelled = false;
         this.sinceDate = sinceDate;
+        currentJobId = "backfill-" + System.currentTimeMillis();
         try {
             return runBackfill(phases, codes);
+        } catch (RuntimeException e) {
+            if (jobs != null && currentJobId != null) {
+                var last = loadProgress();
+                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                jobs.save(new JobStore.Job(currentJobId, "data-backfill", JobStore.FAILED, 0,
+                    why, Map.of("progress", last.toJson()), System.currentTimeMillis(), 0));
+            }
+            throw e;
         } finally {
             this.sinceDate = null;
             running.set(false);
+            currentJobId = null;
         }
     }
 
-    /** 读取当前进度（不启动采集）。 */
+    /**
+     * 读取当前进度（不启动采集）。
+     *
+     * <p>本机进度文件与共享 job 状态可能各自更新：本副本在跑时文件最新；
+     * 提交在别处时文件是旧的（或不存在）。按时间戳取较新的一份，避免
+     * "查询落到没有该任务的副本"看到上次运行的旧进度。
+     */
     public BackfillProgress loadProgress() {
-        if (!Files.exists(progressFile)) return new BackfillProgress();
+        BackfillProgress local = null;
+        long localAt = -1;
+        if (Files.exists(progressFile)) {
+            try {
+                local = BackfillProgress.fromJson(JsonUtils.parseObject(Files.readString(progressFile)));
+                localAt = Files.getLastModifiedTime(progressFile).toMillis();
+            } catch (Exception e) {
+                LOG.warn("Failed to load backfill progress: {}", e.getMessage());
+            }
+        }
+        var job = jobs == null ? null : jobs.latest("data-backfill").orElse(null);
+        var shared = job == null ? null : jobProgress(job);
+        if (shared != null && (local == null || job.updatedAt() > localAt)) return shared;
+        return local == null ? new BackfillProgress() : local;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static BackfillProgress jobProgress(JobStore.Job job) {
+        if (!(job.data().get("progress") instanceof Map<?, ?> m)) return null;
         try {
-            return BackfillProgress.fromJson(JsonUtils.parseObject(Files.readString(progressFile)));
-        } catch (Exception e) {
-            LOG.warn("Failed to load backfill progress: {}", e.getMessage());
-            return new BackfillProgress();
+            return BackfillProgress.fromJson(JsonUtils.parseObject(
+                JsonUtils.toJson((Map<String, Object>) m)));
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
@@ -255,7 +304,11 @@ public final class DataBackfillService {
         boolean aborted = false;
 
         for (String code : allCodes) {
-            if (cancelled) { phase.status = "cancelled"; saveProgress(progress); return; }
+            if (cancelled || (jobs != null && currentJobId != null && jobs.isCancelled(currentJobId))) {
+                phase.status = "cancelled";
+                saveProgress(progress);
+                return;
+            }
             try {
                 runner.run(code);
                 phase.completed++;
@@ -519,6 +572,14 @@ public final class DataBackfillService {
             com.jujin.agent.storage.AtomicFile.writeString(progressFile, JsonUtils.toJson(progress.toJson()));
         } catch (IOException e) {
             LOG.warn("Failed to save backfill progress: {}", e.getMessage());
+        }
+        if (jobs != null && currentJobId != null) {
+            String state = "running".equals(progress.status) ? JobStore.RUNNING
+                : "cancelled".equals(progress.status) ? JobStore.CANCELLED
+                : "completed".equals(progress.status) ? JobStore.DONE : JobStore.FAILED;
+            jobs.save(new JobStore.Job(currentJobId, "data-backfill", state, 0,
+                progress.status, Map.of("progress", progress.toJson()),
+                System.currentTimeMillis(), 0));
         }
     }
 

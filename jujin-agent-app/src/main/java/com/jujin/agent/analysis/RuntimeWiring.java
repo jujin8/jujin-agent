@@ -11,6 +11,7 @@ import com.jujin.agent.scheduler.SchedulerJobPort;
 import com.jujin.agent.scheduler.SchedulerLeasePort;
 import com.jujin.agent.scheduler.SchedulerMode;
 import com.jujin.agent.scheduler.SchedulerSettings;
+import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;
@@ -78,11 +79,15 @@ final class RuntimeWiring {
         b.bind(SchedulerLeasePort.class).to(InMemorySchedulerLease.class);
         b.bind(SchedulerJobPort.class).to(InMemorySchedulerJobs.class);
         b.bind(SchedulerCoordinator.class).to(SchedulerCoordinator.class);
-
         // 长任务记录：一条 run 一个文件（runtime/runs/<id>.json），跨重启可见。
         // 放这里而不是 StorageWiring：它不是行情数据，是运行时基础设施。
         b.bind(com.jujin.agent.runtime.run.RunStore.class)
             .to(com.jujin.agent.storage.db.FileRunStore.class);
+
+        // 长任务状态（回测/批量评分/预计算/回填）：一条 job 一个文件（runtime/jobs/<id>.json）。
+        // 与 RunStore 同理属于运行时基础设施，不是 data.db 的表级实现；用 FQN 引用
+        // （端口化守卫只放行 runtime 端口，不放行上层 import storage.db）。
+        b.bind(JobStore.class).to(com.jujin.agent.storage.db.FileJobStore.class);
 
         // 长任务的启动改写：上次没跑完的 run 一律标 INTERRUPTED。
         // **不能省**：否则界面上会挂着一个"进行中 3 天"的 run —— 那比报错更误导。
@@ -97,6 +102,26 @@ final class RuntimeWiring {
                     if (swept > 0) LOG.warn("[run] 上次有 {} 个 run 未正常结束，已标记中断", swept);
                 } catch (Exception e) {
                     LOG.warn("run 残留改写失败: {}", e.getMessage());
+                }
+            }
+        }).after("data.warmup");
+
+        // 长任务（回测/批量评分/预计算/回填）的启动改写：上次没跑完的 job 一律标 INTERRUPTED。
+        // 与 run 同理 —— 否则状态面会挂着一个"进行中"的任务，而执行它的进程早就没了。
+        // 放在 run 清理之后、调度器之前：调度器一起来就可能提交新的批量/预计算任务。
+        b.contribute(RuntimeHook.class).add("agent.jobs.sweep", new RuntimeHook() {
+            @Override public void start(Container c) {
+                try {
+                    var store = c.get(JobStore.class);
+                    int swept = 0;
+                    for (String kind : java.util.List.of(
+                            "backtest", "batch-score", "precompute", "data-backfill")) {
+                        swept += store.interruptRunning(kind,
+                            "进程在本次任务结束前退出（重启/崩溃），已标记为中断");
+                    }
+                    if (swept > 0) LOG.warn("[job] 上次有 {} 个长任务未正常结束，已标记中断", swept);
+                } catch (Exception e) {
+                    LOG.warn("job 残留改写失败: {}", e.getMessage());
                 }
             }
         }).after("data.warmup");

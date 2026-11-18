@@ -23,6 +23,7 @@ import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.factor.TimingScoreUtil;
 import com.jujin.agent.quant.factor.TechPrecomputeService;
 import com.jujin.agent.quant.factor.PrecomputeGlobals;
+import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.FactorRow;
 import com.jujin.agent.storage.port.SnapshotRow;
@@ -105,6 +106,9 @@ public final class FactorPrecomputeService {
     private volatile int progressDone = 0;
     private volatile int progressBatch = 0;
     private volatile String progressPhase = "idle"; // idle / market-ctx / factors / writing / done
+    private final JobStore jobs;
+    private volatile String currentJobId;
+    private volatile boolean jobFailed;
 
     private final FactorEngine factorEngine;
     private final StockInfoIndex stockInfoIndex;
@@ -131,7 +135,8 @@ public final class FactorPrecomputeService {
                                     TechPrecomputeService techPrecomputeService,
                                     ConsensusPort consensusCache,
                                     MarginPort marginCache,
-                                    ValuationPort valuationCache) {
+                                    ValuationPort valuationCache,
+                                    JobStore jobs) {
         this.factorEngine = factorEngine;
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
@@ -144,6 +149,7 @@ public final class FactorPrecomputeService {
         this.consensusCache = consensusCache;
         this.marginCache = marginCache;
         this.valuationCache = valuationCache;
+        this.jobs = jobs;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -301,6 +307,7 @@ public final class FactorPrecomputeService {
 
     public void precomputeAll(LocalDate from, LocalDate to) {
         claimRunning("预计算");
+        startJob("all", from, to);
         long t0 = System.currentTimeMillis();
         LOG.info("=== FactorPrecomputeService: precomputing [{}, {}] ===", from, to);
 
@@ -318,22 +325,29 @@ public final class FactorPrecomputeService {
             // Step 1: 预计算每日市场上下文 — 基准指数择时分+回撤+趋势+板块热度
             // 全市场共一份，每日期独立 VT 并发，结果汇总后写入 H2
             progressPhase = "market-ctx";
+            persistProgress();
             precomputeMarketContext(from, to);
 
             // Step 2: 预计算全市场股票因子 — 每只股票一个 VT，5534 只同时提交
             // 因子用 FactorEngine.computeBatch() 一次加载全量 K 线，内存逐日切片算
             progressPhase = "factors";
+            persistProgress();
             precomputeAllStockFactorsInternal(from, to);
 
             // Step 3: 技术指标预计算（MACD/RSI/KDJ/Bollinger），独立于策略因子
             // 只依赖 K 线 OHLCV，不依赖策略权重
             progressPhase = "tech";
+            persistProgress();
             techPrecomputeService.precomputeAll(from, to);
 
             long elapsed = System.currentTimeMillis() - t0;
             long count = store.totalFactorCount();
             progressPhase = "done";
+            persistProgress();
             LOG.info("=== FactorPrecomputeService: done ({} rows, {}ms) ===", count, elapsed);
+        } catch (RuntimeException e) {
+            jobFailed = true;
+            throw e;
         } finally {
             releaseRunningLock();
         }
@@ -345,6 +359,7 @@ public final class FactorPrecomputeService {
      */
     public void precomputeIncremental(LocalDate from, LocalDate to) {
         claimRunning("预计算");
+        startJob("incremental", from, to);
         long t0 = System.currentTimeMillis();
         sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
         progressPhase = "market-ctx";
@@ -352,16 +367,22 @@ public final class FactorPrecomputeService {
             precomputeMarketContext(from, to);
 
             progressPhase = "factors";
+            persistProgress();
             precomputeAllStockFactorsInternal(from, to);
 
             // Step 3: 技术指标（MACD/RSI/KDJ/Bollinger）—— 与全量同一步骤。
             // 少了这一步，日常增量永远不会补技术指标：重建因子库后 tech_indicators
             // 长期为空，而那 4 个技术因子会按 NEUTRAL(50) 静默参与评分。
             progressPhase = "tech";
+            persistProgress();
             techPrecomputeService.precomputeAll(from, to);
 
             progressPhase = "done";
+            persistProgress();
             LOG.info("=== FactorPrecomputeService: incremental done ({}ms) ===", System.currentTimeMillis() - t0);
+        } catch (RuntimeException e) {
+            jobFailed = true;
+            throw e;
         } finally {
             releaseRunningLock();
         }
@@ -369,6 +390,11 @@ public final class FactorPrecomputeService {
 
     /** 复位 running 锁 — 任何异常路径都不允许残留占用（否则后续预计算永久 409）。 */
     private void releaseRunningLock() {
+        if (currentJobId != null) {
+            persistJob(jobFailed ? JobStore.FAILED : JobStore.DONE, progressPhase);
+            currentJobId = null;
+        }
+        jobFailed = false;
         sectorHeatService.unfreeze();
         factorEngine.setCacheOnly(false);
         PrecomputeGlobals.step("factor").running = false;
@@ -377,8 +403,43 @@ public final class FactorPrecomputeService {
 
     /** 当前进度快照。 */
     public PrecomputeProgress getProgress() {
+        if (jobs != null && currentJobId == null) {
+            var job = jobs.latest("precompute");
+            if (job.isPresent()) {
+                var j = job.get();
+                var d = j.data();
+                String phase = String.valueOf(d.getOrDefault("phase", j.message()));
+                int total = ((Number) d.getOrDefault("total", 0)).intValue();
+                int done = ((Number) d.getOrDefault("done", 0)).intValue();
+                int pct = ((Number) d.getOrDefault("pct", j.percent())).intValue();
+                return new PrecomputeProgress(JobStore.RUNNING.equals(j.state()), phase, total, done, pct);
+            }
+        }
         return new PrecomputeProgress(RUNNING.get(), progressPhase,
             progressTotal, progressDone, progressBatch);
+    }
+
+    private void startJob(String mode, LocalDate from, LocalDate to) {
+        jobFailed = false;
+        currentJobId = "precompute-" + System.currentTimeMillis();
+        persistJob(JobStore.RUNNING, mode + " " + from + "→" + to);
+    }
+
+    private void persistProgress() {
+        if (currentJobId == null) return;
+        persistJob(JobStore.RUNNING, progressPhase);
+    }
+
+    private void persistJob(String state, String message) {
+        if (jobs == null || currentJobId == null) return;
+        int pct = progressTotal <= 0 ? progressBatch : Math.min(100, progressDone * 100 / progressTotal);
+        var data = new java.util.LinkedHashMap<String, Object>();
+        data.put("phase", progressPhase);
+        data.put("total", progressTotal);
+        data.put("done", progressDone);
+        data.put("pct", pct);
+        jobs.save(new JobStore.Job(currentJobId, "precompute", state, pct,
+            message, data, System.currentTimeMillis(), 0));
     }
 
     /** CAS 认领全局运行锁；失败方拿到的是响亮的 409 素材。 */
@@ -632,6 +693,7 @@ public final class FactorPrecomputeService {
                     if (done % 100 == 0 || done == progressTotal) {
                         progressDone = done;
                         progressBatch = done * 100 / progressTotal;
+                        persistProgress();
                         LOG.info("  progress: {}/{} ({}%)", done, progressTotal, progressBatch);
                     }
                     } finally { sem.release(); }

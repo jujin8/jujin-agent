@@ -4,6 +4,7 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresRunStore;
+import com.jujin.agent.cloud.store.PostgresJobStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
@@ -14,6 +15,7 @@ import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
 import com.jujin.agent.harness.loop.TurnQueue;
 import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.runtime.session.SessionKey;
+import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.storage.Market;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -229,6 +232,46 @@ class PostgresIntegrationTest {
             assertTrue(b.cancel(run.id(), "B 取消"), "B 必须能取消 A 提交的 run");
             assertEquals("CANCELLED", a.get(run.id()).orElseThrow().status().name(),
                 "A 必须看到 B 的取消结果");
+        } finally {
+            secondary.close();
+        }
+    }
+
+    @Test
+    void jobStoreIsSharedAcrossReplicas() {
+        var db = db();
+        var a = new PostgresJobStore(db);
+        var secondary = new CloudDatabase(
+            SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
+        try {
+            var b = new PostgresJobStore(secondary);
+            String id = "it-job-" + System.nanoTime();
+            a.save(new JobStore.Job(id, "backtest", JobStore.RUNNING, 10, "day 1",
+                Map.of("strategyId", "value", "totalDays", 20), System.currentTimeMillis(), 0));
+
+            var fromB = b.get(id).orElseThrow();
+            assertEquals(JobStore.RUNNING, fromB.state(), "B 必须能看到 A 提交的任务");
+            assertEquals("value", fromB.data().get("strategyId"));
+            assertEquals(id, b.running("backtest").orElseThrow().id());
+
+            assertTrue(b.cancel(id, "B 取消"), "B 必须能取消 A 提交的任务");
+            assertTrue(a.isCancelled(id), "A 必须看到 B 的取消结果");
+
+            // 取消是终态：A 的迟到写入不能把它翻回 RUNNING/DONE
+            a.save(new JobStore.Job(id, "backtest", JobStore.DONE, 100, "done",
+                Map.of(), System.currentTimeMillis(), 0));
+            assertEquals(JobStore.CANCELLED, b.get(id).orElseThrow().state());
+
+            String leftover = "it-job-leftover-" + System.nanoTime();
+            a.save(new JobStore.Job(leftover, "batch-score", JobStore.RUNNING, 0, "running",
+                Map.of(), System.currentTimeMillis(), 0));
+            assertTrue(b.interruptRunning("batch-score", "重启") >= 1);
+            assertEquals(JobStore.INTERRUPTED, a.get(leftover).orElseThrow().state(),
+                "重启后残留 RUNNING 必须改成 INTERRUPTED");
+            assertFalse(a.isCancelled(leftover), "中断不是取消");
+            assertTrue(b.cancel(leftover, "取消被误标的残留"),
+                "启动清理误标后，跨副本取消不能被挡住");
+            assertEquals(JobStore.CANCELLED, a.get(leftover).orElseThrow().state());
         } finally {
             secondary.close();
         }

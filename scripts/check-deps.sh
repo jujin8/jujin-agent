@@ -57,7 +57,7 @@ for m in $MODULES; do
     for x in $used_main; do
         case " $(echo $compile) " in
             *" $x "*) ;;
-            *) echo "❌ jujin-agent-$m: 主源码引用了 $x，但 pom 没在 compile scope 声明"
+            *) echo "❌ jujin-agent-$m: 主源码引用了 ${x}，但 pom 没在 compile scope 声明"
                echo "   （能编译只是靠上游传递依赖，上游一改这里就会莫名其妙失败）"
                fail=1 ;;
         esac

@@ -2,8 +2,12 @@ package com.jujin.agent.quant.backtest;
 
 import com.jujin.agent.quant.strategy.MomentumPlugin;
 import com.jujin.agent.quant.contract.StrategyPlugin;
+import com.jujin.agent.runtime.job.JobStore;
+import com.jujin.agent.storage.db.FileJobStore;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -193,6 +197,49 @@ class BacktestJobServiceTest {
     @Test
     void strategyIdsAreExposedForErrorMessages() {
         assertEquals(List.of("momentum"), service().strategyIds());
+    }
+
+    // ── 跨副本：状态与取消都以共享 job 为准 ──────────────────
+
+    /** 本副本没有这个 runId 时，进度要从共享 job 读出来（提交在 A、查询在 B）。 */
+    @Test
+    void statusFallsBackToSharedJob(@TempDir Path home) {
+        var shared = new FileJobStore(home);
+        shared.save(job("bt-remote", JobStore.RUNNING, 25, 10));
+        var svc = new BacktestJobService(PLUGINS, null, null, null, null, shared);
+
+        var run = svc.status("bt-remote");
+        assertNotNull(run, "B 必须能查到 A 提交的回测");
+        assertEquals(BacktestJobService.State.RUNNING, run.state());
+        assertEquals("momentum", run.strategyId());
+        assertEquals(25, run.percent());
+
+        assertTrue(svc.cancel("bt-remote"), "B 的取消必须落到共享状态");
+        assertEquals(BacktestJobService.State.CANCELLED, svc.status("bt-remote").state());
+    }
+
+    /** 本副本仍在跑、但共享状态已被别的副本取消 —— 状态面必须立刻显示取消，而不是等下一个交易日。 */
+    @Test
+    void localRunningRunReportsSharedCancellation(@TempDir Path home) {
+        var shared = new FileJobStore(home);
+        shared.save(job("bt-local", JobStore.RUNNING, 40, 16));
+        var svc = new BacktestJobService(PLUGINS, null, null, null, null, shared);
+        svc.track(new BacktestJobService.Run("bt-local", BacktestJobService.State.RUNNING,
+            "momentum", LocalDate.of(2024, 1, 2), LocalDate.of(2024, 3, 1),
+            40, null, 0, 16, 40, "2024-02-01"));
+
+        assertTrue(shared.cancel("bt-local", "B 副本取消"));
+
+        assertEquals(BacktestJobService.State.CANCELLED, svc.status("bt-local").state(),
+            "本地 RUNNING 不能盖住共享的终态");
+    }
+
+    private static JobStore.Job job(String id, String state, int percent, int currentDay) {
+        return new JobStore.Job(id, "backtest", state, percent, null,
+            Map.of("strategyId", "momentum",
+                "from", "2024-01-02", "to", "2024-03-01",
+                "currentDay", currentDay, "totalDays", 40,
+                "lastDate", "2024-02-01"), 0, 0);
     }
 
     /**

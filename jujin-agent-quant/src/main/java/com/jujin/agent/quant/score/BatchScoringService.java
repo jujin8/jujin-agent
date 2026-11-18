@@ -17,6 +17,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.runtime.job.JobStore;
 
 /**
  * 批量评分服务 — 全量A股量化评分 + 结果存储 + 查询。
@@ -44,23 +45,37 @@ public final class BatchScoringService {
     private volatile boolean cancelled;
 
     private volatile BatchRunStatus lastStatus;
+    private final JobStore jobs;
+    private volatile String currentJobId;
+    /** 共享状态的只读缓存：按 job id + updatedAt 失效，避免 SSE 每 2s 重解析全量评分文件。 */
+    private volatile String sharedKey;
+    private volatile BatchRunStatus sharedStatus;
 
-    @Inject
     public BatchScoringService(@Inject("homeDir") Path homeDir, BatchScoreEngine scoreEngine,
                                   RecommendationService recommendationService,
                                   List<StrategyPlugin> plugins) {
+        this(homeDir, scoreEngine, recommendationService, plugins, null);
+    }
+
+    @Inject
+    public BatchScoringService(@Inject("homeDir") Path homeDir, BatchScoreEngine scoreEngine,
+                               RecommendationService recommendationService,
+                               List<StrategyPlugin> plugins, JobStore jobs) {
         this.homeDir = homeDir;
         this.scoreEngine = scoreEngine;
         this.recommendationService = recommendationService;
         this.plugins = plugins;
+        this.jobs = jobs;
     }
 
     // ═══════════════════════════════════════════════════════════════
     // 公开 API
     // ═══════════════════════════════════════════════════════════════
 
-    /** 是否正在运行。 */
-    public boolean isRunning() { return running.get(); }
+    /** 是否正在运行 —— 本副本在跑，或共享 job 状态里还有 RUNNING（其他副本在跑）。 */
+    public boolean isRunning() {
+        return running.get() || (jobs != null && jobs.running("batch-score").isPresent());
+    }
 
     /** 已注册策略 id（供 HTTP 层生成"可选值"错误信息）。 */
     public List<String> strategyIds() {
@@ -75,27 +90,63 @@ public final class BatchScoringService {
     }
 
     /** 取消运行中的批量评分。 */
-    public void cancel() { cancelled = true; }
+    public void cancel() {
+        cancelled = true;
+        String jobId = currentJobId;
+        if (jobs != null && jobId == null) {
+            jobId = jobs.cancellable("batch-score").map(JobStore.Job::id).orElse(null);
+        }
+        if (jobs != null && jobId != null) jobs.cancel(jobId, "已取消：用户主动停止");
+    }
 
     /**
      * 触发一次全量批量评分。返回本次运行结果。
      */
     public BatchRunStatus run() {
+        if (jobs != null) {
+            var other = jobs.running("batch-score").orElse(null);
+            if (other != null) {
+                LOG.warn("批量评分已在运行（job={}），本次跳过", other.id());
+                return getLastStatus();
+            }
+        }
         if (!running.compareAndSet(false, true)) {
             LOG.warn("Batch diagnosis already running");
             return lastStatus != null ? lastStatus
                 : new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of());
         }
         cancelled = false;
+        currentJobId = "batch-" + System.currentTimeMillis();
+        persist(new BatchRunStatus(LocalDate.now(), "running", 0, 0, List.of()));
         try {
             return executeRun();
+        } catch (RuntimeException e) {
+            persist(new BatchRunStatus(LocalDate.now(), "failed", 0, 0, List.of()));
+            throw e;
         } finally {
             running.set(false);
+            currentJobId = null;
         }
     }
 
-    /** 获取最近一次运行的状态。 */
+    /**
+     * 获取最近一次运行的状态。
+     *
+     * <p>优先读共享 job 状态：本副本的 {@code lastStatus} 只代表"本副本上一次跑的结果"，
+     * 多副本下另一次运行可能更新，先返回本地旧值就是"查询落到别的副本就看不到"。
+     */
     public BatchRunStatus getLastStatus() {
+        if (jobs != null) {
+            var job = jobs.latest("batch-score").orElse(null);
+            if (job != null) {
+                String key = job.id() + "@" + job.updatedAt();
+                if (!key.equals(sharedKey) || sharedStatus == null) {
+                    sharedStatus = fromJob(job);
+                    sharedKey = key;
+                }
+                return sharedStatus;
+            }
+        }
         if (lastStatus != null) return lastStatus;
         return loadLatest();
     }
@@ -161,8 +212,9 @@ public final class BatchScoringService {
         LOG.info("Batch scoring run started for {}", today);
 
         var scores = scoreEngine.scoreAll(0);
-        if (cancelled) {
+        if (cancelled || (jobs != null && currentJobId != null && jobs.isCancelled(currentJobId))) {
             lastStatus = new BatchRunStatus(today, "cancelled", scores.size(), 0, List.of());
+            persist(lastStatus);
             return lastStatus;
         }
 
@@ -194,6 +246,7 @@ public final class BatchScoringService {
         var topPreview = scores.subList(0, limit);
 
         lastStatus = new BatchRunStatus(today, "completed", scores.size(), limit, topPreview);
+        persist(lastStatus);
         LOG.info("Batch scoring done: {} stocks scored, top {}", scores.size(), limit);
         return lastStatus;
     }
@@ -306,6 +359,39 @@ public final class BatchScoringService {
     // ═══════════════════════════════════════════════════════════════
 
     /** 一次批量运行的摘要。 */
+    private void persist(BatchRunStatus status) {
+        if (jobs == null || currentJobId == null) return;
+        var data = new LinkedHashMap<String, Object>();
+        data.put("date", status.date().toString());
+        data.put("totalScored", status.totalScored());
+        data.put("topCount", status.topCount());
+        String state = "running".equals(status.status()) ? JobStore.RUNNING
+            : "completed".equals(status.status()) ? JobStore.DONE
+            : "cancelled".equals(status.status()) ? JobStore.CANCELLED : JobStore.FAILED;
+        jobs.save(new JobStore.Job(currentJobId, "batch-score", state, 0,
+            status.status(), data, System.currentTimeMillis(), 0));
+    }
+
+    private BatchRunStatus fromJob(JobStore.Job job) {
+        var d = job.data();
+        LocalDate date;
+        try {
+            date = LocalDate.parse(String.valueOf(d.getOrDefault("date", LocalDate.now().toString())));
+        } catch (RuntimeException e) {
+            date = LocalDate.now();
+        }
+        int total = d.get("totalScored") instanceof Number n ? n.intValue() : 0;
+        int top = d.get("topCount") instanceof Number n ? n.intValue() : 0;
+        String status = switch (job.state()) {
+            case JobStore.DONE -> "completed";
+            case JobStore.RUNNING -> "running";
+            case JobStore.CANCELLED -> "cancelled";
+            default -> "failed";
+        };
+        var scores = top > 0 ? queryScores(date, top, null) : List.<StockScore>of();
+        return new BatchRunStatus(date, status, total, scores.size(), scores);
+    }
+
     public record BatchRunStatus(
             LocalDate date,
             String status,

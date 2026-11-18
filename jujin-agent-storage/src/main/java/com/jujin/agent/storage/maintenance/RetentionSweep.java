@@ -49,6 +49,9 @@ public final class RetentionSweep {
     public Summary run() {
         int files = 0;
         files += purgeOlderThan(home.resolve(StoragePaths.RUNTIME_CHECKPOINT), Duration.ofDays(1), "checkpoint");
+        // 长任务状态：一条任务一个文件。RUNNING 的任务会持续刷新 mtime，不会被误删；
+        // 保留 14 天是为了让"上次跑到哪"在排查窗口内仍然可查。
+        files += purgeOlderThan(home.resolve(StoragePaths.RUNTIME_JOBS), Duration.ofDays(14), "job-state");
         files += purgeOlderThan(home.resolve(StoragePaths.OUTPUTS_BATCH), Duration.ofDays(14), "batch-output");
         files += purgeOlderThan(home.resolve(StoragePaths.OUTPUTS_BACKTEST), Duration.ofDays(14), "backtest-snapshot");
         files += purgeAccountCaches(Duration.ofDays(14));

@@ -12,6 +12,7 @@ import com.jujin.agent.scheduler.ScheduleStorePort;
 import com.jujin.agent.scheduler.SchedulerJobPort;
 import com.jujin.agent.scheduler.SchedulerLeasePort;
 import com.jujin.agent.runtime.run.RunStore;
+import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.agent.effects.ApprovalGrantStore;
 import com.jujin.agent.harness.loop.TurnLeaseStore;
 import com.jujin.agent.harness.loop.AsyncRunningStore;
@@ -40,6 +41,7 @@ import com.jujin.agent.cloud.store.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresSchedulerJobs;
 import com.jujin.agent.cloud.store.PostgresSchedulerLease;
 import com.jujin.agent.cloud.store.PostgresRunStore;
+import com.jujin.agent.cloud.store.PostgresJobStore;
 import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.app.SharedAppModule;
@@ -128,6 +130,8 @@ public final class AgentCloudModule implements ModuleEx {
         // 长任务 run 账本：deep_diagnosis 提交后，任意副本都能查询/取消。
         binder.bind(RunStore.class).id("postgres")
             .to(PostgresRunStore.class).primary();
+        binder.bind(JobStore.class).id("postgres")
+            .to(PostgresJobStore.class).primary();
         binder.bind(DiagnosisStorePort.class).id("postgres")
             .to(c -> new PostgresDiagnosisStore(c.get(CloudDatabase.class),
                 c.get(AttributionStorePort.class), c.get(java.time.Clock.class)))

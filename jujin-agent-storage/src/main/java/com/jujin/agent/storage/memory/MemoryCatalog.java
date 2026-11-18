@@ -119,6 +119,8 @@ public final class MemoryCatalog {
         // ── INSTANCE：本机运行态，重启可重建，多机不共享 ─────────────
         new MemoryDomain("runtime.runs", MemoryScope.INSTANCE, StoragePaths.RUNTIME_RUNS, "storage",
             "启动时把残留非终态改写成 INTERRUPTED", null),
+        new MemoryDomain("runtime.jobs", MemoryScope.INSTANCE, StoragePaths.RUNTIME_JOBS, "storage",
+            "14 天 TTL；启动时把残留 RUNNING 改写成 INTERRUPTED", null),
         new MemoryDomain("runtime.checkpoint", MemoryScope.INSTANCE, StoragePaths.RUNTIME_CHECKPOINT, "storage",
             "按需重写", null),
         new MemoryDomain("runtime.backfill-progress", MemoryScope.INSTANCE, StoragePaths.RUNTIME_BACKFILL,

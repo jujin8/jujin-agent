@@ -8780,8 +8780,10 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 ## R67 审计修复第一轮：安全与数据边界（2026-11-18）
 
 - WebFetcher 逐跳 SSRF + 有界响应体；Run API/工具账户隔离 + cloud 共享 RunStore；
+- P0-3 长任务共享状态：新增 `JobStore`（local `runtime/jobs` 文件实现，cloud `cloud_job` + V25），
+  回测/批量评分/预计算/回填的进度与取消跨副本可见；启动钩子把残留 RUNNING 改成 INTERRUPTED；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
-- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2227。
+- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2241。
 
 ---

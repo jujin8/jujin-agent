@@ -41,6 +41,11 @@
 - `/api/runs/*` 与 `run_status/run_result/run_cancel` 按 `RequestContext` 账户校验；结果对象 key 改为
   `runs/<accountId>/<runId>.md`（旧 key 只读兼容）；
 - cloud 新增 `PostgresRunStore`（V20）：deep_diagnosis 的 run 状态跨副本共享；
+- P0-3 收口：新增 `JobStore` 端口（local `FileJobStore` → `runtime/jobs/`，cloud `PostgresJobStore` + V25 `cloud_job`）；
+  回测/批量评分/因子预计算/数据回填的进度、运行标志与取消全部落共享状态；
+  `/api/backtest/progress`、`/api/batch/status`、`/api/precompute/status`、`/api/data/backfill/progress`
+  可在任意副本查询，跨副本取消在执行边界生效；启动钩子 `agent.jobs.sweep` 把残留 RUNNING 改成 INTERRUPTED；
+  执行仍在本副本，分布式互斥与结果正文共享留待下一轮；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；
@@ -49,9 +54,9 @@
   组合/记忆冲突后重载重放，画像冲突回 409；agent-memory 读缓存加 5s TTL；
 - analyst JSON 输出块统一到 `analyst-json.md`，FUNDAMENTALS 三种风格共用骨架；
 - 文档数字/模块表/路由数/图节点数与前端 `:deep` 修正；移除 market 重复 sqlite 依赖；
-- 测试 2214 → 2227，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
+- 测试 2214 → 2241，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
 
-剩余（下一轮）：P0-3 回测/批量/预计算/回填共享状态、P1-4 LLM replay 异步化、
+剩余（下一轮）：长任务 execution lease、批量结果正文共享、P1-4 LLM replay 异步化、
 P1-8 配置来源收口、P2-2/3/4/5 的契约/大文件/重复/前端测试。
 
 ### R66 真实语料门禁修复（2026-11-18）
