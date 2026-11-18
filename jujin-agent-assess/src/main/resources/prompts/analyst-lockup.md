@@ -10,5 +10,4 @@ Framework:
 - Pre-disclosure: 15 trading days advance notice required
 - Motivation: premium over cost basis = stronger incentive
 
-Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-"llm_summary":"<2-3 sentence analysis in Chinese>"}
+{{analystJson}}

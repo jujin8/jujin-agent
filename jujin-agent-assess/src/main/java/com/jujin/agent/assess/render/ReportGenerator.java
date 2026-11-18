@@ -285,7 +285,7 @@ public final class ReportGenerator {
         case UNDERWEIGHT -> "减持"; case SELL -> "卖出"; }; }
 
     private static String roleLabel(String r) {
-        String role = AnalystRole.canonical(r);
+        String role = r;
         return switch (role) {
             case AnalystRole.TECHNICAL    -> "技术面";
             case AnalystRole.FUNDAMENTALS -> "基本面";

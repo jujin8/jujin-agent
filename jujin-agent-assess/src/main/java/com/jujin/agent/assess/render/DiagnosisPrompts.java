@@ -6,6 +6,7 @@ import com.jujin.agent.assess.core.KEY;
 
 import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.assess.core.RoleCatalog;
+import com.jujin.agent.assess.core.PromptRules;
 
 import com.jujin.agent.assess.llm.LlmClient;
 
@@ -30,22 +31,45 @@ public final class DiagnosisPrompts {
     }
 
     public static String trader(Market m) {
-        return switch (m) {
-            case CN -> SystemPrompts.system(PromptMarkdown.load(
-                DiagnosisPrompts.class, "prompts/diagnosis-trader-cn.md",
-                Map.of("identity", RoleCatalog.STANDARD.identity("trader"))));
-            case US, HK -> SystemPrompts.system(PromptMarkdown.load(
-                DiagnosisPrompts.class, "prompts/diagnosis-trader-global.md",
-                Map.of("identity", RoleCatalog.STANDARD.identity("trader"),
-                    "label", MarketLabels.marketLabel(m))));
-        };
+        String label = MarketLabels.marketLabel(m);
+        String variantIntro = m == Market.CN
+            ? "This is the A-share execution variant. The plan already covers thesis,\n"
+                + "valuation, catalysts, and risk/reward; specify execution only.\n"
+                + "Do not repeat the thesis."
+            : "You are executing for a " + label + " stock. The plan already covers thesis,\n"
+                + "valuation, catalysts, and risk/reward; specify execution only.\n"
+                + "Do not repeat the thesis.";
+        String marketRules = m == Market.CN
+            ? "A-share rules: T+1; main board ±10%, STAR/ChiNext ±20%, BJSE ±30%;\n"
+                + "100 shares/lot; stamp duty 0.05% sell-only, commission ~0.025%;\n"
+                + "opening auction 9:15-9:25. Split entry; skip gap-down opens."
+            : "Trading rules: T+0, no price limits, fractional shares, extended hours.\n"
+                + "Watch overnight gap risk; confirm direction with pre-market volume.";
+        String entryTiming = m == Market.CN
+            ? "开盘竞价|盘中回踩|尾盘|次日"
+            : "开盘|盘中回踩|尾盘|盘前/盘后";
+        String maxPosition = m == Market.CN ? "<shares in lots>" : "<shares or %>";
+        String stopAction = m == Market.CN
+            ? "集合竞价止损|盘中破位止损|收盘确认止损"
+            : "盘中破位止损|收盘确认止损|条件单止损";
+        String constraints = m == Market.CN
+            ? "\"T+1\",\"10%涨跌停\",\"100股/手\""
+            : "\"T+0\",\"无涨跌停\",\"碎股支持\"";
+        return SystemPrompts.system(PromptMarkdown.load(
+            DiagnosisPrompts.class, "prompts/diagnosis-trader.md",
+            Map.of("identity", RoleCatalog.STANDARD.identity("trader"),
+                "label", label, "variantIntro", variantIntro,
+                "marketRules", marketRules, "entryTiming", entryTiming,
+                "maxPosition", maxPosition, "stopAction", stopAction,
+                "constraints", constraints)));
     }
 
     public static String pm(Market m) {
         String label = MarketLabels.marketLabel(m);
         return SystemPrompts.system(PromptMarkdown.load(
             DiagnosisPrompts.class, "prompts/diagnosis-pm.md",
-            Map.of("identity", RoleCatalog.STANDARD.identity("pm"), "label", label)),
+            Map.of("identity", RoleCatalog.STANDARD.identity("pm"), "label", label,
+                "pmDecisionCore", PromptRules.PM_DECISION_CORE)),
             "llm_pm_reasoning <=400 chars", "llm_pm_risk/exit_plan/stockholders_plan <=150 chars each",
             "llm_pm_invalidation: 1-3 items, each why <=80 chars");
     }

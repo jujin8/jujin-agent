@@ -15,5 +15,4 @@ Consider:
           material negative news is often a contrarian signal -- especially when
           the company's underlying business has not changed.
 
-Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-"llm_summary":"<2-3 sentence analysis in Chinese>"}
+{{analystJson}}

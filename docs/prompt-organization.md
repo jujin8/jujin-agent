@@ -11,6 +11,8 @@
 | 对话动态上下文 | `ChatPrompt.build` | 每轮变化 | 今天、周末休市、账户、画像、长期记忆 |
 | 跨轮工具台账 | `ToolLedger.promptBlock` → `ChatPrompt.build` | 每轮变化 | 近期工具调用摘要 + evidenceId，不含原始正文 |
 | 评估输出纪律 | `prompts/output-rules.md` → `PromptRules.JSON_OUT` | 高 | 所有 JSON 回复的公共前缀 |
+| PM 决策纪律 | `prompts/pm-decision-core.md` → `PromptRules.PM_DECISION_CORE` | 高 | DAG/agent 两套 PM 共用 |
+| 分析师 JSON | `prompts/analyst-json.md` → `PromptRules.ANALYST_JSON` | 高 | 普通分析师的公共输出块 |
 | 评估角色正文 | `prompts/*.md` → `AnalystPrompts` / `DiagnosisPrompts` / `DebatePrompts` / `ManagerPrompt` / `AgentPrompts` | 角色级 | 岗位职责与字段契约 |
 | 用户消息正文 | `prompts/followup.md` / `agent-briefing.md` / `diagnosis-reflection.md` | 调用级 | 追问、简报、复盘的固定措辞 |
 | PM 上下文 | `PmPrompt.build` + `PromptSections` | 每次诊断 | 行情、财务、论点、记忆、计划、交易、辩论摘要 |
@@ -61,7 +63,7 @@ Cindy 的 `SystemPromptSection {name, order, text}` + `assembleSystemPromptSecti
 harness:  chat-core.md
 assess:   output-rules.md, manager.md
 assess:   analyst-*.md
-assess:   diagnosis-plan.md, diagnosis-trader-cn.md, diagnosis-trader-global.md, diagnosis-pm.md
+assess:   diagnosis-plan.md, diagnosis-trader.md, diagnosis-pm.md
 assess:   debate-*.md, agent-pm-system.md
 assess:   followup.md, agent-briefing.md, diagnosis-reflection.md
 assess:   diagnosis-reflection-system.md, diagnosis-reflection-prev.md

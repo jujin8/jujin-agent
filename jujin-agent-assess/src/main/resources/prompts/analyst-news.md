@@ -10,5 +10,4 @@ Consider:
 - Cross-source verification: events confirmed by multiple sources are stronger
 - Potential catalysts: events that could drive re-rating or sentiment shift
 
-Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-"llm_summary":"<2-3 sentence analysis in Chinese>"}
+{{analystJson}}

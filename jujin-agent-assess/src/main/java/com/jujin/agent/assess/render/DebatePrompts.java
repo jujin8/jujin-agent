@@ -36,18 +36,33 @@ public final class DebatePrompts {
 
     /** 风险辩论席（stance: aggressive / conservative / neutral）。 */
     public static String risk(String stance, Market m) {
-        return switch (stance) {
-            case "aggressive" -> SystemPrompts.system(PromptMarkdown.load(
-                DebatePrompts.class, "prompts/debate-risk-aggressive.md",
-                Map.of("identity", RoleCatalog.STANDARD.identity("risk_aggressive"))));
-            case "conservative" -> SystemPrompts.system(PromptMarkdown.load(
-                DebatePrompts.class, "prompts/debate-risk-conservative.md",
-                Map.of("identity", RoleCatalog.STANDARD.identity("risk_conservative"))));
-            default -> SystemPrompts.system(PromptMarkdown.load(
-                DebatePrompts.class, "prompts/debate-risk-neutral.md",
-                Map.of("identity", RoleCatalog.STANDARD.identity("risk_neutral"),
-                    "label", MarketLabels.marketLabel(m))));
+        String s = stance == null ? "neutral" : stance;
+        String identity = switch (s) {
+            case "aggressive" -> RoleCatalog.STANDARD.identity("risk_aggressive");
+            case "conservative" -> RoleCatalog.STANDARD.identity("risk_conservative");
+            default -> RoleCatalog.STANDARD.identity("risk_neutral");
         };
+        String instruction = switch (s) {
+            case "aggressive" -> "Argue for a MORE AGGRESSIVE approach -- larger position, earlier entry, "
+                + "wider stop loss to avoid being shaken out. Focus on upside potential "
+                + "and asymmetric reward opportunities.";
+            case "conservative" -> "Argue for a MORE CAUTIOUS approach -- smaller position, later entry "
+                + "(after confirmation), tighter stop loss. Focus on capital preservation "
+                + "and downside protection.";
+            default -> "Argue for a NEUTRAL approach -- moderate position, standard entry, "
+                + "balanced stop loss. Weigh both upside and downside equally.";
+        };
+        String position = switch (s) {
+            case "aggressive" -> "<higher %>";
+            case "conservative" -> "<lower %>";
+            default -> "<moderate %>";
+        };
+        String marketLine = "neutral".equals(s)
+            ? "You are reviewing the " + MarketLabels.marketLabel(m) + " market." : "";
+        return SystemPrompts.system(PromptMarkdown.load(
+            DebatePrompts.class, "prompts/debate-risk.md",
+            Map.of("identity", identity, "stanceInstruction", instruction,
+                "marketLine", marketLine, "positionHint", position)));
     }
 
     /** 中立裁判：评估双方论证质量。 */

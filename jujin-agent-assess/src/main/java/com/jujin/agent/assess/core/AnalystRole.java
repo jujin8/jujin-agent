@@ -1,7 +1,5 @@
 package com.jujin.agent.assess.core;
 
-import java.util.Map;
-
 /**
  * 分析师的**角色 ID** —— 唯一的定义处；展示标签在 {@link RoleCatalog}。
  *
@@ -10,8 +8,8 @@ import java.util.Map;
  * 位于更低层的"词汇"；把它们留在实现类里，会让 core 反向依赖 {@code assess.analyst}，
  * 进而形成包级环。
  *
- * <p>角色 ID 使用 {@code analyst_<category>}；旧数据里的 {@code role_*} 只在读取入口
- * 通过 {@link #canonical(String)} / {@link #shortName(String)} 归一，不再作为新 ID 使用。
+ * <p>角色 ID 使用 {@code analyst_<category>}。旧 {@code role_*} 兼容表已删除：
+ * 新记录和历史入口都只接受当前 ID，避免两套名字继续漂移。
  */
 public final class AnalystRole {
 
@@ -31,32 +29,12 @@ public final class AnalystRole {
 
     public static final String HOT_MONEY = "analyst_hot_money";
 
-    /** 旧角色 ID → 新角色 ID；只用于读历史数据，不能拿来生成新记录。 */
-    private static final Map<String, String> LEGACY = Map.of(
-        "role_market", TECHNICAL,
-        "role_fundamentals", FUNDAMENTALS,
-        "role_sentiment", SENTIMENT,
-        "role_news", NEWS,
-        "role_policy", POLICY,
-        "role_lockup", LOCKUP,
-        "role_hot_money", HOT_MONEY
-    );
-
-    /** 把旧角色 ID 归一成当前 ID；未知名字原样返回。 */
-    public static String canonical(String role) {
-        return role == null ? null : LEGACY.getOrDefault(role, role);
-    }
-
     /**
-     * 角色 ID → DAG/账本使用的短名。
-     *
-     * <p>同时兼容旧数据：{@code role_market} → {@code technical}，
-     * {@code analyst_technical} → {@code technical}。
+     * 角色 ID → DAG/账本使用的短名：{@code analyst_technical} → {@code technical}。
      */
     public static String shortName(String role) {
-        String canonical = canonical(role);
-        if (canonical == null) return null;
-        return canonical.startsWith("analyst_")
-            ? canonical.substring("analyst_".length()) : canonical;
+        if (role == null) return null;
+        return role.startsWith("analyst_")
+            ? role.substring("analyst_".length()) : role;
     }
 }

@@ -23,6 +23,14 @@ public final class PromptRules {
     public static final String JSON_OUT = PromptMarkdown.load(
         PromptRules.class, "prompts/output-rules.md");
 
+    /** PM（DAG 与 agent 模式）共用的决策纪律。 */
+    public static final String PM_DECISION_CORE = PromptMarkdown.load(
+        PromptRules.class, "prompts/pm-decision-core.md");
+
+    /** 普通分析师共用的 JSON 输出块。 */
+    public static final String ANALYST_JSON = PromptMarkdown.load(
+        PromptRules.class, "prompts/analyst-json.md");
+
     /** 追加每字段长度上限（单位：字符），拼在 {@link #JSON_OUT} 之后。 */
     public static String limits(String... fieldCaps) {
         return "\n        Length caps: " + String.join("; ", fieldCaps) + ".";

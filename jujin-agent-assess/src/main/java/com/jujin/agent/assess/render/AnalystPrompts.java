@@ -3,6 +3,7 @@ package com.jujin.agent.assess.render;
 import com.jujin.agent.assess.core.AnalystRole;
 import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.MarketLabels;
+import com.jujin.agent.assess.core.PromptRules;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
 
@@ -96,7 +97,8 @@ public final class AnalystPrompts {
             : m == Market.HK
               ? "\n- Consider AH premium/discount and Southbound flow"
               : "\n- Consider A-share policy and sector rotation";
-        return prompt("analyst-market.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.TECHNICAL), "label", label, "extra", extra));
+        return prompt("analyst-market.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.TECHNICAL), "label", label, "extra", extra,
+            "analystJson", PromptRules.ANALYST_JSON));
     }
 
     // ── 基本面（按流派换框架）────────────────────────────────
@@ -116,31 +118,36 @@ public final class AnalystPrompts {
 
     private static String sentiment(Market m) {
         return prompt("analyst-sentiment.md",
-            Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.SENTIMENT), "label", MarketLabels.marketLabel(m)));
+            Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.SENTIMENT),
+            "label", MarketLabels.marketLabel(m), "analystJson", PromptRules.ANALYST_JSON));
     }
 
     // ── 新闻 ────────────────────────────────────────────────
 
     private static String news(Market m) {
-        return prompt("analyst-news.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.NEWS), "label", MarketLabels.marketLabel(m)));
+        return prompt("analyst-news.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.NEWS),
+            "label", MarketLabels.marketLabel(m), "analystJson", PromptRules.ANALYST_JSON));
     }
 
     // ── 政策（A 股专用）────────────────────────────────────
 
     private static String policy() {
-        return prompt("analyst-policy.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.POLICY)));
+        return prompt("analyst-policy.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.POLICY),
+            "analystJson", PromptRules.ANALYST_JSON));
     }
 
     // ── 解禁/减持（A 股专用）──────────────────────────────
 
     private static String lockup() {
-        return prompt("analyst-lockup.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.LOCKUP)));
+        return prompt("analyst-lockup.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.LOCKUP),
+            "analystJson", PromptRules.ANALYST_JSON));
     }
 
     // ── 游资/资金流 ─────────────────────────────────────────
 
     private static String hotMoney() {
-        return prompt("analyst-hotmoney.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.HOT_MONEY)));
+        return prompt("analyst-hotmoney.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.HOT_MONEY),
+            "analystJson", PromptRules.ANALYST_JSON));
     }
 
     // ── 提取器（不在 7 位分析师之列，但同样是角色说明）────

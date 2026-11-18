@@ -16,7 +16,7 @@ public final class AnalystWeights {
         int end = philCtx.indexOf("\n", start);
         if (end < 0) end = philCtx.length();
         String line = philCtx.substring(start, end);
-        String key = AnalystRole.canonical(role) + "=";
+        String key = role + "=";
         int ki = line.indexOf(key);
         if (ki < 0) return 1.0;
         int vi = ki + key.length();
