@@ -1,6 +1,15 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-17 | jujin-agent v0.1.12
+> 最后更新: 2026-11-18 | jujin-agent v0.1.12
+
+## R62 基础设施调度自动选主与任务级锁（2026-11-18）
+
+- 新增副本级 `SchedulerLeasePort`（cloud PostgreSQL 选主，local 单进程内存）；
+- 新增任务级 `SchedulerJobPort` 与 `cloud_scheduler_run` 跨副本 run 账本；
+- `/api/scheduler` 返回 leader/租约/最近 run；TUI 补全会话与定时任务 id；
+- 新增 V18 迁移与 14 个测试。
+
+---
 
 ## R61 D14 评分缓存启用与 AnalystBase 组合化（2026-11-18）
 

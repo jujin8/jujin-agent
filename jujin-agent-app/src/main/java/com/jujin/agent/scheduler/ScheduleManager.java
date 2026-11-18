@@ -49,6 +49,8 @@ public final class ScheduleManager {
     private final ScheduledExecutorService executor;
     private final List<ScheduledTask> tasks;
     private volatile boolean running;
+    /** leader 租约丢失后暂停新触发；执行器与已注册任务保留，接管回来可直接恢复。 */
+    private volatile boolean acceptingNew = true;
 
     public ScheduleManager() {
         this.executor = Executors.newSingleThreadScheduledExecutor(
@@ -96,6 +98,14 @@ public final class ScheduleManager {
 
     public boolean isRunning() { return running; }
 
+    /** 暂停新的 cron/manual 触发；已经在跑的任务不打断。 */
+    public void pauseTriggers() { acceptingNew = false; }
+
+    /** 恢复触发；与 {@link #pauseTriggers()} 成对，重复调用幂等。 */
+    public void resumeTriggers() { acceptingNew = true; }
+
+    public boolean acceptingTriggers() { return acceptingNew; }
+
     /**
      * Fire a registered task now (non-blocking): the body runs on a virtual
      * thread exactly like cron-triggered runs — a manual collect no longer
@@ -106,6 +116,9 @@ public final class ScheduleManager {
         var task = tasks.stream().filter(t -> t.id.equals(id)).findFirst().orElse(null);
         if (task == null) {
             return Map.of("error", "unknown task '" + id + "'");
+        }
+        if (!acceptingNew) {
+            return Map.of("status", "skipped", "reason", "scheduler is standby");
         }
         if (!task.running.compareAndSet(false, true)) {
             return Map.of("status", "skipped", "reason", "task '" + id + "' already running");
@@ -169,6 +182,11 @@ public final class ScheduleManager {
 
     private void runTask(ScheduledTask task) {
         if (!running) return;
+        if (!acceptingNew) {
+            // 保持排期节奏：接管回来后下一拍照常触发，不需要重建 ScheduleManager。
+            scheduleNext(task);
+            return;
+        }
         if (!task.running.compareAndSet(false, true)) {
             LOG.debug("[{}] cron trigger skipped — already running", task.id);
             scheduleNext(task);

@@ -201,13 +201,24 @@ public final class SystemHandlers {
         }
     }
 
-    /** Scheduler status — GET /api/scheduler。 */
+    /**
+     * Scheduler status — GET /api/scheduler。
+     *
+     * <p>返回的是**集群视角**：leader/租约/本副本是否接受触发 + 跨副本最近 run。
+     * 单看进程内 {@code TaskProgress} 在多副本下会漏掉"另一个副本跑完了"。
+     */
     public static final class SchedulerStatus implements RouteHandler {
         private final ScheduleManager scheduler;
-        public SchedulerStatus(@Inject ScheduleManager scheduler) { this.scheduler = scheduler; }
+        private final com.jujin.agent.scheduler.SchedulerCoordinator coordinator;
+        public SchedulerStatus(@Inject ScheduleManager scheduler,
+                               @Inject com.jujin.agent.scheduler.SchedulerCoordinator coordinator) {
+            this.scheduler = scheduler;
+            this.coordinator = coordinator;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
             var m = new LinkedHashMap<String, Object>();
             m.put("running", scheduler.isRunning());
+            m.putAll(coordinator.status(20));
             m.put("tasks", scheduler.status());
             ctx.sendJson(200, m);
         }

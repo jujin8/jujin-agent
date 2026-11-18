@@ -245,7 +245,11 @@ $JJ_HOME/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量
 | `freeway.data.warmup.skip` | false | 跳过启动数据采集（回测数据冻结） | sysprop / env / `FREEWAY_` 前缀 |
 | `freeway.http.cors.allowed-origins` | (空) | CORS 允许源 | `@Value` |
 | `freeway.db.pool.min-idle` | 2 | 旁路库连接池最小空闲（主库沿用框架默认） | `@Value` / config.json |
-| `agent.scheduler.enabled` | `true` | 基础设施调度总开关；多副本时仅一个实例设 `false` 以外的值 | sysprop / `AGENT_SCHEDULER_ENABLED` |
+| `agent.scheduler.infrastructure-mode` | `auto` | 基础设施调度模式：`auto` 自动选主、`off` 本副本永不成为 leader、`force` 允许选主（仍必须拿 DB 租约） | sysprop / `AGENT_SCHEDULER_INFRASTRUCTURE_MODE` |
+| `agent.scheduler.enabled` | `true` | 旧布尔开关；`false` 等价 `infrastructure-mode=off`，保留兼容 | sysprop / `AGENT_SCHEDULER_ENABLED` |
+| `agent.scheduler.lease.ttl-seconds` | `30` | 副本选主租约 TTL；cloud 多副本共享 `cloud_scheduler_lease` | sysprop / `AGENT_SCHEDULER_LEASE_TTL_SECONDS` |
+| `agent.scheduler.lease.tick-seconds` | `10` | 续租与 standby 接管重试周期 | sysprop / `AGENT_SCHEDULER_LEASE_TICK_SECONDS` |
+| `agent.scheduler.job.ttl-seconds` | `120` | 任务级锁 TTL；长任务按 TTL/3 续租 | sysprop / `AGENT_SCHEDULER_JOB_TTL_SECONDS` |
 | `agent.scheduler.collect` | (内置 cron) | 采集调度 cron | sysprop / `AGENT_SCHEDULER_COLLECT` 别名 |
 | `agent.scheduler.batch` | (内置 cron) | 批量评分调度 cron | sysprop / `AGENT_SCHEDULER_BATCH` 别名 |
 | `agent.scheduler.reflect` | (内置 cron) | 反思调度 cron | sysprop / `AGENT_SCHEDULER_REFLECT` 别名 |

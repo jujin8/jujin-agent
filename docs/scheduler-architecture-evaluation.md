@@ -1,6 +1,9 @@
 # Scheduler 架构评估：嵌入、选主，还是独立服务？
 
-> 2026-11-16。结论先行：**当前不建议把 scheduler 拆成独立网络服务。**
+> 2026-11-16。2026-11-18 更新：Phase 2 已落地（自动选主 + 任务级锁），
+> 见 §6；§1 的"手动开关"描述保留为落地前事实。
+>
+> 结论先行：**当前不建议把 scheduler 拆成独立网络服务。**
 > 最合理的是把基础设施调度做成 **Agent 内嵌 + 数据库租约选主**；当前
 > `AGENT_SCHEDULER_ENABLED` 只是短期手动开关，不是长期高可用方案。
 > 只有任务数量/隔离需求真正增长时，才拆独立 scheduler worker。
@@ -235,17 +238,22 @@ spec:
 - 多副本用例 A=true / B=false；
 - 明确这是人工主副本，不是高可用选主。
 
-### Phase 2：推荐（S–M）
+### Phase 2：推荐（S–M）—— 已完成（2026-11-18）
 
-1. 新增 `SchedulerLeasePort`，cloud 用 `cloud_scheduler_lease`，local 单进程 no-op/文件锁；
-2. `RuntimeWiring` 用 coordinator 自动选主，保留强制开关；
-3. 加任务级 `cloud_scheduler_run`/job lock，覆盖长任务和 leader 切换窗口；
-4. `/api/scheduler` 返回 leader + 跨副本最近 run；
-5. 双 Agent 用例：
-   - A 先启动拿 leader，B 启动为 standby；
-   - kill A，B 在 TTL 内接管；
-   - 触发一个测试任务两次，数据库/日志只有一个 run；
-   - 验证没有重复 collect/batch。
+落地映射：
+
+1. `SchedulerLeasePort`：local `InMemorySchedulerLease` 单进程总是 leader；cloud
+   `PostgresSchedulerLease` 用 `cloud_scheduler_lease` 单行 CAS；
+2. `SchedulerCoordinator` 自动选主/接管：leader 每 10s 续租（TTL 30s），续租失败暂停
+   新触发；standby 每 10s 重试，拿到租约后启动 `ScheduleManager`；
+   `AGENT_SCHEDULER_ENABLED=false` 等价 `agent.scheduler.infrastructure-mode=off`，
+   `force` 仍必须拿数据库租约；
+3. `SchedulerJobPort`：`cloud_scheduler_job_lock` 任务锁 + `cloud_scheduler_run` 账本；
+   锁过期接管时旧 `RUNNING` 标 `INTERRUPTED`，长任务独立线程续租；
+4. `/api/scheduler` 返回 `mode/leader/owner/leaseExpiresAt/accepting/recentRuns`；
+5. 双副本验收由 `SchedulerCoordinatorTest`（选主/接管/续租失败）与
+   `PostgresSchedulerPortsTest`（真实 PostgreSQL 租约互斥、任务锁防重、过期接管）覆盖；
+   完整双 Agent 冒烟仍需在部署环境跑 `deploy/multi-replica/README.md` 的流程。
 
 ### Phase 3：条件性（L）
 

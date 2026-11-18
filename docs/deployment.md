@@ -42,15 +42,11 @@ LLM / 行情 / 公告 / 资金流 Provider
   双副本 LB 冒烟步骤见 [`deploy/multi-replica/README.md`](../deploy/multi-replica/README.md)；
 - **默认不加载 Fleet / RegistrationModule**。只有出现动态扩缩容、跨机自动发现、
   注册中心治理等真实需求时，才增加 `freeway-ext` 与对应适配器，并单独评审；
-- 多 Agent 时，基础设施 scheduler 只让一个实例启用：
-  ```bash
-  # 主副本
-  AGENT_SCHEDULER_ENABLED=true
-  # 其余副本
-  AGENT_SCHEDULER_ENABLED=false
-  ```
-  用户定时任务 `ScheduleLoop` 走数据库租约，不受该开关影响；
-  自动选主/任务级锁的方案见
+- 多 Agent 时，基础设施 scheduler 默认自动选主：所有副本共用一个 PostgreSQL
+  `cloud_scheduler_lease`，只有 leader 启动任务；任务级 `cloud_scheduler_job_lock`
+  防止 leader 切换窗口重复执行。`AGENT_SCHEDULER_ENABLED=false` 仅用于让某副本
+  永不成为 leader（灰度/隔离），不再是多副本必需配置。用户定时任务
+  `ScheduleLoop` 走独立数据库租约。设计与验收见
   [`docs/scheduler-architecture-evaluation.md`](scheduler-architecture-evaluation.md)；
 - Agent 仍只加载 `freeway-cloud` 的通用能力；`CloudModule` 不等于注册中心。
 

@@ -83,14 +83,14 @@ for i in $(seq 1 30); do curl -sf http://127.0.0.1:18091/healthz && break; sleep
 ```bash
 cd /Users/dzb/Projects/jujin-agent
 export FREEWAY_DATA_WARMUP_SKIP=true
-AGENT_SCHEDULER_ENABLED=true \
+# 调度默认 auto：两个副本自动选主，只有 leader 启动基础设施任务
 mvn -o -pl jujin-agent-cloud exec:java \
   -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
   -Dfreeway.http.server.port=18082 \
   > /tmp/jujin-multi/agent-a.log 2>&1 &
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:18082/healthz && break; sleep 1; done
 
-AGENT_SCHEDULER_ENABLED=false \
+# 同样默认 auto；standby 每 10s 尝试接管
 mvn -o -pl jujin-agent-cloud exec:java \
   -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
   -Dfreeway.http.server.port=18092 \
@@ -207,11 +207,12 @@ curl -sN -m 3 \
 
 1. **迁移必须串行**：BFF/Agent 同时冷启动会撞迁移锁；先起一个、健康后再起第二个，
    或用预迁移步骤。生产滚动升级也应遵循。
-2. **Agent 的基础设施 scheduler 不是自动选主**：两个副本默认都会启动 `ScheduleManager`，
-   多副本必须只让一个实例启用；用例中 Agent A 用
-   `AGENT_SCHEDULER_ENABLED=true`，Agent B 用 `false`。
-   可用 `grep 'ScheduleManager starting'` 验证 A 有、B 没有。
-   这是显式指定主副本，不是故障自动切换；主副本故障时需要人工/编排切换到另一副本。
+2. **Agent 基础设施 scheduler 自动选主**：两个副本共用 `cloud_scheduler_lease`，
+   只有 leader 启动 `ScheduleManager`；leader 挂掉后 standby 在 TTL（默认 30s）内接管。
+   任务级锁 `cloud_scheduler_job_lock` 防止 leader 切换窗口重复执行 collect/batch。
+   用 `curl -s http://127.0.0.1:18082/api/scheduler` 与 `18092` 对比 `leader`/`owner`，
+   并用 `recentRuns` 确认跨副本 run 账本；`AGENT_SCHEDULER_ENABLED=false` 仍可让
+   某副本永不成为 leader（灰度/隔离），但不再是多副本的必需配置。
    `ScheduleLoop` 的用户定时任务有数据库租约，不受此开关影响。
 3. BFF `BillingMaintenance` 每个进程都会启动；当前对账按 `turnId`/订单幂等，
    但多副本仍应观察日志与数据库状态。

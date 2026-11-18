@@ -2,8 +2,15 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.assess.assembly.PipelineAssembly;
 import com.jujin.agent.assess.contract.PipelineContract;
+import com.jujin.agent.scheduler.InMemorySchedulerJobs;
+import com.jujin.agent.scheduler.InMemorySchedulerLease;
 import com.jujin.agent.scheduler.ScheduleManager;
 import com.jujin.agent.scheduler.ScheduledTasks;
+import com.jujin.agent.scheduler.SchedulerCoordinator;
+import com.jujin.agent.scheduler.SchedulerJobPort;
+import com.jujin.agent.scheduler.SchedulerLeasePort;
+import com.jujin.agent.scheduler.SchedulerMode;
+import com.jujin.agent.scheduler.SchedulerSettings;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;
@@ -31,21 +38,14 @@ final class RuntimeWiring {
         SymbolSpec.of("agent.pipeline.contract-mode", String.class, "WARN", v -> v);
 
     /**
-     * 基础设施调度开关：多副本时**只让一个实例**注册/启动 collect/batch/watch 等任务。
+     * 基础设施调度是否允许本副本参与选主。
      *
-     * <p>裸环境变量优先于配置源（与部署习惯一致）；未设置默认开启。
+     * <p>默认 auto：多副本靠 `cloud_scheduler_lease` 自动选主，只有 leader 注册/启动
+     * collect/batch/watch。裸环境变量优先于配置源（与部署习惯一致）。
      */
     static boolean infrastructureSchedulerEnabled(
             com.jujin.freeway.ioc.symbol.SymbolSource cfg) {
-        String raw = System.getProperty("agent.scheduler.enabled");
-        if (raw == null || raw.isBlank()) {
-            raw = System.getenv("AGENT_SCHEDULER_ENABLED");
-        }
-        if (raw == null || raw.isBlank()) {
-            raw = cfg == null ? "true"
-                : cfg.resolve("agent.scheduler.enabled", "true");
-        }
-        return !"false".equalsIgnoreCase(raw == null ? "" : raw.trim());
+        return SchedulerMode.resolve(cfg) != SchedulerMode.OFF;
     }
 
     private final FlowWiring flow;
@@ -72,6 +72,12 @@ final class RuntimeWiring {
                 }
             }
         });
+
+        // 基础设施调度：local 单进程用内存租约/任务锁；cloud 用 PostgreSQL 实现
+        // 覆盖为 primary（见 AgentCloudModule）。绑定必须在 coordinator 之前完成。
+        b.bind(SchedulerLeasePort.class).to(InMemorySchedulerLease.class);
+        b.bind(SchedulerJobPort.class).to(InMemorySchedulerJobs.class);
+        b.bind(SchedulerCoordinator.class).to(SchedulerCoordinator.class);
 
         // 长任务记录：一条 run 一个文件（runtime/runs/<id>.json），跨重启可见。
         // 放这里而不是 StorageWiring：它不是行情数据，是运行时基础设施。
@@ -120,51 +126,47 @@ final class RuntimeWiring {
             @Override
             public void start(Container c) {
                 var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
-                if (!infrastructureSchedulerEnabled(cfg)) {
-                    LOG.info("[scheduler] infrastructure scheduler disabled by "
-                        + "AGENT_SCHEDULER_ENABLED=false");
-                    return;
-                }
-                var mgr = c.get(ScheduleManager.class);
+                var coordinator = c.get(SchedulerCoordinator.class);
 
                 // ── collect: full market stale-only K-line + sector + alerts ──
-                mgr.register("collect", cfg.resolve("agent.scheduler.collect", "30 15 * * 1-5"),
+                coordinator.register("collect", SchedulerSettings.get(cfg, "agent.scheduler.collect", "30 15 * * 1-5"),
                     () -> ScheduledTasks.collect(c));
 
                 // ── watch: 事件盯盘（价格/公告/财报/资金流；合并后只读复核）──
-                mgr.register("watch", cfg.resolve("agent.scheduler.watch",
+                coordinator.register("watch", SchedulerSettings.get(cfg, "agent.scheduler.watch",
                         "0,10,20,30,40,50 9,10,11,13,14,15 * * 1-5"),
                     () -> ScheduledTasks.watch(c));
 
                 // ── weekly-collect: 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）──
-                mgr.register("weekly-collect", cfg.resolve("agent.scheduler.weekly-collect", "0 14 * * 6"),
+                coordinator.register("weekly-collect", SchedulerSettings.get(cfg, "agent.scheduler.weekly-collect", "0 14 * * 6"),
                     () -> ScheduledTasks.weeklyCollect(c));
 
                 // ── batch: full quantitative scoring + recommendations ──
-                mgr.register("batch", cfg.resolve("agent.scheduler.batch", "0 17 * * 1-5"),
+                coordinator.register("batch", SchedulerSettings.get(cfg, "agent.scheduler.batch", "0 17 * * 1-5"),
                     () -> ScheduledTasks.batch(c));
 
                 // ── reflect: resolve pending memory entries ──
-                mgr.register("reflect", cfg.resolve("agent.scheduler.reflect", "0 6 * * 1-5"),
+                coordinator.register("reflect", SchedulerSettings.get(cfg, "agent.scheduler.reflect", "0 6 * * 1-5"),
                     () -> ScheduledTasks.reflect(c));
 
                 // ── cleanup: purge old checkpoints + stale outputs ──
                 // 修复：注释声明"cleanup 0 3 * * *"但从未注册 → 检查点/批量输出/节点缓存
                 // 无限累积。TTL：checkpoint 1 天；batch 输出 / 回测快照 / 节点缓存 /
                 // 分析师会话缓存 14 天。
-                mgr.register("cleanup", cfg.resolve("agent.scheduler.cleanup", "0 3 * * *"),
+                coordinator.register("cleanup", SchedulerSettings.get(cfg, "agent.scheduler.cleanup", "0 3 * * *"),
                     () -> ScheduledTasks.cleanup(c));
 
                 // ── content-audit: 账户内容索引与对象正文一致性（每日）──
-                mgr.register("content-audit", cfg.resolve("agent.scheduler.content-audit", "0 4 * * *"),
+                coordinator.register("content-audit", SchedulerSettings.get(cfg, "agent.scheduler.content-audit", "0 4 * * *"),
                     () -> ScheduledTasks.auditContentIndex(c));
 
-                mgr.start();
+                coordinator.start();
             }
 
             @Override
             public void stop(Container c) {
-                try { c.get(ScheduleManager.class).stop(); } catch (Exception e) { LOG.warn("scheduler stop failed: {}", e.getMessage()); }
+                try { c.get(SchedulerCoordinator.class).stop(); }
+                catch (Exception e) { LOG.warn("scheduler stop failed: {}", e.getMessage()); }
                 // 用户定时任务循环 —— **入口必须先停**：它每 tick 会把到期任务丢进新线程，
                 // 若拖到 container.close 之后（那时存储已在关），就会冒出"任务跑到一半存储已关"。
                 // 框架保证 hook 的 stop 先于 container.close 执行，所以放这里。

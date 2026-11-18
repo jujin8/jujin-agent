@@ -47,6 +47,7 @@ public final class TuiMain {
         .connectTimeout(Duration.ofSeconds(5)).build();
     /** SSE 客户端要用**同一个 base**：默认构造落在 8080，而 TUI 可能连 18099（踩过）。 */
     private final SessionEventClient events;
+    private final TuiCompleter completer = new TuiCompleter();
     private final AtomicBoolean streaming = new AtomicBoolean(false);
     /** 当前会话 id —— /stop、/continue 与 Ctrl+C 都要用它，而它们不在 ask() 的作用域里。 */
     private volatile String currentSession;
@@ -66,11 +67,17 @@ public final class TuiMain {
         this.account = account;
         this.currentSession = validSessionId(session) ? session : "main";
         this.events = new SessionEventClient(this.base);
+        this.completer.addSession(this.currentSession);
     }
 
     /** 当前会话（测试/状态栏用）。 */
     String sessionId() {
         return currentSession;
+    }
+
+    /** 补全缓存（测试用）。 */
+    TuiCompleter completer() {
+        return completer;
     }
 
     /** 会话 id 的 wire 规则与服务端一致：字母、数字、点、下划线、短横线，1–64。 */
@@ -123,12 +130,14 @@ public final class TuiMain {
             System.out.println("  启动后重试：jujin-agent tui --base " + base);
             return;
         }
+        // 动态 id 缓存放后台刷新：/api/sessions 慢不能拖住第一个提示符。
+        Thread.ofVirtual().name("tui-completion-refresh").start(this::refreshCompletionIds);
         try (Terminal terminal = TerminalBuilder.builder().system(true).build()) {
             LineReader reader = LineReaderBuilder.builder()
                 .terminal(terminal)
                 .variable(LineReader.HISTORY_FILE, historyFile())
                 .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true)
-                .completer(new TuiCompleter())
+                .completer(completer)
                 .build();
 
             printStatus(terminal);
@@ -1336,7 +1345,13 @@ public final class TuiMain {
     }
 
     private void printSessions(Terminal t) {
-        for (String line : TuiPanels.sessions(get("/api/sessions"), currentSession)) {
+        String body = get("/api/sessions");
+        var ids = TuiCompleter.sessionIds(body);
+        if (ids != null) {
+            completer.updateSessions(ids);
+            completer.addSession(currentSession);
+        }
+        for (String line : TuiPanels.sessions(body, currentSession)) {
             t.writer().println(line);
         }
         t.writer().flush();
@@ -1360,6 +1375,7 @@ public final class TuiMain {
             return;
         }
         currentSession = sessionId;
+        completer.addSession(sessionId);
         queuedTurns.clear();   // 旧会话的排队接力不能带到新会话
         t.writer().println("✓ 已切换到会话 " + sessionId);
         for (String line : TuiPanels.sessionStatus(status)) t.writer().println(line);
@@ -1375,6 +1391,7 @@ public final class TuiMain {
             return;
         }
         currentSession = sessionId;
+        completer.addSession(sessionId);
         queuedTurns.clear();
         t.writer().println("✓ 新会话 " + sessionId + "（发送下一条消息后落盘）");
         t.writer().flush();
@@ -1790,10 +1807,27 @@ public final class TuiMain {
     }
 
     private void printSchedules(Terminal t) {
-        for (String line : TuiPanels.schedules(get("/api/schedules"))) {
+        String body = get("/api/schedules");
+        var ids = TuiCompleter.scheduleIds(body);
+        if (ids != null) completer.updateSchedules(ids);
+        for (String line : TuiPanels.schedules(body)) {
             t.writer().println(line);
         }
         t.writer().flush();
+    }
+
+    /**
+     * 刷新动态补全缓存：只缓存，不参与补全调用链。
+     * 解析失败/接口不可用时保留旧缓存，不能因为一次 500 把可用 id 清空。
+     */
+    void refreshCompletionIds() {
+        var sessions = TuiCompleter.sessionIds(get("/api/sessions"));
+        if (sessions != null) {
+            completer.updateSessions(sessions);
+            completer.addSession(currentSession);
+        }
+        var schedules = TuiCompleter.scheduleIds(get("/api/schedules"));
+        if (schedules != null) completer.updateSchedules(schedules);
     }
 
     void printScheduleRuns(Terminal t, String scheduleId) {

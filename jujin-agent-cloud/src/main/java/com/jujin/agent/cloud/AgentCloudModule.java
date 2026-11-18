@@ -9,6 +9,8 @@ import com.jujin.agent.storage.memory.AgentMemoryStore;
 import com.jujin.agent.abilities.support.profile.UserProfilePort;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.scheduler.ScheduleStorePort;
+import com.jujin.agent.scheduler.SchedulerJobPort;
+import com.jujin.agent.scheduler.SchedulerLeasePort;
 import com.jujin.agent.effects.ApprovalGrantStore;
 import com.jujin.agent.harness.loop.TurnLeaseStore;
 import com.jujin.agent.harness.loop.AsyncRunningStore;
@@ -34,6 +36,8 @@ import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
 import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
+import com.jujin.agent.cloud.store.PostgresSchedulerJobs;
+import com.jujin.agent.cloud.store.PostgresSchedulerLease;
 import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.app.SharedAppModule;
@@ -113,6 +117,12 @@ public final class AgentCloudModule implements ModuleEx {
             .to(PostgresUserProfileStore.class).primary();
         binder.bind(ScheduleStorePort.class).id("postgres")
             .to(PostgresScheduleStore.class).primary();
+        // 基础设施调度：副本级选主 + 任务级互斥/run 账本。local 的内存实现
+        // 在 AnalysisModule 中非 primary 绑定，这里覆盖为多副本语义。
+        binder.bind(SchedulerLeasePort.class).id("postgres")
+            .to(PostgresSchedulerLease.class).primary();
+        binder.bind(SchedulerJobPort.class).id("postgres")
+            .to(PostgresSchedulerJobs.class).primary();
         binder.bind(DiagnosisStorePort.class).id("postgres")
             .to(c -> new PostgresDiagnosisStore(c.get(CloudDatabase.class),
                 c.get(AttributionStorePort.class), c.get(java.time.Clock.class)))
