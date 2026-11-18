@@ -8806,6 +8806,8 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
   `AgentMemoryStore` 抽出 `MemoryPromptRenderer`（1225 → 1029）；
 - P2-3 第三批：`TuiMain` 抽出 `TuiApprovalController`（2298 → 1945）；
   `AgentMemoryStore` 抽出 `MemoryText`（1029 → 736）；
+- P2-3 第四批：`LlmClientDefault`（1092 → 569）拆成 `LlmRequestBuilder` /
+  `LlmHttpTransport` / `LlmRetryPolicy` / `LlmResponseParser`，客户端只做 facade；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
 - 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2317。

@@ -375,7 +375,7 @@ fi
 #   b) 分析师的 LLM 会话：多层重试叠加最坏 20 分钟 → future.get(budget) + 按缺失处理
 # 反向验证过：把任一处换回无上限写法，脚本立刻红。
 unbounded_wait=$(grep -rn --include='*.java' \
-    -E 'GLOBAL_CONCURRENCY\.(acquire|acquireUninterruptibly)\(\)' \
+    -E '(GLOBAL_CONCURRENCY|globalConcurrency\(\)|sem)\.(acquire|acquireUninterruptibly)\(\)' \
     jujin-agent-assess/src/main 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$unbounded_wait" ]; then
     echo "❌ LLM 并发槽位不得无上限等待 —— 等不到要抛错，不能静默挂住:"
@@ -383,12 +383,14 @@ if [ -n "$unbounded_wait" ]; then
     fail=1
 fi
 # 扫不到东西 = 断言失效：这两个"有上限"的写法本来就必须在
-bounded_wait=$(grep -c 'tryAcquire(' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/llm/LlmClientDefault.java 2>/dev/null || true)
+# 槽位实现已从 LlmClientDefault 移到 LlmHttpTransport，按包扫描才不会被下一次搬动骗过
+bounded_wait=$(grep -r --include='*.java' -c 'tryAcquire(' \
+    jujin-agent-assess/src/main/java/com/jujin/agent/assess/llm 2>/dev/null \
+    | awk -F: '{ s += $2 } END { print s + 0 }')
 budgeted_call=$(grep -c 'future.get(owner.budgetSeconds()' \
     jujin-agent-assess/src/main/java/com/jujin/agent/assess/analyst/AnalystRuntime.java 2>/dev/null || true)
 if [ "${bounded_wait:-0}" -lt 1 ] || [ "${budgeted_call:-0}" -lt 1 ]; then
-    echo "❌ 扫不到有上限的等待（槽位 tryAcquire=$bounded_wait，分析师预算=$budgeted_call）—— 这条断言可能扫空了"
+    echo "❌ 扫不到有上限的等待（槽位 tryAcquire=${bounded_wait}，分析师预算=${budgeted_call}）—— 这条断言可能扫空了"
     fail=1
 fi
 

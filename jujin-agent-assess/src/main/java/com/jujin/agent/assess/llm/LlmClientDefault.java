@@ -4,7 +4,6 @@ import com.jujin.agent.assess.core.LlmUsageTracker;
 
 import com.jujin.agent.runtime.event.LlmStreamParser;
 
-import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -12,12 +11,9 @@ import com.jujin.freeway.ioc.annotation.Symbol;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,7 +23,13 @@ import org.slf4j.LoggerFactory;
 /**
  * 默认 LLM 客户端 — 通过 HTTP 调用 DeepSeek/OpenAI 兼容 API。
  *
- * <p>单例无状态, 字段全为不可变配置。
+ * <p>这里是 facade：对外只暴露 {@link LlmClient} 的会话方法，内部把一件事拆成四件：
+ * 请求体形状（{@link LlmRequestBuilder}）、发送与网关故障转移（{@link LlmHttpTransport}）、
+ * 重试与截断抬预算（{@link LlmRetryPolicy}）、正文解析与拒答识别（{@link LlmResponseParser}）。
+ * 拆开之前这些都挤在一个一千行的类里，改重试要翻过整条 HTTP 路径才能确认上下文。
+ *
+ * <p>字段仍是不可变配置 + 两个协作对象；{@code backupClient} 只在"HTTP 200 但内容拒答"
+ * 时使用（拒答不是 IOException，走不到传输层的连接级故障转移）。
  *
  * @see LlmClient
  */
@@ -61,7 +63,7 @@ public class LlmClientDefault implements LlmClient {
     private static final com.jujin.freeway.ioc.symbol.SymbolSpec<Integer> MAX_CONCURRENCY =
         com.jujin.freeway.ioc.symbol.SymbolSpec.of(MAX_CONCURRENCY_KEY, Integer.class,
             DEFAULT_MAX_CONCURRENCY, Integer::parseInt);
-    /** 只在启动钩子里替换一次；acquire/release 都拿同一个引用（见 acquirePermit）。 */
+    /** 只在启动钩子里替换一次；acquire/release 都拿同一个引用（见 LlmHttpTransport#acquirePermit）。 */
     private static volatile java.util.concurrent.Semaphore GLOBAL_CONCURRENCY =
         new java.util.concurrent.Semaphore(DEFAULT_MAX_CONCURRENCY, true);
 
@@ -72,11 +74,6 @@ public class LlmClientDefault implements LlmClient {
      */
     private static final int KEEPALIVE_SECONDS = 30;
 
-    /** 我们自己的发送 deadline（秒）— 兜底 HttpRequest.timeout 不触发的路径。 */
-    private static final int DEFAULT_DEADLINE_SECONDS = 150;
-
-    /** 等全局并发槽位的默认上限（秒）— 8 个槽位正常情况毫秒级就能拿到。 */
-    private static final int DEFAULT_ACQUIRE_TIMEOUT_SECONDS = 60;
 
     static {
         // HttpClient 属性在 client 构建时读取；本类 static init 早于任何实例化
@@ -110,7 +107,7 @@ public class LlmClientDefault implements LlmClient {
 
     @Override
     public String providerId() {
-        return baseUrl;
+        return transport.baseUrl();
     }
 
     @Override
@@ -120,48 +117,14 @@ public class LlmClientDefault implements LlmClient {
 
     @Override
     public LlmHealth health() {
-        String auth = authorization();
-        if (auth == null || auth.isBlank() || auth.equals("Bearer ")) {
-            return new LlmHealth(LlmHealth.Status.MISSING_KEY, 0, 0, "LLM key/token missing");
-        }
-        long t0 = System.nanoTime();
-        try {
-            var req = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/models"))
-                .header("Authorization", auth)
-                .header("Accept", "application/json")
-                .timeout(Duration.ofSeconds(3))
-                .GET().build();
-            var resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofString())
-                .orTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
-                .join();
-            long ms = (System.nanoTime() - t0) / 1_000_000;
-            int code = resp.statusCode();
-            var status = switch (code) {
-                case 200 -> LlmHealth.Status.READY;
-                case 401, 403 -> LlmHealth.Status.INVALID_KEY;
-                case 402 -> LlmHealth.Status.INSUFFICIENT_BALANCE;
-                case 429 -> LlmHealth.Status.RATE_LIMITED;
-                case 404, 405, 501 -> LlmHealth.Status.UNSUPPORTED;
-                default -> code >= 500 ? LlmHealth.Status.UNREACHABLE : LlmHealth.Status.UNKNOWN;
-            };
-            return new LlmHealth(status, code, ms,
-                code == 200 ? "models ok" : "HTTP " + code);
-        } catch (java.util.concurrent.CompletionException e) {
-            long ms = (System.nanoTime() - t0) / 1_000_000;
-            var cause = e.getCause() != null ? e.getCause() : e;
-            return new LlmHealth(LlmHealth.Status.UNREACHABLE, 0, ms,
-                "health request failed: " + cause);
-        } catch (RuntimeException e) {
-            long ms = (System.nanoTime() - t0) / 1_000_000;
-            return new LlmHealth(LlmHealth.Status.UNREACHABLE, 0, ms,
-                "health request failed: " + e.getMessage());
-        }
+        return transport.health();
     }
 
-    private final String apiKey, baseUrl, backupUrl, model;
+    private final String apiKey, model;
+    /** HTTP 传输层：连接池、鉴权、并发槽位、主备网关故障转移。 */
+    private final LlmHttpTransport transport;
     /**
-     * 备份网关客户端（同一 key/model，指向 {@link #backupUrl}）。
+     * 备份网关客户端（同一 key/model，指向备份 URL）。
      *
      * <p>主客户端的 {@code callRaw} 已经会在连接级失败时切到备份 URL；这里额外处理
      * **HTTP 200 + 内容拒答**：拒答不是 IOException，不会走那条故障转移，但对政策维度
@@ -172,23 +135,12 @@ public class LlmClientDefault implements LlmClient {
     private final int contextWindowTokens;
     private final int maxTokens;
     private final boolean thinking;
-    private volatile HttpClient http;
-    /** 单次调用总 deadline（秒）：覆盖「响应头到了、正文卡住」这种 request.timeout 管不到的形态。 */
-    private int deadlineSeconds = DEFAULT_DEADLINE_SECONDS;
+    /** 请求体组装（tools/json_object、thinking、max_tokens 形状都在里面）。 */
+    private final LlmRequestBuilder requests;
 
-    /**
-     * 等一个全局并发槽位的上限（秒）。
-     *
-     * <p>旧实现是 {@code acquire()} / {@code acquireUninterruptibly()} —— **无上限**。
-     * 槽位一旦被挂死的调用占满（半死连接、流式正文卡住），后面每个调用都停在原地，
-     * 日志里只有开始没有失败：对用户就是"整个请求没下文"。
-     * 等不到必须**说出来**，不能变成静默的永久等待。
-     */
-    private int acquireTimeoutSeconds = DEFAULT_ACQUIRE_TIMEOUT_SECONDS;
-
-    /** 测试用：把等槽位的上限缩到秒级（生产走 {@link #DEFAULT_ACQUIRE_TIMEOUT_SECONDS}）。 */
+    /** 测试用：把等槽位的上限缩到秒级（生产走 {@link LlmHttpTransport#DEFAULT_ACQUIRE_TIMEOUT_SECONDS}）。 */
     LlmClientDefault acquireTimeoutSeconds(int seconds) {
-        this.acquireTimeoutSeconds = Math.max(1, seconds);
+        transport.acquireTimeoutSeconds(seconds);
         return this;
     }
 
@@ -228,7 +180,7 @@ public class LlmClientDefault implements LlmClient {
     static LlmClientDefault withDeadlineSeconds(String apiKey, String baseUrl, String model,
                                                 int maxTokens, int deadlineSeconds) {
         var client = new LlmClientDefault(apiKey, baseUrl, null, model, maxTokens, false, 0);
-        client.deadlineSeconds = deadlineSeconds;
+        client.transport.deadlineSeconds(deadlineSeconds);
         return client;
     }
 
@@ -238,25 +190,22 @@ public class LlmClientDefault implements LlmClient {
     ) {
         this.contextWindowTokens = contextWindowTokens;
         this.apiKey = apiKey;
-        this.baseUrl = baseUrl;
-        this.backupUrl = backupUrl;
+        this.model = model;
+        this.maxTokens = maxTokens;
+        this.thinking = thinking;
+        this.requests = new LlmRequestBuilder(model, maxTokens, thinking);
+        this.transport = new LlmHttpTransport(apiKey, baseUrl, backupUrl, model);
         this.backupClient = backupUrl == null || backupUrl.isBlank()
             ? null
             : new LlmClientDefault(apiKey, backupUrl, null, model, maxTokens,
                 thinking, contextWindowTokens);
-        this.model = model;
-        this.maxTokens = maxTokens;
-        this.thinking = thinking;
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(30))
-            .build();
     }
 
     @Override
     public JsonObject chatStructured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException {
         try {
-            return call(buildBody(systemPrompt, userMessage));
+            return call(requests.build(systemPrompt, userMessage));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw LlmApiException.interrupted("LLM request interrupted", e);
@@ -275,7 +224,7 @@ public class LlmClientDefault implements LlmClient {
         List<Tool> tools
     ) throws IOException, InterruptedException {
         try {
-            var resp = callRaw(buildBodyWithTools(messages, tools));
+            var resp = transport.call(requests.buildWithTools(messages, tools));
             return resp.raw() != null ? resp.raw() : JsonUtils.parseObject("{}");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -288,7 +237,7 @@ public class LlmClientDefault implements LlmClient {
             List<Map<String, Object>> messages,
             List<Tool> tools) throws IOException, InterruptedException {
         try {
-            var resp = callRawForTurn(buildBodyWithTools(messages, tools));
+            var resp = callRawForTurn(requests.buildWithTools(messages, tools));
             if (resp.finishReason() == null || resp.finishReason().isBlank()) {
                 throw LlmApiException.protocol("LLM response missing finish_reason");
             }
@@ -322,7 +271,7 @@ public class LlmClientDefault implements LlmClient {
             Map.of("role", "system", "content", systemPrompt),
             Map.of("role", "user", "content", userMessage));
         var turn = chatTurnStream(messages, List.of(), onDelta);
-        return parseJsonSafely(turn.text());
+        return LlmResponseParser.parseJsonSafely(turn.text());
     }
 
     @Override
@@ -330,43 +279,39 @@ public class LlmClientDefault implements LlmClient {
             List<Map<String, Object>> messages,
             List<Tool> tools,
             java.util.function.Consumer<String> onContentDelta) throws IOException {
-        // 在已有 body 上追加 stream:true（不重写构建逻辑，避免两条路径漂移）
-        String built = buildBodyWithTools(messages, tools).trim();
-        // include_usage：不加这个，上游最后一帧不回 usage，缓存命中率就没数据源
-        final String streamBody = built.endsWith("}")
-            ? built.substring(0, built.length() - 1)
-                + ",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
-            : built;
+        // 在已有 body 上追加 stream:true / include_usage（形状逻辑在 LlmRequestBuilder，避免两条路径漂移）
+        final String streamBody = LlmRequestBuilder.withStreamUsage(
+            requests.buildWithTools(messages, tools).trim());
 
-        var streamPermit = acquirePermit();
+        var streamPermit = transport.acquirePermit();
         if (streamPermit == null) {
-            throw new IOException("LLM 并发槽位等待超时（" + acquireTimeoutSeconds
+            throw new IOException("LLM 并发槽位等待超时（" + transport.acquireTimeoutSeconds()
                 + "s）：上游占用未释放，本次流式请求未发出");
         }
         try {
             var req = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/chat/completions"))
+                .uri(URI.create(transport.endpoint("/chat/completions")))
                 .header("Content-Type", "application/json")
-                .header("Authorization", authorization())
+                .header("Authorization", transport.authorization())
                 .header("Accept", "text/event-stream")
-                .timeout(Duration.ofSeconds(deadlineSeconds))
+                .timeout(Duration.ofSeconds(transport.deadlineSeconds()))
                 .POST(HttpRequest.BodyPublishers.ofString(streamBody))
                 .build();
 
             HttpResponse<java.util.stream.Stream<String>> resp;
             try {
-                resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofLines())
-                    .orTimeout(deadlineSeconds, java.util.concurrent.TimeUnit.SECONDS)
+                resp = transport.http().sendAsync(req, HttpResponse.BodyHandlers.ofLines())
+                    .orTimeout(transport.deadlineSeconds(), java.util.concurrent.TimeUnit.SECONDS)
                     .join();
             } catch (java.util.concurrent.CompletionException ce) {
                 var cause = ce.getCause() != null ? ce.getCause() : ce;
-                if (cause instanceof InterruptedException || isInterruption(cause)) {
+                if (cause instanceof InterruptedException || LlmRetryPolicy.isInterruption(cause)) {
                     Thread.currentThread().interrupt();
                     throw LlmApiException.interrupted("LLM 流式请求被中断", cause);
                 }
                 if (cause instanceof java.util.concurrent.TimeoutException) {
                     throw LlmApiException.network("LLM stream response headers timed out ("
-                        + deadlineSeconds + "s)", cause);
+                        + transport.deadlineSeconds() + "s)", cause);
                 }
                 if (cause instanceof IOException ioe) {
                     throw LlmApiException.network("LLM stream request failed: " + cause, ioe);
@@ -402,7 +347,7 @@ public class LlmClientDefault implements LlmClient {
                 var timeoutTask = watchdog.schedule(() -> {
                     timedOut.set(true);
                     try { lines.close(); } catch (RuntimeException ignored) { }
-                }, deadlineSeconds, java.util.concurrent.TimeUnit.SECONDS);
+                }, transport.deadlineSeconds(), java.util.concurrent.TimeUnit.SECONDS);
                 try {
                     var it = lines.iterator();
                     while (it.hasNext()) {
@@ -434,7 +379,7 @@ public class LlmClientDefault implements LlmClient {
                 } catch (RuntimeException e) {
                     Throwable cause = e.getCause() instanceof IOException
                         ? e.getCause() : e;
-                    if (isInterruption(cause)) {
+                    if (LlmRetryPolicy.isInterruption(cause)) {
                         Thread.currentThread().interrupt();
                         throw LlmApiException.interrupted(
                             "LLM stream interrupted", cause);
@@ -454,7 +399,7 @@ public class LlmClientDefault implements LlmClient {
                             cause.toString());
                     } else if (timedOut.get()) {
                         throw LlmApiException.network("LLM stream body timed out ("
-                            + deadlineSeconds + "s)", cause);
+                            + transport.deadlineSeconds() + "s)", cause);
                     } else {
                         throw parser.hasPayload()
                             ? LlmApiException.interrupted(
@@ -513,497 +458,30 @@ public class LlmClientDefault implements LlmClient {
         if (looksLikeRefusal(content) && backupClient != null) {
             // 供应商内容策略拒答不是网络故障，callRaw 的 URL failover 不会触发；
             // 这里换到备份网关再试一次，避免“政策维度直接缺失”。
-            LOG.warn("LLM primary {} refused, trying backup client {}", baseUrl, backupUrl);
+            LOG.warn("LLM primary {} refused, trying backup client {}",
+                transport.baseUrl(), transport.backupUrl());
             content = backupClient.callForContent(body);
         }
-        if (looksLikeRefusal(content)) throw new LlmRefusalException(trim(content));
-        return parseJsonSafely(content);
+        if (LlmResponseParser.looksLikeRefusal(content)) {
+            throw new LlmRefusalException(LlmResponseParser.refusalExcerpt(content));
+        }
+        return LlmResponseParser.parseJsonSafely(content);
     }
 
-    /**
-     * 这是不是一句**拒答**而不是 JSON。
-     *
-     * <p>判据刻意收窄：只认供应商明确说"拒绝/高风险/无法协助"的那几种说法。
-     * 放宽到"任何非 JSON 文本"会把格式错误也说成拒答 —— 那会掩盖真正要修的 bug。
-     */
+    /** 这是不是一句**拒答**而不是 JSON（实现见 {@link LlmResponseParser}）。 */
     static boolean looksLikeRefusal(String content) {
-        if (content == null || content.isBlank()) return false;
-        String head = content.strip();
-        if (head.startsWith("{")) return false;          // 以 JSON 开头的不是拒答
-        String low = head.toLowerCase(java.util.Locale.ROOT);
-        for (String marker : new String[]{
-                "was rejected", "high risk", "rejected because",
-                "cannot assist", "can't assist", "unable to assist", "can't help with",
-                "无法协助", "不能提供", "抱歉，我无法"}) {
-            if (low.contains(marker)) return true;
-        }
-        return false;
+        return LlmResponseParser.looksLikeRefusal(content);
     }
 
-    private static String trim(String content) {
-        String s = content.strip();
-        return s.length() <= 200 ? s : s.substring(0, 200) + "…";
-    }
-
-    /**
-     * 调用一次并取回 content，空内容（推理模型偶发 finish=stop 但无正文）时
-     * 带退避重试最多 3 次。仅重试"空内容"——真实 API 错误（401/400/429/5xx）
-     * 直接抛出。
-     *
-     * <p><b>截断感知重试</b>：空正文伴随 {@code finish_reason=length}（推理把 token
-     * 预算吃满）时，重发请求把 {@code max_tokens} 翻倍，而不是原样重放——原样重放
-     * 每次都只是再赌一次"这轮推理短一点"，实测 600519 的 PM 终判连赌 3 轮、
-     * 单节点耗时 292s（2026-10-13）。抬升后的请求若不被网关接受（如 400），
-     * 自动退回原始预算再试，不劣于旧行为。
-     */
+    /** 结构化调用的重试（规则见 {@link LlmRetryPolicy}）。 */
     private String callForContent(String body) throws IOException, InterruptedException {
-        IOException last = null;
-        int budget = maxTokens;
-        String current = body;
-        boolean escalated = false;
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            try {
-                var resp = callRaw(current);
-                String content = resp.getString("content");
-                String finish = resp.finishReason();
-                if ("length".equals(finish)) {
-                    // **截断**：模型把正文截在字符串中段。以前这里只在"正文为空"时才抬预算，
-                    // 于是"半截 JSON"（更常见的形态）直接落到解析失败、且**不重试** ——
-                    // 用截断桩实跑（2026-11-11）看到的正是：一次调用、一个维度没了，
-                    // 而抬预算这套机制本来就是为它准备的。
-                    if (attempt < 3 && budget < TRUNCATION_RETRY_MAX_TOKENS) {
-                        budget = Math.min(budget * 2, TRUNCATION_RETRY_MAX_TOKENS);
-                        current = withMaxTokens(body, budget);
-                        escalated = true;
-                        LOG.warn("LLM truncated (finish=length{}) — retrying with max_tokens={} (attempt {}/3)",
-                            content == null || content.isBlank() ? ", empty" : ", partial",
-                            budget, attempt);
-                        continue;
-                    }
-                    // 预算到顶仍截断：如实抛，让上层按"截断"而不是"格式坏了"记录
-                    throw new IOException("LLM output truncated (finish=length, max_tokens="
-                        + budget + ")");
-                }
-                if (content == null || content.isBlank()) {
-                    throw new IOException("LLM returned empty content (finish="
-                        + (finish != null ? finish : "?") + ")");
-                }
-                return content;
-            } catch (IOException e) {
-                String msg = e.getMessage() != null ? e.getMessage() : "";
-                if (e instanceof LlmApiException api && !api.retryable()) {
-                    throw e;
-                }
-                if (e instanceof LlmApiException api && api.retryable() && attempt < 3) {
-                    long waitMs = api.retryAfterMs() != null ? api.retryAfterMs() : 1000L * attempt;
-                    LOG.warn("LLM {} (HTTP {}) attempt {}/3 — retrying in {}ms",
-                        api.kind(), api.status(), attempt, waitMs);
-                    Thread.sleep(waitMs);
-                    continue;
-                }
-                if (!msg.contains("empty content")) {
-                    // 抬升预算后的请求可能不被网关接受（max_tokens 超上限 → 400）：
-                    // 退回原始预算再试一次，别把"本可成功的调用"变成硬失败。
-                    if (escalated && attempt < 3) {
-                        LOG.warn("escalated request rejected ({}), falling back to max_tokens={}",
-                            msg, maxTokens);
-                        current = body;
-                        escalated = false;
-                        budget = maxTokens;
-                        continue;
-                    }
-                    throw e;
-                }
-                last = e;
-                if (attempt < 3) {
-                    if (msg.contains("finish=length") && budget < TRUNCATION_RETRY_MAX_TOKENS) {
-                        budget = Math.min(budget * 2, TRUNCATION_RETRY_MAX_TOKENS);
-                        current = withMaxTokens(body, budget);
-                        escalated = true;
-                        LOG.warn("LLM truncated (finish=length, empty content) — "
-                            + "retrying with max_tokens={} (attempt {}/3)", budget, attempt);
-                    } else {
-                        LOG.warn("LLM empty content (attempt {}/3), retrying in {}ms",
-                            attempt, 1500L * attempt);
-                        Thread.sleep(1500L * attempt);
-                    }
-                }
-            }
-        }
-        throw last;
+        return LlmRetryPolicy.contentAttempts(body, maxTokens, TRUNCATION_RETRY_MAX_TOKENS,
+            requests, transport::call);
     }
 
-    /**
-     * Agent 回合使用的非流式重试：空正文和可重试 HTTP/传输错误最多重试 3 次。
-     *
-     * <p>与 {@link #chatStructured} 的 {@code callForContent} 保持同一原则，但保留
-     * 最后一次响应的 finish_reason/usage，供 {@link LlmTurnResult} 精确映射。
-     * 一旦拿到正文或工具调用就返回；已开始向调用方吐内容的重试不在这里发生。
-     */
-    private Message callRawForTurn(String body) throws IOException, InterruptedException {
-        IOException last = null;
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            try {
-                var message = callRaw(body);
-                if (usableTurn(message)) return message;
-                last = new IOException("LLM returned empty content (finish="
-                    + (message.finishReason() == null ? "?" : message.finishReason()) + ")");
-            } catch (IOException e) {
-                if (e instanceof LlmApiException api && !api.retryable()) throw e;
-                last = e;
-            }
-            if (attempt < 3) {
-                long waitMs = last instanceof LlmApiException api && api.retryAfterMs() != null
-                    ? api.retryAfterMs() : 500L * attempt;
-                LOG.warn("LLM turn retry (attempt {}/3) after {} — waiting {}ms",
-                    attempt, last.getMessage(), waitMs);
-                Thread.sleep(waitMs);
-            }
-        }
-        if (last instanceof LlmApiException api) throw api;
-        throw LlmApiException.protocol("LLM returned empty content after retries: "
-            + (last == null ? "unknown" : last.getMessage()));
-    }
-
-    private static boolean usableTurn(Message message) {
-        if (message == null || message.raw() == null) return false;
-        String content = message.raw().getString("content");
-        if (content != null && !content.isBlank()) return true;
-        // 不用 getArray：字段存在但类型不对时它会抛 IllegalArgumentException，
-        // 让重试层误以为调用没返回。形状错误交给协议映射层报 PROTOCOL。
-        Object rawCalls = message.raw().get("tool_calls");
-        if (rawCalls == null) return false;
-        if (rawCalls instanceof JsonArray calls) return !calls.isEmpty();
-        return true;
-    }
-
-    /** 按新的 max_tokens 重建请求体 — 截断重试抬升预算用，其余字段原样保留。 */
-    private String withMaxTokens(String body, int tokens) {
-        try {
-            JsonObject obj = JsonUtils.parseObject(body);
-            obj.put("max_tokens", tokens);
-            return JsonUtils.toJson(obj);
-        } catch (RuntimeException e) {
-            LOG.warn("rebuild body with max_tokens={} failed: {}", tokens, e.getMessage());
-            return body;   // 重建失败 → 退回原样重放（旧行为）
-        }
-    }
-
-    /**
-     * 等一个全局并发槽位，**有上限**。
-     *
-     * @return false = 等满了上限也没拿到（调用方负责把这件事说出来）
-     */
-    private java.util.concurrent.Semaphore acquirePermit() throws IOException {
-        var sem = GLOBAL_CONCURRENCY;
-        try {
-            return sem.tryAcquire(acquireTimeoutSeconds,
-                java.util.concurrent.TimeUnit.SECONDS) ? sem : null;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw LlmApiException.interrupted("LLM 并发槽位等待被中断", e);
-        }
-    }
-
-    private Message callRaw(String body) throws IOException, InterruptedException {
-        var permit = acquirePermit();
-        if (permit == null) {
-            throw new IOException("LLM 并发槽位等待超时（" + acquireTimeoutSeconds
-                + "s）：上游占用未释放，本次请求未发出");
-        }
-        try {
-            try {
-                return callRawAt(baseUrl, body);
-            } catch (IOException primary) {
-                if (primary instanceof LlmApiException api && !api.retryable()) throw primary;
-                // 连接级失败（超时/半死连接/IO 中断）→ 先重建 client 丢掉连接池里的
-                // 坏连接，再走备份网关。不做这步，重试仍从同一坏池取连接，表现为
-                // "每次重试都挂满 deadline"（2026-10-15 实测）。
-                if (isConnectionLevel(primary)) rebuildClient();
-                // 故障转移：主网关失败（网络/超时/5xx/429）→ 备份网关重试一次。
-                // 修复：LLM_BACKUP_URL 此前只存不用（文档宣称的故障转移从未生效）。
-                if (backupUrl == null || backupUrl.isBlank()) throw primary;
-                LOG.warn("LLM primary {} failed ({}), failing over to backup {}",
-                    baseUrl, primary.getMessage(), backupUrl);
-                try {
-                    return callRawAt(backupUrl, body);
-                } catch (IOException backup) {
-                    if (isConnectionLevel(backup)) rebuildClient();
-                    throw backup;
-                }
-            }
-        } finally {
-            permit.release();
-        }
-    }
-
-    /**
-     * 这个异常是不是"线程被中断"（取消）。
-     *
-     * <p>JDK HttpClient 在读 body 时可能抛 {@link java.io.InterruptedIOException} /
-     * {@link java.nio.channels.ClosedByInterruptException}，也可能只是留下中断位；
-     * 只看 {@link InterruptedException} 会把它误判成可重试的网络故障。
-     */
-    private static boolean isInterruption(Throwable failure) {
-        if (Thread.currentThread().isInterrupted()) return true;
-        Throwable t = failure;
-        for (int depth = 0; t != null && depth < 8; depth++, t = t.getCause()) {
-            if (t instanceof InterruptedException
-                    || t instanceof java.io.InterruptedIOException
-                    || t instanceof java.nio.channels.ClosedByInterruptException) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** 连接级失败（区别于 API 返回非 200）— 这类失败重建 client 才有意义。 */
-    private static boolean isConnectionLevel(IOException e) {
-        String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
-        return m.contains("deadline exceeded") || m.contains("timed out")
-            || m.contains("timeout") || m.contains("connection") || m.contains("reset")
-            || m.contains("closed") || m.contains("i/o");
-    }
-
-    /**
-     * 丢弃当前 HttpClient 及其连接池（半死连接的唯一出路）。
-     *
-     * <p><b>必须用 {@code shutdownNow()} 而不是 {@code close()}</b>：{@code close()} 会**等待**
-     * 所有在途请求结束，而我们要丢掉的恰恰是"响应头已到、正文卡住"的连接 ——
-     * 它可能永远不结束，于是这里死等，把调用线程（以及整次诊断）永久挂住。
-     * 2026-11-11 用"响应中途断开"的桩实跑抓到：政策分析师在 150 秒超时后走到这里就再没有下文，
-     * 300 秒后 HTTP 请求仍未返回。
-     */
-    private synchronized void rebuildClient() {
-        try { http.shutdownNow(); } catch (Exception ignored) {}
-        http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(30))
-            .build();
-        LOG.warn("LLM HttpClient rebuilt — dropped stale pooled connections");
-    }
-
-    /** 对指定网关执行一次 /chat/completions 调用。 */
-    /** 所有 profile 都使用 Agent 自己配置的 provider key。 */
-    private String authorization() {
-        if (apiKey == null || apiKey.isBlank()) return "";
-        return "Bearer " + apiKey;
-    }
-
-    private Message callRawAt(String gatewayUrl, String body) throws IOException, InterruptedException {
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(gatewayUrl + "/chat/completions"))
-            .header("Content-Type", "application/json")
-            .header("Authorization", authorization())
-            .timeout(Duration.ofSeconds(Math.min(120, deadlineSeconds)))
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-            .build();
-        // 自己的 deadline：实测 JDK HttpClient 在连接池里的 keep-alive 连接被服务端
-        // 关闭后，会把请求写进半死 socket 并永久等待——HttpRequest.timeout 在该路径
-        // 下不触发（表现为"服务活着但所有 LLM 调用挂死"，2026-10-15 实测两次）。
-        // sendAsync + orTimeout 至少保证调用方能拿到异常走重试/换网关。
-        HttpResponse<String> resp;
-        try {
-            resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofString())
-                .orTimeout(deadlineSeconds, java.util.concurrent.TimeUnit.SECONDS)
-                .join();
-        } catch (java.util.concurrent.CompletionException ce) {
-            Throwable cause = ce.getCause() != null ? ce.getCause() : ce;
-            if (cause instanceof InterruptedException || isInterruption(cause)) {
-                Thread.currentThread().interrupt();
-                throw LlmApiException.interrupted("LLM request interrupted", cause);
-            }
-            if (cause instanceof java.util.concurrent.TimeoutException) {
-                throw LlmApiException.network("LLM request deadline exceeded ("
-                    + deadlineSeconds + "s) — stale connection?", cause);
-            }
-            if (cause instanceof IOException ioe) {
-                throw LlmApiException.network("LLM request failed: " + cause, ioe);
-            }
-            throw LlmApiException.network("LLM request failed: " + cause, cause);
-        }
-        if (Thread.currentThread().isInterrupted()) {
-            throw LlmApiException.interrupted("LLM request cancelled", null);
-        }
-        if (resp.statusCode() != 200) {
-            throw LlmApiException.http(resp.statusCode(), resp.body());
-        }
-        if (resp.body() == null || resp.body().isBlank()) {
-            // 200 但 0 字节：连 OpenAI 外壳都没有。原来这里直接抛 JsonUtils 的解析异常
-            //（"Unexpected end of input at index 0"），排障时看不出是"响应是空的"还是"模型乱写"。
-            throw LlmApiException.protocol("LLM returned empty body (HTTP 200, 0 bytes) — "
-                + "代理/网关截断或上游异常");
-        }
-        JsonObject json;
-        try {
-            json = JsonUtils.parseObject(resp.body());
-        } catch (RuntimeException e) {
-            throw new LlmApiException(LlmApiException.Kind.PROTOCOL, 0,
-                "LLM response body is not JSON (HTTP 200, " + resp.body().length()
-                    + " bytes): " + e.getMessage(), false, null, e);
-        }
-        // 用量与缓存命中：非流式没有"首 token"概念，传 -1 表示无样本
-        try {
-            LlmUsageTracker.recordFromUsage(model,
-                json == null ? null : json.getObject("usage"), -1);
-        } catch (RuntimeException ignored) {
-            // 计量绝不打断请求
-        }
-        // 模型版本快照：供应商给的自我标识（system_fingerprint / 回显 model）——
-        // 配置没变但实现变了，只有它能发现（见 ModelVersion 的说明与局限）
-        if (json != null) {
-            try {
-                com.jujin.agent.assess.core.ModelVersion.observe(model, gatewayUrl,
-                    json.getString("model"), json.getString("system_fingerprint"));
-            } catch (RuntimeException ignored) {
-                // 观测失败绝不打断请求
-            }
-        }
-        JsonArray choices = json != null ? json.getArray("choices") : null;
-        if (choices == null || choices.isEmpty()) throw LlmApiException.protocol("LLM returned empty choices");
-        JsonObject choice0 = choices.getObject(0);
-        JsonObject msg = choice0.getObject("message");
-        if (msg == null) throw LlmApiException.protocol("LLM response missing message");
-        String content = msg.getString("content");
-        String finish = choice0.getString("finish_reason");
-        if ((content == null || content.isBlank()) && !"tool_calls".equals(finish)) {
-            JsonObject usage = json.getObject("usage");
-            String reasoning = msg.getString("reasoning_content");
-            LOG.warn("LLM EMPTY CONTENT: model={} reqChars={} respLen={} finish={} usage={} reasoningLen={}",
-                model, body.length(), resp.body().length(),
-                finish != null ? finish : "?",
-                usage != null ? usage.toString() : "?",
-                reasoning != null ? reasoning.length() : -1);
-        }
-        return new Message(msg, finish, json.getObject("usage"));
-    }
-
-    private static JsonObject parseJsonSafely(String content) {
-        if (content == null || content.isBlank()) return JsonUtils.parseObject("{}");
-        String raw = content.strip();
-        if (raw.startsWith("```")) {
-            int nl = raw.indexOf('\n');
-            if (nl > 0) raw = raw.substring(nl);
-            int end = raw.lastIndexOf("```");
-            if (end > 0) raw = raw.substring(0, end);
-            raw = raw.strip();
-        }
-        try {
-            return JsonUtils.parseObject(raw);
-        } catch (Exception e) {
-            try {
-                raw = sanitizeJsonStrings(raw);
-                return JsonUtils.parseObject(raw);
-            } catch (Exception e2) {
-                LOG.warn("parseJsonSafely both attempts failed rawLen={} firstErr={} secondErr={} rawHead={} rawTail={}",
-                    content.length(), e.getMessage(), e2.getMessage(),
-                    content.substring(0, Math.min(500, content.length())),
-                    content.substring(Math.max(0, content.length() - 200)));
-                return JsonUtils.parseObject("{}");
-            }
-        }
-    }
-
-    private static String sanitizeJsonStrings(String json) {
-        StringBuilder out = new StringBuilder();
-        boolean inString = false;
-        for (int i = 0; i < json.length(); i++) {
-            char c = json.charAt(i);
-            if (c == '"' && (i == 0 || json.charAt(i - 1) != '\\')) {
-                if (inString) {
-                    int peek = i + 1;
-                    while (peek < json.length() && Character.isWhitespace(json.charAt(peek))) peek++;
-                    if (peek < json.length()) {
-                        char after = json.charAt(peek);
-                        if (after == ':' || after == ',' || after == '}' || after == ']') {
-                            inString = false;
-                            out.append(c);
-                        } else {
-                            out.append("\\\"");
-                        }
-                    } else {
-                        out.append("\\\"");
-                    }
-                } else {
-                    inString = true;
-                    out.append(c);
-                }
-            } else if (inString && c == '\\' && i + 1 < json.length()) {
-                char next = json.charAt(i + 1);
-                if (next == '"' || next == '\\' || next == '/' || next == 'b' || next == 'f' ||
-                    next == 'n' || next == 'r' || next == 't' || next == 'u') {
-                    out.append('\\').append(next);
-                } else {
-                    out.append(next);
-                }
-                i++;
-            } else if (inString && c < 0x20) {
-                out.append(c == '\n' ? "\\n" : c == '\r' ? "\\r" : c == '\t' ? "\\t" : "");
-            } else {
-                out.append(c);
-            }
-        }
-        return out.toString();
-    }
-
-    private record Message(JsonObject raw, String finishReason, JsonObject usage) {
-        String getString(String key) { return raw != null ? raw.getString(key) : null; }
-    }
-
-    private static List<ToolCall> extractToolCalls(Message msg) {
-        var calls = new ArrayList<ToolCall>();
-        JsonArray arr = msg.raw().getArray("tool_calls");
-        if (arr == null) return calls;
-        for (int i = 0; i < arr.size(); i++) {
-            JsonObject tc = arr.getObject(i);
-            if (tc == null) continue;
-            String id = tc.getString("id");
-            JsonObject fn = tc.getObject("function");
-            if (fn == null) continue;
-            String name = fn.getString("name");
-            String argsStr = fn.getString("arguments");
-            JsonObject args = argsStr != null ? JsonUtils.parseObject(argsStr) : JsonUtils.parseObject("{}");
-            calls.add(new ToolCall(id, name, args));
-        }
-        return calls;
-    }
-
-    private String buildBody(String systemPrompt, String userMessage) {
-        return buildBodyWithTools(List.of(
-            Map.of("role", "system", "content", systemPrompt),
-            Map.of("role", "user", "content", userMessage)), null);
-    }
-
-    /** 组装 /chat/completions body — tools 为 null 时走 json_object 结构化输出。 */
-    private String buildBodyWithTools(List<Map<String, Object>> messages, List<Tool> tools) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", model);
-        body.put("messages", messages);
-        if (tools != null && !tools.isEmpty()) {
-            var toolDefs = new ArrayList<Map<String, Object>>();
-            for (var t : tools) {
-                toolDefs.add(Map.of("type", "function", "function",
-                    Map.of("name", t.name(), "description", t.description(), "parameters", t.parameters())));
-            }
-            body.put("tools", toolDefs);
-        } else {
-            body.put("response_format", Map.of("type", "json_object"));
-        }
-        if (thinking) {
-            body.put("thinking", Map.of("type", "enabled"));
-            body.put("reasoning_effort", "high");
-        } else {
-            body.put("temperature", 0.3);
-        }
-        body.put("max_tokens", maxTokens);
-        try {
-            return JsonUtils.toJson(body);
-        } catch (RuntimeException e) {
-            LOG.warn("buildBody stringify failed model={} msgCount={} msg0Len={} error={}",
-                model, messages.size(),
-                !messages.isEmpty() ? String.valueOf(messages.get(0).get("content")).length() : 0,
-                e.toString());
-            throw e;
-        }
+    /** 回合调用的重试：保留最后一次 finish_reason/usage 供映射。 */
+    private LlmRawMessage callRawForTurn(String body) throws IOException, InterruptedException {
+        return LlmRetryPolicy.turnAttempts(transport::call, body);
     }
 
     @Override
@@ -1080,9 +558,9 @@ public class LlmClientDefault implements LlmClient {
                 !model.isBlank() ? model : DEFAULT_DEEP_MODEL,
                 // 16384：PM 终判的输入上下文可达 2 万字符（~10K prompt tokens），
                 // 叠加 thinking + reasoning_effort=high，8192 会被推理整个吃满 →
-                // finish_reason=length、正文为空，callForContent 只能原样重赌
+                // finish_reason=length、正文为空，普通重试只能原样重赌
                 // （600519 实测单节点 292s）。与 FastLlmClient 同源教训；
-                // 仍溢出时由 callForContent 的截断感知重试逐次抬升预算兜底。
+                // 仍溢出时由截断感知重试（LlmRetryPolicy）逐次抬升预算兜底。
                 16384,
                 true,
                 contextWindow

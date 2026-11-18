@@ -74,8 +74,13 @@
   逐项/批量决策、恢复过程流跟随、`/approvals` 与 `/approve` `/deny` 渲染）；
   `AgentMemoryStore`（1029 → 736）抽出 `MemoryText`（清洗/种类归一/近义判定/
   数字修正视图/切词匹配，`clean`/`normalizeKind`/`kindLabel` 与 `KIND_*` 保留同名委托）；
-  剩余大文件：`LlmClientDefault`、`FactorPrecomputeService`、`AttributionStore`、
+  剩余大文件：`FactorPrecomputeService`、`AttributionStore`、
   `TurnRunner`/`TurnExecution`/`TurnFactory`、`ChatView.vue`（`FactorMath` 暂缓）；
+- P2-3 第四批：`LlmClientDefault`（1092 → 569）按审计方向拆成 facade + 四个协作类：
+  `LlmRequestBuilder`（请求体形状）、`LlmHttpTransport`（连接池/鉴权/并发槽位/主备网关
+  故障转移/响应外壳解析）、`LlmRetryPolicy`（空正文、finish=length 抬预算、400 退回，
+  取消不算网络故障）、`LlmResponseParser`（正文 JSON、拒答识别），另加 `LlmChatMessage`
+  投影；守卫 `check-packages.sh` 的"等待有上限"断言改为按 llm 包扫描（槽位实现已搬家）；
 - P2-4 重复代码收敛：PM 输出规范化统一到 `PmDecisionNormalizer`；因子均值/便宜度统一到
   `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
   `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到
