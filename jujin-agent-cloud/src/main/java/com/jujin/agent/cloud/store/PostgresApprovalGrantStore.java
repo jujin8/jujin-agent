@@ -18,15 +18,23 @@ public final class PostgresApprovalGrantStore implements ApprovalGrantStore {
 
     @Override
     public void grant(SessionKey key, String toolName) {
+        grant(key, toolName, 24 * 60 * 60 * 1000L);
+    }
+
+    @Override
+    public void grant(SessionKey key, String toolName, long ttlMs) {
         if (key == null || toolName == null || toolName.isBlank()) return;
-        String sql = "INSERT INTO cloud_approval_grant(account_id, session_id, tool, created_at) "
-            + "VALUES (?, ?, ?, ?)";
+        long now = System.currentTimeMillis();
+        long expires = ttlMs <= 0 ? now : now + ttlMs;
+        String sql = "INSERT INTO cloud_approval_grant(account_id, session_id, tool, created_at, expires_at) "
+            + "VALUES (?, ?, ?, ?, ?)";
         if ("postgresql".equals(db.dialect().dialectId())) {
-            db.execute(sql + " ON CONFLICT (account_id, session_id, tool) DO NOTHING",
-                key.accountId(), key.sessionId(), toolName, System.currentTimeMillis());
+            db.execute(sql + " ON CONFLICT (account_id, session_id, tool) "
+                    + "DO UPDATE SET expires_at = EXCLUDED.expires_at",
+                key.accountId(), key.sessionId(), toolName, now, expires);
         } else {
             try {
-                db.execute(sql, key.accountId(), key.sessionId(), toolName, System.currentTimeMillis());
+                db.execute(sql, key.accountId(), key.sessionId(), toolName, now, expires);
             } catch (RuntimeException ignored) {
                 // 已存在，幂等
             }
@@ -44,15 +52,17 @@ public final class PostgresApprovalGrantStore implements ApprovalGrantStore {
     public boolean isGranted(SessionKey key, String toolName) {
         if (key == null || toolName == null) return false;
         return db.query("SELECT COUNT(*) AS n FROM cloud_approval_grant "
-                + "WHERE account_id = ? AND session_id = ? AND tool = ?",
-                key.accountId(), key.sessionId(), toolName).one(Long.class).orElse(0L) > 0;
+                + "WHERE account_id = ? AND session_id = ? AND tool = ? AND expires_at > ?",
+                key.accountId(), key.sessionId(), toolName, System.currentTimeMillis())
+            .one(Long.class).orElse(0L) > 0;
     }
 
     @Override
     public List<String> granted(SessionKey key) {
         if (key == null) return List.of();
         return db.query("SELECT tool FROM cloud_approval_grant WHERE account_id = ? AND session_id = ? "
-                + "ORDER BY tool", key.accountId(), key.sessionId())
+                + "AND expires_at > ? ORDER BY tool",
+                key.accountId(), key.sessionId(), System.currentTimeMillis())
             .list(Row.class).stream().map(r -> r.asString("tool")).toList();
     }
 
@@ -65,7 +75,13 @@ public final class PostgresApprovalGrantStore implements ApprovalGrantStore {
     }
 
     @Override
+    public void purgeExpired(long now) {
+        db.execute("DELETE FROM cloud_approval_grant WHERE expires_at <= ?", now);
+    }
+
+    @Override
     public int sessionCount() {
+        purgeExpired(System.currentTimeMillis());
         return db.query("SELECT COUNT(*) AS n FROM (SELECT DISTINCT account_id, session_id "
                 + "FROM cloud_approval_grant) x").one(Long.class).orElse(0L).intValue();
     }

@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>jujin-agent-assess</artifactId>
-    <name>jujin-agent :: Analyst</name>
+    <name>jujin-agent :: Assess</name>
     <description>LLM-powered stock diagnosis engine — AnalyseGraph, analysts, debates, memory</description>
 
     <dependencies>

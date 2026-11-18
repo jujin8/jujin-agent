@@ -78,7 +78,7 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     /** 因子数据语义版本 — 数据修复/重算改变因子取值含义时递增（评分磁盘缓存据此失效）。
      *  <p>例：K线量能 ×100 单元修复、CURRENT_RATIO 百分比单位修复、EPS_GROWTH 同源回退。
      *  仅改计算代码但因子语义不变时不用递增（SCORE_CACHE_VERSION 已含权重/枚举哈希）。 */
-    public static final int DATA_VERSION = 6;  // v6: 财报可用性改用真实公告日(NOTICE_DATE)优先, null回退估算 — 药明年报3-18 vs 估算4-30(提前43天)  // v5: TECH_INDICATORS 补全(2026-08-18 补跑 489万行, MACD/RSI/BOLL 99.9%), 技术因子从中性稀释变为真实参与  // 2026-08: 财报披露日模型(Q1 4-30/H1 8-31/Q3 10-31/年报次年4-30)替代固定+90天; v3=ROE按报告期年化; v4=营收/EPS一并年化(PS/DIVIDEND/REVENUE_SCALE/ASSET_TURNOVER), 消除披露日下Q1累计口径系统性偏差
+    public static final int DATA_VERSION = com.jujin.agent.storage.port.FactorStorePort.DATA_VERSION;  // v6: 财报可用性改用真实公告日(NOTICE_DATE)优先, null回退估算 — 药明年报3-18 vs 估算4-30(提前43天)  // v5: TECH_INDICATORS 补全(2026-08-18 补跑 489万行, MACD/RSI/BOLL 99.9%), 技术因子从中性稀释变为真实参与  // 2026-08: 财报披露日模型(Q1 4-30/H1 8-31/Q3 10-31/年报次年4-30)替代固定+90天; v3=ROE按报告期年化; v4=营收/EPS一并年化(PS/DIVIDEND/REVENUE_SCALE/ASSET_TURNOVER), 消除披露日下Q1累计口径系统性偏差
 
     // ═══════════════════════════════════════════════════════════════
     // DDL —— 这里没有 DDL

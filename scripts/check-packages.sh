@@ -112,6 +112,15 @@ if [ -n "$assess_leaks" ]; then
 fi
 
 
+# ── ⑤ 前的 FQN 盲区：import 守卫看不到全限定名直连 ───────────────
+# 2026-11-18 审计抓到 storage.port → storage.db 的常量反向引用、
+# quant → storage.db.SectorCache。这里用去注释/字符串后的 FQN 扫描补上。
+python3 scripts/check_fqn_edges.py --self-test || fail=1
+for pair in     "jujin-agent-quant/src/main/java:com.jujin.agent.storage.db."     "jujin-agent-assess/src/main/java:com.jujin.agent.storage.db."     "jujin-agent-storage/src/main/java/com/jujin/agent/storage/port:com.jujin.agent.storage.db."; do
+    root="${pair%%:*}"; forbid="${pair#*:}"
+    python3 scripts/check_fqn_edges.py --root "$root" --forbid "$forbid" || fail=1
+done
+
 # ── ⑤ 契约面不得反向依赖实现面 ───────────────────────────────
 # port/model 是存储契约，spi 是数据源契约；它们一旦 import 实现包，"端口化"就只剩一个说法。
 #

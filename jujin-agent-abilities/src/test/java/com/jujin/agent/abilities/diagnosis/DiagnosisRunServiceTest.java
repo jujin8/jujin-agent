@@ -141,7 +141,7 @@ class DiagnosisRunServiceTest {
         var id = service.submit("local", "600519", Market.CN, null).id();
         assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
 
-        assertTrue(service.cancel(id, "用户点了停止"));
+        assertTrue(service.cancel(id, "local", "用户点了停止"));
         assertEquals(RunStatus.CANCELLED, store.get(id).orElseThrow().status());
 
         release.countDown();       // 执行体跑完，但结果必须被丢弃
@@ -168,20 +168,38 @@ class DiagnosisRunServiceTest {
         await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
 
         var stored = objects.get(DiagnosisRunService.RESULT_BUCKET,
-            DiagnosisRunService.resultKey(id));
+            DiagnosisRunService.resultKey("local", id));
         assertTrue(stored.isPresent(), "完整正文必须写入对象存储");
         String full = new String(stored.get(), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(full.length() > 4_000, "测试样本应超过一页");
         assertTrue(full.contains("## 分析师报告"), full.substring(0, Math.min(200, full.length())));
 
-        var first = service.resultPage(id, 0, 4_000);
+        var first = service.resultPage(id, "local", 0, 4_000);
         assertTrue(first.contains("runId: " + id.value()), first);
         assertTrue(first.contains("nextOffset: 4000"), first);
         assertTrue(first.contains("不要一次取全文"), first);
 
-        var second = service.resultPage(id, 4_000, 4_000);
+        var second = service.resultPage(id, "local", 4_000, 4_000);
         assertTrue(second.contains("全文: " + full.length()), second);
         assertFalse(first.equals(second));
+    }
+
+
+    /** 跨账户：B 拿到 A 的 runId 也不能读状态/全文/取消。 */
+    @Test
+    void runIdIsScopedByAccount(@TempDir Path home) throws Exception {
+        var objects = new com.jujin.agent.storage.object.FileObjectStorage(home);
+        var store = runs(home);
+        var service = new DiagnosisRunService(new FakePort(sample(), null), store,
+            new com.jujin.agent.runtime.run.RunCancellations(), objects);
+        var id = service.submit("acc-a", "600519", Market.CN, null).id();
+        await(() -> store.get(id).orElseThrow(), RunHandle::terminal);
+
+        assertFalse(service.cancel(id, "acc-b", "不允许"), "B 不能取消 A 的 run");
+        assertTrue(service.resultPage(id, "acc-b", 0, 4_000).contains("没有这个 run"),
+            "B 不能读到 A 的完整结果");
+        assertTrue(service.resultPage(id, "acc-a", 0, 4_000).contains("runId: " + id.value()),
+            "A 自己仍可读取");
     }
 
     // ── 假端口 ──────────────────────────────────────────────

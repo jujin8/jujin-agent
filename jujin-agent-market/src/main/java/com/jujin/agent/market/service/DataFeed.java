@@ -150,7 +150,7 @@ public final class DataFeed {
                 var merged = collectAll(topic, code, market, asOfDate);
                 yield merged == null ? List.of() : List.of(merged);
             }
-            case FIRST_HIT -> fetchFirstHit(topic, code, market, Set.of());
+            case FIRST_HIT -> fetchFirstHit(topic, code, market, asOfDate, Set.of());
         };
     }
 
@@ -212,7 +212,7 @@ public final class DataFeed {
      * 自动跳过健康追踪禁用的适配器。等价于 {@code fetch(topic, code, market, null, Mode.FIRST_HIT)}。
      */
     public List<DataItem> fetch(DataTopic topic, String code, Market market) {
-        return fetchFirstHit(topic, code, market, Set.of());
+        return fetchFirstHit(topic, code, market, null, Set.of());
     }
 
     /**
@@ -221,18 +221,18 @@ public final class DataFeed {
      * 数据链就停在缓存，网络刷新永远不执行（历史缺陷：回填永不刷新陈旧数据）。
      */
     public List<DataItem> fetch(DataTopic topic, String code, Market market, Set<String> skipAdapters) {
-        return fetchFirstHit(topic, code, market, skipAdapters != null ? skipAdapters : Set.of());
+        return fetchFirstHit(topic, code, market, null, skipAdapters != null ? skipAdapters : Set.of());
     }
 
     private List<DataItem> fetchFirstHit(DataTopic topic, String code, Market market,
-                                         Set<String> skipAdapters) {
+                                         LocalDate asOfDate, Set<String> skipAdapters) {
         List<String> errors = new ArrayList<>();
         for (var a : adapters) {
             if (disabled.contains(a.name()) || skipAdapters.contains(a.name())
                     || !a.topics().contains(topic) || !a.markets().contains(market))
                 continue;
             try {
-                var items = a.fetch(topic, code, market);
+                var items = a.fetch(topic, code, market, asOfDate);
                 if (!items.isEmpty()) {
                     recordSuccess(a);
                     LOG.debug("{} → {} items for {}@{}", a.name(), items.size(), code, market);

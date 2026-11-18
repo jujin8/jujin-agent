@@ -20,4 +20,10 @@ public interface SectorPort {
 
     /** 某来源/板块类型在时间窗内的日序列（按日期升序）。 */
     List<SectorDay> query(String source, String type, LocalDate from, LocalDate to);
+
+    /** 现有 source/type 组合（板块热度预计算用）。 */
+    List<String[]> distinctSources();
+
+    /** 快照签名（行数@最新日期）；用于判断热缓存是否需要整体失效。 */
+    String signature();
 }

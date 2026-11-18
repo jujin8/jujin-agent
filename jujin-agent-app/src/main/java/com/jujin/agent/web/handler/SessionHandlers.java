@@ -554,8 +554,8 @@ public final class SessionHandlers {
      * <p>body：{@code {"tool":"save_report","granted":true}}。授权后**同一会话内**
      * 该工具不再询问；用 {@code granted:false} 撤销。
      *
-     * <p>为什么不落盘：重启后重新问一遍是**正确**的保守行为 ——
-     * 持久化授权会让"我什么时候允许过它写盘"变成查不清的问题。
+     * <p>local 只在内存（重启后重新问）；cloud 为多副本一致会落表，但带 TTL，
+     * 归档/永久删除会清理，不会变成永久授权。
      */
     public static final class Approvals implements RouteHandler {
         private final com.jujin.agent.effects.ApprovalGrants grants;

@@ -1,13 +1,13 @@
 # jujin-agent 演进路线
 
-> last updated: 2026-11-16 | v0.1.12
+> last updated: 2026-11-18 | v0.1.12
 
 ---
 
 ## 已完成
 
 ### 核心管线
-- 39 节点 DAG（两档暴露：light 21 / full 39；medium 32 保留在图定义中）
+- 46 节点 DAG（含 fork/join；light/full 由 mode 路由；medium 保留在图定义中）
 - 三市场诊断 (CN/US/HK)
 - 7 分析师并行 + Quality Gate + Manager + AssumptionExtractor + 多轮辩论 + NeutralDebate + Observer + CatalystHunter + Plan + Trader + 三方风险 + CompletenessGate + PM
 - 5 档决策 (BUY/OVERWEIGHT/HOLD/UNDERWEIGHT/SELL) + 仓位
@@ -59,8 +59,9 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 
 ### Scheduler 架构评估：内嵌选主 vs 独立服务（2026-11-16）
 
-> 结论：暂不把 scheduler 拆成独立网络服务；推荐 **Agent 内嵌 + PostgreSQL 租约选主 +
-> 任务级 run 锁**。当前 `AGENT_SCHEDULER_ENABLED` 是短期手动开关。
+> 结论：暂不把 scheduler 拆成独立网络服务；**Agent 内嵌 + PostgreSQL 租约选主 +
+> 任务级 run 锁已落地**（2026-11-18）。`AGENT_SCHEDULER_ENABLED=false` 仅用于
+> 让某副本永不成为 leader。
 > 详细调研与方案见 [`docs/scheduler-architecture-evaluation.md`](docs/scheduler-architecture-evaluation.md)。
 
 ### P2 机制评估：能力手册 / 只读 research / 消息 rewind（2026-11-16）
@@ -75,7 +76,7 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(股吧) + 资金流 + 龙虎�
 | P2b 只读 research subagent | L | 暂缓：异步、单层、只读、有界结果；账单带 parent/task 归属 | 出现真实多标的研究/报告复核需求 |
 
 推荐顺序：**P2c → P2a → P2b**。P2 不打包成一个版本；不做可写 fork、子代理嵌套，
-也不自动重跑 rewind 前的 prompt。当前基线：2095 tests / 0 failed。
+也不自动重跑 rewind 前的 prompt。当前基线：2225 tests / 0 failed。
 
 ### 会话机制吸收计划
 

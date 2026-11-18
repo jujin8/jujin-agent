@@ -40,3 +40,4 @@ reasonix.toml
 
 # local agent skill dir (not project code)
 .agents/
+scripts/__pycache__/

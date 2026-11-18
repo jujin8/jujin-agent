@@ -5,11 +5,12 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 
 > 设计取舍：见 [TASTE.md](TASTE.md)（组合优先、少继承、实验不冒充生产）。
 
-## 模块结构（15 个 Maven 模块）
+## 模块结构（17 个 Maven 模块）
 
 | 模块 | 职责 |
 |---|---|
 | `jujin-agent-runtime` | 与框架无关的循环原语，分五层：`core`（值类型与模型契约）/ `tool`（工具协议）/ `context`（上下文压缩）/ `event`（事件与流解析）/ `loop`（`AgentLoop`） |
+| `jujin-agent-effects` | 效果层：审批策略（permissive/readOnly/confirmWrites/unattended）与会话级授权；内核只认 `ToolGate` 端口 |
 | `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根 —— **唯一碰 SQLite 的模块**（`com.jujin.agent.storage.*`，不依赖任何内部模块）；`storage.memory` 是**状态归属账本**（每处落盘状态属于哪个作用域） |
 | `jujin-agent-indicators` | 技术指标计算（MA/EMA/MACD/RSI/KDJ/BOLL + 技术面摘要）—— 纯计算零 IO，只依赖 storage |
 | `jujin-agent-content` | 外部内容与本地文档：抓取（含 SSRF 防护）/ 抽取（HTML、PDF）/ 文档与报告存档 / 本地检索。只依赖 storage |
@@ -19,7 +20,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 | `jujin-agent-market` | 行情域：数据源 SPI 与适配器、直连客户端、采集编排、衍生计算、缓存与服务（原名 `data`） |
 | `jujin-agent-quant` | 回测域：选股 / 评分（四策略 momentum·value·garp·aigu）、回测引擎 |
 | `jujin-agent-judgment` | 判断的闭环：到期回填 → 履历统计 → 置信度校准 → 心法沉淀。只认存储端口与账本，不认识分析/工具面/界面 |
-| `jujin-agent-assess` | 诊断域：LLM 诊断引擎（40 节点 DAG、7 分析师、多轮辩论、提示词装配、记忆 / 反思） |
+| `jujin-agent-assess` | 诊断域：LLM 诊断引擎（46 节点 DAG、7 分析师、多轮辩论、提示词装配、记忆 / 反思） |
 | `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填、**长期记忆**（`memory_search`/`memory_write`/`memory_forget` + 回合末抽取） |
 | `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、会话上下文、心跳；`prompt`（对话系统提示，静态正文 + 本轮上下文）、`guard`（数字接地校验）、`memory`（回合末沉淀口） |
 | `jujin-agent-app` | local 应用壳：共享装配 + 本地账户过滤器 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
@@ -60,7 +61,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 # Freeway 2.0.0 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
 # 缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
-mvn -DskipFrontend=true verify           # 全量：编译 + 2096 个测试 + 五道架构断言
+mvn -DskipFrontend=true verify           # 全量：编译 + 2225 个测试 + 五道架构断言
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-agent-app -am install -DskipTests

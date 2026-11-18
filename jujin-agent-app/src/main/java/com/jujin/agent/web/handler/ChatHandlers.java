@@ -256,19 +256,23 @@ public final class ChatHandlers {
         private final SessionStorePort sessions;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         private final com.jujin.agent.harness.loop.TurnQueue queue;
+        private final com.jujin.agent.effects.ApprovalGrants grants;
 
         public ClearSession(SessionStorePort sessions,
                             com.jujin.agent.web.support.RequestAccounts requestAccounts) {
-            this(sessions, requestAccounts, new com.jujin.agent.harness.loop.TurnQueue());
+            this(sessions, requestAccounts, new com.jujin.agent.harness.loop.TurnQueue(),
+                new com.jujin.agent.effects.ApprovalGrants());
         }
 
         @Inject
         public ClearSession(@Inject SessionStorePort sessions,
                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts,
-                            com.jujin.agent.harness.loop.TurnQueue queue) {
+                            com.jujin.agent.harness.loop.TurnQueue queue,
+                            com.jujin.agent.effects.ApprovalGrants grants) {
             this.sessions = sessions;
             this.requestAccounts = requestAccounts;
             this.queue = queue == null ? new com.jujin.agent.harness.loop.TurnQueue() : queue;
+            this.grants = grants == null ? new com.jujin.agent.effects.ApprovalGrants() : grants;
         }
 
         @Override
@@ -318,6 +322,8 @@ public final class ChatHandlers {
                     return;
                 }
             }
+            // 归档后会话不再接受新操作；会话级授权不能跨归档继续生效。
+            grants.clear(key);
             // 归档后必须给客户端一个可写的“新会话 id”。main 是固定 id，不能原地复活；
             // 否则下一条消息会写进已归档的 main，普通历史里看不到。
             ctx.sendJson(200, Map.of(

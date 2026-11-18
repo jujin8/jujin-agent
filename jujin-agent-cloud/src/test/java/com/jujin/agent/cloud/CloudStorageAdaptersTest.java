@@ -250,6 +250,11 @@ class CloudStorageAdaptersTest {
         assertEquals(List.of("save_report"), grants.granted(key));
         grants.revoke(key, "save_report");
         assertFalse(grants.isGranted(key, "save_report"));
+
+        grants.grant(key, "ttl-tool", 1);
+        try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        assertFalse(grants.isGranted(key, "ttl-tool"), "过期授权不能再放行");
+        grants.purgeExpired(System.currentTimeMillis());
     }
 
     @Test

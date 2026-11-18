@@ -106,11 +106,17 @@ public final class AnalystPrompts {
     private static String fundamentals(Market m, String style) {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
+        String identity = RoleCatalog.STANDARD.identity(AnalystRole.FUNDAMENTALS);
         return switch (style == null ? "value" : style) {
-            case "momentum" -> prompt("analyst-momentum.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.FUNDAMENTALS), "label", label));
-            case "garp" -> prompt("analyst-garp.md",
-                Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.FUNDAMENTALS), "label", label, "currency", currency));
-            default -> prompt("analyst-value.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.FUNDAMENTALS), "label", label));
+            case "momentum" -> prompt("analyst-momentum.md", Map.of(
+                "identity", identity, "label", label,
+                "analystJson", PromptRules.analystJson("<1-2 sentences, catalysts only>")));
+            case "garp" -> prompt("analyst-garp.md", Map.of(
+                "identity", identity, "label", label, "currency", currency,
+                "analystJson", PromptRules.analystJson("<2-3 sentences with PEG and industry context>")));
+            default -> prompt("analyst-value.md", Map.of(
+                "identity", identity, "label", label,
+                "analystJson", PromptRules.analystJson("<2-3 sentences in Chinese, <=200 chars: intrinsic value estimate, margin of safety, catalyst, and position sizing signal>")));
         };
     }
 

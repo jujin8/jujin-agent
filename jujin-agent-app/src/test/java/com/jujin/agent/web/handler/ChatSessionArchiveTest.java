@@ -140,6 +140,26 @@ class ChatSessionArchiveTest {
         assertTrue(store.visible(ACC, "running"), "拒绝归档时不能偷偷改可见性");
     }
 
+
+    @Test
+    void archiveClearsSessionApprovalGrants(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(dir);
+        new SessionRecorder(store, ACC, "s-grant", null).message("user", "授权后归档");
+        var grants = new com.jujin.agent.effects.ApprovalGrants();
+        var key = com.jujin.agent.runtime.session.SessionKey.of(ACC, "s-grant");
+        grants.grant(key, "save_report");
+        assertTrue(grants.isGranted(key, "save_report"));
+
+        var handler = new ChatHandlers.ClearSession(store, accounts(dir),
+            new com.jujin.agent.harness.loop.TurnQueue(), grants);
+        var ctx = new FakeCtx();
+        ctx.query.put("sessionId", "s-grant");
+        call(handler, ctx);
+
+        assertEquals(200, ctx.status, ctx.json);
+        assertFalse(grants.isGranted(key, "save_report"), "归档后会话级授权必须清理");
+    }
+
     private static final class FakeCtx {
         final Map<String, String> query = new HashMap<>();
         int status;

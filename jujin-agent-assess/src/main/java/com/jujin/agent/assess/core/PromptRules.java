@@ -2,6 +2,8 @@ package com.jujin.agent.assess.core;
 
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
 
+import java.util.Map;
+
 /**
  * 输出纪律块 — 追加进每个要求 JSON 回复的提示词，全管线一处声明。
  *
@@ -27,9 +29,14 @@ public final class PromptRules {
     public static final String PM_DECISION_CORE = PromptMarkdown.load(
         PromptRules.class, "prompts/pm-decision-core.md");
 
-    /** 普通分析师共用的 JSON 输出块。 */
-    public static final String ANALYST_JSON = PromptMarkdown.load(
-        PromptRules.class, "prompts/analyst-json.md");
+    /** 普通分析师共用的 JSON 输出块；summaryRule 承载风格差异。 */
+    public static final String ANALYST_JSON = analystJson("<2-3 sentence analysis in Chinese>");
+
+    public static String analystJson(String summaryRule) {
+        return PromptMarkdown.load(PromptRules.class, "prompts/analyst-json.md",
+            Map.of("summaryRule", summaryRule == null || summaryRule.isBlank()
+                ? "<2-3 sentence analysis in Chinese>" : summaryRule));
+    }
 
     /** 追加每字段长度上限（单位：字符），拼在 {@link #JSON_OUT} 之后。 */
     public static String limits(String... fieldCaps) {

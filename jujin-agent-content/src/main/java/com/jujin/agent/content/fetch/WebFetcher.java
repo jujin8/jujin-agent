@@ -6,6 +6,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -15,6 +16,8 @@ import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.function.Function;
 import java.util.Locale;
 
 /**
@@ -45,18 +48,31 @@ public final class WebFetcher implements UrlFetcher {
     public static final int MAX_BYTES = 5 * 1024 * 1024;
     /** 输出文本上限（喂模型用，不是存档用）。 */
     public static final int MAX_TEXT = 200_000;
+    /** 最多跟随几次重定向；每一跳都重新过 SSRF 闸。 */
+    static final int MAX_REDIRECTS = 5;
 
     private static final String UA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 
     private final HttpClient http;
+    /** 每一跳的准入函数；默认 {@link SsrfGuard#check}，测试可替换。 */
+    private final Function<String, SsrfGuard.Verdict> ssrf;
 
     public WebFetcher() {
-        this.http = HttpClient.newBuilder()
+        this(HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build());
+    }
+
+    WebFetcher(HttpClient http) {
+        this(http, SsrfGuard::check);
+    }
+
+    WebFetcher(HttpClient http, Function<String, SsrfGuard.Verdict> ssrf) {
+        this.http = http;
+        this.ssrf = ssrf == null ? SsrfGuard::check : ssrf;
     }
 
     /**
@@ -80,49 +96,84 @@ public final class WebFetcher implements UrlFetcher {
      * @throws IllegalArgumentException URL 未过 {@link SsrfGuard}（消息可直接回灌给模型）
      */
     public Result fetch(String rawUrl, Duration timeout) throws IOException, InterruptedException {
-        var verdict = SsrfGuard.check(rawUrl);
-        if (!verdict.allowed()) {
-            throw new IllegalArgumentException(verdict.reason());
-        }
         Duration t = timeout == null || timeout.isZero() || timeout.isNegative()
             ? DEFAULT_TIMEOUT
             : (timeout.compareTo(MAX_TIMEOUT) > 0 ? MAX_TIMEOUT : timeout);
 
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(rawUrl.trim()))
-            .header("User-Agent", UA)
-            .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8")
-            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-            .timeout(t)
-            .GET()
-            .build();
+        URI uri = URI.create(rawUrl.trim());
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            // **每一跳都复查**：只查首跳时，公网 URL 可以 302 到 127.0.0.1/元数据端点。
+            var verdict = ssrf.apply(uri.toString());
+            if (!verdict.allowed()) {
+                throw new IllegalArgumentException(verdict.reason());
+            }
+            var req = HttpRequest.newBuilder()
+                .uri(uri)
+                .header("User-Agent", UA)
+                .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+                .timeout(t)
+                .GET()
+                .build();
 
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
-        byte[] body = resp.body() == null ? new byte[0] : resp.body();
-        int bytes = Math.min(body.length, MAX_BYTES);
-        boolean bodyTruncated = body.length > MAX_BYTES;
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            int status = resp.statusCode();
+            String location = resp.headers().firstValue("location").orElse(null);
+            if (isRedirect(status) && location != null && !location.isBlank()) {
+                closeQuietly(resp.body());
+                if (hop == MAX_REDIRECTS) {
+                    throw new IOException("重定向次数超过 " + MAX_REDIRECTS);
+                }
+                uri = uri.resolve(location.strip());
+                continue;
+            }
 
-        String contentType = resp.headers().firstValue("content-type").orElse("");
-        String charsetName = Charsets.detectCharset(contentType, body);
-        Charset cs = Charsets.charsetOrUtf8(charsetName);
-        String raw = new String(body, 0, bytes, cs);
+            var bounded = readBounded(resp.body(), MAX_BYTES);
+            byte[] body = bounded.body();
+            String contentType = resp.headers().firstValue("content-type").orElse("");
+            String charsetName = Charsets.detectCharset(contentType, body);
+            Charset cs = Charsets.charsetOrUtf8(charsetName);
+            String raw = new String(body, cs);
 
-        String title = null;
-        String text;
-        if (contentType.toLowerCase(Locale.ROOT).contains("html") || looksLikeHtml(raw)) {
-            Document doc = Jsoup.parse(raw, resp.uri().toString());
-            title = doc.title();
-            text = doc.body() != null ? doc.body().text() : doc.text();
-        } else {
-            text = raw;
+            String title = null;
+            String text;
+            if (contentType.toLowerCase(Locale.ROOT).contains("html") || looksLikeHtml(raw)) {
+                Document doc = Jsoup.parse(raw, uri.toString());
+                title = doc.title();
+                text = doc.body() != null ? doc.body().text() : doc.text();
+            } else {
+                text = raw;
+            }
+
+            boolean textTruncated = text.length() > MAX_TEXT;
+            if (textTruncated) text = text.substring(0, MAX_TEXT);
+
+            return new Result(uri.toString(), status, contentType, cs.name(), title, text,
+                body.length, bounded.truncated() || textTruncated);
         }
-
-        boolean textTruncated = text.length() > MAX_TEXT;
-        if (textTruncated) text = text.substring(0, MAX_TEXT);
-
-        return new Result(resp.uri().toString(), resp.statusCode(),
-            contentType, cs.name(), title, text, bytes, bodyTruncated || textTruncated);
+        throw new IOException("重定向次数超过 " + MAX_REDIRECTS);
     }
+
+    private static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    /** 只读到 max+1 字节：Content-Length 不可信，无限流也不会把内存打爆。 */
+    private static Bounded readBounded(InputStream in, int max) throws IOException {
+        if (in == null) return new Bounded(new byte[0], false);
+        try (in) {
+            byte[] body = in.readNBytes(max + 1);
+            if (body.length <= max) return new Bounded(body, false);
+            return new Bounded(Arrays.copyOf(body, max), true);
+        }
+    }
+
+    private static void closeQuietly(InputStream in) {
+        if (in == null) return;
+        try { in.close(); } catch (IOException ignored) { }
+    }
+
+    private record Bounded(byte[] body, boolean truncated) { }
 
     /**
      * 按"站点 + 参数"抓取 —— `web_fetch` 的第二种姿势。

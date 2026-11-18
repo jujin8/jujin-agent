@@ -8776,3 +8776,11 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 取消标记与卡住通知，以及会话审批授权改为跨副本共享。cloud schema 增加
 `cloud_turn_lease`/`cloud_approval_grant`。真实 PG 集成测试 6/6 通过；默认测试
 1773 → 1775（PG 用例需 DSN）。TurnQueue/SteerMailbox 仍是进程内状态。
+
+## R67 审计修复第一轮：安全与数据边界（2026-11-18）
+
+- WebFetcher 逐跳 SSRF + 有界响应体；Run API/工具账户隔离 + cloud 共享 RunStore；
+- citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
+- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2225。
+
+---

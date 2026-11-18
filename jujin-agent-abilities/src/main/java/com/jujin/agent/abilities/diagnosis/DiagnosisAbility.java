@@ -95,9 +95,10 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
         var base = new java.util.ArrayList<Tool>();
         base.add(deepDiagnosis(accountOf(ctx), marketOf(ctx), ctx.events()));
         base.add(diagnosisTiming(ctx));
-        if (runStore != null) base.add(runStatus());
-        if (runStore != null && runs != null) base.add(runResult());
-        if (runs != null) base.add(runCancel());
+        String accountId = ctx.accountId();
+        if (runStore != null) base.add(runStatus(accountId));
+        if (runStore != null && runs != null) base.add(runResult(accountId));
+        if (runs != null) base.add(runCancel(accountId));
         return java.util.List.copyOf(base);
     }
 
@@ -284,7 +285,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
      * 需把 {@code run_cancel} 加进 {@code ApprovalPolicy.unattended} 的白名单 ——
      * 否则一个跑飞的 run 会一直烧到结束（这是本期已知取舍，等真中断落地再一并处理）。
      */
-    Tool runCancel() {
+    Tool runCancel(String accountId) {
         return new Tool() {
             @Override public String name() { return "run_cancel"; }
             @Override public String description() {
@@ -311,10 +312,11 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 } catch (IllegalArgumentException e) {
                     return ToolResult.failed("runId 格式不对：" + e.getMessage());
                 }
-                var before = runStore.get(id);
+                var before = runStore.get(id)
+                    .filter(h -> accountId != null && accountId.equals(h.accountId()));
                 if (before.isEmpty()) return ToolResult.failed("没有这个 run（" + raw + "）。");
 
-                boolean cancelled = runs.cancel(id, "已取消：agent 按要求停止");
+                boolean cancelled = runs.cancel(id, accountId, "已取消：agent 按要求停止");
                 if (!cancelled) {
                     // 没取消成功必须说清**为什么** —— 已结束的任务不是错误，是既成事实
                     var now = runStore.get(id).orElse(before.get());
@@ -337,7 +339,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
      * 把任何一组说成同一件事，模型就会得出错误结论（"失败"去重试一个根本没跑的任务，
      * 或者把"被中断"当成"诊断说没风险"）。
      */
-    Tool runStatus() {
+    Tool runStatus(String accountId) {
         return new Tool() {
             @Override public String name() { return "run_status"; }
             @Override public String description() {
@@ -366,7 +368,8 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 } catch (IllegalArgumentException e) {
                     return "runId 格式不对：" + e.getMessage();
                 }
-                var found = runStore.get(id);
+                var found = runStore.get(id)
+                    .filter(h -> accountId != null && accountId.equals(h.accountId()));
                 if (found.isEmpty()) {
                     return "没有这个 run（" + raw + "）—— 可能已被清理，或 runId 抄错。";
                 }
@@ -385,7 +388,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
      * <p>为什么必须分页：深挖全文可能几万字；一次返回等于把刚省下的上下文又塞回去。
      * 默认 4k、上限 8k，完整正文留在对象存储，工具只取需要的片段。
      */
-    Tool runResult() {
+    Tool runResult(String accountId) {
         return new Tool() {
             @Override public String name() { return "run_result"; }
             @Override public String description() {
@@ -416,7 +419,8 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 } catch (IllegalArgumentException e) {
                     return ToolResult.failed("runId 格式不对：" + e.getMessage());
                 }
-                if (runStore == null || runStore.get(id).isEmpty()) {
+                if (runStore == null || runStore.get(id)
+                        .filter(h -> accountId != null && accountId.equals(h.accountId())).isEmpty()) {
                     return ToolResult.failed("没有这个 run（" + raw + "）—— 可能已被清理，或 runId 抄错。");
                 }
                 Integer offset = intArg(args, "offset", 0);
@@ -428,7 +432,7 @@ public void registerInto(ToolRegistry reg, AccountContext account, Market market
                 }
                 if (offset < 0) return ToolResult.failed("offset 不能为负数。");
                 if (maxChars < 1) return ToolResult.failed("maxChars 必须大于 0。");
-                return ToolResult.ok(runs.resultPage(id, offset, maxChars));
+                return ToolResult.ok(runs.resultPage(id, accountId, offset, maxChars));
             }
         };
     }

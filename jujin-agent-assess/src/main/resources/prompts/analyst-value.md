@@ -12,6 +12,4 @@ cheap, and what closes the gap.
 4. Position: margin >50% deep value; 30-50% reasonable; 15-30% watch;
    <15% insufficient. Use the actual PE from the context, not memory.
 
-Output as JSON: {"llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-        "llm_summary":"<2-3 sentence in Chinese, <=200 chars: intrinsic value estimate,
-         margin of safety, catalyst, and position sizing signal>"}
+{{analystJson}}

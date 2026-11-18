@@ -57,13 +57,13 @@ public final class SectorHeatService {
     private static final int ASOF_WINDOW_DAYS = 40;
 
     /** 板块快照来源（2026-11-06 起是 `snapshot.db.sector_snapshot`，不再扫文件）。 */
-    private final com.jujin.agent.storage.db.SectorCache sectorCache;
+    private final com.jujin.agent.storage.port.SectorPort sectorCache;
 
     @Inject
     public SectorHeatService(@Inject("dataDir") Path baseDir,
                               StockInfoIndex stockInfoIndex,
                               StockInfoEnricher stockInfoEnricher,
-                              com.jujin.agent.storage.db.SectorCache sectorCache) {
+                              com.jujin.agent.storage.port.SectorPort sectorCache) {
         this.sectorCache = sectorCache;
         this.marketDir = baseDir.resolve(StoragePaths.MARKET_SECTORS);
         this.infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);

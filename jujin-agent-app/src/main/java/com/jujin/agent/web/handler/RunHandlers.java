@@ -3,6 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;
+import com.jujin.agent.web.support.RequestAccounts;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -29,11 +30,15 @@ public final class RunHandlers {
     /** GET /api/runs/{id} */
     public static final class GetRun implements RouteHandler {
         private final RunStore runs;
+        private final RequestAccounts accounts;
 
-        public GetRun(@Inject RunStore runs) { this.runs = runs; }
+        public GetRun(@Inject RunStore runs, @Inject RequestAccounts accounts) {
+            this.runs = runs;
+            this.accounts = accounts;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var handle = runs.get(parse(pathVar(ctx, "id")))
+            var handle = owned(runs, accounts, parse(pathVar(ctx, "id")))
                 .orElseThrow(() -> notFound("没有这个 run"));
             var out = new LinkedHashMap<String, Object>();
             out.put("runId", handle.id().value());
@@ -59,12 +64,17 @@ public final class RunHandlers {
      */
     public static final class CancelRun implements RouteHandler {
         private final RunStore runs;
+        private final RequestAccounts accounts;
 
-        public CancelRun(@Inject RunStore runs) { this.runs = runs; }
+        public CancelRun(@Inject RunStore runs, @Inject RequestAccounts accounts) {
+            this.runs = runs;
+            this.accounts = accounts;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
             var id = parse(pathVar(ctx, "id"));
-            var before = runs.get(id).orElseThrow(() -> notFound("没有这个 run"));
+            var before = owned(runs, accounts, id)
+                .orElseThrow(() -> notFound("没有这个 run"));
             boolean cancelled = runs.cancel(id, "已取消：用户主动停止");
             if (!cancelled) {
                 var now = runs.get(id).orElse(before);
@@ -84,6 +94,13 @@ public final class RunHandlers {
                 // 说清语义：结果不再采用，但任务本身会跑到自然结束
                 "message", "结果不再采用；正在跑的任务会跑到自然结束"));
         }
+    }
+
+    /** 只按当前请求账户取 run；不存在与不属于当前账户统一 404，避免泄漏存在性。 */
+    private static java.util.Optional<com.jujin.agent.runtime.run.RunHandle> owned(
+            RunStore runs, RequestAccounts accounts, RunId id) {
+        String account = accounts.id();
+        return runs.get(id).filter(h -> account != null && account.equals(h.accountId()));
     }
 
     private static RunId parse(String raw) {

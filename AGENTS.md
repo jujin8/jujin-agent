@@ -66,7 +66,7 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data \
 
 ## 架构
 
-15 个 Maven 模块，包路径 `com.jujin.agent.*`。依赖主链：
+17 个 Maven 模块，包路径 `com.jujin.agent.*`。依赖主链：
 
 ```text
 runtime / storage / indicators
@@ -183,7 +183,7 @@ cli 只经 HTTP 访问后端
 
 ### 诊断与回测
 
-- 诊断 DAG：`graphs/stock-diagnosis.json`，light 21 节点 / full 39 节点；7 位分析师。
+- 诊断 DAG：`graphs/stock-diagnosis.json`，共 46 节点（含 fork/join；业务节点 30），light/full 的可达子图由 mode 路由；7 位分析师。
   PM 终判 5 档 + 仓位硬上限 + 置信度；`confidence=0` 是未知，不是 0%。
 - 决策账本 `quality/coverage/quality_reason`：失败/降级/未知不进胜率与校准；
   未回填不是 0% 收益。
@@ -212,7 +212,7 @@ cli 只经 HTTP 访问后端
 
 ## API 与前端
 
-路由全部在 `web/HttpModule.java`（约 95 条），用 `grep 'Route\.'` 查精确签名；
+路由全部在 `web/HttpModule.java`（152 条注册 / 144 个唯一路径），用 `grep 'Route\.'` 查精确签名；
 不要在本文件维护端点清单。健康检查 `GET /healthz`。
 
 前端 Vue 3 + TS + Vite + naive-ui + Pinia；6 个视图懒加载，4 个 store

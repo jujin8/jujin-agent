@@ -38,6 +38,14 @@ class PromptDedupTest {
             String p = AnalystPrompts.systemFor(role, Market.CN, "value");
             assertEquals(1, count(p, PromptRules.ANALYST_JSON), role + " 重复输出块");
         }
+        // FUNDAMENTALS 按风格保留 summaryRule 差异，但 JSON 骨架必须仍是一处。
+        for (String style : new String[]{"momentum", "value", "garp"}) {
+            String p = AnalystPrompts.systemFor(AnalystRole.FUNDAMENTALS, Market.CN, style);
+            assertEquals(1, count(p, "Output as JSON:"), style + " 重复输出块");
+            assertTrue(p.contains("\"llm_sentiment\""), p);
+            assertTrue(p.contains("\"llm_confidence\""), p);
+            assertTrue(p.contains("\"llm_summary\""), p);
+        }
     }
 
     @Test

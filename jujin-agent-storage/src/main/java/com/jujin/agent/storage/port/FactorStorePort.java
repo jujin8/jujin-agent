@@ -15,9 +15,9 @@ public interface FactorStorePort {
      * 因子数据的**语义版本** —— 数值口径变化时递增，用于让评分缓存整体失效。
      *
      * <p>放在端口上而不是实现类上：它的消费方是"用因子算分"的人（评分缓存键），
-     * 不是存储实现。数值定义仍由实现类维护（{@code PrecomputedFactorStore.DATA_VERSION}）。
+     * 不是存储实现；实现类反向引用这里的 canonical 常量，避免端口 ↔ 实现的反向依赖。
      */
-    int DATA_VERSION = com.jujin.agent.storage.db.PrecomputedFactorStore.DATA_VERSION;
+    int DATA_VERSION = 6;
 
 
     /** 某日全市场的因子横截面（code → 因子名 → 值）。 */

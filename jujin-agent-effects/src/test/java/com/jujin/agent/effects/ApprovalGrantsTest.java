@@ -107,4 +107,14 @@ class ApprovalGrantsTest {
         grants.grant(S1, "  ");
         assertTrue(grants.granted(S1).isEmpty());
     }
+
+    @Test
+    void grantExpiresAfterTtl() throws Exception {
+        var grants = new ApprovalGrants(new InMemoryApprovalGrantStore(), 1);
+        grants.grant(S1, "save_report");
+        Thread.sleep(5);
+        assertFalse(grants.isGranted(S1, "save_report"), "TTL 到期后必须重新询问");
+        assertTrue(grants.granted(S1).isEmpty());
+    }
+
 }

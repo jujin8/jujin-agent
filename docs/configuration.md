@@ -300,3 +300,18 @@ jujin-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置�
   (`AppModule` / `AnalysisModule` / `AgentApp` 判断 LLM key 是否就绪)。
 
 > 历史上的 `ConfigStore`(data-store)与 `Config`(app)已移除;配置权威统一收归 app 入口。
+
+## 启动期配置例外（2026-11-18 审计登记）
+
+业务对象默认只注入 `SymbolSource`；以下是**启动期/非 IoC 兼容**的显式例外，
+不要据此在新增业务代码里直接读环境变量。
+
+| 位置 | 读取方式 | 为什么保留 |
+|---|---|---|
+| `AgentApp` 的 `JJ_JAR_FRESHNESS` | sysprop / env | jar 新鲜度检查必须早于容器构建 |
+| `CloudApp` 的 `JJ_CLOUD_*` | env → sysprop | 数据库/JWT 是容器本身的 bootstrap 配置 |
+| `SchedulerSettings` | sysprop → `AGENT_SCHEDULER_*` → `SymbolSource` | 兼容历史 `AGENT_SCHEDULER_*` 别名；读取顺序有专门测试 |
+| `TickFlowClient` 无参构造 | `EnvCascade` | 只服务非 IoC 的独立调用；容器路径走 `@Symbol` 构造 |
+| `AnalystRuntime.resolveBudget` | `EnvCascade` | **残留项**：下次改分析师配置时改为注入 `SymbolSource` |
+
+新增业务配置如果绕过 `SymbolSource`，视为配置来源漂移；优先修读取点，不要扩大例外表。

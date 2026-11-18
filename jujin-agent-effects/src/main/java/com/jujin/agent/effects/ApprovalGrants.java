@@ -14,12 +14,16 @@ import java.util.List;
  * <p><b>作用域为什么是 session 而不是 account</b>：账户是数据分区（可能长期存在、多人共用），
  * 会话是一次具体任务。用户同意"存这份报告"并不意味着以后所有会话都能自己存。
  *
- * <p><b>只在内存</b>：重启后重新问一遍是**正确**的保守行为 —— 持久化授权会让
- * "我什么时候允许过它写盘"变成一个查不清的问题。
+ * <p><b>local 只在内存，cloud 共享持久化 + TTL</b>：重启后重新问一遍是 local 的
+ * 保守行为；cloud 为了多副本一致会落表，但必须带过期时间，不能变成永久授权。
  */
 public final class ApprovalGrants {
 
+    /** 云端共享授权的默认寿命；到期后重新询问。 */
+    public static final long DEFAULT_TTL_MS = 24 * 60 * 60 * 1000L;
+
     private final ApprovalGrantStore store;
+    private final long ttlMs;
 
     /** 无容器/测试：单进程内存实现。 */
     public ApprovalGrants() {
@@ -27,12 +31,17 @@ public final class ApprovalGrants {
     }
 
     public ApprovalGrants(ApprovalGrantStore store) {
+        this(store, DEFAULT_TTL_MS);
+    }
+
+    public ApprovalGrants(ApprovalGrantStore store, long ttlMs) {
         this.store = store == null ? new InMemoryApprovalGrantStore() : store;
+        this.ttlMs = ttlMs > 0 ? ttlMs : DEFAULT_TTL_MS;
     }
 
     /** 授权（幂等）。 */
     public void grant(SessionKey key, String toolName) {
-        store.grant(key, toolName);
+        store.grant(key, toolName, ttlMs);
     }
 
     /** 撤销。 */
@@ -58,5 +67,9 @@ public final class ApprovalGrants {
     /** 当前被授权过的会话数（观测）。 */
     public int sessionCount() {
         return store.sessionCount();
+    }
+
+    public void purgeExpired() {
+        store.purgeExpired(System.currentTimeMillis());
     }
 }

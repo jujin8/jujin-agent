@@ -1,8 +1,12 @@
 # jujin-agent 目标架构
 
-> 状态：目标架构，2026-11-15 确认
+> 状态：目标架构，2026-11-15 确认；2026-11-18 补注
 > 范围：App、Nginx、BFF、Agent、Provider 的边界与数据流
 > 当前代码：Gateway 已删除，BFF 是独立服务；provider key/LLM 调用在 Agent。
+>
+> **V1 与当前 Agent 能力的关系**：下文“不排队、不 steer、不审批”等是
+> BFF-facing V1 最小契约，不是 Agent 的能力边界。Agent 已实现 HITL、steer、
+> 队列、rewind、问题卡片；BFF/前端是否接入以各自契约为准。
 
 ---
 

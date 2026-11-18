@@ -74,7 +74,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 .notif-item { font-size: 12px; padding: 6px 10px; border-radius: 6px; background: #1a1a2e; border: 1px solid #2a2a3e; color: #ccc; line-height: 1.4; }
 .notif-item.notif-warn { border-color: #d0305040; background: #d0305010; color: #e08080; }
 .notif-item.notif-ok { border-color: #18a05840; background: #18a05810; color: #80d0a0; }
-:deep(.row-selected td) { background: #a0a0e010 !important; }
+.row-selected td { background: #a0a0e010 !important; }
 .card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
 .chart-label { font-size: 12px; color: #a0a0e0; }
 .light-mode .health-dot.fail { background: #C03020; }
@@ -84,7 +84,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 .light-mode .notif-item { background: #FFF8F2; border: 2px solid #222; color: #111; font-weight: 500; }
 .light-mode .notif-item.notif-warn { border-color: #C03020; background: #C0503C10; color: #801010; }
 .light-mode .notif-item.notif-ok { border-color: #5A8D34; background: #7A9D5410; color: #3A5D14; }
-.light-mode :deep(.row-selected td) { background: #F0C06020 !important; }
+.light-mode .row-selected td { background: #F0C06020 !important; }
 .light-mode .bt-metric { background: #f5f5f5; }
 .light-mode { --n-card-border: 2px solid #555; }
 @media print { .no-print { display: none !important; } }

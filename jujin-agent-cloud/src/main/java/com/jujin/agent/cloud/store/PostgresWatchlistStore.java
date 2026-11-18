@@ -15,12 +15,12 @@ import java.util.function.UnaryOperator;
 /**
  * 自选的 Postgres 端口实现 —— 共享表，账户 + 市场是主键。
  *
- * <p>覆盖写 + 读-改-写都在同一把进程内锁和数据库事务里；本地 JSON 实现仍保留给
- * local profile。云端多副本时，单进程锁不够，需要行级锁/版本号；当前先保证
- * 单副本语义与迁移正确，扩容时把 {@link #update} 换成 {@code SELECT ... FOR UPDATE}。
+ * <p>整行 JSON 的读改写用**版本号 CAS**：两个副本同时读到 v1 时，只有一个能写成 v2，
+ * 另一个重新加载后重放 mutate。这样并发添加/删除不会互相覆盖。
  */
 public final class PostgresWatchlistStore implements WatchlistPort {
 
+    private static final int MAX_CAS_ATTEMPTS = 8;
     private final Database db;
     private final Object lock = new Object();
 
@@ -44,25 +44,57 @@ public final class PostgresWatchlistStore implements WatchlistPort {
     @Override
     public Set<String> update(String accountId, Market market, UnaryOperator<Set<String>> mutate) {
         synchronized (lock) {
-            var next = mutate.apply(load(accountId, market));
-            save(accountId, market, next);
-            return next;
+            for (int attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
+                var row = db.query("SELECT stocks, version FROM cloud_watchlist "
+                        + "WHERE account_id = ? AND market = ?", accountId, market.name())
+                    .one(Row.class).orElse(null);
+                if (row == null) {
+                    var next = mutate.apply(new LinkedHashSet<>(WatchlistStore.defaultWatchlist(market)));
+                    try {
+                        db.execute("INSERT INTO cloud_watchlist(account_id, market, stocks, updated_at, version) "
+                                + "VALUES (?, ?, ?, ?, 0)",
+                            accountId, market.name(), json(next), System.currentTimeMillis());
+                        return next;
+                    } catch (RuntimeException conflict) {
+                        continue;       // 另一个副本刚插入，重读后重放 mutate
+                    }
+                }
+                long version = row.asLong("version") == null ? 0 : row.asLong("version");
+                var next = mutate.apply(parse(row.asString("stocks")));
+                int rows = db.execute("UPDATE cloud_watchlist SET stocks = ?, updated_at = ?, "
+                        + "version = version + 1 WHERE account_id = ? AND market = ? AND version = ?",
+                    json(next), System.currentTimeMillis(), accountId, market.name(), version).rows();
+                if (rows > 0) return next;
+            }
+            throw new IllegalStateException("自选列表并发更新冲突，请重试（account="
+                + accountId + ", market=" + market + "）");
         }
     }
 
     @Override
     public void save(String accountId, Market market, Set<String> stocks) {
         synchronized (lock) {
-            String json = JsonUtils.toJson(new java.util.ArrayList<>(stocks));
-            int rows = db.execute("UPDATE cloud_watchlist SET stocks = ?, updated_at = ? "
-                    + "WHERE account_id = ? AND market = ?",
+            String json = json(stocks);
+            int rows = db.execute("UPDATE cloud_watchlist SET stocks = ?, updated_at = ?, "
+                    + "version = version + 1 WHERE account_id = ? AND market = ?",
                 json, System.currentTimeMillis(), accountId, market.name()).rows();
             if (rows == 0) {
-                db.execute("INSERT INTO cloud_watchlist(account_id, market, stocks, updated_at) "
-                        + "VALUES (?, ?, ?, ?)",
-                    accountId, market.name(), json, System.currentTimeMillis());
+                try {
+                    db.execute("INSERT INTO cloud_watchlist(account_id, market, stocks, updated_at, version) "
+                            + "VALUES (?, ?, ?, ?, 0)",
+                        accountId, market.name(), json, System.currentTimeMillis());
+                } catch (RuntimeException conflict) {
+                    // 并发首次插入：让 update/CAS 路径处理；这里重试一次 UPDATE
+                    db.execute("UPDATE cloud_watchlist SET stocks = ?, updated_at = ?, "
+                            + "version = version + 1 WHERE account_id = ? AND market = ?",
+                        json, System.currentTimeMillis(), accountId, market.name());
+                }
             }
         }
+    }
+
+    private static String json(Set<String> stocks) {
+        return JsonUtils.toJson(new java.util.ArrayList<>(stocks));
     }
 
     private static Set<String> parse(String json) {

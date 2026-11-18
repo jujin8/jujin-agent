@@ -3,6 +3,8 @@ package com.jujin.agent.cloud;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.PostgresScheduleStore;
+import com.jujin.agent.cloud.store.PostgresRunStore;
+import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.cloud.store.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
 import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
@@ -14,6 +16,7 @@ import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.scheduler.ScheduleStore;
+import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.Decision;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
@@ -208,4 +211,54 @@ class PostgresIntegrationTest {
         assertTrue(s2.nextFireAt() > 0);
         assertTrue(store.claimDue(account, "s2", s2.nextFireAt(), "replica-B", 60_000L));
     }
+
+    @Test
+    void runStoreIsSharedAcrossReplicas() {
+        var db = db();
+        var a = new PostgresRunStore(db);
+        var secondary = new CloudDatabase(
+            SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
+        try {
+            var b = new PostgresRunStore(secondary);
+            var run = a.create("diagnosis.full", "it-run", "跨副本 run");
+
+            assertTrue(b.get(run.id()).isPresent(), "B 必须能看到 A 提交的 run");
+            assertTrue(b.cancel(run.id(), "B 取消"), "B 必须能取消 A 提交的 run");
+            assertEquals("CANCELLED", a.get(run.id()).orElseThrow().status().name(),
+                "A 必须看到 B 的取消结果");
+        } finally {
+            secondary.close();
+        }
+    }
+
+
+    @Test
+    void watchlistConcurrentUpdatesDoNotLoseEachOther() throws Exception {
+        var db = db();
+        var a = new PostgresWatchlistStore(db);
+        var secondary = new CloudDatabase(
+            SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties()));
+        try {
+            var b = new PostgresWatchlistStore(secondary);
+            String account = "it-wl-" + System.nanoTime();
+            a.save(account, Market.CN, java.util.Set.of("600519"));
+
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                var f1 = pool.submit(() -> a.update(account, Market.CN,
+                    set -> { set.add("000001"); return set; }));
+                var f2 = pool.submit(() -> b.update(account, Market.CN,
+                    set -> { set.add("000002"); return set; }));
+                f1.get(); f2.get();
+            } finally {
+                pool.shutdownNow();
+            }
+            var merged = a.load(account, Market.CN);
+            assertTrue(merged.containsAll(java.util.Set.of("600519", "000001", "000002")),
+                "两个副本的并发添加都必须保留: " + merged);
+        } finally {
+            secondary.close();
+        }
+    }
+
 }

@@ -76,10 +76,10 @@ public final class SystemHandlers {
 
     public static final class FullHealth implements RouteHandler {
         private final DiagnosisStorePort store;
-        private final com.jujin.agent.storage.db.NewsCache newsCache;
+        private final com.jujin.agent.storage.port.NewsPort newsCache;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public FullHealth(@Inject DiagnosisStorePort store,
-                          @Inject com.jujin.agent.storage.db.NewsCache newsCache,
+                          @Inject com.jujin.agent.storage.port.NewsPort newsCache,
                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.store = store; this.newsCache = newsCache; this.requestAccounts = requestAccounts;
         }

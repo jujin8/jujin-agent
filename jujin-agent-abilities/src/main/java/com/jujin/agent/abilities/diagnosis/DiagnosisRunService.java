@@ -93,7 +93,10 @@ public final class DiagnosisRunService {
      *
      * @return true = 取消生效；false = 已终态或已不存在
      */
-    public boolean cancel(RunId id, String reason) {
+    public boolean cancel(RunId id, String accountId, String reason) {
+        // 账户归属先于取消信号：别人的 runId 不能靠猜来停掉。
+        var owned = runs.get(id).filter(h -> accountId != null && accountId.equals(h.accountId()));
+        if (owned.isEmpty()) return false;
         // 先置取消信号，再落状态：执行方在**下一个节点边界**看到它就会停手
         // （粒度是"最多再跑完当前节点"，见 TaskGraphDriver#cancelled）。
         cancellations.cancel(id);
@@ -147,10 +150,10 @@ public final class DiagnosisRunService {
             String full = DiagnosisFullReport.of(r, elapsed);
             // 先写全文、再落终态：客户端看到 SUCCEEDED 时对象已经可读。
             // 若终态被取消/中断抢先，删除这份孤儿全文（resultPage 也不会读非成功态）。
-            storeFullResult(id, full);
+            storeFullResult(accountId, id, full);
             if (!finishIfActive(id, RunStatus.SUCCEEDED,
                     DiagnosisSummary.of(r, elapsed), null)) {
-                deleteFullResult(id);
+                deleteFullResult(accountId, id);
             }
         } catch (RuntimeException | Error e) {
             LOG.warn("[run] 诊断失败 {}：{}", id, e.toString());
@@ -164,8 +167,9 @@ public final class DiagnosisRunService {
      * <p>先读对象存储里的全文；旧 run/对象写失败时回退到 run.summary（并明确标注
      * "只有摘要"）。不把全文一次返回：默认 4k，上限 8k，余下用 nextOffset 继续。
      */
-    public String resultPage(RunId id, int offset, int maxChars) {
-        var found = runs.get(id);
+    public String resultPage(RunId id, String accountId, int offset, int maxChars) {
+        var found = runs.get(id)
+            .filter(h -> accountId != null && accountId.equals(h.accountId()));
         if (found.isEmpty()) return "没有这个 run（" + id.value() + "）—— 可能已被清理，或 runId 抄错。";
         var h = found.get();
         if (!h.terminal()) {
@@ -178,7 +182,7 @@ public final class DiagnosisRunService {
         }
 
         String note = "";
-        String full = readFullResult(id);
+        String full = readFullResult(accountId, id);
         if (full == null || full.isBlank()) {
             full = h.summary() == null ? "" : h.summary();
             if (full.isBlank() && h.error() != null) full = h.error();
@@ -214,15 +218,26 @@ public final class DiagnosisRunService {
         return sb.toString();
     }
 
-    /** 对象存储里的全文 key；runId 已在 {@link RunId} 收窄字符集。 */
-    public static String resultKey(RunId id) {
+    /** 对象存储里的全文 key —— **账户分区**，runId 已在 {@link RunId} 收窄字符集。 */
+    public static String resultKey(String accountId, RunId id) {
+        return accountSegment(accountId) + "/" + id.value() + ".md";
+    }
+
+    /** 旧版无账户前缀 key；只用于读取历史对象，新写入不再使用。 */
+    static String legacyResultKey(RunId id) {
         return id.value() + ".md";
     }
 
-    private void storeFullResult(RunId id, String full) {
+    private static String accountSegment(String accountId) {
+        String value = accountId == null || accountId.isBlank() ? "_unknown" : accountId;
+        return value.replaceAll("[^A-Za-z0-9._-]", "_");
+    }
+
+    private void storeFullResult(String accountId, RunId id, String full) {
         if (objects == null || full == null || full.isBlank()) return;
         try {
-            objects.put(RESULT_BUCKET, resultKey(id), full.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            objects.put(RESULT_BUCKET, resultKey(accountId, id),
+                full.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                 "text/markdown; charset=utf-8");
         } catch (Exception e) {
             // 全文写失败不把已经成功的诊断改成失败；run_result 会明确回退到摘要。
@@ -230,19 +245,24 @@ public final class DiagnosisRunService {
         }
     }
 
-    private void deleteFullResult(RunId id) {
+    private void deleteFullResult(String accountId, RunId id) {
         if (objects == null) return;
         try {
-            objects.delete(RESULT_BUCKET, resultKey(id));
+            objects.delete(RESULT_BUCKET, resultKey(accountId, id));
         } catch (Exception e) {
             LOG.debug("[run] 清理未采用的结果对象失败 {}：{}", id, e.getMessage());
         }
     }
 
-    private String readFullResult(RunId id) {
+    private String readFullResult(String accountId, RunId id) {
         if (objects == null) return null;
         try {
-            return objects.get(RESULT_BUCKET, resultKey(id))
+            var current = objects.get(RESULT_BUCKET, resultKey(accountId, id));
+            if (current.isPresent()) {
+                return new String(current.get(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            // 兼容旧 key；调用方已先校验 run 归属，不会读别人的对象。
+            return objects.get(RESULT_BUCKET, legacyResultKey(id))
                 .map(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
                 .orElse(null);
         } catch (Exception e) {

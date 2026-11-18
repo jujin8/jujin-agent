@@ -7,47 +7,8 @@ import java.nio.file.Path;
  *
  * <h2>目录结构（按内容生命周期分层）</h2>
  * <pre>{@code
- * ~/.jujin-agent/
- * ├── config.json                 # 唯一机器配置 (LLM key/DB/调度参数)
- * │
- * ├── market/                     # Layer 1 — 市场数据，采集自外部API，可重建
- * │   ├── kline/{M}/{C}.bin       #   K线 — 56 bytes/record (日/周/月)
- * │   ├── news/{C}.jsonl          #   新闻缓存
- * │   ├── fundflow/{C}.jsonl      #   资金流缓存
- * │   ├── announcements/{C}.jsonl #   公告缓存
- * │   ├── consensus/{C}.jsonl     #   一致预期
- * │   ├── sectors/{S}_{T}.jsonl   #   板块快照
- * │   ├── stock_info.jsonl        #   全量股票信息索引
- * │   └── stocks.jsonl            #   股票名索引
- * │
- * ├── store/                      # Layer 2 — 持久业务数据，应用写入，不可丢
- * │   ├── diagnosis/
- * │   │   ├── history/{M}_{C}.jsonl  # 诊断历史 (append-only)
- * │   │   ├── memory/{C}_{S}.json    # 诊断记忆
- * │   │   └── index/{M}_{S}.jsonl    # 风格索引
- * │   ├── watchlist/{M}.json         # 自选列表
- * │   ├── profiles/{uid}.json        # 投资画像
- * │   ├── portfolio.json             # 虚拟持仓
- * │   ├── alerts.json                # 价格预警
- * │   └── fundamentals.mv.db         # H2 数据库 (基本面+预计算+回测)
- * │
- * ├── runtime/                    # Layer 3 — 瞬态，进程生命周期 / 24h TTL
- * │   ├── agent.pid               #   守护进程 PID
- * │   ├── checkpoint/{C}_{M}.json #   诊断断点
- * │   └── backfill/progress.json  #   回填进度
- * │
- * ├── outputs/                    # Layer 4 — 产出，可重建的计算结果
- * │   ├── backtest/{S}_{start}_{end}_{ts}.json  # 回测结果
- * │   ├── backtest/latest_result.json           # 最新回测快照
- * │   ├── batch/{date}/scores.jsonl             # 批量评分
- * │   └── recommendations/
- * │       ├── today.json          # 今日推荐
- * │       └── daily.jsonl         # 推荐历史
- * │
- * └── logs/                        # Layer 5 — 日志
- *     ├── agent.log               # 全量 (100MB x 30 轮转)
- *     ├── scheduler.log           # 调度器
- *     └── backtest-{S}-{ts}.log   # 回测交易日志 (每趟独立)
+ * ~/.jujin-agent/                 # 私有根：config / accounts / sessions / runtime / outputs / logs
+ * <JJ_DATA>/                      # 公开根：quote.db / fundamental.db / factor.db / event.db / snapshot.db
  * }</pre>
  *
  * <h2>分层说明</h2>
@@ -55,7 +16,7 @@ import java.nio.file.Path;
  * <tr><th>层</th><th>生命周期</th><th>可丢？</th><th>说明</th></tr>
  * <tr><td>{@code config.json}</td><td>部署时设定</td><td>否</td><td>LLM key、DB 连接、调度参数</td></tr>
  * <tr><td>{@code market/}</td><td>按需采集，随时重建</td><td>可</td><td>K线、新闻、资金流等外部数据</td></tr>
- * <tr><td>{@code store/}</td><td>随使用演化，永久保留</td><td>不可</td><td>自选、画像、诊断历史、记忆、H2 数据库</td></tr>
+ * <tr><td>{@code store/}</td><td>随使用演化，永久保留</td><td>不可</td><td>自选、画像、诊断历史、记忆、账户库</td></tr>
  * <tr><td>{@code runtime/}</td><td>24h TTL</td><td>可</td><td>检查点、回填进度</td></tr>
  * <tr><td>{@code outputs/}</td><td>按需重新计算</td><td>可</td><td>回测结果、批量评分、推荐</td></tr>
  * <tr><td>{@code logs/}</td><td>30天轮转</td><td>可</td><td>应用日志、调度日志、回测日志</td></tr>

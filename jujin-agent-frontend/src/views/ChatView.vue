@@ -47,7 +47,7 @@
           <div v-if="m.citations?.length" class="chat-sources">
             <span class="sources-label">来源</span>
             <div class="source-card" v-for="(c, ci) in m.citations" :key="ci">
-              <a class="source-title" :href="c.url" target="_blank" rel="noreferrer">
+              <a class="source-title" :href="safeHttpUrl(c.url) || undefined" target="_blank" rel="noreferrer">
                 <span v-if="c.id" class="source-id">[{{ c.id }}]</span>{{ c.title || c.url }}
               </a>
               <div v-if="c.siteName || c.publishedAt" class="source-meta">
@@ -227,6 +227,7 @@
 </template>
 
 <script setup lang="ts">
+import { safeHttpUrl } from '../utils/url'
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { NInput, NButton, NModal, NTag, useMessage } from 'naive-ui'
 
@@ -930,9 +931,9 @@ function renderCitationContent(m: ChatMsg): string {
     if (!c.id) continue
     const marker = `[${c.id}]`
     const title = escapeHtml(c.title || c.id)
-    const url = escapeHtml(c.url || '')
+    const url = safeHttpUrl(c.url)
     const link = url
-      ? `<a class="inline-cite" href="${url}" target="_blank" rel="noreferrer" title="${title}">${escapeHtml(marker)}</a>`
+      ? `<a class="inline-cite" href="${escapeHtml(url)}" target="_blank" rel="noreferrer" title="${title}">${escapeHtml(marker)}</a>`
       : `<span class="inline-cite" title="${title}">${escapeHtml(marker)}</span>`
     html = html.split(marker).join(link)
   }

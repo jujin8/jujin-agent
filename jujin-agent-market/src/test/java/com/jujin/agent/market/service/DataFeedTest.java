@@ -10,6 +10,7 @@ import com.jujin.agent.market.spi.SourceAdapter;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
@@ -140,4 +141,36 @@ class DataFeedTest {
         assertFalse(collected.content().isBlank());
         assertTrue(collected.content().contains("数据"));
     }
+
+    /** 只有历史模式能取数的适配器：FIRST_HIT 必须把 asOf 传下去，不能偷偷回退实时源。 */
+    private static final class AsOfOnlyAdapter implements SourceAdapter {
+        private final String name;
+        AsOfOnlyAdapter(String name) { this.name = name; }
+        @Override public String name() { return name; }
+        @Override public Set<DataTopic> topics() { return Set.of(T); }
+        @Override public Set<Market> markets() { return Set.of(Market.CN); }
+        @Override public List<DataItem> fetch(DataTopic topic, String code, Market market) {
+            return List.of(item(name, "实时数据（不应命中）", 5));
+        }
+        @Override public List<DataItem> fetch(DataTopic topic, String code, Market market,
+                                             LocalDate asOfDate) {
+            return asOfDate == null ? List.of()
+                : List.of(item(name, "历史数据@" + asOfDate, 5));
+        }
+    }
+
+    @Test
+    void firstHitMode_passesAsOfDateAndDoesNotLeakRealtime() {
+        var realtime = new FixedAdapter("realtime", 9, List.of(item("realtime", "今天", 9)));
+        var history = new AsOfOnlyAdapter("history");
+        var feed = new DataFeed(List.of(realtime, history));
+
+        var items = feed.fetch(T, CODE, Market.CN, LocalDate.of(2020, 1, 2),
+            DataFeed.Mode.FIRST_HIT);
+
+        assertEquals(1, items.size());
+        assertTrue(items.get(0).content().contains("历史数据@2020-01-02"),
+            "FIRST_HIT 必须把 asOf 传给适配器，不能返回实时数据");
+    }
+
 }
