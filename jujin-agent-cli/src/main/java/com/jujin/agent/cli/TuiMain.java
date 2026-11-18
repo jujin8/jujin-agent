@@ -8,7 +8,6 @@ import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -43,6 +42,8 @@ public final class TuiMain {
     private final String account;
     final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5)).build();
+    /** HTTP 小工具（账户头/错误文本约定都封在里面）；构造器里初始化。 */
+    private final TuiHttp httpTools;
     /** SSE 客户端要用**同一个 base**：默认构造落在 8080，而 TUI 可能连 18099（踩过）。 */
     private final SessionEventClient events;
     private final TuiCompleter completer = new TuiCompleter();
@@ -80,6 +81,7 @@ public final class TuiMain {
         this.account = account;
         this.currentSession = validSessionId(session) ? session : "main";
         this.events = new SessionEventClient(this.base);
+        this.httpTools = new TuiHttp(this.base, this.account, this.http);
         this.completer.addSession(this.currentSession);
     }
 
@@ -740,49 +742,33 @@ public final class TuiMain {
 
     // ── HTTP 小工具 ─────────────────────────────────────────
 
+    // ── HTTP 小工具 —— 实现见 TuiHttp；名字保持不变，控制器与测试照旧调用 ──
+
     boolean healthy() {
-        try {
-            var req = HttpRequest.newBuilder(URI.create(base + "/healthz"))
-                .timeout(Duration.ofSeconds(3)).GET().build();
-            return http.send(req, HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
-        } catch (Exception e) {
-            return false;
-        }
+        return httpTools.healthy();
     }
 
     String get(String path) {
-        try {
-            var b = request(path)
-                .timeout(Duration.ofSeconds(5)).GET();
-            var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-            return resp.statusCode() / 100 == 2 ? resp.body() : null;
-        } catch (Exception e) {
-            return null;
-        }
+        return httpTools.get(path);
     }
 
     /** 报告类读取与普通读取走同一条账户头路径；保留语义化别名。 */
     String getForAccount(String path) {
-        return get(path);
+        return httpTools.getForAccount(path);
     }
 
     /** 发送 JSON 命令并保留错误响应体，便于面板显示后端给出的原因。 */
     String postJsonForAccount(String path, String body) {
-        try {
-            var b = request(path)
-                .timeout(Duration.ofSeconds(30))
-                .header("Content-Type", "application/json")
-                .header("X-JJ-Command-Origin", "tui")
-                .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
-                .POST(HttpRequest.BodyPublishers.ofString(body));
-            var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-            String out = resp.body();
-            if (out != null && !out.isBlank()) return out;
-            return "{\"status\":\"FAILED\",\"message\":\"HTTP " + resp.statusCode() + "\"}";
-        } catch (Exception e) {
-            String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            return "{\"status\":\"FAILED\",\"message\":\"" + esc(why) + "\"}";
-        }
+        return httpTools.postJsonForAccount(path, body);
+    }
+
+    /** 所有 TUI 请求都带账户头；否则 --account 只对报告生效。 */
+    HttpRequest.Builder request(String path) {
+        return httpTools.request(path);
+    }
+
+    boolean post(Terminal t, String path) {
+        return httpTools.post(t, path);
     }
 
     /** 排队位置：服务端 202 里带 {@code "queuePosition":"queued(N)"}；未排队返回 null。 */
@@ -863,37 +849,11 @@ public final class TuiMain {
     }
 
 
-    /** 所有 TUI 请求都带账户头；否则 --account 只对报告生效。 */
-    HttpRequest.Builder request(String path) {
-        var b = HttpRequest.newBuilder(URI.create(base + path));
-        if (account != null && !account.isBlank()) {
-            b.header("X-JJ-Account", account);
-        }
-        return b;
-    }
 
     static String encode(String s) {
         return java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    boolean post(Terminal t, String path) {
-        try {
-            var req = request(path)
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.noBody()).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() / 100 != 2) {
-                t.writer().println("✗ 请求失败：HTTP " + resp.statusCode() + " " + resp.body());
-                t.writer().flush();
-                return false;
-            }
-            return true;
-        } catch (Exception e) {
-            t.writer().println("✗ 请求失败：" + e.getMessage());
-            t.writer().flush();
-            return false;
-        }
-    }
 
     static String extractSessionId(String json) {
         int i = json == null ? -1 : json.indexOf("\"sessionId\"");
