@@ -8804,6 +8804,8 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
   版本，新增守卫）；清理 H2 残留文档/注释；jar 大小/测试数改为以构建输出为准；
 - P2-3 第二批：`TuiMain` 抽出会话/定时任务控制器（2497 → 2298）；
   `AgentMemoryStore` 抽出 `MemoryPromptRenderer`（1225 → 1029）；
+- P2-3 第三批：`TuiMain` 抽出 `TuiApprovalController`（2298 → 1945）；
+  `AgentMemoryStore` 抽出 `MemoryText`（1029 → 736）；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
 - 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2317。

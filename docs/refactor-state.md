@@ -70,6 +70,12 @@
   手动运行/运行历史/补全刷新）；`AgentMemoryStore`（1225 → 1029）抽出
   `MemoryPromptRenderer`（摘要/注入/索引渲染）；剩余 TuiApproval/事件跟随、
   MemoryText/MemoryRanker/MemoryConsolidator 等；
+- P2-3 第三批：`TuiMain`（2298 → 1945）抽出 `TuiApprovalController`（待审批读取、
+  逐项/批量决策、恢复过程流跟随、`/approvals` 与 `/approve` `/deny` 渲染）；
+  `AgentMemoryStore`（1029 → 736）抽出 `MemoryText`（清洗/种类归一/近义判定/
+  数字修正视图/切词匹配，`clean`/`normalizeKind`/`kindLabel` 与 `KIND_*` 保留同名委托）；
+  剩余大文件：`LlmClientDefault`、`FactorPrecomputeService`、`AttributionStore`、
+  `TurnRunner`/`TurnExecution`/`TurnFactory`、`ChatView.vue`（`FactorMath` 暂缓）；
 - P2-4 重复代码收敛：PM 输出规范化统一到 `PmDecisionNormalizer`；因子均值/便宜度统一到
   `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
   `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到
