@@ -79,6 +79,7 @@ class TuiHitlResumeTest {
                 .dumb(true).streams(InputStream.nullInputStream(), out).build()) {
             new TuiMain(base(), "alice", "s1").approvalsCommand(t, "approve c1");
         }
+        Thread.sleep(100);   // 等 dumb terminal 输出泵把最后一行刷完
         String text = out.toString(StandardCharsets.UTF_8);
         assertTrue(text.contains("过程回答"), text);
         assertTrue(text.contains("✓ 已允许并继续"), text);
