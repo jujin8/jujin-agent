@@ -74,7 +74,7 @@
   逐项/批量决策、恢复过程流跟随、`/approvals` 与 `/approve` `/deny` 渲染）；
   `AgentMemoryStore`（1029 → 736）抽出 `MemoryText`（清洗/种类归一/近义判定/
   数字修正视图/切词匹配，`clean`/`normalizeKind`/`kindLabel` 与 `KIND_*` 保留同名委托）；
-  剩余大文件：`TurnFactory`（队列/插话编排，与 `TurnRunner` 状态耦合紧）、`ChatView.vue`、
+  剩余大文件：`TurnFactory`（队列/插话编排，与 `TurnRunner` 状态耦合紧）、
   `TuiMain`（可继续拆命令分发表与主循环）；`FactorMath` 暂缓；
 - P2-3 第四批：`LlmClientDefault`（1092 → 569）按审计方向拆成 facade + 四个协作类：
   `LlmRequestBuilder`（请求体形状）、`LlmHttpTransport`（连接池/鉴权/并发槽位/主备网关
@@ -95,6 +95,11 @@
   `TurnExecution`（848 → 632）抽出 `TurnTranscript`（历史/rounds/恢复快照）、
   `TurnGrounding`（数字/动作接地 + 记忆沉淀）、`TurnEvents`（HITL/重建/证据事件）；
   构造器 8 → 3（保留 2/3 参与私有全参，其余改 `TurnExecution.builder(...)`，装配与测试同步迁移）；
+- P2-3 第八批：`ChatView.vue`（1063 → 573）按审计方向拆出 `components/chat/`：
+  `ChatMessageList`（消息/推荐卡/来源/回退横幅/打字与空态）、`DiagProgressBar`、
+  `ApprovalCard`（只列 ASK 调用）、`QuestionCards`（草稿留在面板内）、`SessionArchivesModal`；
+  订阅与归约抽到 `composables/useSessionStream`（迟到旧轮、resync、断流解锁规则原样保留）；
+  `utils/chatState`（类型 + 审批/问题/历史归一）与 `utils/chatFormat`，新增 13 个 vitest 用例；
 - P2-4 重复代码收敛：PM 输出规范化统一到 `PmDecisionNormalizer`；因子均值/便宜度统一到
   `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
   `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到
