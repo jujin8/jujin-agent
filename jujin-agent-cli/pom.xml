@@ -17,11 +17,10 @@
             <groupId>com.jujin8.freeway</groupId>
             <artifactId>freeway-commons</artifactId>
         </dependency>
-        <!-- TUI 行编辑/补全/历史（4.7.0） -->
+        <!-- TUI 行编辑/补全/历史（版本见根 dependencyManagement） -->
         <dependency>
             <groupId>org.jline</groupId>
             <artifactId>jline</artifactId>
-            <version>4.7.0</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

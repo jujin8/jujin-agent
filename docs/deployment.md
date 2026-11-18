@@ -8,7 +8,7 @@
 
 - **JDK**: 25+
 - **Maven**: 3.9+（仅构建需要）
-- **磁盘**: ~3GB（全市场 K 线 ~16000 文件 + H2 ~2.5GB，压缩后）
+- **磁盘**: ~3GB（全市场 K 线文件 + 五个 SQLite 公开库，压缩后；以实际数据为准）
 - **网络**: 腾讯行情、DeepSeek API
 
 ## 固定部署拓扑
@@ -114,10 +114,10 @@ bin/jujin-agent.sh log        # 实时日志 (stdout.log)
 ~/.jujin-agent/
 ├── jujin-agent.jar      # 部署 jar
 ├── config.json          # 机器配置（可选，嵌套 JSON）
-├── market/              # 市场数据 — K 线/新闻/资金流/板块（可重建）
-├── store/               # 持久数据 — 诊断历史/记忆/自选/画像/H2（不可丢）
-├── runtime/             # 瞬态 — PID + 检查点 + 回填进度（24h TTL）
-├── outputs/             # 产出 — 回测结果/批量评分/推荐（可重建）
+├── accounts/            # 账户私有 — 自选/画像/组合/记忆/会话/账本（不可丢）
+├── market/              # 市场缓存 — K 线/新闻/资金流/板块（可重建）
+├── runtime/             # 瞬态 — PID/检查点/run/job/回填进度
+├── outputs/             # 产出 — 回测/批量评分/报告（可重建）
 └── logs/                # 日志（100MB × 30 轮转）
 ```
 
@@ -225,7 +225,7 @@ curl 'http://localhost:8080/api/datafeed?detail=adapters'   # 数据源健康
 
 | 症状 | 处理 |
 |---|---|
-| 启动失败 `No suitable driver found` | 删除 `~/.jujin-agent/store/fundamentals.lock.db` |
+| 启动失败 `No suitable driver found` | 确认五个 SQLite 公开库所在目录可写；旧 H2 的 `store/*.lock.db` 已不再使用（可删除） |
 | 端口被占用 | `lsof -i :8080` 查进程，kill 后重启 |
 | `LLM: disabled` | 检查 `LLM_API_KEY` 环境变量或 config.json |
 | scheduler.log 为空 | 正常现象，handler 在首次调度任务时 attach |

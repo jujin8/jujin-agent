@@ -26,7 +26,7 @@ import java.util.Optional;
  *   <li><b>JSON 整文件</b>：顶层 {@code "v": N} 字段（缺省视为 v1）。</li>
  *   <li><b>JSONL 文件</b>：首行 {@code {"_meta":{"v":N,"kind":"<格式名>"}}}，
  *       文件创建时写入一次（append-only 安全）；旧文件无头行视为 v1。</li>
- *   <li><b>H2 数据库</b>：{@code app_meta(k,v)} 键值表，约定键 {@code schema:<table>}
+ *   <li><b>数据库（SQLite 主库）</b>：{@code app_meta(k,v)} 键值表，约定键 {@code schema:<table>}
  *       记录表结构版本、{@code data:<store>} 记录数据语义版本。</li>
  * </ol>
  *
@@ -136,7 +136,7 @@ public final class StoreFormat {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // H2 — app_meta 键值表
+    // 数据库 — app_meta 键值表（现行 SQLite；H2 时代结构相同）
     // ═══════════════════════════════════════════════════════════════
 
     private static final String DDL_META = """
@@ -169,7 +169,7 @@ public final class StoreFormat {
                 .map(r -> parseVersion(r.asString("v")))
                 .orElse(null);
             if (existing == null) {
-                // 方言无关的 upsert：H2(MODE=MySQL) 渲染 ON DUPLICATE KEY UPDATE，SQLite 渲染 ON CONFLICT … EXCLUDED
+                // 方言无关的 upsert：现行 SQLite 渲染 ON CONFLICT … EXCLUDED（H2 时代曾渲染 ON DUPLICATE KEY UPDATE）
                 db.query("INSERT INTO app_meta (k, v) VALUES (:k, :v)"
                         + db.dialect().upsertClause(List.of("k"), List.of("v")))
                     .bind("k", key).bind("v", String.valueOf(expected))

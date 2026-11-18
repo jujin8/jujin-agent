@@ -11,7 +11,7 @@ import com.jujin.freeway.ioc.symbol.SymbolSpec;
 import java.time.Duration;
 
 /**
- * 回测快照库（store/market.mv.db）— 与主库分文件、同配置命名空间。
+ * 回测快照库（公开数据根下的 {@code quote.db}）— 与账户库分文件、同配置命名空间。
  *
  * <p>lazy provider：连接池在首次 {@code container.get(MarketDatabase.class)} 时才建立，
  * 配置读<b>框架级联</b>（SymbolSource — sysprop > env > config 文件 tier，热重载一致）。

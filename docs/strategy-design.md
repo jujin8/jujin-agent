@@ -215,7 +215,7 @@ interface TradingStrategy {
 | 因子 | 来源 | 说明 |
 |------|------|------|
 | **技术** (tech) | KlineStore → TechnicalSummary | MA排列、MACD、RSI、布林、量价 |
-| **基本面** (fund) | FinDataStore (H2 fin_data) | ROE、净利、营收 |
+| **基本面** (fund) | FinDataStore (SQLite fundamental.db fin_data) | ROE、净利、营收 |
 | **情绪** (sent) | NewsCache | 新闻量+正负面比例 |
 | **流动性** (flow) | K线成交量 | 换手率代理（因子内嵌计算） |
 
@@ -267,7 +267,7 @@ value 基本打平（+42.66% vs +42.54%）、garp 明显变差（+10.40% vs +0.3
 （上组数字为**复权口径切换前**的实测；切换后同日重跑基线 value +50.02%/garp +29.17%，
 量级一致、结论不变。跨口径数字不可直接对比。）
 
-**回测补算跳过稀疏源**：`ScoringSignalProvider.ensureFactorsPresent` 的"H2 缺因子 →
+**回测补算跳过稀疏源**：`ScoringSignalProvider.ensureFactorsPresent` 的"库里缺因子 →
 实时补算"逻辑对 `Factor.DataDep.sparse()`（打板/一致预期/两融/估值/实时）因子直接跳过 —
 这类源缺失是常态，补算既填不上又要按日期把全市场重算一遍。
 
@@ -305,7 +305,7 @@ value 基本打平（+42.66% vs +42.54%）、garp 明显变差（+10.40% vs +0.3
 
 ### 基本面出版延迟
 
-`FactorEngine` 读取 H2 fin_data（`FinDataStore`）时按 `publishLagDays` 过滤 — 季报须 `reportDate + 90天 ≤ asOf` 才视为已公布。修正了未来信息泄露。
+`FactorEngine` 读取 SQLite `fundamental.db` 的 fin_data（`FinDataStore`）时按 `publishLagDays` 过滤 — 季报须 `reportDate + 90天 ≤ asOf` 才视为已公布。修正了未来信息泄露。
 
 ### 涨跌停 / 整手 / T+1
 

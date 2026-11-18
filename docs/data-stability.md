@@ -8,7 +8,7 @@
 ```text
 L1 基本数据（原始，需采集/回填）         L2 派生数据（可快速重放）
 ├── K 线（KlineStore 二进制）        ├── precomputed_factors（39 因子）
-├── 财务数据（fin_data H2 表）       ├── daily_chunk（回测快照，预计算时重建）
+├── 财务数据（fin_data 表 / SQLite fundamental.db）       ├── daily_chunk（回测快照，预计算时重建）
 ├── 公告信息（announcements JSONL）  └── market_context（择时上下文，0 行遗留表——择时已由 daily_chunk 派生）
 └── （新闻/资金流/板块——保留采集但不进因子）
 ```
@@ -22,7 +22,7 @@ L1 基本数据（原始，需采集/回填）         L2 派生数据（可快�
 | 数据 | 存储 | 维护方式 | 历史补齐成本 |
 |---|---|---|---|
 | **K 线** | `market/kline/{M}/{code}.bin`（56B/条） | 每日增量采集（`DataCollector`） | 全市场 800 根深拉 ~2-3 小时（一次性，之后自保持） |
-| **财务数据** | H2 `fin_data`（按 code+report_date MERGE） | 采集（财报全历史一次拉全） | 低 |
+| **财务数据** | SQLite `fundamental.db` 的 `fin_data`（按 code+report_date upsert） | 采集（财报全历史一次拉全） | 低 |
 | **公告信息** | `market/announcements/*.jsonl` | 采集 | 低（当前无因子依赖，保留为基本数据） |
 
 **K 线深度约定（2026-08 起）**：所有 K 线适配器统一拉 **800 根**——

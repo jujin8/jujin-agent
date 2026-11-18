@@ -24,6 +24,9 @@ cd jujin-agent-frontend && npm run build
 
 # 格式门：行尾空白 / EOF 换行 / Java 制表符
 python3 scripts/check-format.py
+
+# 依赖版本唯一来源：模块 pom 不得出现字面版本
+python3 scripts/check-pom-versions.py
 ```
 
 覆盖率门只对高风险模块设最低线（不追求全仓一个数）：

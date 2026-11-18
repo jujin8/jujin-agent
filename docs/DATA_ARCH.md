@@ -262,7 +262,7 @@ class XxxCache {
 | AnnouncementsCache | `CninfoAnnouncement` | `List<String>` 公告标题 |
 | SectorCache | `SectorEntry[]` 快照 | `List<SectorDay>` 日序列 |
 
-> 基本面已不入 JSONL——`FinDataStore` 写 H2 `store/fundamentals.mv.db` 的 `fin_data` 表（取代旧 `FundamentalsCache` 逐股 JSONL）。
+> 基本面已不入 JSONL——`FinDataStore` 写 SQLite `<JJ_DATA>/fundamental.db` 的 `fin_data` 表（取代旧 `FundamentalsCache` 逐股 JSONL）。
 
 ---
 
@@ -308,13 +308,13 @@ Step 3: 7 个分析师并行运行 (FlowDriver virtual-thread)
 AnalystMarket(技术面):   KLINE (来自本地 binary, 已就绪)
 AnalystFundamentals:   FINANCIALS + INDUSTRY
     ├─ DataSession 无缓存
-    ├─ FinDataStore (H2 fin_data) 查询 → 无/过期
+    ├─ FinDataStore (SQLite fundamental.db fin_data) 查询 → 无/过期
     ├─ DataFeed.fetch(FINANCIALS, "600519", CN)
     │     ├─ EastMoneyFundamentalsAdapter  (cred 8)
     │     │   → FundamentalsClient.fetch() → East Money HTTP
     │     └─ InfowayFundamentalsAdapter    (cred 7, 可选 API Key)
     │       → InfowayClient.fetchStatistics()
-    ├─ 写入 H2 fin_data (FinDataStore)
+    ├─ 写入 SQLite fundamental.db fin_data (FinDataStore)
     └─ 返回给 Analyst → 构建 prompt 上下文
 
 AnalystSentiment:     NEWS + SENTIMENT
@@ -397,7 +397,7 @@ Analyst 请求:                           Analyst 请求:
 "给最新的基本面数据"                     "给 at 2026-01-15 的基本面数据"
                                         │
 store.query(FINANCIALS, null)           store.query(FINANCIALS, "2026-01-15")
-  ├─ 查 FinDataStore (H2 fin_data)       ├─ 查 FinDataStore (H2 fin_data)
+  ├─ 查 FinDataStore (SQLite fundamental.db fin_data)       ├─ 查 FinDataStore (SQLite fundamental.db fin_data)
   │   取最新一条                          │   取 reportDate ≤ 2026-01-15 的最后一条
   └─ 如无: 直播拉取                       └─ 如无: 返回空 (不直播!)
        (允许 fetch)                            (allowFetch = false)
@@ -544,7 +544,7 @@ class SectorCollector {
 |---------|---------|---------|-----------|
 | K线查最近250天 | `KlineStore.query()` → heap buffer → 二分搜索 | `DataCollector` → 全量重写（TreeMap 合并 → TRUNCATE_EXISTING） | 单文件隔离（per-stock per-file） |
 | 新闻查最近7天 | `TopicDataResolver` → cache-or-fetch → `NewsCache.query()` | `EastMoneyNewsAdapter` → `append()` | 最终一致 |
-| 基本面查最近4期 | `TopicDataResolver` → cache-or-fetch → `FinDataStore` (H2 fin_data) | `EastMoneyFundamentalsAdapter` → upsert | 最终一致 |
+| 基本面查最近4期 | `TopicDataResolver` → cache-or-fetch → `FinDataStore` (SQLite fundamental.db fin_data) | `EastMoneyFundamentalsAdapter` → upsert | 最终一致 |
 | 板块趋势查30天 | `SectorCache.query()` → JSONL 线性扫描 | `SectorCollector` → 每日15:30 `append()` | 每日快照 |
 | 实时报价 | `DataFeed.fetch(QUOTE)` → 直播 (无缓存) | 不持久化 | 无状态 |
 | 诊断记忆 | `DiagnosisMemory.getPastContext()` → 内存 Map | `markPending()` → JSON 文件 | 诊断结束时写 |

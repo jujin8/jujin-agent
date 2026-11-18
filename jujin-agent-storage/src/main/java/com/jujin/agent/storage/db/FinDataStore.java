@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * H2-backed fundamental data store — replaces the per-stock JSONL cache.
+ * SQLite-backed fundamental data store — replaces the per-stock JSONL cache.
  *
  * <p>Uses Freeway {@link Database} (from DbModule) for all persistence.
  * The {@code fin_data} table is auto-created on first use.
