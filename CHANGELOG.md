@@ -8816,6 +8816,7 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
   上下文 / transcript / 接地 / 事件六个协作者；`TurnExecution` 伸缩构造器改为 builder；
 - P2-3 第八批：`ChatView.vue`（1063 → 573）拆出消息列表 / 进度条 / 审批卡 / 问题卡 / 归档箱
   五个组件、事件流 composable 与两个 utils；前端测试 10 → 23；
+- P2-3 第九批：`TuiMain`（1945 → 1502）抽出报表/回测命令组与独立问题控制器；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
 - 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2317。

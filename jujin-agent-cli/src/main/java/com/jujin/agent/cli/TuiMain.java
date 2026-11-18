@@ -17,7 +17,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -49,7 +48,9 @@ public final class TuiMain {
     private final SessionEventClient events;
     private final TuiCompleter completer = new TuiCompleter();
     private final TuiSessionController sessions = new TuiSessionController(this);
+    private final TuiReportCommands reports = new TuiReportCommands(this);
     private final TuiApprovalController approvals = new TuiApprovalController(this, sessions);
+    private final TuiQuestionController questions = new TuiQuestionController(this);
 
     // 兼容测试直接调用；实现已移入 TuiApprovalController。
     void approvalsCommand(Terminal t, String args) {
@@ -634,116 +635,6 @@ public final class TuiMain {
         t.writer().flush();
     }
 
-    private void handlePendingQuestions(String sessionId, Terminal t, LineReader reader) {
-        var questions = pendingQuestions(sessionId);
-        if (questions.isEmpty()) return;
-        for (var q : questions) {
-            t.writer().println("❓ " + q.text());
-            for (int i = 0; i < q.options().size(); i++) {
-                t.writer().println("  " + (i + 1) + ") " + q.options().get(i));
-            }
-            String prompt = q.options().isEmpty()
-                ? "回答（Enter 跳过，/withdraw 撤回）："
-                : "输入选项编号或自由回答（Enter 跳过，/withdraw 撤回）：";
-            String input;
-            try {
-                input = reader.readLine(prompt);
-            } catch (org.jline.reader.EndOfFileException
-                     | org.jline.reader.UserInterruptException e) {
-                return;
-            }
-            if (input == null) return;
-            String answer = input.strip();
-            if (answer.isEmpty()) continue;
-            if ("/withdraw".equalsIgnoreCase(answer)) {
-                if (withdrawQuestion(t, sessionId, q.questionId())) {
-                    t.writer().println("✓ 问题已撤回");
-                }
-                t.writer().flush();
-                continue;
-            }
-            if (!q.options().isEmpty()) {
-                try {
-                    int index = Integer.parseInt(answer);
-                    if (index >= 1 && index <= q.options().size()) {
-                        answer = q.options().get(index - 1);
-                    }
-                } catch (NumberFormatException ignored) {
-                    // 自由回答
-                }
-            }
-            if (answerQuestion(t, sessionId, q.questionId(), answer)) {
-                t.writer().println("✓ 回答已记录；发送下一条消息继续。");
-            }
-            t.writer().flush();
-        }
-    }
-
-    record PendingQuestion(String questionId, String text, List<String> options) { }
-
-    List<PendingQuestion> pendingQuestions(String sessionId) {
-        try {
-            var body = get("/api/sessions/" + encode(sessionId) + "/questions?status=pending");
-            if (body == null) return List.of();
-            var root = JsonUtils.parseObject(body);
-            var arr = root == null ? null : root.getArray("questions");
-            if (arr == null) return List.of();
-            var out = new java.util.ArrayList<PendingQuestion>();
-            for (int i = 0; i < arr.size(); i++) {
-                var q = arr.getObject(i);
-                if (q == null) continue;
-                String id = q.getString("questionId");
-                if (id == null || id.isBlank()) continue;
-                var options = new java.util.ArrayList<String>();
-                var oa = q.getArray("options");
-                if (oa != null) {
-                    for (int j = 0; j < oa.size(); j++) {
-                        String option = oa.getString(j);
-                        if (option != null && !option.isBlank()) options.add(option);
-                    }
-                }
-                String text = q.getString("text");
-                out.add(new PendingQuestion(id, text == null ? "" : text, List.copyOf(options)));
-            }
-            return out;
-        } catch (RuntimeException e) {
-            return List.of();
-        }
-    }
-
-    boolean answerQuestion(Terminal t, String sessionId, String questionId, String answer) {
-        try {
-            var body = "{\"answer\":\"" + esc(answer) + "\",\"continue\":false}";
-            var req = request("/api/sessions/" + encode(sessionId)
-                    + "/questions/" + encode(questionId) + "/answer")
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() / 100 == 2) return true;
-            t(t, "✗ 回答失败：HTTP " + resp.statusCode() + " " + oneLine(resp.body()));
-            return false;
-        } catch (Exception e) {
-            t(t, "✗ 回答失败：" + e.getMessage());
-            return false;
-        }
-    }
-
-    boolean withdrawQuestion(Terminal t, String sessionId, String questionId) {
-        try {
-            var req = request("/api/sessions/" + encode(sessionId)
-                    + "/questions/" + encode(questionId) + "/withdraw")
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.noBody()).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() / 100 == 2) return true;
-            t(t, "✗ 撤回失败：HTTP " + resp.statusCode() + " " + oneLine(resp.body()));
-            return false;
-        } catch (Exception e) {
-            t(t, "✗ 撤回失败：" + e.getMessage());
-            return false;
-        }
-    }
 
     static String oneLine(String s) {
         if (s == null) return "";
@@ -844,7 +735,7 @@ public final class TuiMain {
         }
     }
 
-    private boolean askYesNo(LineReader reader, String prompt) {
+    boolean askYesNo(LineReader reader, String prompt) {
         try {
             String ans = reader.readLine(prompt);
             return ans != null && (ans.equalsIgnoreCase("y") || ans.equalsIgnoreCase("yes")
@@ -923,83 +814,35 @@ public final class TuiMain {
         t.writer().flush();
     }
 
+    // ── 独立问题 —— 实现见 TuiQuestionController；保留同名委托给测试/命令分发 ──
+
     void questionsCommand(Terminal t, String args) {
-        String sid = currentSession;
-        if (sid == null || sid.isBlank()) {
-            t.writer().println("还没有会话（先发一条消息）");
-            t.writer().flush();
-            return;
-        }
-        String[] a = args.isBlank() ? new String[0] : args.strip().split("\\s+", 3);
-        if (a.length == 0) {
-            printQuestions(t, sid);
-            return;
-        }
-        String action = a[0].toLowerCase(java.util.Locale.ROOT);
-        if ("answer".equals(action)) {
-            if (a.length < 3 || a[1].isBlank()) {
-                t.writer().println("用法：/questions answer <questionId> <回答>");
-                t.writer().flush();
-                return;
-            }
-            String questionId = a[1];
-            String raw = a[2];
-            var question = pendingQuestions(sid).stream()
-                .filter(q -> questionId.equals(q.questionId())).findFirst().orElse(null);
-            if (question == null) {
-                t.writer().println("✗ 问题不在待答列表：" + questionId);
-                t.writer().flush();
-                return;
-            }
-            String answer = mapQuestionAnswer(raw, question.options());
-            if (answerQuestion(t, sid, questionId, answer)) {
-                t.writer().println("✓ 回答已记录；需要继续请发送下一条消息");
-            }
-            t.writer().flush();
-            return;
-        }
-        if ("withdraw".equals(action)) {
-            if (a.length < 2 || a[1].isBlank()) {
-                t.writer().println("用法：/questions withdraw <questionId>");
-                t.writer().flush();
-                return;
-            }
-            if (withdrawQuestion(t, sid, a[1])) {
-                t.writer().println("✓ 问题已撤回");
-            }
-            t.writer().flush();
-            return;
-        }
-        // 兼容 /questions <sessionId> 查看其他会话。
-        printQuestions(t, a[0]);
+        questions.questionsCommand(t, args);
     }
 
-    private static String mapQuestionAnswer(String raw, List<String> options) {
-        if (options == null || options.isEmpty()) return raw;
-        try {
-            int index = Integer.parseInt(raw.strip());
-            if (index >= 1 && index <= options.size()) return options.get(index - 1);
-        } catch (NumberFormatException ignored) {
-            // 自由回答
-        }
-        return raw;
+    void printQuestions(Terminal t, String sessionId) {
+        questions.printQuestions(t, sessionId);
     }
 
-    private void printQuestions(Terminal t, String sessionId) {
-        if (sessionId == null || sessionId.isBlank()) {
-            t.writer().println("还没有会话（先发一条消息，或用 /questions <id>）");
-            t.writer().flush();
-            return;
-        }
-        var body = get("/api/sessions/" + encode(sessionId) + "/questions?status=pending");
-        for (String line : TuiPanels.questions(body, sessionId)) {
-            t.writer().println(line);
-        }
-        if (body != null && !body.contains("\"questions\":[]")) {
-            t.writer().println("  → /questions answer <questionId> <回答> | withdraw <questionId>");
-        }
-        t.writer().flush();
+    List<PendingQuestion> pendingQuestions(String sessionId) {
+        return questions.pendingQuestions(sessionId);
     }
+
+    boolean answerQuestion(Terminal t, String sessionId, String questionId, String answer) {
+        return questions.answerQuestion(t, sessionId, questionId, answer);
+    }
+
+    boolean withdrawQuestion(Terminal t, String sessionId, String questionId) {
+        return questions.withdrawQuestion(t, sessionId, questionId);
+    }
+
+    private void handlePendingQuestions(String sessionId, Terminal t, LineReader reader) {
+        questions.handlePendingQuestions(sessionId, t, reader);
+    }
+
+    /** 问题条目（跨类/测试引用的形状，故留在主类）。 */
+    record PendingQuestion(String questionId, String text, List<String> options) { }
+
 
     /**
      * `/continue`：解除队列暂停，并在确有排队/运行任务时重新订阅事件流。
@@ -1292,342 +1135,55 @@ public final class TuiMain {
         schedules.refreshCompletionIds();
     }
 
-    // ── 诊断 / 回测 / 用量（M3）────────────────────────────
+    // ── 诊断 / 回测 / 用量（M3）—— 实现见 TuiReportCommands ──
 
-    /**
-     * `/diag`：订阅诊断 SSE，边跑边打节点行，结尾给汇总。
-     *
-     * <p>节点 `start` 不占屏（只记时间），`done` 打一行带耗时 —— 40 节点平铺会淹掉结论。
-     */
     void diagnose(String args, Terminal t) {
-        // 默认 light：21 节点跳过辩论（full 要 30 节点、5~10 分钟、多次 LLM）。
-        // 想看完整辩论必须显式要 —— 默认值应该是"便宜的那个"。
-        String[] a = args.isBlank() ? new String[0] : args.split("\\s+");
-        String code = a.length > 0 ? a[0] : "";
-        String mode = a.length > 1 ? a[1].strip().toLowerCase(java.util.Locale.ROOT) : "light";
-        if (!"light".equals(mode) && !"full".equals(mode) && !"agent".equals(mode)) {
-            mode = "light";
-        }
-        if (code.isBlank()) {
-            t.writer().println("用法：/diag 600519 [light|full|agent]（默认 light）");
-            t.writer().flush();
-            return;
-        }
-        var diag = new TuiDiagnosis();
-        boolean tty = Tty.isInteractive();
-        t.writer().println("⏺ 诊断 " + code + "（" + mode + "）…");
-        t.writer().flush();
-        try {
-            sse("/api/analysis/" + code + "/stream?mode=" + mode, data -> {
-                try {
-                    var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(data);
-                    String node = o.getString("node");
-                    String status = o.getString("status");
-                    if (node != null && "result".equals(status)) {
-                        // 结论文在 **extra** 里（实测：顶层没有 decision）
-                        var extra = o.getObject("extra");
-                        if (extra != null) {
-                            String d = extra.getString("decision");
-                            Integer c = extra.getInt("confidence");
-                            Integer cal = extra.getInt("calibratedConfidence");
-                            Boolean applied = extra.getBoolean("calibrationApplied");
-                            Integer samples = extra.getInt("calibrationSamples");
-                            Double pos = extra.getDouble("position");
-                            diag.onResult(d, c == null ? -1 : c,
-                                cal == null && c != null ? c : (cal == null ? -1 : cal),
-                                Boolean.TRUE.equals(applied),
-                                samples == null ? 0 : samples,
-                                pos == null ? -1 : pos);
-                        }
-                        return;
-                    }
-                    if (node != null) {
-                        Integer prog = o.getInt("progress");
-                        for (String line : diag.onEvent(node, status, o.getString("label"),
-                                prog == null ? 0 : prog, System.currentTimeMillis())) {
-                            t.writer().println(line);
-                        }
-                        if (tty) {
-                            String live = diag.liveLine();
-                            if (live != null) {
-                                t.writer().print("\r\u001b[2K" + live);
-                            }
-                        }
-                        t.writer().flush();
-                    }
-                } catch (RuntimeException ignored) { }
-            });
-        } catch (Exception e) {
-            t.writer().println("\n✗ 诊断中断：" + (e.getMessage() == null
-                ? e.getClass().getSimpleName() : e.getMessage()));
-        }
-        for (String line : diag.tree()) t.writer().println(line);
-        t.writer().flush();
+        reports.diagnose(args, t);
     }
 
-    /** `/bt [策略] [起] [止]`：提交回测 → 轮询进度 → 打结果摘要。 */
-    private void backtest(String args, Terminal t) {
-        String[] a = args.isBlank() ? new String[0] : args.split("\\s+");
-        if (a.length > 0 && "cancel".equalsIgnoreCase(a[0])) {
-            cancelBacktest(t, a.length > 1 ? a[1] : "");
-            return;
-        }
-        String strategy = a.length > 0 ? a[0] : "momentum";
-        String start = a.length > 1 ? a[1] : "2024-01-01";
-        String end = a.length > 2 ? a[2] : java.time.LocalDate.now().toString();
-        try {
-            var req = request("/api/backtest/run?strategy="
-                    + strategy + "&start=" + start + "&end=" + end)
-                .timeout(Duration.ofSeconds(15))
-                .POST(HttpRequest.BodyPublishers.noBody()).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            String runId = firstMatch(resp.body(), "\"runId\"\\s*:\\s*\"([^\"]+)\"");
-            if (runId == null) {
-                t.writer().println("✗ 提交失败：HTTP " + resp.statusCode() + " " + resp.body());
-                t.writer().flush();
-                return;
-            }
-            t.writer().println("⏺ 回测 " + strategy + " " + start + "→" + end + "（runId=" + runId + "）");
-            t.writer().flush();
-            long deadline = System.currentTimeMillis() + 15 * 60 * 1000;
-            String last = "";
-            boolean sawRunning = false;
-            boolean failed = false;
-            int idleTicks = 0;
-            while (System.currentTimeMillis() < deadline) {
-                String json = get("/api/backtest/progress?runId=" + runId);
-                String line = TuiPanels.backtestProgress(json);
-                if (!line.equals(last)) {
-                    t.writer().println(line);
-                    t.writer().flush();
-                    last = line;
-                }
-                boolean running = json != null && json.contains("\"running\":true");
-                if (line.contains("回测失败")) {
-                    failed = true;
-                    break;                  // 失败就立刻收口，不必再等 10 秒
-                }
-                if (running) {
-                    sawRunning = true;
-                    idleTicks = 0;
-                } else {
-                    idleTicks++;
-                    // 竞态：刚提交时引擎还没把 running 置 true。
-                    // 判据 =「见过 running 之后又停了」或「连续 5 次（约 10s）都没起来」
-                    if (sawRunning || idleTicks >= 5) break;
-                }
-                Thread.sleep(2000);
-            }
-            if (!sawRunning) {
-                t.writer().println("（回测未启动或极快完成 —— 直接看结果）");
-                t.writer().flush();
-            }
-            if (failed) {
-                t.writer().flush();
-                return;                      // 失败原因已经打印过
-            }
-            // 结果落盘可能比进度结束晚一点：给几秒重试，别立刻说"取不到"
-            String result = null;
-            for (int i = 0; i < 10 && result == null; i++) {
-                result = get("/api/backtest/results/" + runId);
-                if (result == null) Thread.sleep(1000);
-            }
-            t.writer().println(result == null
-                ? "（结果未持久化；若原因是缺预计算数据，先跑 POST /api/precompute/factor）"
-                : summarizeBacktest(result));
-        } catch (Exception e) {
-            t.writer().println("✗ 回测失败：" + (e.getMessage() == null
-                ? e.getClass().getSimpleName() : e.getMessage()));
-        }
-        t.writer().flush();
+    void backtest(String args, Terminal t) {
+        reports.backtest(args, t);
     }
 
     void cancelBacktest(Terminal t, String runId) {
-        if (runId == null || runId.isBlank()) {
-            t.writer().println("用法：/bt cancel <runId>（runId 在 /bt 提交时显示）");
-            t.writer().flush();
-            return;
-        }
-        try {
-            var req = request("/api/backtest/cancel?runId=" + encode(runId))
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.noBody()).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            String body = resp.body() == null ? "" : resp.body();
-            if (resp.statusCode() / 100 == 2) {
-                t.writer().println("⏹ 已提交取消 " + runId + "；回测会在下一个交易日边界停下");
-            } else if (resp.statusCode() == 409) {
-                t.writer().println("! 回测已结束，无法取消");
-            } else {
-                t.writer().println("✗ 取消失败：HTTP " + resp.statusCode() + " " + oneLine(body));
-            }
-        } catch (Exception e) {
-            t.writer().println("✗ 取消失败：" + e.getMessage());
-        }
-        t.writer().flush();
+        reports.cancelBacktest(t, runId);
     }
 
-    /** 回测结果摘要：只取几个能判断好坏的数（不打印整份 JSON）。 */
-    private String summarizeBacktest(String json) {
-        var sb = new StringBuilder("─ 回测结果：");
-        for (String k : new String[]{"totalReturn", "annualReturn", "sharpe", "maxDrawdown", "winRate", "tradeCount"}) {
-            String v = firstMatch(json, "\"" + k + "\"\\s*:\\s*([-0-9.eE]+)");
-            if (v != null) sb.append(' ').append(k).append('=').append(v);
-        }
-        return sb.length() > 7 ? sb.toString() : "─ 回测完成（结果字段未识别）";
+    void printAccuracy(Terminal t, String sourceArg) {
+        reports.printAccuracy(t, sourceArg);
     }
 
-    /** `/report`：准确率报告；与 Web `/reports` 共用同一份 API 与口径。 */
-    private void printAccuracy(Terminal t, String sourceArg) {
-        String source = sourceArg == null || sourceArg.isBlank() ? "diagnosis" : sourceArg;
-        if (!"diagnosis".equals(source) && !"backtest".equals(source)) {
-            t.writer().println("用法：/report [diagnosis|backtest]（默认 diagnosis）");
-            t.writer().flush();
-            return;
-        }
-        // 用 TUI 的 --account 选择本地账户；不带 header 会回到当前 local 账户。
-        String stats = getForAccount("/api/ledger/stats?source=" + source);
-        String pending = "diagnosis".equals(source)
-            ? getForAccount("/api/ledger/pending") : null;
-        for (String line : TuiPanels.accuracyReport(stats, pending)) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
+    void runCalibration(Terminal t, String sourceArg) {
+        reports.runCalibration(t, sourceArg);
     }
 
-    /** `/calibrate`：重新计算校准快照（只读，不改账本）。 */
-    private void runCalibration(Terminal t, String sourceArg) {
-        String source = sourceArg == null || sourceArg.isBlank() ? "diagnosis" : sourceArg;
-        if (!"diagnosis".equals(source) && !"backtest".equals(source)) {
-            t.writer().println("用法：/calibrate [diagnosis|backtest]（默认 diagnosis）");
-            t.writer().flush();
-            return;
-        }
-        String json = postJsonForAccount("/api/commands/refresh_calibration",
-            "{\"source\":\"" + source + "\"}");
-        for (String line : TuiPanels.commandResult(json)) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
+    void exportAccuracyReport(Terminal t, String sourceArg) {
+        reports.exportAccuracyReport(t, sourceArg);
     }
 
-    /** `/export`：生成与 Web 相同的报告并写到当前目录。 */
-    private void exportAccuracyReport(Terminal t, String sourceArg) {
-        String source = sourceArg == null || sourceArg.isBlank() ? "diagnosis" : sourceArg;
-        if (!"diagnosis".equals(source) && !"backtest".equals(source)) {
-            t.writer().println("用法：/export [diagnosis|backtest]（默认 diagnosis）");
-            t.writer().flush();
-            return;
-        }
-        String json = postJsonForAccount("/api/commands/export_accuracy_report",
-            "{\"source\":\"" + source + "\"}");
-        try {
-            var r = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
-            if (!"OK".equals(r.getString("status"))) {
-                for (String line : TuiPanels.commandResult(json)) t.writer().println(line);
-                t.writer().flush();
-                return;
-            }
-            var data = r.getObject("data");
-            String content = data == null ? null : data.getString("content");
-            String rawName = data == null ? null : data.getString("filename");
-            if (content == null || content.isBlank()) {
-                t.writer().println("✗ 报告正文为空，未写文件");
-                t.writer().flush();
-                return;
-            }
-            String name = rawName == null || rawName.isBlank()
-                ? "accuracy-report.md" : Path.of(rawName).getFileName().toString();
-            Path out = Path.of(name).toAbsolutePath();
-            Files.writeString(out, content, java.nio.charset.StandardCharsets.UTF_8);
-            t.writer().println("✓ 报告已导出：" + out + "（" + content.length() + " 字符）");
-        } catch (Exception e) {
-            t.writer().println("✗ 导出失败：" + (e.getMessage() == null
-                ? e.getClass().getSimpleName() : e.getMessage()));
-        }
-        t.writer().flush();
-    }
-
-    /** `/backfill`：显式确认后才发 confirm=true，避免误触回填。 */
     void runBackfill(Terminal t, LineReader reader) {
-        runBackfill(t, prompt -> askYesNo(reader, prompt));
+        reports.runBackfill(t, reader);
     }
 
     void runBackfill(Terminal t, java.util.function.Predicate<String> confirm) {
-        t.writer().println("将回填所有已到期、尚未判责的决策；这会写入账本。");
-        t.writer().flush();
-        if (!confirm.test("确认回填？[y/N]：")) {
-            t.writer().println("已取消，未回填");
-            t.writer().flush();
-            return;
-        }
-        String json = postJsonForAccount("/api/commands/ledger_backfill",
-            "{\"confirm\":true}");
-        for (String line : TuiPanels.commandResult(json)) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
+        reports.runBackfill(t, confirm);
     }
 
-    /** `/audit [WEB|TUI|AGENT] [status] [limit] [offset]`：命令审计，服务端过滤/翻页。 */
     void printAudit(Terminal t, String args) {
-        String origin = null, status = null;
-        int limit = 20, offset = 0;
-        if (args != null && !args.isBlank()) {
-            String[] a = args.strip().split("\\s+");
-            if (a.length > 0) origin = a[0].toUpperCase(java.util.Locale.ROOT);
-            if (a.length > 1) status = a[1].toUpperCase(java.util.Locale.ROOT);
-            try {
-                if (a.length > 2 && !a[2].isBlank()) limit = Integer.parseInt(a[2]);
-                if (a.length > 3 && !a[3].isBlank()) offset = Integer.parseInt(a[3]);
-            } catch (NumberFormatException e) {
-                t.writer().println("用法：/audit [origin] [status] [limit] [offset]");
-                t.writer().flush();
-                return;
-            }
-            limit = Math.max(1, Math.min(200, limit));
-            offset = Math.max(0, offset);
-        }
-        String path = "/api/commands/audit?limit=" + limit + "&offset=" + offset;
-        if (origin != null && !origin.isBlank()) path += "&origin=" + encode(origin);
-        if (status != null && !status.isBlank()) path += "&status=" + encode(status);
-        String json = getForAccount(path);
-        for (String line : TuiPanels.audit(json)) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
+        reports.printAudit(t, args);
     }
 
-    private void printLlm(Terminal t) {
-        for (String line : com.jujin.agent.cli.TuiPanels.llm(get("/api/metrics/llm"))) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
+    void printLlm(Terminal t) {
+        reports.printLlm(t);
     }
 
-    /** 逐行读 SSE（`data: {json}`），每帧回调一次。 */
+    /** 逐行读 SSE（目前只有 /diag 用；实现见 TuiReportCommands）。 */
     void sse(String url, java.util.function.Consumer<String> onData) throws Exception {
-        var req = request(url)
-            .timeout(Duration.ofMinutes(30)).GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        if (resp.statusCode() / 100 != 2) {
-            String body;
-            try (var in = resp.body()) {
-                body = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            }
-            String why = body.isBlank() ? "" : " " + oneLine(body);
-            throw new java.io.IOException("SSE 请求失败：HTTP " + resp.statusCode() + why);
-        }
-        try (var in = resp.body();
-             var br = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                if (line.startsWith("data:")) onData.accept(line.substring(5).strip());
-            }
-        }
+        reports.sse(url, onData);
     }
 
-    private static String firstMatch(String s, String regex) {
+
+    static String firstMatch(String s, String regex) {
         var m = java.util.regex.Pattern.compile(regex).matcher(s == null ? "" : s);
         return m.find() ? m.group(1) : null;
     }
@@ -1656,12 +1212,12 @@ public final class TuiMain {
     }
 
     /** 报告类读取与普通读取走同一条账户头路径；保留语义化别名。 */
-    private String getForAccount(String path) {
+    String getForAccount(String path) {
         return get(path);
     }
 
     /** 发送 JSON 命令并保留错误响应体，便于面板显示后端给出的原因。 */
-    private String postJsonForAccount(String path, String body) {
+    String postJsonForAccount(String path, String body) {
         try {
             var b = request(path)
                 .timeout(Duration.ofSeconds(30))

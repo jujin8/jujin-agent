@@ -75,7 +75,7 @@
   `AgentMemoryStore`（1029 → 736）抽出 `MemoryText`（清洗/种类归一/近义判定/
   数字修正视图/切词匹配，`clean`/`normalizeKind`/`kindLabel` 与 `KIND_*` 保留同名委托）；
   剩余大文件：`TurnFactory`（队列/插话编排，与 `TurnRunner` 状态耦合紧）、
-  `TuiMain`（可继续拆命令分发表与主循环）；`FactorMath` 暂缓；
+  `TuiMain`（1502 行：仍含 ask 主循环、队列跟随、忙时插话与 HTTP 小工具）；`FactorMath` 暂缓；
 - P2-3 第四批：`LlmClientDefault`（1092 → 569）按审计方向拆成 facade + 四个协作类：
   `LlmRequestBuilder`（请求体形状）、`LlmHttpTransport`（连接池/鉴权/并发槽位/主备网关
   故障转移/响应外壳解析）、`LlmRetryPolicy`（空正文、finish=length 抬预算、400 退回，
@@ -100,6 +100,10 @@
   `ApprovalCard`（只列 ASK 调用）、`QuestionCards`（草稿留在面板内）、`SessionArchivesModal`；
   订阅与归约抽到 `composables/useSessionStream`（迟到旧轮、resync、断流解锁规则原样保留）；
   `utils/chatState`（类型 + 审批/问题/历史归一）与 `utils/chatFormat`，新增 13 个 vitest 用例；
+- P2-3 第九批：`TuiMain`（1945 → 1502）抽出 `TuiReportCommands`（/diag、/bt 与取消、/report、
+  /calibrate、/export、/backfill、/audit、/model、SSE 读取）与 `TuiQuestionController`
+  （独立问题：列表/回答/撤回/交互式追问；问题不阻塞当前轮的语义集中在一处）；
+  测试直接调用的入口保留同名委托；
 - P2-4 重复代码收敛：PM 输出规范化统一到 `PmDecisionNormalizer`；因子均值/便宜度统一到
   `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
   `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到
