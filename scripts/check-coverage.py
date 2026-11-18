@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""关键模块覆盖率门 —— **只对高风险模块设最低线**，不追求全仓一个数。
+
+用法：mvn -Pcoverage verify（会先生成各模块 target/site/jacoco/jacoco.csv）
+"""
+import csv
+import glob
+import sys
+
+# 2026-11-18 实测：market 23.3% / indicators 7.0% / quant 50.9% / cloud 66.6%。
+# 门槛取略低于实测值的棘轮，新增未覆盖代码会把这里顶红。
+MINIMUMS = {
+    'jujin-agent-market': 20.0,
+    'jujin-agent-indicators': 5.0,
+    'jujin-agent-quant': 48.0,
+    'jujin-agent-cloud': 64.0,
+}
+
+
+def main() -> int:
+    seen = {}
+    for path in glob.glob('jujin-agent-*/target/site/jacoco/jacoco.csv'):
+        module = path.split('/')[0]
+        covered = missed = 0
+        with open(path, newline='', encoding='utf-8') as fh:
+            for row in csv.DictReader(fh):
+                covered += int(row['LINE_COVERED'])
+                missed += int(row['LINE_MISSED'])
+        total = covered + missed
+        if total:
+            seen[module] = covered / total * 100
+
+    missing = [m for m in MINIMUMS if m not in seen]
+    if missing:
+        print('❌ 缺少覆盖率报告：' + ', '.join(missing))
+        print('   请跑全量：mvn -Pcoverage -DskipFrontend=true verify')
+        return 1
+
+    failed = []
+    for module in sorted(MINIMUMS):
+        pct = seen[module]
+        floor = MINIMUMS[module]
+        mark = '✅' if pct >= floor else '❌'
+        print(f'{mark} {module:28} {pct:5.1f}%  (最低 {floor:.0f}%)')
+        if pct < floor:
+            failed.append(f'{module}: {pct:.1f}% < {floor:.0f}%')
+
+    if failed:
+        print('❌ 关键模块覆盖率低于门槛：' + '; '.join(failed))
+        return 1
+    print('✅ 关键模块覆盖率门通过')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

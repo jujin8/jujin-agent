@@ -97,6 +97,17 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>frontend-test</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <workingDirectory>${project.basedir}/../jujin-agent-frontend</workingDirectory>
+                            <executable>npx</executable>
+                            <arguments><argument>vitest</argument><argument>run</argument></arguments>
+                            <skip>${skipFrontend}</skip>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>frontend-build</id>
                         <phase>generate-resources</phase>
                         <goals><goal>exec</goal></goals>

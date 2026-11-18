@@ -40,7 +40,7 @@
           </div>
 
           <!-- 普通文本内容 -->
-          <div v-if="m.content" class="chat-content" v-html="renderCitationContent(m)" />
+          <div v-if="m.content" class="chat-content" v-html="renderCitationContent(m.content, m.citations)" />
           <div v-if="m.incomplete" class="chat-incomplete">
             回答达到长度上限，可继续追问以补全。
           </div>
@@ -228,6 +228,7 @@
 
 <script setup lang="ts">
 import { safeHttpUrl } from '../utils/url'
+import { renderCitationContent } from '../utils/markdown'
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { NInput, NButton, NModal, NTag, useMessage } from 'naive-ui'
 
@@ -925,37 +926,6 @@ function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
-function renderCitationContent(m: ChatMsg): string {
-  let html = renderMarkdown(m.content)
-  for (const c of m.citations || []) {
-    if (!c.id) continue
-    const marker = `[${c.id}]`
-    const title = escapeHtml(c.title || c.id)
-    const url = safeHttpUrl(c.url)
-    const link = url
-      ? `<a class="inline-cite" href="${escapeHtml(url)}" target="_blank" rel="noreferrer" title="${title}">${escapeHtml(marker)}</a>`
-      : `<span class="inline-cite" title="${title}">${escapeHtml(marker)}</span>`
-    html = html.split(marker).join(link)
-  }
-  return html
-}
-
-function escapeHtml(text: string): string {
-  return String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
-function renderMarkdown(text: string): string {
-  if (!text) return ''
-  // 先转义再上色 — LLM/用户文本经 v-html 直插，未转义即 XSS（DiagnosisPanel
-  // 的 formatDebateHtml 早已这么做，此处曾是反面教材）
-  text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  return text
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
-    .replace(/\n/g, '<br>')
-    .replace(/✅/g, '<span style="color:#18a058">✅</span>')
-    .replace(/❌/g, '<span style="color:#d03050">❌</span>')
-}
 </script>
 
 <style scoped>

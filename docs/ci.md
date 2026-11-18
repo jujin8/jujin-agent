@@ -7,7 +7,33 @@
 
 | 仓库 / workflow | 触发 | 内容 |
 |---|---|---|
-| `jujin-agent` / `verify.yml` | push main、PR、手动 | 全量 `mvn clean verify`（含前端、真实 PostgreSQL cloud 测试、五道架构断言） |
+| `jujin-agent` / `verify.yml` | push main、PR、手动 | 全量 `mvn -Pcoverage clean verify`（含前端 Vitest、JaCoCo 关键模块覆盖率门、真实 PostgreSQL cloud 测试、五道架构断言） |
+
+## 质量门
+
+```bash
+# Java：2277 测试 + 五道架构守卫（快速迭代）
+mvn -o -DskipFrontend=true verify
+
+# 覆盖率门：关键模块最低线（CI 使用这一条）
+mvn -Pcoverage -DskipFrontend=true verify
+
+# 前端：样式守卫 + Vitest + vue-tsc + vite build
+cd jujin-agent-frontend && npm run build
+```
+
+覆盖率门只对高风险模块设最低线（不追求全仓一个数）：
+
+| 模块 | 最低行覆盖率 |
+|---|---|
+| `jujin-agent-market` | 20% |
+| `jujin-agent-indicators` | 5% |
+| `jujin-agent-quant` | 48% |
+| `jujin-agent-cloud` | 64% |
+
+前端 Vitest 覆盖 `safeHttpUrl`、`escapeHtml`、`renderMarkdown`、引用渲染
+（`javascript:`/`data:`/相对路径退化、HTML 转义）；`npm run build` 与 Maven
+`frontend-test` 都会执行。
 | `jujin-agent` / `smoke.yml` | push main、PR、手动 | 真实进程冒烟：local Agent、Cloud Agent、生产 Nginx 配置 |
 | `jujin-agent` / `cloud-e2e.yml` | **仅手动** | 真实 LLM 的 Cloud full 诊断；需要 Secrets，9–11 分钟 |
 | `jujin-bff` / `verify.yml` | push main、PR、手动 | BFF 全量测试（真实 PostgreSQL，含 BFF→stub Agent 的 SSE 代理 E2E） |

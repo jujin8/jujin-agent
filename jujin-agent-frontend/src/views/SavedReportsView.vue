@@ -42,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import { renderMarkdown } from '../utils/markdown'
 import { onMounted, ref } from 'vue'
 import { NCard, NButton, NSpace, NAlert } from 'naive-ui'
 
@@ -88,12 +89,6 @@ function fmtTime(raw?: string) {
   return Number.isNaN(d.getTime()) ? raw : d.toLocaleString('zh-CN', { hour12: false })
 }
 
-function renderMarkdown(text?: string) {
-  if (!text) return ''
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
-    .replace(/\n/g, '<br>')
-}
 
 onMounted(load)
 </script>
