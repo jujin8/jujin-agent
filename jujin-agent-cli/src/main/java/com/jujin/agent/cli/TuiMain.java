@@ -128,6 +128,7 @@ public final class TuiMain {
                 .terminal(terminal)
                 .variable(LineReader.HISTORY_FILE, historyFile())
                 .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true)
+                .completer(new TuiCompleter())
                 .build();
 
             printStatus(terminal);
@@ -553,7 +554,7 @@ public final class TuiMain {
             t.writer().println("⏸ 需要你确认：模型要调用 " + tool + "（本次**未执行**）");
             t.writer().flush();
             boolean allow = askYesNo(reader, "允许执行 " + tool + "？(y/N) ");
-            postApproval(sessionId, tool, allow);
+            postApproval(t, sessionId, tool, allow);
             if (allow) ask(message, t, reader, depth + 1);
             return;
         }
@@ -884,7 +885,7 @@ public final class TuiMain {
     }
 
     /** 记一条会话级授权（服务端只在下一次带 hitl=true 的请求里读它）。 */
-    private void postApproval(String sessionId, String tool, boolean granted) {
+    private void postApproval(Terminal t, String sessionId, String tool, boolean granted) {
         try {
             var body = "{\"tool\":\"" + esc(tool) + "\",\"granted\":" + granted + "}";
             var req = request("/api/sessions/" + encode(sessionId) + "/approvals")
@@ -893,10 +894,12 @@ public final class TuiMain {
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() / 100 != 2) {
-                System.out.println("⚠ 授权记录失败：HTTP " + resp.statusCode());
+                t.writer().println("⚠ 授权记录失败：HTTP " + resp.statusCode());
+                t.writer().flush();
             }
         } catch (Exception e) {
-            System.out.println("⚠ 授权记录失败：" + e.getMessage());
+            t.writer().println("⚠ 授权记录失败：" + e.getMessage());
+            t.writer().flush();
         }
     }
 

@@ -88,6 +88,9 @@ class TuiPanelsTest {
         assertTrue(all.contains("待答问题 2"), all);
         assertTrue(all.contains("队列 1"), all);
         assertTrue(all.contains("可接收 否（blocked）"), all);
+        assertTrue(all.contains("/approvals 查看并直接决策"), all);
+        assertTrue(all.contains("/questions 查看并回答"), all);
+        assertTrue(all.contains("/continue 恢复并订阅"), all);
     }
 
     /** 回测取消不能被显示成"未在运行"或失败。 */

@@ -290,6 +290,12 @@ public final class TuiPanels {
                 + " · 满 " + yesNo(bool(s, "queueFull")));
             out.add("  可接收 " + yesNo(bool(s, "canAccept"))
                 + "（" + orUnknown(str(s, "admission")) + "）");
+            if (bool(s, "awaitingApproval")) out.add("  → /approvals 查看并直接决策");
+            if (num(s, "questionCount") > 0) out.add("  → /questions 查看并回答");
+            if (num(s, "queued") > 0) out.add("  → /continue 恢复并订阅");
+            if (bool(s, "running") || bool(s, "awaitingApproval")) {
+                out.add("  → /stop 停止当前轮");
+            }
             return out;
         } catch (RuntimeException e) {
             return List.of("（解析失败：" + e.getMessage() + "）");

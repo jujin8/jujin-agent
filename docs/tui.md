@@ -251,6 +251,18 @@ bin/tui.sh --session main    # 启动时选择会话
 - 队列是否暂停/已满
 - 是否还能接收新输入及 admission 模式
 
+有待处理项时，状态面板底部会直接给出可执行命令：
+
+```text
+  → /approvals 查看并直接决策
+  → /questions 查看并回答
+  → /continue 恢复并订阅
+  → /stop 停止当前轮
+```
+
+输入命令时按 `Tab` 可补全命令和常用子命令（`/diag` 的档位、`/sched` 的
+`resume|pause|run|runs`、`/approvals` 的决策词等）。补全不访问网络，离线也不会卡输入。
+
 ### `/sched`
 
 ```bash
