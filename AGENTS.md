@@ -33,6 +33,9 @@ mvn -o -DskipFrontend=true verify        # 全量后端验证（本机无 npm �
 mvn -o -pl jujin-agent-app -am install -DskipTests
 mvn -o -pl jujin-agent-app test -Dtest=XxxTest    # 单项测试
 mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp   # local :8080
+bash scripts/smoke-agent.sh                      # 真实进程冒烟（local）
+bash scripts/smoke-cloud.sh                      # 真实进程冒烟（cloud，需 PostgreSQL）
+bash scripts/smoke-nginx.sh                      # 生产 Nginx 配置冒烟
 mvn -pl jujin-agent-cloud exec:java -Dexec.mainClass=com.jujin.agent.cloud.CloudApp # cloud 入口
 bin/backend.sh start|stop|status          # 开发后端管理
 bin/jujin-agent.sh start|stop|status      # 生产 uber-jar

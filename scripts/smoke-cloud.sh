@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# cloud Agent 冒烟：起真实 CloudApp，检查健康与 JWT 保护的调度集群视角。
+# 需要本机 PostgreSQL（默认 jujin8/dzb/root），不需要真实 LLM key。
+#
+# 用法：bash scripts/smoke-cloud.sh
+# 前置：mvn -pl jujin-agent-cloud -am install -DskipTests -DskipFrontend=true
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PORT="${SMOKE_PORT:-18082}"
+BASE="http://127.0.0.1:$PORT"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/jujin-cloud-smoke.XXXXXX")"
+LOG="$WORK/cloud.log"
+PID=""
+
+cleanup() {
+    if [ -n "$PID" ]; then
+        pkill -P "$PID" 2>/dev/null || true
+        kill "$PID" 2>/dev/null || true
+        wait "$PID" 2>/dev/null || true
+    fi
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+JWT_SECRET="${JJ_CLOUD_JWT_SECRET:-$(openssl rand -hex 32)}"
+ISSUER="${JJ_CLOUD_JWT_ISSUER:-jujin-bff}"
+AUDIENCE="${JJ_CLOUD_JWT_AUDIENCE:-jujin-agent}"
+PG_URL="${JJ_CLOUD_POSTGRES_URL:-jdbc:postgresql://127.0.0.1:5432/jujin8}"
+PG_USER="${JJ_CLOUD_POSTGRES_USERNAME:-dzb}"
+PG_PASSWORD="${JJ_CLOUD_POSTGRES_PASSWORD:-root}"
+
+mkdir -p "$WORK/home" "$WORK/data"
+export JJ_HOME="$WORK/home" JJ_DATA="$WORK/data" JJ_ALLOW_DEV_DATA=1
+export FREEWAY_DATA_WARMUP_SKIP=true
+export JJ_CLOUD_JWT_SECRET="$JWT_SECRET" JJ_CLOUD_JWT_ISSUER="$ISSUER" JJ_CLOUD_JWT_AUDIENCE="$AUDIENCE"
+export JJ_CLOUD_POSTGRES_URL="$PG_URL" JJ_CLOUD_POSTGRES_USERNAME="$PG_USER" JJ_CLOUD_POSTGRES_PASSWORD="$PG_PASSWORD"
+if [ -z "${JAVA_HOME:-}" ] && [ -d /opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ]; then
+    export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
+fi
+
+MVN_ARGS=(-q)
+if [ "${MVN_OFFLINE:-1}" = "1" ]; then MVN_ARGS+=(-o); fi
+echo "▶ cloud agent smoke :$PORT"
+(cd "$ROOT" && mvn "${MVN_ARGS[@]}" -pl jujin-agent-cloud exec:java \
+    -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
+    -Dfreeway.http.server.port="$PORT") > "$LOG" 2>&1 &
+PID=$!
+
+for i in $(seq 1 90); do
+    if curl -sf "$BASE/healthz" >/dev/null 2>&1; then break; fi
+    if ! kill -0 "$PID" 2>/dev/null; then
+        echo "✗ CloudApp 提前退出" >&2
+        tail -60 "$LOG" >&2 || true
+        exit 1
+    fi
+    sleep 1
+done
+
+if ! curl -sf "$BASE/healthz" | grep -q '"status":"ok"'; then
+    echo "✗ /healthz 未就绪" >&2
+    tail -60 "$LOG" >&2 || true
+    exit 1
+fi
+
+TOKEN="$(JWT_SECRET="$JWT_SECRET" ISSUER="$ISSUER" AUDIENCE="$AUDIENCE" python3 - <<'PY'
+import os, json, base64, hmac, hashlib, time, uuid
+def b(x): return base64.urlsafe_b64encode(x).decode().rstrip('=')
+now = int(time.time())
+header = {'alg': 'HS256', 'typ': 'JWT'}
+payload = {'iss': os.environ['ISSUER'], 'aud': os.environ['AUDIENCE'],
+           'sub': 'smoke-user', 'account_id': 'acc_smoke',
+           'request_id': str(uuid.uuid4()), 'scope': 'chat diagnose report',
+           'typ': 'agent', 'iat': now, 'exp': now + 300}
+signing = b(json.dumps(header, separators=(',', ':')).encode()) + '.' + \
+          b(json.dumps(payload, separators=(',', ':')).encode())
+sig = b(hmac.new(os.environ['JWT_SECRET'].encode(), signing.encode(), hashlib.sha256).digest())
+print(signing + '.' + sig)
+PY
+)"
+
+curl -sf -H "Authorization: Bearer $TOKEN" "$BASE/api/scheduler" | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+assert s.get("leader") is True, s
+assert s.get("mode") == "auto", s
+assert s.get("tasks"), s
+assert "recentRuns" in s, s
+' || { echo "✗ /api/scheduler 云视角异常" >&2; tail -60 "$LOG" >&2; exit 1; }
+
+echo "✓ cloud agent smoke 通过（health/scheduler leader/recentRuns）"

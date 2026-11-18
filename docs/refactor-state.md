@@ -35,6 +35,14 @@
 
 ## 1. 已完成
 
+### R65 CI 流水线与端到端冒烟（2026-11-18）
+
+- `jujin-bff` 新增 `verify.yml`：PostgreSQL service + `mvn clean verify` + 失败报告/jar artifact；
+- `jujin-agent` 新增 `smoke.yml`：local Agent、Cloud Agent、生产 Nginx 配置三条真实进程冒烟；
+- 新增 `scripts/smoke-agent.sh` / `smoke-cloud.sh` / `smoke-nginx.sh`，均不依赖真实 LLM 或账户行情；
+- 新增手动 `cloud-e2e.yml`：真实 LLM 的 Cloud full 诊断，需 Secrets，SSE 作为 artifact；
+- 本地实测三条 smoke 通过；BFF `clean verify` 20 个测试通过；新增 `docs/ci.md`。
+
 ### R64 TUI 剩余命令路由回归（2026-11-18）
 
 - 新增 `TuiCommandDispatchTest` 4 例，直接走 `TuiMain.command(...)` 分发层，覆盖

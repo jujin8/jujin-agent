@@ -2,6 +2,15 @@
 
 > 最后更新: 2026-11-18 | jujin-agent v0.1.12
 
+## R65 CI 流水线与端到端冒烟（2026-11-18）
+
+- `jujin-bff` 新增 verify workflow（PostgreSQL + 全量测试 + artifact）；
+- `jujin-agent` 新增 smoke workflow 与 local/cloud/nginx 三个冒烟脚本；
+- 真实 LLM 的 Cloud E2E 改为手动 `cloud-e2e.yml`，SSE 作 artifact；
+- 新增 `docs/ci.md`。
+
+---
+
 ## R64 TUI 剩余命令路由回归（2026-11-18）
 
 - 新增 `TuiCommandDispatchTest` 4 例，覆盖报告/校准/导出/模型/数据/会话/定时任务/

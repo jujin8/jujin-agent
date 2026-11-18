@@ -1,0 +1,77 @@
+# 端到端冒烟：真实进程 + 真实 HTTP，不依赖外部 LLM 或行情。
+#
+# 与 verify.yml 的分工：verify 跑全量单元/集成/架构断言；这里只回答
+# "构建出来的进程能不能起来、关键端点是否可用"。
+name: smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Build app jar
+        run: mvn -B -ntp -pl jujin-agent-app -am package -DskipTests -DskipFrontend=true
+      - name: Local Agent smoke
+        run: bash scripts/smoke-agent.sh
+
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: jujin8
+          POSTGRES_USER: dzb
+          POSTGRES_PASSWORD: root
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dzb -d jujin8"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      JJ_CLOUD_POSTGRES_URL: jdbc:postgresql://127.0.0.1:5432/jujin8
+      JJ_CLOUD_POSTGRES_USERNAME: dzb
+      JJ_CLOUD_POSTGRES_PASSWORD: root
+      MVN_OFFLINE: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Build cloud classes
+        run: mvn -B -ntp -pl jujin-agent-cloud -am install -DskipTests -DskipFrontend=true
+      - name: Cloud Agent smoke
+        run: bash scripts/smoke-cloud.sh
+
+  nginx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install nginx
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nginx openssl
+      - name: Nginx production config smoke
+        run: bash scripts/smoke-nginx.sh
