@@ -1,0 +1,74 @@
+# API 契约与 OpenAPI（2026-11-18）
+
+> 审计 `docs/audit-2026-11-18.md` P2-2 的 schema 层收敛记录。
+> 目标不是"再手写一份文档"，而是**从代码生成、可校验、覆盖率只能升**。
+
+## 唯一来源
+
+```text
+HttpModule（真实路由表：method/path/handler）
+        +
+ApiContracts（schema 清单：components / 参数 / 请求体 / 响应）
+        ↓
+OpenApiDocument（渲染）
+        ↓
+docs/openapi.json（快照，OpenApiSnapshotTest 比对）
+```
+
+- `jujin-agent-app/src/main/java/com/jujin/agent/web/openapi/ApiContracts.java`：契约清单。
+- `OpenApiDocument.java`：生成器；未建模路由自动补通用 JSON 对象并打 `x-unmodeled`。
+- `docs/openapi.json`：**生成物**，不要手改。
+
+## 覆盖口径
+
+`docs/openapi.json` 根部有 `x-contract-coverage`：
+
+```json
+{ "total": 154, "modeled": 48, "unmodeled": 106 }
+```
+
+- **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
+- **unmodeled**：仍是 `Map` 拼接；文档给出通用 JSON 对象 + `x-unmodeled` 原因。
+  这不是"假装定义好"，而是显式待办。
+- 非 JSON 路由（SSE/HTML/导出）按真实媒体类型输出（`text/event-stream` / `text/html` /
+  `text/csv`），不会套 JSON schema。
+
+覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
+`$ref` 悬空都会让构建失败。
+
+## 已建模域（48 条）
+
+- 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
+- 状态面：批量评分、预计算、数据回填。
+- 对话/会话：同步/异步对话、会话列表/状态/审批/问题。
+- 账本：统计/待回填/角色命中率。
+- 诊断：完整诊断/最新/历史/趋势/重跑。
+- 行情/账户读模型：单只/批量行情、K 线、自选、预警、画像、记忆、心法、报告列表。
+
+## schema 漂移怎么防
+
+1. **生成 + 快照**：改路由或 schema 不更新 `docs/openapi.json` → `OpenApiSnapshotTest` 红。
+2. **反向一致性抽样**：`ApiSchemaConformanceTest` 直接调用 handler，用真实 JSON 校验
+   required/类型/数组（RunView / ChatAccepted / BatchStatus）。
+3. **悬空引用**：`ApiContractCoverageTest` 扫描所有 `$ref`，components 里没有就红。
+
+## 怎么加一条 schema
+
+1. 在 `ApiContracts.defineComponents()` 里登记（复用 `Schemas.obj/req/opt/arr/ref`）。
+2. 在对应域的 `define*()` 里用 `op(METHOD, path, summary, params, body, responses)` 声明。
+3. 重新生成快照：
+
+```bash
+mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.update=true
+```
+
+4. review `docs/openapi.json` 的 diff —— 那份 diff 就是 API 变更单。
+
+## 仍未做的（P2-2 剩余）
+
+- handler 仍大量使用 `Map<String,Object>` 拼响应；schema 是契约层，尚未把 DTO 变成
+  唯一构造点（已对 run/chat-accepted/batch-status 做反向一致性抽样，其余靠评审）。
+- 错误体仍是框架的 `{error, code, details?}`；审计建议的
+  `{code, message, detail, requestId}` 统一需要改 55 处 handler 与客户端，单独一轮。
+- 前端仍是散落的 `fetch`，没有统一 `src/api/client.ts` 与生成类型。
+- cloud 的 `/internal/v1/*` 别名（19 条）是 BFF 入口，不在本快照内（复用同一批 handler）。

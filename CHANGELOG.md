@@ -8788,8 +8788,11 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
   分析师预算 / LLM 并发槽位由启动钩子初始化；新增启动期例外清单与 `ConfigSourceGuardTest`；
 - P2-1 前端 `:deep`：全局样式改回普通选择器（R67 首批），并新增
   `check-vue-styles.mjs` 接入 npm/Maven 构建，非 scoped `:deep` 直接失败；
+- P2-2 OpenAPI schema：文档改为路由表 + `ApiContracts` 生成，含 components/参数/
+  请求体/响应/ErrorBody；48/154 条操作已建模，其余显式 `x-unmodeled`，覆盖率与
+  真实响应一致性均有测试钉住；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
-- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2258。
+- 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2265。
 
 ---

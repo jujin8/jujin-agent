@@ -1,6 +1,6 @@
 package com.jujin.agent.web;
 
-import com.jujin.freeway.http.route.PendingHandler;
+import com.jujin.agent.web.openapi.OpenApiDocument;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;
@@ -10,23 +10,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 从**真实路由表**生成 OpenAPI 文档，并与仓库里的快照比对。
+ * 从**真实路由表 + ApiContracts** 生成 OpenAPI 文档，并与仓库里的快照比对。
  *
  * <h2>为什么是"生成 + 比对"而不是手写文档</h2>
- * 154 条路由、前端只调其中 24 条 —— 手写文档必然与代码漂移，而且漂移时没有任何东西会红。
- * 这里让文档**由路由表算出**：改路由不更新快照，构建就失败。快照里带 handler 类名，
- * 于是"路径还在、handler 换了"这种最危险的静默改动也会被看见。
- *
- * <h2>它不是什么</h2>
- * 这不是完整的 OpenAPI：本项目的 handler 没有声明式请求/响应模型（参数靠
- * {@code queryParam/pathVar} 手取），所以只有 paths + method + operationId，
- * **没有 schema**。写上假的 schema 比不写更糟。
+ * 154 条路由 —— 手写文档必然与代码漂移，而且漂移时没有任何东西会红。
+ * 现在 path/method/operationId 来自路由表，schema 来自 {@code ApiContracts}；
+ * 改路由或 schema 不更新快照，构建就失败。
  *
  * <h2>怎么更新</h2>
  * <pre>
@@ -51,47 +44,9 @@ class OpenApiSnapshotTest {
         }
     }
 
-    /** 把路由表渲染成确定性 JSON（path 排序、method 排序、字段顺序固定）。 */
-    static String render(List<Route> routes) {
-        var byPath = new TreeMap<String, TreeMap<String, String>>();
-        for (var r : routes) {
-            String op = r.handler() instanceof PendingHandler rh
-                ? rh.handlerType().getSimpleName()
-                : r.handler().getClass().getSimpleName();
-            byPath.computeIfAbsent(r.path(), k -> new TreeMap<>())
-                .put(r.method().toLowerCase(), op);
-        }
-        var sb = new StringBuilder();
-        sb.append("{\n");
-        sb.append("  \"openapi\": \"3.1.0\",\n");
-        sb.append("  \"info\": {\n");
-        sb.append("    \"title\": \"jujin-agent HTTP API\",\n");
-        sb.append("    \"version\": \"0.1.12\",\n");
-        sb.append("    \"description\": \"由 jujin-agent-app 的路由表自动生成（OpenApiSnapshotTest）。"
-            + "不要手改：改路由后按测试类注释里的命令重新生成，并 review diff。\"\n");
-        sb.append("  },\n");
-        sb.append("  \"paths\": {\n");
-        int pi = 0;
-        for (Map.Entry<String, TreeMap<String, String>> e : byPath.entrySet()) {
-            sb.append("    \"").append(e.getKey()).append("\": {\n");
-            int mi = 0;
-            for (Map.Entry<String, String> m : e.getValue().entrySet()) {
-                sb.append("      \"").append(m.getKey()).append("\": {")
-                  .append("\"operationId\": \"").append(m.getValue()).append("\"")
-                  .append(", \"responses\": {\"200\": {\"description\": \"OK\"}}")
-                  .append(", \"x-handler\": \"").append(m.getValue()).append("\"}")
-                  .append(++mi < e.getValue().size() ? ",\n" : "\n");
-            }
-            sb.append("    }").append(++pi < byPath.size() ? ",\n" : "\n");
-        }
-        sb.append("  }\n");
-        sb.append("}\n");
-        return sb.toString();
-    }
-
     @Test
     void openApiSnapshotMatchesRouteTable() throws IOException {
-        String expected = render(routes());
+        String expected = OpenApiDocument.render(routes());
 
         if (Boolean.getBoolean("jujin.openapi.update")) {
             Files.writeString(snapshotPath(), expected, StandardCharsets.UTF_8);
@@ -102,18 +57,18 @@ class OpenApiSnapshotTest {
             "缺少 docs/openapi.json —— 用 -Djujin.openapi.update=true 生成一次");
         String actual = Files.readString(snapshotPath(), StandardCharsets.UTF_8);
         assertEquals(expected, actual,
-            "路由表与 docs/openapi.json 不一致 —— 按测试类注释里的命令重新生成，再 review diff");
+            "路由表/schema 与 docs/openapi.json 不一致 —— 按测试类注释里的命令重新生成，再 review diff");
     }
 
     /** 快照必须覆盖每一条路由（防止渲染逻辑把某些路由吃掉）。 */
     @Test
     void snapshotCoversEveryRoute() {
-        var rendered = render(routes());
-        int methods = 0;
+        var rendered = OpenApiDocument.render(routes());
         for (var r : routes()) {
             assertTrue(rendered.contains("\"" + r.path() + "\""), "路径缺失: " + r.path());
-            methods++;
         }
-        assertEquals(routes().size(), methods);
+        // 每个 operation 都有一份 responses（生成器保证，这里防止回退成只有 operationId）
+        int operations = rendered.split("\"responses\"", -1).length - 1;
+        assertEquals(routes().size(), operations, "每个路由都必须有 responses");
     }
 }

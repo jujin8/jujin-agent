@@ -57,6 +57,10 @@
 - P2-1 收口：`App.vue` 的全局 `:deep` 已在 R67 首批改为普通选择器；新增前端样式守卫
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
+- P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
+  components/参数/请求体/响应/ErrorBody；154 条操作中 48 条已建模，其余带
+  `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 3 组真实响应一致性抽样；
+  handler DTO 化、错误 envelope 统一、前端 API client 仍是 P2-2 剩余；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；
@@ -65,7 +69,7 @@
   组合/记忆冲突后重载重放，画像冲突回 409；agent-memory 读缓存加 5s TTL；
 - analyst JSON 输出块统一到 `analyst-json.md`，FUNDAMENTALS 三种风格共用骨架；
 - 文档数字/模块表/路由数/图节点数与前端 `:deep` 修正；移除 market 重复 sqlite 依赖；
-- 测试 2214 → 2258，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
+- 测试 2214 → 2265，`mvn -o -DskipFrontend=true verify` 与 `npm run build` 均通过。
 
 剩余（下一轮）：长任务 execution lease、批量结果正文共享、
 P2-2/3/4/5 的契约/大文件/重复/前端测试。
