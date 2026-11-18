@@ -103,8 +103,12 @@ class LiveChatSmokeTest {
             }
         };
 
-        var body = new TurnExecution(catalog, spy, ApprovalPolicy.permissive(), true,
-            120_000, 16_384, 120_000, background, background.memoryHook())
+        var body = TurnExecution.builder(catalog, spy)
+            .approvals(ApprovalPolicy.permissive())
+            .contextChars(120_000, 16_384)
+            .contextSource(background)
+            .memoryHook(background.memoryHook())
+            .build()
             .body(AccountContext.local(), Market.CN,
                 "记住：我不碰 ST 股，单票最多两成仓位。顺便说一句今天适合看盘吗？");
 

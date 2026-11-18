@@ -70,13 +70,16 @@ final class AgentWiring {
                 c.get(com.jujin.agent.abilities.memory.MemoryExtractor.class),
                 memoryInject, memoryExtract, memoryIndex);
 
-            return new com.jujin.agent.harness.loop.TurnExecution(
-                c.get(com.jujin.agent.harness.ability.AbilityCatalog.class), model,
+            return com.jujin.agent.harness.loop.TurnExecution
+                .builder(c.get(com.jujin.agent.harness.ability.AbilityCatalog.class), model)
                 // 本地单用户默认全放行；接定时任务/脚本时改 readOnly() 或 confirmWrites()
-                com.jujin.agent.effects.ApprovalPolicy.permissive(),
-                true, budget, reserve, toolTimeout,
-                background, background.memoryHook())
-                .withBilling(billing, billingModel);
+                .approvals(com.jujin.agent.effects.ApprovalPolicy.permissive())
+                .contextChars(budget, reserve)
+                .toolTimeoutMs(toolTimeout)
+                .contextSource(background)
+                .memoryHook(background.memoryHook())
+                .billing(billing, billingModel)
+                .build();
         });
     }
 }

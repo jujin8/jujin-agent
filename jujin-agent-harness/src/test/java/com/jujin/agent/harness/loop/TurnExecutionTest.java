@@ -293,8 +293,11 @@ class TurnExecutionTest {
             }
         };
 
-        new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
-            120_000, 16_384, 120_000, source)
+        TurnExecution.builder(cat, model)
+            .approvals(ApprovalPolicy.permissive())
+            .contextChars(120_000, 16_384)
+            .contextSource(source)
+            .build()
             .body(AccountContext.local(), Market.CN, "伯克希尔怎么样").run(ctx());
 
         String prompt = seenPrompt.get();
@@ -313,9 +316,11 @@ class TurnExecutionTest {
         var cat = new AbilityCatalog(List.of(ability("m", tool("t", Sensitivity.READ, calls))));
         var model = scripted(com.jujin.agent.runtime.core.AgentReply.finalText("好"));
 
-        var r = new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
-            120_000, 16_384, 120_000,
-            (a, s) -> { throw new IllegalStateException("画像库坏了"); })
+        var r = TurnExecution.builder(cat, model)
+            .approvals(ApprovalPolicy.permissive())
+            .contextChars(120_000, 16_384)
+            .contextSource((a, s) -> { throw new IllegalStateException("画像库坏了"); })
+            .build()
             .body(AccountContext.local(), Market.CN, "在吗").run(ctx());
 
         assertEquals("好", r.text());
@@ -435,13 +440,14 @@ class TurnExecutionTest {
         var latch = new java.util.concurrent.CountDownLatch(1);
         var got = new java.util.concurrent.atomic.AtomicReference<List<AgentMessage>>();
 
-        new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
-            120_000, 16_384, 120_000,
-            com.jujin.agent.harness.prompt.ChatContextSource.EMPTY,
-            (accountId, sessionId, transcript) -> {
+        TurnExecution.builder(cat, model)
+            .approvals(ApprovalPolicy.permissive())
+            .contextChars(120_000, 16_384)
+            .memoryHook((accountId, sessionId, transcript) -> {
                 got.set(transcript);
                 latch.countDown();
             })
+            .build()
             .body(AccountContext.local(), Market.CN, "记住我只做中线").run(ctx());
 
         assertTrue(latch.await(3, java.util.concurrent.TimeUnit.SECONDS), "沉淀口没被调用");
@@ -481,13 +487,14 @@ class TurnExecutionTest {
             }
         };
 
-        new TurnExecution(cat, model, ApprovalPolicy.permissive(), true,
-            120_000, 16_384, 120_000,
-            com.jujin.agent.harness.prompt.ChatContextSource.EMPTY,
-            (accountId, sessionId, transcript) -> {
+        TurnExecution.builder(cat, model)
+            .approvals(ApprovalPolicy.permissive())
+            .contextChars(120_000, 16_384)
+            .memoryHook((accountId, sessionId, transcript) -> {
                 got.set(transcript);
                 latch.countDown();
             })
+            .build()
             .body(AccountContext.local(), Market.CN, "这一轮换个话题").run(withHistory);
 
         assertTrue(latch.await(3, java.util.concurrent.TimeUnit.SECONDS), "沉淀口没被调用");

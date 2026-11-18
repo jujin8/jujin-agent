@@ -11,10 +11,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 一轮对话的执行器 —— 把"开始 / 结束 / 挂起 / 心跳 / 取消"从 handler 里收拢到一处。
@@ -177,16 +174,6 @@ public final class TurnRunner implements AutoCloseable {
     private final SessionStorePort store;
     private final SessionHub hub;
 
-    /**
-     * **会话级并发闸**：sessionId → 本轮代数。
-     *
-     * <p>为什么必须有：`AsyncTurns` 只挡异步入口，**同步聊天路径没有任何守卫** ——
-     * 两个并发的 `POST /api/chat` 会同时跑同一个会话（而且 `Sessions.main()` 是固定
-     * 会话 id，任何两个客户端都会撞）。后果是事件交错、`turn_state` 被两边各写一次，
-     * 先收尾的那一轮会把另一轮刚写的 RUNNING 覆盖成 IDLE。
-     *
-     * <p>代数用于"只有本轮才能收尾"：收尾前比对代数，迟到的旧轮不会覆盖新轮。
-     */
     /** 是否把历史对话喂给模型（默认开）。关掉 = 每轮都是全新对话（旧行为）。 */
     private final boolean historyEnabled;
     /** 历史字符预算（默认 48000）。超了先摘要、摘要不可用才丢。 */
@@ -199,17 +186,24 @@ public final class TurnRunner implements AutoCloseable {
     private final long stallMs;
     /** 运行态租约：本地内存 / cloud 共享 Postgres。 */
     private final TurnLeaseStore leases;
+
+    /**
+     * 本轮代数 —— **会话级并发闸**的第二半。
+     *
+     * <p>为什么必须有：{@code AsyncTurns} 只挡异步入口，**同步聊天路径没有任何守卫** ——
+     * 两个并发的 {@code POST /api/chat} 会同时跑同一个会话（而且 {@code Sessions.main()}
+     * 是固定会话 id，任何两个客户端都会撞）。后果是事件交错、{@code turn_state} 被两边
+     * 各写一次，先收尾的那一轮会把另一轮刚写的 RUNNING 覆盖成 IDLE。
+     *
+     * <p>代数用于"只有本轮才能收尾"：收尾前比对代数，迟到的旧轮不会覆盖新轮。
+     */
     private final java.util.concurrent.atomic.AtomicLong runGeneration =
         new java.util.concurrent.atomic.AtomicLong();
     /** 会话 → 当前执行中的 turnId（插话需要把 user 消息挂到正在跑的这一轮）。 */
     private final java.util.Map<SessionKey, String> activeTurns =
         new ConcurrentHashMap<>();
-    private final ScheduledExecutorService heartbeat =
-        Executors.newSingleThreadScheduledExecutor(r -> {
-            var t = new Thread(r, "turn-heartbeat");
-            t.setDaemon(true);
-            return t;
-        });
+    /** 心跳 + 卡住看门狗（线程由它自己开、自己关）。 */
+    private final TurnHeartbeat heartbeat;
 
     public TurnRunner(SessionStorePort store, SessionHub hub) {
         this(store, hub, true, DEFAULT_HISTORY_MAX_CHARS, null, DEFAULT_DIGEST_MIN_NEW_CHARS,
@@ -239,6 +233,7 @@ public final class TurnRunner implements AutoCloseable {
         this.digestMinNewChars = Math.max(0, digestMinNewChars);
         this.stallMs = Math.max(0, stallMs);
         this.leases = leases;
+        this.heartbeat = new TurnHeartbeat(store, leases, HEARTBEAT_MS, this.stallMs);
     }
 
     /**
@@ -250,7 +245,7 @@ public final class TurnRunner implements AutoCloseable {
      */
     @Override
     public void close() {
-        heartbeat.shutdownNow();
+        heartbeat.close();
     }
 
     /**
@@ -381,15 +376,7 @@ public final class TurnRunner implements AutoCloseable {
         }
         recorder.beginTurn();
         leases.clearStall(key);
-        ScheduledFuture<?> beat = heartbeat.scheduleAtFixedRate(() -> {
-            try {
-                recorder.heartbeat();
-                leases.heartbeat(key, generation);
-                watchStall(recorder, accountId, sessionId);
-            } catch (RuntimeException ignored) {
-                // 心跳失败不影响执行
-            }
-        }, HEARTBEAT_MS, HEARTBEAT_MS, TimeUnit.MILLISECONDS);
+        ScheduledFuture<?> beat = heartbeat.start(recorder, key, generation);
 
         String error = null;
         boolean awaiting = false;
@@ -402,8 +389,9 @@ public final class TurnRunner implements AutoCloseable {
                 error = "上下文重建已连续失败 " + rebuildStatus.failures()
                     + " 次，自动重建已停止；请开新会话或缩小范围";
             } else {
-                var ctx = new Ctx(accountId, sessionId, turnId, recorder, historySnapshot, toolLedger,
-                    rebuildStatus, rebuildingTurn, handoffChars);
+                var ctx = new TurnContext(accountId, sessionId, turnId, recorder, historySnapshot,
+                    toolLedger, rebuildStatus, rebuildingTurn, handoffChars,
+                    () -> isCancelled(accountId, sessionId));
                 T value = body.run(ctx);
                 String businessError = failureOf == null ? null : failureOf.apply(value);
                 if (businessError != null) {
@@ -466,31 +454,6 @@ public final class TurnRunner implements AutoCloseable {
             Math.max(0, eventsAfter - eventsBefore), error, null, aborted, turnId);
     }
 
-    /**
-     * 零事件看门狗：**还活着但长时间没有实质进展**时，推一条事件告诉客户端。
-     *
-     * <p>为什么由心跳线程做：客户端只能看见事件流，而"没有事件"在流里就是沉默 ——
-     * 沉默没法显示成"可能卡住了"。所以得有人主动说一句。
-     *
-     * <p>每一段卡住只推一次（恢复进展后再卡才会再推），否则每 15 秒一条，比不提示更烦。
-     */
-    void watchStall(SessionRecorder recorder, String accountId, String sessionId) {
-        if (stallMs <= 0) return;
-        long idle = store.idleMs(accountId, sessionId, System.currentTimeMillis());
-        var key = SessionKey.of(accountId, sessionId);
-        if (idle < 0) return;
-        if (idle < stallMs) {
-            leases.clearStall(key);
-            return;
-        }
-        if (!leases.markStall(key)) return;       // 这一段已经报过
-        LOG.warn("会话 {} 已有 {}s 没有任何进展（工具/模型可能卡住）", sessionId, idle / 1000);
-        recorder.progress("turn_stalled", java.util.Map.of(
-            "idleMs", idle,
-            "idleSeconds", idle / 1000,
-            "hint", "可以用 /stop 中止这一轮，或等它自己超时"));
-    }
-
     /** 请求中止某会话当前这一轮（body 需轮询 {@link Context#cancelled()}）。 */
     public void cancel(String accountId, String sessionId) {
         if (accountId != null && sessionId != null) {
@@ -548,297 +511,28 @@ public final class TurnRunner implements AutoCloseable {
     }
 
     /**
-     * 从事件流里取对话正文当历史。
+     * 从事件流里取对话正文当历史（实现见 {@link TurnHistory}）。
      *
-     * <p>只认 {@code message} 事件：工具调用/结果不进历史（上一轮的执行细节回放既费
-     * 上下文，又容易被模型当成这一轮的观察）。进度、状态事件同理不进。
-     *
-     * <p>超预算时**从旧到新丢**，但至少保留最后一条 —— 宁可上下文紧一点，
-     * 也不要出现"历史为空、模型以为第一次对话"。
-     */
-    /** message 事件是否可进入上下文；缺少新元数据的老消息按可用处理。 */
-    private static boolean messageUsable(java.util.Map<String, Object> data) {
-        Object usable = data == null ? null : data.get("usable");
-        if (usable instanceof Boolean b && !b) return false;
-        if ("false".equalsIgnoreCase(String.valueOf(usable))) return false;
-        String kind = data == null ? "" : String.valueOf(data.getOrDefault("kind", ""));
-        if ("REFUSAL".equals(kind) || "TEMPLATE".equals(kind)
-                || "ERROR".equals(kind) || "TOOL_ONLY".equals(kind)
-                || "AWAITING_APPROVAL".equals(kind)) {
-            return false;
-        }
-        return !"REFUSAL".equals(String.valueOf(data.getOrDefault("stop", "")));
-    }
-
-    /** 历史回放给模型时去掉上一轮的 [E#] 标记（引用由消息事件保存，不丢给用户）。 */
-    static String stripCitationMarkers(String text) {
-        return text == null ? "" : text.replaceAll("\\s*\\[E\\d+\\]", "").strip();
-    }
-
-    static java.util.List<com.jujin.agent.runtime.core.AgentMessage> conversationHistory(
-            SessionRecorder recorder, int maxChars) {
-        return conversationHistory(recorder, maxChars, null, 0);
-    }
-
-    /**
-     * 从事件流取对话正文当历史 —— 超预算时**先摘要，摘不了才丢**。
-     *
-     * <h2>为什么不直接丢</h2>
-     * 原来的做法是"从旧到新丢到能放下"，用户看到的是"模型忘了我最开始要什么"。
-     * 摘要是把这段丢掉的内容压成几百字留在最前面（用户的原始需求逐字保留），
-     * 让长会话仍然接得上。
-     *
-     * <h2>三条纪律（照抄 solon-ai 踩过的坑）</h2>
-     * <ul>
-     *   <li><b>滚动合并</b>：新摘要以旧摘要为输入，不是每次把全文重摘一遍；</li>
-     *   <li><b>旧摘要绝不静默丢</b>：生成失败就保留旧的，并记一条 {@code degraded} 事件；</li>
-     *   <li><b>滞后带</b>：新增要丢的内容不到阈值就这轮先原样发（略超预算），
-     *       避免"多一句就摘一次"的抖动。</li>
-     * </ul>
-     *
-     * @param digests     摘要生成口（null = 不摘要）
-     * @param minNewChars 值得再摘一次的最小新增量
+     * <p>只认 {@code message} 事件：工具调用/结果不进历史；超预算时先摘要、摘不了才丢。
      */
     public static java.util.List<com.jujin.agent.runtime.core.AgentMessage> conversationHistory(
             SessionRecorder recorder, int maxChars, com.jujin.agent.runtime.context.DigestSupport digests,
             int minNewChars) {
-        var events = recorder.visibleHistory();
-
-        // 1) 找最新的一份有效摘要（覆盖到哪个 seq）
-        long coversUpTo = 0;
-        String digestText = null;
-        for (var e : events) {
-            if (!com.jujin.agent.runtime.event.SessionEventType.CONTEXT_DIGEST.type().equals(e.type())) continue;
-            var d = e.data();
-            Object up = d == null ? null : d.get("coversUpTo");
-            Object text = d == null ? null : d.get("text");
-            long upTo = up == null ? 0 : Long.parseLong(String.valueOf(up));
-            String t = text == null ? null : String.valueOf(text);
-            if (t != null && !t.isBlank() && upTo >= coversUpTo) {
-                coversUpTo = upTo;
-                digestText = t;
-            }
-        }
-
-        // 2) 摘要之后的消息才进历史（之前的内容已经被它代表）
-        var msgs = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
-        var seqOf = new java.util.ArrayList<Long>();
-        int pendingStart = -1;
-        boolean pendingUser = false;
-        for (var e : events) {
-            if (e.seq() <= coversUpTo) continue;
-            var data = e.data();
-            if (data == null) continue;
-            // 失败/停止轮次没有 assistant 正文时，用状态事件把待配对 user 一起丢掉。
-            if ("assistant_status".equals(e.type())) {
-                if (!messageUsable(data) && pendingUser) {
-                    while (msgs.size() > pendingStart) {
-                        msgs.remove(msgs.size() - 1);
-                        seqOf.remove(seqOf.size() - 1);
-                    }
-                    pendingUser = false;
-                }
-                continue;
-            }
-            if (!com.jujin.agent.runtime.event.SessionEventType.MESSAGE.type().equals(e.type())) continue;
-            String role = String.valueOf(data.getOrDefault("role", ""));
-            String text = String.valueOf(data.getOrDefault("text", ""));
-            if (text.isBlank()) continue;
-            if ("assistant".equals(role)) {
-                // 上一轮的 [E#] 属于上一轮账本；带进本轮会被模型当成当前证据。
-                // 引用本身由 message 事件持久化，UI/历史仍能显示来源。
-                text = stripCitationMarkers(text);
-            }
-            boolean usable = !"assistant".equals(role) || messageUsable(data);
-            if ("user".equals(role)) {
-                if (!pendingUser) {
-                    pendingStart = msgs.size();
-                    pendingUser = true;
-                }
-                msgs.add(com.jujin.agent.runtime.core.AgentMessage.user(text));
-                seqOf.add(e.seq());
-                continue;
-            }
-            if ("assistant".equals(role)) {
-                if (!usable) {
-                    if (pendingUser) {
-                        while (msgs.size() > pendingStart) {
-                            msgs.remove(msgs.size() - 1);
-                            seqOf.remove(seqOf.size() - 1);
-                        }
-                        pendingUser = false;
-                    }
-                    continue;
-                }
-                msgs.add(com.jujin.agent.runtime.core.AgentMessage.assistant(text));
-                seqOf.add(e.seq());
-                pendingUser = false;
-            }
-        }
-
-        if (digestText != null) {
-            msgs.add(0, com.jujin.agent.runtime.core.AgentMessage
-                .assistant(com.jujin.agent.runtime.context.ContextDigest.PREFIX + digestText));
-            seqOf.add(0, coversUpTo);
-        }
-        if (maxChars <= 0) return java.util.List.copyOf(msgs);
-
-        int total = msgs.stream().mapToInt(m -> m.text().length()).sum();
-        if (total <= maxChars) return java.util.List.copyOf(msgs);
-
-        // 3) 算出"必须丢掉多少"：从最旧开始累加，且至少留一条
-        int dropTo = 0;
-        int dropped = 0;
-        while (dropTo < msgs.size() - 1 && total - dropped > maxChars) {
-            dropped += msgs.get(dropTo).text().length();
-            dropTo++;
-        }
-        // 摘要那条本身不能进"被丢弃集合"（它是已压缩状态）
-        if (digestText != null && dropTo == 0) return java.util.List.copyOf(msgs);
-        int dropFrom = digestText != null ? Math.max(1, dropTo) : dropTo;
-
-        // 4) 没有摘要能力 → 回到原来的"丢旧"（有界，不会把超预算的历史原样发出去）
-        if (digests == null) {
-            return java.util.List.copyOf(msgs.subList(dropFrom, msgs.size()));
-        }
-        // 滞后带：这次要丢的不够多，就先原样发（略超预算），别为几百字再调一次模型
-        if (dropped < minNewChars) {
-            LOG.debug("历史超预算但不足摘要阈值（{} < {}），本轮原样发送", dropped, minNewChars);
-            return java.util.List.copyOf(msgs);
-        }
-
-        var droppedTexts = new java.util.ArrayList<String>();
-        for (int i = digestText != null ? 1 : 0; i < dropFrom; i++) droppedTexts.add(msgs.get(i).text());
-        long newCoversUpTo = seqOf.get(Math.max(0, dropFrom - 1));
-
-        String summary;
-        try {
-            summary = com.jujin.agent.runtime.context.ContextDigest
-                .parse(digests.summarize(digestText, droppedTexts));
-        } catch (RuntimeException e) {
-            LOG.warn("跨轮摘要失败（保留旧摘要，本轮按丢旧处理）: {}", e.getMessage());
-            summary = null;
-        }
-
-        if (summary == null) {
-            // **降级但不丢旧摘要**：记一条事件说明这次没摘成，历史仍按"丢旧"走
-            recorder.progress(com.jujin.agent.runtime.event.SessionEventType.CONTEXT_DIGEST.type(),
-                java.util.Map.of("coversUpTo", coversUpTo, "text", digestText == null ? "" : digestText,
-                    "degraded", true, "droppedChars", dropped));
-            var degraded = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
-            if (digestText != null) {
-                degraded.add(com.jujin.agent.runtime.core.AgentMessage
-                    .assistant(com.jujin.agent.runtime.context.ContextDigest.PREFIX + digestText));
-            }
-            degraded.addAll(msgs.subList(dropFrom, msgs.size()));
-            return java.util.List.copyOf(degraded);
-        }
-
-        recorder.progress(com.jujin.agent.runtime.event.SessionEventType.CONTEXT_DIGEST.type(),
-            java.util.Map.of("coversUpTo", newCoversUpTo, "text", summary,
-                "degraded", false, "droppedChars", dropped,
-                "mergedFrom", dropFrom - (digestText != null ? 1 : 0)));
-        LOG.info("跨轮摘要更新：覆盖到 seq={}，丢弃 {} 字符，摘要 {} 字符",
-            newCoversUpTo, dropped, summary.length());
-
-        var out = new java.util.ArrayList<com.jujin.agent.runtime.core.AgentMessage>();
-        out.add(com.jujin.agent.runtime.core.AgentMessage
-            .assistant(com.jujin.agent.runtime.context.ContextDigest.PREFIX + summary));
-        out.addAll(msgs.subList(dropFrom, msgs.size()));
-        return java.util.List.copyOf(out);
+        return TurnHistory.conversationHistory(recorder, maxChars, digests, minNewChars);
     }
 
-    private final class Ctx implements Context {
-        private final String accountId;
-        private final String sessionId;
-        private final String turnId;
-        private final SessionRecorder recorder;
-        /** 进入本轮时就定下来的历史快照 —— 本轮产生的事件不能在读取中途混进来。 */
-        private final java.util.List<com.jujin.agent.runtime.core.AgentMessage> history;
-        private final ToolLedger toolLedger;
-        private final com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus;
-        private final boolean rebuilding;
-        private final int handoffChars;
+    static java.util.List<com.jujin.agent.runtime.core.AgentMessage> conversationHistory(
+            SessionRecorder recorder, int maxChars) {
+        return TurnHistory.conversationHistory(recorder, maxChars);
+    }
 
-        Ctx(String accountId, String sessionId, String turnId, SessionRecorder recorder,
-            java.util.List<com.jujin.agent.runtime.core.AgentMessage> history,
-            ToolLedger toolLedger,
-            com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus,
-            boolean rebuilding, int handoffChars) {
-            this.accountId = accountId;
-            this.sessionId = sessionId;
-            this.turnId = turnId == null ? "" : turnId;
-            this.recorder = recorder;
-            this.history = history;
-            this.toolLedger = toolLedger == null ? ToolLedger.empty() : toolLedger;
-            this.rebuildStatus = rebuildStatus == null
-                ? com.jujin.agent.runtime.context.ContextRebuild.Status.healthy() : rebuildStatus;
-            this.rebuilding = rebuilding;
-            this.handoffChars = Math.max(0, handoffChars);
-        }
+    /** 历史回放给模型时去掉上一轮的 [E#] 标记（引用由消息事件保存，不丢给用户）。 */
+    static String stripCitationMarkers(String text) {
+        return TurnHistory.stripCitationMarkers(text);
+    }
 
-        @Override public java.util.List<com.jujin.agent.runtime.core.AgentMessage> history() {
-            return history;
-        }
-
-        @Override public ToolLedger toolLedger() {
-            return toolLedger;
-        }
-
-        @Override public com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus() {
-            return rebuildStatus;
-        }
-
-        @Override public boolean rebuilding() {
-            return rebuilding;
-        }
-
-        @Override public int rebuildAttempt() {
-            return rebuildStatus.attempt();
-        }
-
-        @Override public int rebuildHandoffChars() {
-            return handoffChars;
-        }
-
-        @Override public String accountId() { return accountId; }
-
-        @Override public String sessionId() { return sessionId; }
-
-        @Override public String turnId() { return turnId; }
-
-        @Override public boolean cancelled() { return isCancelled(accountId, sessionId); }
-
-        @Override public int evidenceStartSeq() {
-            int max = 0;
-            for (var e : recorder.history()) {
-                if ("evidence".equals(e.type())) {
-                    Object maxSeq = e.data().get("maxSeq");
-                    if (maxSeq != null) {
-                        try { max = Math.max(max, Integer.parseInt(String.valueOf(maxSeq))); }
-                        catch (NumberFormatException ignored) { }
-                    }
-                    continue;
-                }
-                if (!"message".equals(e.type())) continue;
-                for (var c : com.jujin.agent.runtime.core.AgentCitationRegistry
-                        .fromMaps(e.data().get("citations"))) {
-                    var m = java.util.regex.Pattern.compile("E(\\d+)").matcher(c.id());
-                    if (m.matches()) max = Math.max(max, Integer.parseInt(m.group(1)));
-                }
-            }
-            return max;
-        }
-
-        @Override public void log(String message) {
-            // 只记 debug：会话事件流是给前端看的，不该被调试文本污染
-            LOG.debug("[turn {}] {}", sessionId, message);
-        }
-
-        @Override public com.jujin.agent.runtime.tool.AbilityContext.EventSink events() {
-            // 进度事件走**既有的会话通道**（写盘 + 广播），不新开一条流：
-            // 一条流意味着断线续传、回放、埋点全都复用，不需要第二套。
-            return (type, data) -> recorder.progress(type, data);
-        }
+    /** 心跳/卡住看门狗（实现见 {@link TurnHeartbeat}；包内可见，测试直接驱动）。 */
+    void watchStall(SessionRecorder recorder, String accountId, String sessionId) {
+        heartbeat.watchStall(recorder, accountId, sessionId);
     }
 }

@@ -8812,6 +8812,8 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
   单股计算 / 边算边写 writer / 进度跟踪五个协作者；
 - P2-3 第六批：`AttributionStore`（874 → 399）拆成角色判责 / 节点归因 / 决策账本写读 /
   失效计数 / 账户库底座六个协作者；
+- P2-3 第七批：`TurnRunner`（844 → 538）与 `TurnExecution`（848 → 632）拆出历史 / 心跳 /
+  上下文 / transcript / 接地 / 事件六个协作者；`TurnExecution` 伸缩构造器改为 builder；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
 - 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2317。

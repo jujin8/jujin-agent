@@ -50,9 +50,12 @@ class TurnExecutionContextRebuildTest {
     }
 
     private static TurnExecution turn(AgentModel model, int maxChars) {
-        return new TurnExecution(new AbilityCatalog(List.of(bigAbility())), model,
-            com.jujin.agent.effects.ApprovalPolicy.permissive(), false, maxChars, 0, 0,
-            com.jujin.agent.harness.prompt.ChatContextSource.EMPTY);
+        return TurnExecution.builder(new AbilityCatalog(List.of(bigAbility())), model)
+            .approvals(com.jujin.agent.effects.ApprovalPolicy.permissive())
+            .streaming(false)
+            .contextChars(maxChars, 0)
+            .toolTimeoutMs(0)
+            .build();
     }
 
     private static AgentModel alwaysToolWithBigText() {
