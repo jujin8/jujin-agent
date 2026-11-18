@@ -70,8 +70,8 @@ class DiagnosisPipelineAssemblyTest {
             // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛
             var setup = c.get(PipelineAssembly.class);
             assertDoesNotThrow(setup::ensureReady);
-            // 40 = 原 39 + degraded_gate（数据不足早停，2026-11-05）
-            assertEquals(40, setup.getGraph().nodes().size());
+            // 46 = 原 39 + degraded_gate + 两组风险 fork/join + light assumptions/pre-PM join
+            assertEquals(46, setup.getGraph().nodes().size());
             assertNotNull(setup.getDagJson());
 
             // 并行驱动覆盖生效（非框架内置顺序驱动）

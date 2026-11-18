@@ -2,6 +2,20 @@
 
 > 最后更新: 2026-11-18 | jujin-agent v0.1.12
 
+## R63 Cloud full 诊断并行化与 Nginx 生产验证（2026-11-18）
+
+- 诊断图把催化剂、关键假设移到辩论后的并行段，风险三立场按轮并行（只读上一轮）；
+  图节点 40 → 46，主链路少两段串行 LLM；
+- `AgentLoop` 同一轮只读工具并发执行；manager 新增 `ask_analysts` 批量追问，
+  一次扣预算、并发问多位分析师，写入/联网工具仍严格串行；
+- 生产 Nginx 配置用临时证书 + 本机 BFF 实跑：`nginx -t` 通过，HTTP/2 SSE、
+  `x-accel-buffering: no`、`/internal` 404 均验证；
+- Cloud full 同账户：基线 546s，首轮并行化 524s；manager 批量追问实跑 77s
+  （2 轮/3 工具，原 92–128s）。后续 554s/654s 的慢样本由单节点 LLM 尖峰主导
+  （observer 103s、plan 102s、debate 70s），provider 延迟方差仍是主要噪声。
+
+---
+
 ## R62 基础设施调度自动选主与任务级锁（2026-11-18）
 
 - 新增副本级 `SchedulerLeasePort`（cloud PostgreSQL 选主，local 单进程内存）；

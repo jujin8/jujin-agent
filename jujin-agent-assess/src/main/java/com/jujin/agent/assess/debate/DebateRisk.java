@@ -72,36 +72,20 @@ public final class DebateRisk {
             + ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""));
         PromptSections.add(sections, "reports", ContextBlocks.analystReports(ctx));
         var history = new StringBuilder("--- 风险辩论历史 ---\n");
-        for (int r = 0; r < rounds; r++) {
-            String prevAgg = ctx.<String>getAs(
-                KEY.risk_argument("aggressive", r)
-            );
-            String prevCon = ctx.<String>getAs(
-                KEY.risk_argument("conservative", r)
-            );
-            String prevNeu = ctx.<String>getAs(
-                KEY.risk_argument("neutral", r)
-            );
-            if (r < round || (r == round && !stance.equals("aggressive"))) {
-                if (prevAgg != null) history
-                    .append("激进 R")
-                    .append(r + 1)
-                    .append(": ")
-                    .append(prevAgg)
-                    .append("\n");
-                if (prevCon != null) history
-                    .append("保守 R")
-                    .append(r + 1)
-                    .append(": ")
-                    .append(prevCon)
-                    .append("\n");
-                if (prevNeu != null) history
-                    .append("中性 R")
-                    .append(r + 1)
-                    .append(": ")
-                    .append(prevNeu)
-                    .append("\n");
-            }
+        // 三个立场在**同一轮并行**执行（图里 risk_fork_*/risk_join_*）：
+        // 它们只读**上一轮**的完整三方观点，不读本轮先跑完的其他立场。
+        // 这样既保留"每轮三方互相看见上一轮"的辩论语义，又不再把三个独立的
+        // LLM 调用串成一条链 —— 单轮耗时从三者之和降到最慢的那一个。
+        for (int r = 0; r < round; r++) {
+            String prevAgg = ctx.<String>getAs(KEY.risk_argument("aggressive", r));
+            String prevCon = ctx.<String>getAs(KEY.risk_argument("conservative", r));
+            String prevNeu = ctx.<String>getAs(KEY.risk_argument("neutral", r));
+            if (prevAgg != null) history.append("激进 R").append(r + 1)
+                .append(": ").append(prevAgg).append("\n");
+            if (prevCon != null) history.append("保守 R").append(r + 1)
+                .append(": ").append(prevCon).append("\n");
+            if (prevNeu != null) history.append("中性 R").append(r + 1)
+                .append(": ").append(prevNeu).append("\n");
         }
         if (round > 0) history
             .append("\n⚠️ 第")

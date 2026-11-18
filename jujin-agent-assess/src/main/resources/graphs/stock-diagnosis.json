@@ -410,6 +410,56 @@
         "phase": "review",
         "join": "shared"
       }
+    },
+    {
+      "id": "risk_fork_0",
+      "type": "parallel",
+      "meta": {
+        "phase": "risk",
+        "join": "shared"
+      }
+    },
+    {
+      "id": "risk_join_0",
+      "type": "parallel",
+      "meta": {
+        "phase": "risk",
+        "join": "shared"
+      }
+    },
+    {
+      "id": "risk_fork_1",
+      "type": "parallel",
+      "meta": {
+        "phase": "risk",
+        "join": "shared"
+      }
+    },
+    {
+      "id": "risk_join_1",
+      "type": "parallel",
+      "meta": {
+        "phase": "risk",
+        "join": "shared"
+      }
+    },
+    {
+      "id": "assumptions_light",
+      "type": "activity",
+      "title": "关键假设评估",
+      "task": "@core:assumptions",
+      "meta": {
+        "progress": "58",
+        "phase": "review"
+      }
+    },
+    {
+      "id": "pre_pm_join",
+      "type": "parallel",
+      "meta": {
+        "phase": "decision",
+        "join": "shared"
+      }
     }
   ],
   "links": [
@@ -482,16 +532,8 @@
       "to": "quality_gate"
     },
     {
-      "from": "manager",
-      "to": "assumptions"
-    },
-    {
-      "from": "assumptions",
-      "to": "mode_gate_1"
-    },
-    {
       "from": "mode_gate_1",
-      "to": "plan",
+      "to": "assumptions_light",
       "title": "light",
       "when": "mode=='light'"
     },
@@ -518,16 +560,6 @@
       "to": "bull_2"
     },
     {
-      "from": "mode_gate_2",
-      "to": "stage_catalyst",
-      "title": "full",
-      "when": "mode=='full'"
-    },
-    {
-      "from": "stage_catalyst",
-      "to": "plan"
-    },
-    {
       "from": "plan",
       "to": "trader"
     },
@@ -537,36 +569,12 @@
     },
     {
       "from": "mode_gate_3",
-      "to": "risk_aggressive_0",
+      "to": "risk_fork_0",
       "title": "full",
       "when": "mode=='full'"
     },
     {
       "from": "mode_gate_3",
-      "to": "completeness"
-    },
-    {
-      "from": "risk_aggressive_0",
-      "to": "risk_conservative_0"
-    },
-    {
-      "from": "risk_conservative_0",
-      "to": "risk_neutral_0"
-    },
-    {
-      "from": "risk_neutral_0",
-      "to": "risk_aggressive_1"
-    },
-    {
-      "from": "risk_aggressive_1",
-      "to": "risk_conservative_1"
-    },
-    {
-      "from": "risk_conservative_1",
-      "to": "risk_neutral_1"
-    },
-    {
-      "from": "risk_neutral_1",
       "to": "completeness"
     },
     {
@@ -620,6 +628,96 @@
       "to": "pm",
       "title": "数据不足早停",
       "when": "quality_failure_count >= 6"
+    },
+    {
+      "from": "risk_fork_0",
+      "to": "risk_aggressive_0"
+    },
+    {
+      "from": "risk_fork_0",
+      "to": "risk_conservative_0"
+    },
+    {
+      "from": "risk_fork_0",
+      "to": "risk_neutral_0"
+    },
+    {
+      "from": "risk_aggressive_0",
+      "to": "risk_join_0"
+    },
+    {
+      "from": "risk_conservative_0",
+      "to": "risk_join_0"
+    },
+    {
+      "from": "risk_neutral_0",
+      "to": "risk_join_0"
+    },
+    {
+      "from": "risk_join_0",
+      "to": "risk_fork_1"
+    },
+    {
+      "from": "risk_fork_1",
+      "to": "risk_aggressive_1"
+    },
+    {
+      "from": "risk_fork_1",
+      "to": "risk_conservative_1"
+    },
+    {
+      "from": "risk_fork_1",
+      "to": "risk_neutral_1"
+    },
+    {
+      "from": "risk_aggressive_1",
+      "to": "risk_join_1"
+    },
+    {
+      "from": "risk_conservative_1",
+      "to": "risk_join_1"
+    },
+    {
+      "from": "risk_neutral_1",
+      "to": "risk_join_1"
+    },
+    {
+      "from": "post_debate_fork",
+      "to": "stage_catalyst"
+    },
+    {
+      "from": "stage_catalyst",
+      "to": "post_debate_join"
+    },
+    {
+      "from": "mode_gate_2",
+      "to": "plan",
+      "title": "full",
+      "when": "mode=='full'"
+    },
+    {
+      "from": "manager",
+      "to": "mode_gate_1"
+    },
+    {
+      "from": "assumptions_light",
+      "to": "plan"
+    },
+    {
+      "from": "post_debate_fork",
+      "to": "assumptions"
+    },
+    {
+      "from": "assumptions",
+      "to": "pre_pm_join"
+    },
+    {
+      "from": "risk_join_1",
+      "to": "pre_pm_join"
+    },
+    {
+      "from": "pre_pm_join",
+      "to": "completeness"
     }
   ]
 }

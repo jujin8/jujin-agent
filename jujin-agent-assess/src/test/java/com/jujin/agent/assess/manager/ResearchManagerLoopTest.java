@@ -41,7 +41,8 @@ class ResearchManagerLoopTest {
     /** 工具名与顺序稳定（顺序会影响提示词缓存命中）。 */
     @Test
     void toolNamesAreStable() {
-        assertEquals(List.of("search_news", "get_fund_flow", "deepen_data", "ask_analyst"),
+        assertEquals(List.of("search_news", "get_fund_flow", "deepen_data",
+                "ask_analyst", "ask_analysts"),
             specs().stream().map(ToolSpec::name).toList());
     }
 
@@ -58,6 +59,7 @@ class ResearchManagerLoopTest {
         assertEquals(Sensitivity.NETWORK, byName.get("get_fund_flow"));
         assertEquals(Sensitivity.NETWORK, byName.get("deepen_data"), "重取数据会触发外部请求");
         assertEquals(Sensitivity.READ, byName.get("ask_analyst"), "追问只在进程内调模型");
+        assertEquals(Sensitivity.READ, byName.get("ask_analysts"), "批量追问同样只读");
     }
 
     /** 必填参数与属性名是模型的调用契约，改名等于让模型调不通。 */
@@ -70,6 +72,7 @@ class ResearchManagerLoopTest {
         assertEquals(List.of("code"), required(byName.get("get_fund_flow")));
         assertEquals(List.of("topic"), required(byName.get("deepen_data")));
         assertEquals(List.of("role", "question"), required(byName.get("ask_analyst")));
+        assertEquals(List.of("questions"), required(byName.get("ask_analysts")));
     }
 
     @SuppressWarnings("unchecked")

@@ -360,6 +360,9 @@ public final class AgentLoop {
         int contextAfter;
     }
 
+    /** 一次工具调用的执行结果；并行批次按原调用顺序回放事件与台账。 */
+    private record ToolExecution(ToolResult result, String error, long elapsedMs) { }
+
     /**
      * 循环本体。
      *
@@ -538,83 +541,81 @@ public final class AgentLoop {
                     List.copyOf(pending));
             }
 
+            boolean parallelRead = calls.size() > 1;
             for (var call : calls) {
-                // 一批工具里也可能等很久：每调一个之前都再看一眼。
-                // 已经开始的调用不打断（它可能正在写盘），只是不再开新的。
+                var tool = registry.get(call.name());
+                if (tool == null || !tool.sensitivity().isReadOnly()
+                        || decisions.get(call.id()) != ToolGate.Decision.ALLOW) {
+                    parallelRead = false;
+                    break;
+                }
+            }
+
+            if (parallelRead) {
+                // 同一轮的**只读**工具彼此独立（典型：manager 同时追问 3 位分析师），
+                // 并行执行把"三次串行 LLM"压成"最慢的那一次"。写入/联网工具仍串行：
+                // 它们可能有顺序依赖或外部限流，不能靠"实现应该线程安全"来赌。
                 if (cancelled.getAsBoolean()) {
                     return aborted(run, counts, turn, transcript,
                         approvalsRequested, approvalsAsked, finalText, toolRuns, finalCitations);
                 }
-                run.emit(new AgentEvent.ToolStarted(turn, call.id(), call.name()));
-                long t0 = System.currentTimeMillis();
-                ToolResult result;
-                String error = null;
-                try {
-                    // 审批闸在**执行之前** —— 被问/被拒的工具绝不产生副作用。
-                    // 但**未知工具名不走审批闸**：名字拼错的正解是回"未知工具 + 可用名单"
-                    // 让模型自助纠正，而不是回"权限不足" —— 后者会把它导向错的修法。
-                    var tool = registry.get(call.name());
-                    var decision = tool == null
-                        ? ToolGate.Decision.ALLOW
-                        : approvals.decide(tool);
-                    if (decision == ToolGate.Decision.DENY) {
-                        error = "策略拒绝：" + call.name() + "（副作用等级 "
-                            + (tool == null ? "未知" : tool.sensitivity()) + "）";
-                        result = ToolResult.denied(error
-                            + " —— 该操作在当前策略下不被允许，请换只读方式或告知用户");
-                    } else if (decision == ToolGate.Decision.ASK) {
-                        approvalsRequested++;
-                        approvalsAsked.add(call.name());
-                        error = "需用户确认：" + call.name();
-                        // 回灌"未执行"而不是执行后再说 —— 说清状态，模型才不会以为已经做了
-                        result = ToolResult.needsApproval(
-                            "该操作需要用户确认后才能执行，**本次未执行**（" + call.name()
-                                + "）。请向用户说明将要做什么并等待答复；不要假设已经完成。");
-                    } else {
-                        result = invokeToolResult(registry, call);
+                for (var call : calls) run.emit(new AgentEvent.ToolStarted(turn, call.id(), call.name()));
+                var executions = new ArrayList<ToolExecution>(calls.size());
+                try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                    var futures = new ArrayList<java.util.concurrent.Future<ToolExecution>>(calls.size());
+                    for (var call : calls) {
+                        futures.add(executor.submit(() -> executeAllowedTool(registry, call)));
                     }
-                } catch (UnknownToolException e) {
-                    // 带回可用名单 —— 模型能立刻改正，而不是重试同一个错名字
-                    error = e.getMessage();
-                    result = ToolResult.failed(e.getMessage());
-                } catch (ToolTimeoutException e) {
-                    // **超时也是"工具结果"**：模型能据此换更小的范围重查；
-                    // 上抛会让一次超时变成整轮失败（那才是真正不可恢复的）
-                    error = e.getMessage();
-                    result = ToolResult.failed(e.getMessage()
-                        + " —— 请缩小范围（更短的区间/更少的代码）分次查询，"
-                        + "或换一个更轻的工具；不要重复同一个调用");
-                } catch (ToolRegistry.MissingToolArgsException e) {
-                    error = e.getMessage();
-                    result = ToolResult.failed(e.getMessage());
-                } catch (RuntimeException e) {
-                    error = e.getMessage();
-                    // 工具自身失败：原文回灌，不伪装成"未知工具"，也不上抛
-                    result = ToolResult.failed(
-                        e.getMessage() == null ? (call.name() + " 执行失败") : e.getMessage());
+                    for (var future : futures) {
+                        try {
+                            executions.add(future.get());
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return aborted(run, counts, turn, transcript,
+                                approvalsRequested, approvalsAsked, finalText, toolRuns, finalCitations);
+                        } catch (java.util.concurrent.ExecutionException e) {
+                            var cause = e.getCause() == null ? e : e.getCause();
+                            // executeAllowedTool 已把业务异常翻成 ToolResult；这里只剩 Error
+                            // 或框架级异常，保持"工具炸了整轮失败"的旧语义，不伪装成工具结果。
+                            if (cause instanceof Error err) throw err;
+                            if (cause instanceof RuntimeException re) throw re;
+                            executions.add(new ToolExecution(
+                                ToolResult.failed(String.valueOf(cause.getMessage())), e.toString(), 0));
+                        }
+                    }
                 }
-                long elapsed = System.currentTimeMillis() - t0;
-                counts.toolCalls++;
-                boolean ok = result.executed();
-                // 旧语义：ok=false 一律算"未完成"（审批也包含），保留给 UI/指标；
-                // 精确状态在 toolRuns / ToolFinished.status 里，新的守卫不要再依赖这个计数。
-                if (!ok) counts.toolFailures++;
-                var runError = error != null ? error
-                    : (result.status() == ToolStatus.FAILED ? result.detail() : null);
-                run.emit(new AgentEvent.ToolFinished(turn, call.id(), call.name(), ok, elapsed,
-                    error, result.status(), result.succeeded(), result.failed()));
-                toolRuns.add(new ToolRun(call.id(), call.name(), result.status(),
-                    result.succeeded(), result.failed(), runError));
-                String evidenceId = call.id() == null || call.id().isBlank()
-                    ? "T-" + turn + "-" + counts.toolCalls : call.id();
-                var tool = registry.get(call.name());
-                ToolFreshness freshness = tool == null
-                    ? ToolFreshness.UNKNOWN : tool.freshness();
-                run.emit(new AgentEvent.ToolLedgerEvent(
-                    turn, evidenceId, call.id(), call.name(), call.args(), result.status(),
-                    ToolLedger.summarize(result.text()),
-                    ToolLedger.clipEvidence(result.text()), freshness));
-                transcript.add(AgentMessage.tool(call.id(), call.name(), clip(result.text())));
+                for (int i = 0; i < calls.size(); i++) {
+                    recordToolExecution(run, counts, calls.get(i), executions.get(i), registry,
+                        turn, transcript, toolRuns);
+                }
+            } else {
+                for (var call : calls) {
+                    // 一批工具里也可能等很久：每调一个之前都再看一眼。
+                    // 已经开始的调用不打断（它可能正在写盘），只是不再开新的。
+                    if (cancelled.getAsBoolean()) {
+                        return aborted(run, counts, turn, transcript,
+                            approvalsRequested, approvalsAsked, finalText, toolRuns, finalCitations);
+                    }
+                    run.emit(new AgentEvent.ToolStarted(turn, call.id(), call.name()));
+                    ToolExecution execution;
+                    var decision = decisions.get(call.id());
+                    if (decision == ToolGate.Decision.DENY) {
+                        var tool = registry.get(call.name());
+                        String error = "策略拒绝：" + call.name() + "（副作用等级 "
+                            + (tool == null ? "未知" : tool.sensitivity()) + "）";
+                        execution = new ToolExecution(ToolResult.denied(error
+                            + " —— 该操作在当前策略下不被允许，请换只读方式或告知用户"), error, 0);
+                    } else if (decision == ToolGate.Decision.ASK) {
+                        String error = "需用户确认：" + call.name();
+                        execution = new ToolExecution(ToolResult.needsApproval(
+                            "该操作需要用户确认后才能执行，**本次未执行**（" + call.name()
+                                + "）。请向用户说明将要做什么并等待答复；不要假设已经完成。"), error, 0);
+                    } else {
+                        execution = executeAllowedTool(registry, call);
+                    }
+                    recordToolExecution(run, counts, call, execution, registry,
+                        turn, transcript, toolRuns);
+                }
             }
             // 最后一批工具执行期间按了停止：这一轮同样要收成 ABORTED。
             // 没有这一处，恰好触到轮数上限时会被 MAX_TURNS 盖掉。
@@ -696,6 +697,57 @@ public final class AgentLoop {
             transcript.add(AgentMessage.user(STEER_PREFIX + n.text()));
             run.emit(new AgentEvent.SteerApplied(turn, n.id()));
         }
+    }
+
+    /** 执行一个已获准的工具，把异常翻成可回灌的 ToolResult（与原串行路径同语义）。 */
+    private ToolExecution executeAllowedTool(ToolRegistry registry, AgentToolCall call) {
+        long t0 = System.currentTimeMillis();
+        try {
+            ToolResult result = invokeToolResult(registry, call);
+            return new ToolExecution(result, null, System.currentTimeMillis() - t0);
+        } catch (UnknownToolException e) {
+            return new ToolExecution(ToolResult.failed(e.getMessage()), e.getMessage(),
+                System.currentTimeMillis() - t0);
+        } catch (ToolTimeoutException e) {
+            String error = e.getMessage();
+            return new ToolExecution(ToolResult.failed(error
+                + " —— 请缩小范围（更短的区间/更少的代码）分次查询，"
+                + "或换一个更轻的工具；不要重复同一个调用"), error,
+                System.currentTimeMillis() - t0);
+        } catch (ToolRegistry.MissingToolArgsException e) {
+            return new ToolExecution(ToolResult.failed(e.getMessage()), e.getMessage(),
+                System.currentTimeMillis() - t0);
+        } catch (RuntimeException e) {
+            String error = e.getMessage();
+            return new ToolExecution(ToolResult.failed(
+                error == null ? (call.name() + " 执行失败") : error), error,
+                System.currentTimeMillis() - t0);
+        }
+    }
+
+    /** 把一个工具执行结果写回事件流、计数、台账与 transcript（顺序由调用方保证）。 */
+    private void recordToolExecution(RunSink run, Counts counts, AgentToolCall call,
+                                     ToolExecution execution, ToolRegistry registry, int turn,
+                                     List<AgentMessage> transcript, List<ToolRun> toolRuns) {
+        ToolResult result = execution.result();
+        counts.toolCalls++;
+        boolean ok = result.executed();
+        if (!ok) counts.toolFailures++;
+        String runError = execution.error() != null ? execution.error()
+            : (result.status() == ToolStatus.FAILED ? result.detail() : null);
+        run.emit(new AgentEvent.ToolFinished(turn, call.id(), call.name(), ok,
+            execution.elapsedMs(), execution.error(), result.status(),
+            result.succeeded(), result.failed()));
+        toolRuns.add(new ToolRun(call.id(), call.name(), result.status(),
+            result.succeeded(), result.failed(), runError));
+        String evidenceId = call.id() == null || call.id().isBlank()
+            ? "T-" + turn + "-" + counts.toolCalls : call.id();
+        var tool = registry.get(call.name());
+        ToolFreshness freshness = tool == null ? ToolFreshness.UNKNOWN : tool.freshness();
+        run.emit(new AgentEvent.ToolLedgerEvent(turn, evidenceId, call.id(), call.name(),
+            call.args(), result.status(), ToolLedger.summarize(result.text()),
+            ToolLedger.clipEvidence(result.text()), freshness));
+        transcript.add(AgentMessage.tool(call.id(), call.name(), clip(result.text())));
     }
 
     /**

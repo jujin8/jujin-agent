@@ -68,6 +68,14 @@ x-accel-buffering: no
 `turn_start → content_block_delta → content_block_stop → turn_end`，
 BFF 钱包从 1.00 扣到 0.999974。
 
+2026-11-18 用当前 `jujin.conf` 重新验证（临时自签证书、本机 BFF + CloudAgent）：
+
+- `nginx -t`：syntax ok / test successful；
+- `http://127.0.0.1:18080/healthz` → `301`，`https://127.0.0.1:18443/healthz` → HTTP/2 `200`；
+- `/internal/v1/chat` → `404`（内部接口未暴露）；
+- `POST /v1/chat` → HTTP/2 `200`、`content-type: text/event-stream`、
+  `x-accel-buffering: no`，完整收到 `turn_start → content_block_delta → turn_end`。
+
 ## 验证
 
 ```bash

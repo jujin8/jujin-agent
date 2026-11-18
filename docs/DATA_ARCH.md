@@ -21,7 +21,7 @@
         ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  AnalyseGraph (DAG)                                         │  分析引擎层
-│  39 节点 (light 21 / full 39), FlowDriver virtual-thread 并行 │
+│  46 节点（30 业务 + fork/join）, FlowDriver virtual-thread 并行 │
 │  ┌─────────┐ ┌──────────┐ ┌────────┐ ┌──────┐ ┌────┐     │
 │  │Collect  │ │7 Analyst │ │Manager │ │Debate│ │ PM │     │
 │  │(fetch   │→│(parallel)│→│(tools) │→│(bull │→│(pm) │     │
@@ -433,7 +433,7 @@ SSE 事件无命名 `event:` 类型，统一通过 `data:` 行传输 JSON。
 前端通过 JSON 内的 `status` 字段（`start`/`done`/`error`/`result`）区分事件。
 
 通过 `DiagnosisEvent.Listener` 回调 + `DiagnosisInterceptor.NODE_PROGRESS` 映射，
-39 个 DAG 节点映射到 0-100 进度值。
+30 个业务节点映射到 0-100 进度值；fork/join 是结构节点，不占进度。
 
 ---
 

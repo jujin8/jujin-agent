@@ -109,44 +109,132 @@ public final class ResearchManager {
     private String askAnalyst(FlowContext ctx, Map<String, Object> args) {
         String role = String.valueOf(args.getOrDefault("role", "")).strip();
         String question = String.valueOf(args.getOrDefault("question", "")).strip();
-        if (question.isBlank()) return "缺 question：请给出一个具体问题。";
+        String invalid = validateAsk(ctx, role, question);
+        if (invalid != null) return invalid;
 
-        var analyst = analysts.get(role);
-        if (analyst == null) {
-            return "未知分析师：" + role + "（可用：" + String.join(", ", availableRoles(ctx.getAs(KEY.MARKET))) + "）";
+        synchronized (ctx) {
+            int used = ctx.getOrDefault(FOLLOWUP_COUNT, 0);
+            if (used >= MAX_FOLLOWUPS) {
+                return "追问预算已用尽（" + MAX_FOLLOWUPS + "/" + MAX_FOLLOWUPS + "）。"
+                    + "请基于现有报告与已得答案收敛结论。";
+            }
+            String budget = reserveFollowups(ctx, List.of(role));
+            if (budget != null) return budget;
+        }
+        return askDirect(ctx, role, question);
+    }
+
+    /**
+     * 批量追问 —— 同一轮的多个独立问题一次发出，并发执行。
+     *
+     * <p>manager 的模型很自然会问完一个再问下一个，4 轮/5 次工具里大部分时间是
+     * 串行等待。这里给它一个显式的批量入口：预算一次扣、每个分析师仍只能问 1 次、
+     * 任何一个问题不合规则整批拒绝（不做半批执行，避免模型不知道哪些已生效）。
+     */
+    private String askAnalysts(FlowContext ctx, Map<String, Object> args) {
+        Object raw = args == null ? null : args.get("questions");
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            return "缺 questions：请给出至少一个 {role, question}。";
+        }
+        var asks = new java.util.ArrayList<Ask>();
+        var roles = new java.util.ArrayList<String>();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> m)) {
+                return "questions 的每一项必须是 {role, question}。";
+            }
+            String role = String.valueOf(m.get("role") == null ? "" : m.get("role")).strip();
+            String question = String.valueOf(m.get("question") == null ? "" : m.get("question")).strip();
+            String invalid = validateAsk(ctx, role, question);
+            if (invalid != null) return invalid;
+            if (roles.contains(role)) {
+                return role + " 在同一批里出现多次；每个分析师只能问 1 次。";
+            }
+            roles.add(role);
+            asks.add(new Ask(role, question));
+        }
+
+        synchronized (ctx) {
+            String budget = reserveFollowups(ctx, roles);
+            if (budget != null) return budget;
+        }
+
+        LOG.info("[followup batch] {} 个问题并发追问: {}", asks.size(), roles);
+        var answers = new java.util.ArrayList<String>(asks.size());
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<String>>(asks.size());
+            for (var ask : asks) {
+                futures.add(executor.submit(() -> askDirect(ctx, ask.role(), ask.question())));
+            }
+            for (var future : futures) {
+                try {
+                    answers.add(future.get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    answers.add("追问被中断");
+                } catch (java.util.concurrent.ExecutionException e) {
+                    var cause = e.getCause() == null ? e : e.getCause();
+                    answers.add("追问失败：" + cause.getMessage());
+                }
+            }
+        }
+
+        var out = new StringBuilder("批量追问结果（" + asks.size() + " 个）：\n");
+        for (int i = 0; i < asks.size(); i++) {
+            out.append('[').append(asks.get(i).role()).append("] ")
+                .append(answers.get(i)).append("\n");
+        }
+        return out.toString();
+    }
+
+    private String validateAsk(FlowContext ctx, String role, String question) {
+        if (question.isBlank()) return "缺 question：请给出一个具体问题。";
+        if (!analysts.containsKey(role)) {
+            return "未知分析师：" + role + "（可用："
+                + String.join(", ", availableRoles(ctx.getAs(KEY.MARKET))) + "）";
         }
         if (!supportsMarket(role, ctx.getAs(KEY.MARKET))) {
-            return role + " 在当前市场不可用；可用：" + String.join(", ", availableRoles(ctx.getAs(KEY.MARKET)));
+            return role + " 在当前市场不可用；可用："
+                + String.join(", ", availableRoles(ctx.getAs(KEY.MARKET)));
         }
+        return null;
+    }
 
-        // 预算：按 ctx 存（一次诊断一份），不用实例字段 —— 并发诊断会串
+    /** 扣追问预算；返回拒绝原因，null 表示成功。调用方必须持有 ctx 锁。 */
+    private String reserveFollowups(FlowContext ctx, List<String> roles) {
         int used = ctx.getOrDefault(FOLLOWUP_COUNT, 0);
-        if (used >= MAX_FOLLOWUPS) {
-            return "追问预算已用尽（" + MAX_FOLLOWUPS + "/" + MAX_FOLLOWUPS + "）。"
-                + "请基于现有报告与已得答案收敛结论。";
+        if (used + roles.size() > MAX_FOLLOWUPS) {
+            return "追问预算不足：已用 " + used + "/" + MAX_FOLLOWUPS
+                + "，本批需要 " + roles.size() + " 个。请减少问题或基于现有信息收敛。";
         }
         @SuppressWarnings("unchecked")
         var asked = ctx.get(FOLLOWUP_ROLES) instanceof java.util.Set<?> s
             ? (java.util.Set<String>) s : new java.util.HashSet<String>();
-        if (asked.contains(role)) {
-            return role + " 已追问过 1 次（每人上限 1 次）。请换一个分析师，或基于现有信息收敛。";
+        for (String role : roles) {
+            if (asked.contains(role)) {
+                return role + " 已追问过 1 次（每人上限 1 次）。请换一个分析师，或基于现有信息收敛。";
+            }
         }
-
-        ctx.put(FOLLOWUP_COUNT, used + 1);
-        asked.add(role);
+        ctx.put(FOLLOWUP_COUNT, used + roles.size());
+        asked.addAll(roles);
         ctx.put(FOLLOWUP_ROLES, asked);
+        return null;
+    }
 
+    /** 已校验/已扣预算后的实际追问；线程安全：每次调用只碰本线程的 ThreadLocal。 */
+    private String askDirect(FlowContext ctx, String role, String question) {
+        var analyst = analysts.get(role);
         com.jujin.agent.assess.core.LlmUsageTracker.enterRole("ask:" + role);
         try {
             String answer = analyst.ask(ctx, question);
-            // 追问**不发 SSE**（避免破坏前端的节点进度语义），所以日志是唯一的现场痕迹。
-            // 截断到 60 字：够定位"问了什么、答成什么样"，不刷日志。
-            LOG.info("[followup {}] Q: {} → A: {}", role, Texts.first(question, 60), Texts.first(answer, 60));
+            LOG.info("[followup {}] Q: {} → A: {}", role,
+                Texts.first(question, 60), Texts.first(answer, 60));
             return answer;
         } finally {
             com.jujin.agent.assess.core.LlmUsageTracker.exitRole();
         }
     }
+
+    private record Ask(String role, String question) { }
 
     /**
      * 按本次请求上下文装配 tools —— 工具闭包捕获 code/market/session，
@@ -194,6 +282,25 @@ public final class ResearchManager {
                         "description", "One specific question to that analyst")),
                 List.of("role", "question"),
                 args -> askAnalyst(ctx, args)))
+            .register(com.jujin.agent.assess.core.ToolSpecs.tool("ask_analysts",
+                "Ask MULTIPLE analysts their specific follow-up questions in ONE call. "
+                    + "Use this instead of calling ask_analyst repeatedly when you have "
+                    + "several independent questions. Budget: " + MAX_FOLLOWUPS
+                    + " total, 1 per analyst.",
+                com.jujin.agent.runtime.core.Sensitivity.READ,
+                Map.of("questions", Map.of(
+                    "type", "array",
+                    "description", "Independent follow-up questions to different analysts",
+                    "items", Map.of(
+                        "type", "object",
+                        "properties", Map.of(
+                            "role", Map.of("type", "string",
+                                "description", "Analyst role: " + String.join("|", availableRoles(market))),
+                            "question", Map.of("type", "string",
+                                "description", "One specific question to that analyst")),
+                        "required", List.of("role", "question")))),
+                List.of("questions"),
+                args -> askAnalysts(ctx, args)))
 ;
     }
 
