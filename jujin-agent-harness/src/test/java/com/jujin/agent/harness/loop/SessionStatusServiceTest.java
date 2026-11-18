@@ -52,6 +52,8 @@ class SessionStatusServiceTest {
         assertEquals(true, s.get("canAccept"));
         assertEquals("immediate", s.get("admission"));
         assertEquals("IDLE", s.get("turnState"));
+        assertTrue(((Number) s.get("lastSeq")).longValue() > 0,
+            "客户端续订阅需要当前事件游标");
     }
 
     @Test

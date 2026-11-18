@@ -198,7 +198,7 @@ public final class TuiMain {
                       /diag <代码> [light|full|agent]  诊断（默认 light；full 含辩论；agent 由 PM 自主问）
                       /bt [策略] [起] [止]  回测 + 进度
                       /stop            停止当前这一轮（并暂停队列）
-                      /continue        继续发送（解除 /stop 造成的队列暂停）
+                      /continue [id]   继续发送并重新订阅队列（默认当前会话）
                       /report [source] 准确率报告（diagnosis 默认 / backtest）
                       /backfill        回填到期决策（与 Web 报告页同一命令）
                       /calibrate [source] 刷新校准（只读重算）
@@ -227,12 +227,8 @@ public final class TuiMain {
                 }
                 t.writer().flush();
             }
-            case "/continue" -> {
-                if (continueQueue(t)) {
-                    t.writer().println("▶ 已继续发送（队列恢复）");
-                }
-                t.writer().flush();
-            }
+            case "/continue" -> continueAndFollow(t,
+                p.length > 1 ? p[1].strip() : currentSession, reader);
             case "/report", "/accuracy" -> printAccuracy(t,
                 p.length > 1 ? p[1].strip() : null);
             case "/backfill" -> runBackfill(t);
@@ -931,6 +927,15 @@ public final class TuiMain {
             t.writer().println("❓ 有 " + questions.size()
                 + " 个待答问题 —— /questions 查看");
         }
+        var q = queueSnapshot(sid);
+        if (q != null && (q.queued() > 0 || q.inflight() > 0 || q.running())) {
+            String queueText = q.queued() > 0 ? "有 " + q.queued() + " 条排队消息" : "";
+            if (q.inflight() > 0 || q.running()) {
+                queueText += (queueText.isEmpty() ? "" : " / ") + "1 轮正在执行";
+            }
+            if (q.paused()) queueText += "（队列已暂停）";
+            t.writer().println("⏸ " + queueText + " —— /continue 继续并订阅");
+        }
         t.writer().flush();
     }
 
@@ -1218,6 +1223,212 @@ public final class TuiMain {
             t.writer().println(line);
         }
         t.writer().flush();
+    }
+
+    /**
+     * `/continue`：解除队列暂停，并在确有排队/运行任务时重新订阅事件流。
+     *
+     * <p>重启恢复的队列、以及其他客户端排入的队列，TUI 手里没有对应的
+     * {@link TurnGate}；不能沿用 ask() 的“等本次 user 消息”逻辑。这里用
+     * `/status.lastSeq` 作为游标，从继续之前的位置之后订阅，既不重放旧历史，
+     * 也不会漏掉随后才写出的 queued user 消息。
+     */
+    void continueAndFollow(Terminal t, LineReader reader) {
+        continueAndFollow(t, currentSession, reader);
+    }
+
+    void continueAndFollow(Terminal t, String sessionId, LineReader reader) {
+        String sid = sessionId;
+        if (sid == null || sid.isBlank()) {
+            t.writer().println("还没有会话（先发一条消息）");
+            t.writer().flush();
+            return;
+        }
+        long startedAt = System.currentTimeMillis();
+        QueueSnapshot before = queueSnapshot(sid);
+        int queued = continueQueue(t, sid);
+        if (queued < 0) return;
+        currentSession = sid;
+        t.writer().println("▶ 已继续发送（队列恢复）");
+        t.writer().flush();
+
+        boolean running = before != null && (before.running() || before.inflight() > 0);
+        boolean hadQueued = (before != null && before.queued() > 0) || queued > 0;
+        if (!running && !hadQueued) return;
+
+        long after = before == null ? 0 : before.lastSeq();
+        if (before == null) {
+            // 旧服务端没有 lastSeq：从 0 订阅，但过滤掉继续之前的事件。
+            after = 0;
+        }
+        followQueue(sid, after, startedAt, t, reader);
+    }
+
+    /**
+     * 跟随队列的事件流，直到队列跑空。与 ask() 的区别：
+     * 不按某条本地提交消息开闸，队列里的 user 消息由事件流自己给出。
+     */
+    private void followQueue(String sessionId, long after, long startedAt,
+                             Terminal t, LineReader reader) {
+        if (streaming.get()) return;
+        streaming.set(true);
+        t.writer().println("▶ 已重新订阅事件流，等待恢复的队列" +
+            (after > 0 ? "（从 seq " + after + " 之后）" : "") +
+            " —— Ctrl+C 停止");
+        t.writer().flush();
+
+        final var awaiting = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
+        final var lastUser = new java.util.concurrent.atomic.AtomicReference<String>("");
+        final var deltaTurn = new java.util.concurrent.atomic.AtomicReference<String>("");
+        final var following = new AtomicBoolean(true);
+        final var atLineStart = new AtomicBoolean(true);
+        var prevAttrs = t.getAttributes();
+        try { t.enterRawMode(); } catch (Exception ignored) { }
+
+        Thread.ofVirtual().start(() -> {
+            try {
+                while (following.get()) {
+                    int c = t.reader().read(200);
+                    if (c == 3) {
+                        following.set(false);
+                        interruptServer(t);
+                        t.writer().println("\n⏹ 已请求停止（队列已暂停；/continue 继续发送）");
+                        t.writer().flush();
+                        return;
+                    }
+                }
+            } catch (Exception ignored) { }
+        });
+
+        var mdWidth = Math.max(40, t.getWidth() > 0 ? t.getWidth() - 2 : 78);
+        var markdown = new MarkdownRenderer(mdWidth, ansiColors(t));
+        try {
+            var options = new SessionEventClient.Options(
+                after, 2, 500, seq -> { }, () -> !following.get());
+            events.stream(account, sessionId, options, frame -> {
+                // 旧服务端没有 lastSeq 时从 0 回放：跳过继续之前的历史。
+                // 有 lastSeq 时服务端只给新事件，不做这个基于时钟的过滤。
+                if (after == 0 && frame.at() > 0 && frame.at() < startedAt - 1000) return;
+
+                if ("message".equals(frame.type())) {
+                    String role = String.valueOf(frame.data().getOrDefault("role", ""));
+                    String text = String.valueOf(frame.data().getOrDefault("text", ""));
+                    if ("user".equals(role) && !text.isBlank()) {
+                        lastUser.set(text);
+                        if (!atLineStart.get()) t.writer().println();
+                        t.writer().println("▸ " + text.strip());
+                        atLineStart.set(true);
+                        t.writer().flush();
+                    }
+                    if ("assistant".equals(role) && !text.isBlank()) {
+                        String tid = String.valueOf(frame.data().getOrDefault("turnId", ""));
+                        // 正常轮次有 model_delta；从运行中的其他客户端接管时可能错过
+                        // 前面的 delta，此时用最终 message 兜底，避免只看到用户消息。
+                        if (!tid.equals(deltaTurn.get())) {
+                            if (!atLineStart.get()) t.writer().println();
+                            t.writer().println("▸ " + text.strip());
+                            atLineStart.set(true);
+                            t.writer().flush();
+                        }
+                    }
+                    return;
+                }
+
+                if ("turn_state".equals(frame.type())) {
+                    String st = String.valueOf(frame.data().get("state"));
+                    captureAwaiting(frame, awaiting);
+                    if ("AWAITING_USER".equals(st)) {
+                        following.set(false);
+                    } else if ("IDLE".equals(st)) {
+                        var q = queueSnapshot(sessionId);
+                        if (q == null || !q.hasWork()) following.set(false);
+                    }
+                }
+                if ("finished".equals(frame.type())) {
+                    // turn_state 应由 TurnRunner 随后写出；漏发时用状态接口兜底。
+                    Thread.ofVirtual().start(() -> {
+                        try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+                        if (!following.get()) return;
+                        var q = queueSnapshot(sessionId);
+                        if (q == null || !q.hasWork()) following.set(false);
+                    });
+                }
+                if ("finished".equals(frame.type()) || "turn_state".equals(frame.type())) {
+                    for (var l : markdown.flush()) printRendered(t, l, atLineStart);
+                    t.writer().flush();
+                }
+                if ("model_delta".equals(frame.type())) {
+                    deltaTurn.set(String.valueOf(frame.data().getOrDefault("turnId", "")));
+                    Object raw = frame.data() == null ? null : frame.data().get("text");
+                    for (var l : markdown.feed(raw == null ? "" : String.valueOf(raw))) {
+                        printRendered(t, l, atLineStart);
+                    }
+                    t.writer().flush();
+                    return;
+                }
+                for (var line : TuiRenderer.render(frame).lines()) {
+                    if (line.inline()) {
+                        t.writer().print(line.text());
+                    } else {
+                        if (!atLineStart.get()) t.writer().println();
+                        t.writer().println(line.text());
+                        atLineStart.set(true);
+                    }
+                    if (line.inline()) atLineStart.set(false);
+                    t.writer().flush();
+                }
+            });
+        } catch (Exception e) {
+            if (following.get()) {
+                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                t.writer().println("✗ 队列事件流中断：" + why);
+                t.writer().flush();
+            }
+        } finally {
+            following.set(false);
+            streaming.set(false);
+            try { t.setAttributes(prevAttrs); } catch (Exception ignored) { }
+        }
+
+        if (!awaiting.get().isEmpty()) {
+            String msg = lastUser.get() == null || lastUser.get().isBlank()
+                ? "（恢复排队任务）" : lastUser.get();
+            handleApprovals(msg, sessionId, t, reader, 0, awaiting.get());
+        }
+        handlePendingQuestions(sessionId, t, reader);
+    }
+
+    private record QueueSnapshot(int queued, int inflight, boolean running,
+                                 boolean paused, long lastSeq) {
+        /** paused 时排队的不会自己动；但正在收尾的轮次仍值得等。 */
+        boolean hasWork() {
+            return inflight > 0 || running || (!paused && queued > 0);
+        }
+    }
+
+    private QueueSnapshot queueSnapshot(String sessionId) {
+        try {
+            var json = get("/api/sessions/" + encode(sessionId) + "/status");
+            if (json == null || json.isBlank()) return null;
+            var r = JsonUtils.parseObject(json);
+            if (r == null) return null;
+            return new QueueSnapshot(
+                (int) num(r, "queued"), (int) num(r, "inflight"),
+                Boolean.TRUE.equals(r.getBoolean("running")),
+                Boolean.TRUE.equals(r.getBoolean("queuePaused")),
+                num(r, "lastSeq"));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static long num(com.jujin.freeway.commons.json.JsonObject o, String k) {
+        try {
+            Long v = o.getLong(k);
+            return v == null ? 0 : v;
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     private void printSessionStatus(Terminal t, String sessionId) {
@@ -1827,15 +2038,37 @@ public final class TuiMain {
         return post(t, "/api/sessions/" + encode(sid) + "/interrupt");
     }
 
-    /** 继续发送（解除暂停）。 */
-    private boolean continueQueue(Terminal t) {
-        var sid = currentSession;
-        if (sid == null) {
+    /** 继续发送（解除暂停）。返回队列入队数；失败返回 -1。 */
+    private int continueQueue(Terminal t) {
+        return continueQueue(t, currentSession);
+    }
+
+    private int continueQueue(Terminal t, String sessionId) {
+        var sid = sessionId;
+        if (sid == null || sid.isBlank()) {
             t.writer().println("还没有会话（先发一条消息）");
             t.writer().flush();
-            return false;
+            return -1;
         }
-        return post(t, "/api/sessions/" + encode(sid) + "/continue");
+        try {
+            var req = request("/api/sessions/" + encode(sid) + "/continue")
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 != 2) {
+                t.writer().println("✗ 请求失败：HTTP " + resp.statusCode()
+                    + " " + (resp.body() == null ? "" : resp.body()));
+                t.writer().flush();
+                return -1;
+            }
+            var root = JsonUtils.parseObject(resp.body());
+            Long n = root == null ? null : root.getLong("queued");
+            return n == null ? 0 : n.intValue();
+        } catch (Exception e) {
+            t.writer().println("✗ 请求失败：" + e.getMessage());
+            t.writer().flush();
+            return -1;
+        }
     }
 
     /** 所有 TUI 请求都带账户头；否则 --account 只对报告生效。 */

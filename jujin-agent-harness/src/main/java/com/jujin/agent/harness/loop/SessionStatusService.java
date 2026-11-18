@@ -60,6 +60,8 @@ public final class SessionStatusService {
 
         var m = new LinkedHashMap<String, Object>();
         m.put("sessionId", sessionId);
+        // 客户端续订阅的游标：/continue 后从这里之后开始，不重放整段历史。
+        m.put("lastSeq", store.currentSeq(accountId, sessionId));
         m.put("turnState", state.name());
         m.put("live", live);
         m.put("running", running);

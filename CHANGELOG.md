@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R53 TUI 队列恢复与续订阅（2026-11-18）
+
+- `/continue [sessionId]` 从 `lastSeq` 之后重新订阅事件流，恢复重启/其他客户端排入的队列；
+- 状态接口增加 `lastSeq`；队列跑空自动停止；
+- 新增 2 个测试，测试 Agent 2169 → 2171。
+
+---
+
 ## R52 TUI 历史与回退确认（2026-11-17）
 
 - 新增 `/history [sessionId]`，显示 turnId 与最近 rewind 点；

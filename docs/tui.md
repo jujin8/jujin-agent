@@ -33,7 +33,7 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 - 正文按 Markdown 流式渲染；
 - 工具调用会显示开始/结束和耗时；
 - `Ctrl+C` 停止当前轮，并**暂停队列**；
-- `/continue` 恢复暂停的队列；
+- `/continue [sessionId]` 恢复暂停的队列，并重新订阅事件流；
 - 一轮进行中继续输入，消息会排队；当前轮结束后自动接力显示，不需要重新发送。
 
 ### 补充当前轮
@@ -76,7 +76,7 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/diag <代码> [light\|full\|agent]` | 诊断，默认 `light` |
 | `/bt [策略] [起] [止]` | 回测并显示进度；默认 `momentum`、`2024-01-01` 到今天 |
 | `/stop` | 停止当前轮并暂停队列 |
-| `/continue` | 恢复被 `/stop` 暂停的队列 |
+| `/continue [sessionId]` | 恢复队列并重新订阅事件流（默认当前会话） |
 | `/report [diagnosis\|backtest]` | 准确率报告，默认 `diagnosis` |
 | `/backfill` | 回填到期决策 |
 | `/calibrate [diagnosis\|backtest]` | 重新计算校准快照（只读） |
@@ -174,6 +174,20 @@ bin/tui.sh --session main    # 启动时选择会话
 
 `/new` 只切换客户端的当前会话，不会先创建服务端空记录；发送第一条消息后才会落盘。
 `/clear` 仍然只是清屏，不会归档或清空服务端历史。
+
+### `/continue` 与队列恢复
+
+```bash
+/continue
+/continue chat-1
+```
+
+`/continue` 不只解除 `/stop` 造成的暂停：它会读取 `/status` 的 `lastSeq`，从继续之前的
+事件游标之后重新订阅 SSE。因此重启恢复的队列、以及 Web/其他 TUI 排入的队列，都会
+在 TUI 里继续显示用户消息、工具进度和最终回答。
+
+队列跑空后自动停止订阅；暂停中或没有排队/运行任务时不会建立空订阅。订阅期间
+`Ctrl+C` 会停止当前轮并暂停队列，和普通对话一致。
 
 ### `/status`
 

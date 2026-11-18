@@ -16,6 +16,7 @@ GET /api/sessions/{id}/status
 ```json
 {
   "sessionId": "s1",
+  "lastSeq": 12,
   "turnState": "IDLE",
   "live": false,
   "running": false,
@@ -36,6 +37,7 @@ GET /api/sessions/{id}/status
 
 语义：
 
+- `lastSeq`：当前会话事件流的最后一个 seq；客户端 `/continue` 后从它之后续订阅；
 - `running`：TurnRunner 租约在跑，或 turnState 为 `RUNNING`（含异步轮）；
 - `awaitingApproval`：`PendingApprovals.pending`，此时新输入拒绝（见 TurnFactory）；
 - `awaitingQuestion`：独立 `ask_user` 待答问题；**不阻塞新输入**；

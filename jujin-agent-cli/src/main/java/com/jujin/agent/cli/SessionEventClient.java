@@ -131,6 +131,9 @@ public final class SessionEventClient {
                             last = Math.max(last, frame.seq());
                             opt.onSeq().accept(last);
                             onFrame.accept(frame);
+                            // 回调可能已经收工（例如队列最后一轮结束）；立即返回，
+                            // 否则空流的 readLine 会一直等到下一次心跳才解除阻塞。
+                            if (opt.stop().getAsBoolean()) return last;
                         }
                         data = null;
                     }
