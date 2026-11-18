@@ -207,7 +207,8 @@ public final class TuiMain {
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /status [id]     会话状态（默认当前会话）
-                      /rewind <turnId> [原因] 回退对话上下文（不撤销工具副作用）
+                      /history [id]    对话历史、turnId 与回退点
+                      /rewind <turnId> [原因] 回退对话上下文（执行前确认）
                       /sched [resume <id>] 定时任务列表 / 恢复自动停用任务
                       /help            本帮助
                     其余输入直接作为对话提交；流式输出期间 Ctrl+C 可中断。""");
@@ -250,7 +251,8 @@ public final class TuiMain {
             case "/use" -> useSession(t, p.length > 1 ? p[1].strip() : "");
             case "/new" -> newSession(t, p.length > 1 ? p[1].strip() : "");
             case "/status" -> printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
-            case "/rewind" -> rewind(t, p.length > 1 ? p[1].strip() : "");
+            case "/history" -> printHistory(t, p.length > 1 ? p[1].strip() : currentSession);
+            case "/rewind" -> rewind(t, p.length > 1 ? p[1].strip() : "", reader);
             case "/sched" -> {
                 String arg = p.length > 1 ? p[1].strip() : "";
                 if (arg.equals("resume") || arg.startsWith("resume ")) {
@@ -1210,6 +1212,14 @@ public final class TuiMain {
         t.writer().flush();
     }
 
+    private void printHistory(Terminal t, String sessionId) {
+        String sid = sessionId == null || sessionId.isBlank() ? currentSession : sessionId;
+        for (String line : TuiPanels.history(get("/api/chat/history"), sid)) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
     private void printSessionStatus(Terminal t, String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             t.writer().println("还没有会话（先发一条消息，或用 /status <id>）");
@@ -1223,8 +1233,17 @@ public final class TuiMain {
         t.writer().flush();
     }
 
-    private void rewind(Terminal t, String args) {
-        String[] a = args.isBlank() ? new String[0] : args.split("\\s+", 2);
+    void rewind(Terminal t, String args, LineReader reader) {
+        rewind(t, args, prompt -> askYesNo(reader, prompt));
+    }
+
+    /**
+     * 回退前确认。抽成 Predicate 是为了测试能在不伪造 JLine 终端的情况下覆盖
+     * “确认前不发请求”这条最关键的安全语义。
+     */
+    void rewind(Terminal t, String args, java.util.function.Predicate<String> confirm) {
+        String[] a = args == null || args.isBlank()
+            ? new String[0] : args.split("\\s+", 2);
         String turnId = a.length > 0 ? a[0].strip() : "";
         if (turnId.isBlank()) {
             t.writer().println("用法：/rewind <turnId> [原因]");
@@ -1237,8 +1256,17 @@ public final class TuiMain {
             t.writer().flush();
             return;
         }
+        String reason = a.length > 1 ? a[1].strip() : "";
+        t.writer().println("↩ 将回退到 " + turnId
+            + (reason.isBlank() ? "" : "（原因：" + reason + "）"));
+        t.writer().println("  ⚠ 只截断之后的对话上下文；报告、记忆、自选、账本、账单和已执行工具不会撤销");
+        t.writer().flush();
+        if (!confirm.test("确认回退？[y/N]：")) {
+            t.writer().println("已取消，未修改会话");
+            t.writer().flush();
+            return;
+        }
         try {
-            String reason = a.length > 1 ? a[1].strip() : "";
             var body = "{\"throughTurnId\":\"" + esc(turnId)
                 + "\",\"reason\":\"" + esc(reason) + "\"}";
             var req = request("/api/sessions/" + encode(sid) + "/rewind")

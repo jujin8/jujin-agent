@@ -212,6 +212,94 @@ public final class TuiPanels {
         }
     }
 
+    /**
+     * `/history`：按 turnId 分组的对话历史，并标出当前回退点。
+     *
+     * <p>服务端只返回可见投影（已回退的消息本来就不会出现），所以这里不重新判断
+     * turn 是否被隐藏；只把 `rewoundThroughTurnId` 画在对应 turn 上。turnId 必须完整显示，
+     * 用户要拿它执行 `/rewind`，截断会让命令永远失败。
+     */
+    public static List<String> history(String json, String session) {
+        if (json == null || json.isBlank()) return List.of("（/api/chat/history 不可用）");
+        try {
+            var root = JsonUtils.parseObject(json);
+            var sessions = root.getArray("sessions");
+            if (sessions == null || sessions.isEmpty()) return List.of("（还没有会话）");
+            com.jujin.freeway.commons.json.JsonObject found = null;
+            for (int i = 0; i < sessions.size(); i++) {
+                var s = sessions.getObject(i);
+                if (s != null && (session == null || session.isBlank()
+                    || session.equals(str(s, "sessionId")))) {
+                    found = s;
+                    break;
+                }
+            }
+            if (found == null) {
+                return List.of("（会话 " + session + " 没有历史；先发一条消息，或 /sessions 确认 id）");
+            }
+            var out = new ArrayList<String>();
+            String sid = str(found, "sessionId");
+            String state = str(found, "turnState");
+            Instant updated = instant(found, "updatedAt");
+            out.add("历史 · 会话 " + (sid == null ? "?" : sid));
+            out.add("  状态 " + orUnknown(state)
+                + (updated == null ? "" : " · 更新 " + TIME.format(updated))
+                + (bool(found, "visible") ? "" : " · 已归档"));
+            long total = num(found, "messageCount");
+            var messages = found.getArray("messages");
+            int shown = messages == null ? 0 : messages.size();
+            if (total > shown) {
+                out.add("  消息 " + total + " 条 · 仅显示最近 " + shown + " 条");
+            }
+
+            String rewindTurn = str(found, "rewoundThroughTurnId");
+            var rewind = found.getObject("rewind");
+            if ((rewindTurn == null || rewindTurn.isBlank()) && rewind != null) {
+                rewindTurn = str(rewind, "throughTurnId");
+            }
+            String lastTurn = null;
+            if (messages != null) {
+                for (int i = 0; i < messages.size(); i++) {
+                    var m = messages.getObject(i);
+                    if (m == null) continue;
+                    String turnId = str(m, "turnId");
+                    if (turnId == null || turnId.isBlank()) turnId = "";
+                    if (lastTurn == null || !lastTurn.equals(turnId)) {
+                        lastTurn = turnId;
+                        String line = "  turn " + (turnId.isBlank() ? "（无 turnId，不可回退）" : turnId);
+                        if (!turnId.isBlank() && turnId.equals(rewindTurn)) line += "  ↩ 回退点";
+                        out.add(line);
+                    }
+                    String role = str(m, "role");
+                    String who = switch (role == null ? "" : role) {
+                        case "user" -> "你";
+                        case "assistant" -> "助手";
+                        case "tool" -> "工具";
+                        case "system" -> "系统";
+                        default -> role == null || role.isBlank() ? "?" : role;
+                    };
+                    out.add("    " + who + "  " + cut(str(m, "content"), 100));
+                }
+            }
+            if (messages == null || messages.isEmpty()) out.add("  （没有可见消息）");
+
+            if (rewindTurn != null && !rewindTurn.isBlank()) {
+                long hiddenTurns = num(found, "hiddenTurns");
+                long hiddenMessages = num(found, "hiddenMessageCount");
+                Instant at = instant(found, "rewoundAt");
+                out.add("↩ 最近回退点 " + rewindTurn
+                    + " · 隐藏 " + hiddenTurns + " 轮 / " + hiddenMessages + " 条"
+                    + (at == null ? "" : " · " + TIME.format(at)));
+                out.add("  之后从这里继续；/rewind <turnId> [原因] 可再次回退（不撤销工具副作用）");
+            } else {
+                out.add("（没有回退标记；/rewind <turnId> [原因] 可回退到某个 turn）");
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（历史解析失败：" + e.getMessage() + "）");
+        }
+    }
+
     /** `/data`：渠道限流与压力表。429 高亮为"被限"，403 视为"已进风控"。 */
     public static List<String> channels(String json) {
         if (json == null || json.isBlank()) return List.of("（/api/metrics/channels 不可用）");

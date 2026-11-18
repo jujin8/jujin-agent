@@ -90,6 +90,28 @@ class TuiPanelsTest {
         assertTrue(all.contains("可接收 否（blocked）"), all);
     }
 
+    /** `/history`：turnId 必须完整可见，最近回退点要标在对应 turn 上。 */
+    @Test
+    void historyShowsTurnIdsAndRewindPoint() {
+        var json = """
+            {"sessions":[{"sessionId":"main","updatedAt":"2026-11-17T10:00:00Z",
+              "turnState":"IDLE","visible":true,"messageCount":4,"rawMessageCount":6,"hiddenTurns":1,
+              "hiddenMessageCount":2,"rewoundThroughTurnId":"t_abc123",
+              "rewoundAt":"2026-11-17T09:30:00Z","messages":[
+                {"role":"user","content":"第一问","turnId":"t_abc123","at":"2026-11-17T09:00:00Z"},
+                {"role":"assistant","content":"第一答","turnId":"t_abc123","at":"2026-11-17T09:01:00Z"},
+                {"role":"user","content":"第二问","turnId":"t_def456","at":"2026-11-17T09:02:00Z"},
+                {"role":"assistant","content":"第二答","turnId":"t_def456","at":"2026-11-17T09:03:00Z"}]}]}""";
+        var lines = TuiPanels.history(json, "main");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("turn t_abc123  ↩ 回退点"), all);
+        assertTrue(all.contains("turn t_def456"), all);
+        assertTrue(all.contains("你  第一问"), all);
+        assertTrue(all.contains("助手  第一答"), all);
+        assertTrue(all.contains("隐藏 1 轮 / 2 条"), all);
+        assertTrue(all.contains("t_abc123") && all.contains("t_def456"), all);
+    }
+
     /** 定时任务列表必须带 id，否则用户无法对某条任务执行 /sched resume。 */
     @Test
     void scheduleListShowsIdAndPausedState() {

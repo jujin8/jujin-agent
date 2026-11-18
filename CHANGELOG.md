@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R52 TUI 历史与回退确认（2026-11-17）
+
+- 新增 `/history [sessionId]`，显示 turnId 与最近 rewind 点；
+- `/rewind` 执行前要求确认，默认取消；
+- 新增 2 个测试，测试 Agent 2167 → 2169。
+
+---
+
 ## R51 TUI 批量审批与 /approve 简写（2026-11-17）
 
 - `/approvals approve|deny` 支持一次处理全部待定调用；
