@@ -184,7 +184,8 @@ public final class TuiMain {
         return t.getType() != null && !t.getType().startsWith("dumb");
     }
 
-    private boolean command(String line, Terminal t, LineReader reader) {
+    /** 包内可见：命令分发层要能被无 TTY 回归测试直接调用。 */
+    boolean command(String line, Terminal t, LineReader reader) {
         String[] p = line.split("\\s+", 2);
         switch (p[0]) {
             case "/quit", "/exit", "/q" -> {
