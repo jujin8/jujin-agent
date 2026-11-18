@@ -57,6 +57,21 @@ class BacktestJobServiceTest {
         assertEquals(50d, r.caution());
     }
 
+    /** 只有仍在 RUNNING 的 run 能接受取消；未知/终态明确拒绝。 */
+    @Test
+    void cancelOnlyAcceptsRunningRun() {
+        var svc = service();
+        var from = LocalDate.of(2024, 1, 2);
+        var to = LocalDate.of(2024, 3, 1);
+        svc.track(new BacktestJobService.Run("bt-running", BacktestJobService.State.RUNNING,
+            "momentum", from, to, 10, null, 0, 1, 20, "2024-01-03"));
+        assertTrue(svc.cancel("bt-running"));
+        assertFalse(svc.cancel("missing"));
+        svc.track(new BacktestJobService.Run("bt-done", BacktestJobService.State.DONE,
+            "momentum", from, to, 100, "完成", 0, 1, 20, "2024-03-01"));
+        assertFalse(svc.cancel("bt-done"));
+    }
+
     // ── 拒绝语义（带状态码，两条入口各自表达） ──────────────
 
     private static int statusOf(BacktestJobService.Submit s) {

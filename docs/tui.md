@@ -76,6 +76,7 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/brief` | 今日收盘简报（走对话和工具取数） |
 | `/diag <代码> [light\|full\|agent]` | 诊断，默认 `light` |
 | `/bt [策略] [起] [止]` | 回测并显示进度；默认 `momentum`、`2024-01-01` 到今天 |
+| `/bt cancel <runId>` | 请求取消服务端仍在跑的回测 |
 | `/stop` | 停止当前轮并暂停队列 |
 | `/continue [sessionId]` | 恢复队列并重新订阅事件流（默认当前会话） |
 | `/report [diagnosis\|backtest]` | 准确率报告，默认 `diagnosis` |
@@ -92,7 +93,9 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/watch` | 事件盯盘快照：待复核、今日次数、最近事件与复核 |
 | `/rewind <turnId> [原因]` | 回退对话上下文；执行前必须确认（不撤销工具副作用） |
 | `/sched` | 定时任务列表 |
-| `/sched resume <id>` | 恢复被自动停用的定时任务 |
+| `/sched resume <id>` | 恢复被暂停/自动停用的定时任务 |
+| `/sched pause <id>` | 暂停定时任务（不再按 cron 触发） |
+| `/sched run <id>` | 手动运行一次定时任务 |
 | `/sched runs <id>` | 查看定时任务最近运行历史 |
 
 ### 事件渲染
@@ -147,6 +150,17 @@ HOLD 不参与方向性校准；历史样本少于 10 条时也不校准。
 - `/diag` 的 SSE 请求会检查 HTTP 状态；非 2xx 时显示状态码和响应体，不会静默显示空树；
 - `/audit` 支持 `limit` / `offset`，例如 `/audit TUI OK 20 40`；结果底部会给出下一页 offset；
 - `/sched runs <id>` 查看定时任务运行历史。
+
+### 回测取消
+
+```bash
+/bt momentum 2024-01-01 2025-01-01
+/bt cancel btxxxxxxxx
+```
+
+服务端取消是**协作式**的：设置取消信号，回测在下一个交易日边界停下，已跑完的当日
+不再继续；状态显示 `CANCELLED`，结果不采用。`/bt cancel` 可在另一个 TUI/终端执行。
+已结束的 run 返回 409，不会假装取消成功。
 
 ### `/history` 与 `/rewind`
 
@@ -246,6 +260,8 @@ bin/tui.sh --session main    # 启动时选择会话
 
 列表包含任务 `id`、cron、下次触发、上次结果，以及 `［已暂停］`/`［自动停用］` 标记。
 连续失败会自动停用任务；恢复必须显式执行 `/sched resume <id>`。
+`/sched pause <id>` 只暂停触发，不删除任务与历史；`/sched run <id>` 立即手动运行一次，
+结果写入 `/sched runs <id>`。手动运行有单任务互斥，重复提交返回“已在运行”。
 `/sched runs <id>` 显示最近运行时间、成功/失败和结果摘要。
 
 ## 环境变量

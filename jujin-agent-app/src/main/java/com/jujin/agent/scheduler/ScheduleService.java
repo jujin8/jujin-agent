@@ -89,6 +89,13 @@ public final class ScheduleService implements AutomationAbility.Schedules {
         return deleted;
     }
 
+    /** 用户显式暂停：保留任务与历史，只是不再按 cron 触发。 */
+    public boolean pause(String accountId, String id) {
+        var s = store.get(accountId, id);
+        if (s == null) return false;
+        return store.setPaused(accountId, id, true, 0);
+    }
+
     /** 自动停用/暂停后的显式恢复：重置连续失败计数并重新按 cron 排期。 */
     public boolean resume(String accountId, String id) {
         var s = store.get(accountId, id);

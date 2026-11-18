@@ -282,6 +282,17 @@ public final class SystemHandlers {
                 return;
             }
             if ("POST".equalsIgnoreCase(method) && id != null && !id.isBlank()) {
+                Map<String, Object> body = null;
+                try {
+                    body = ctx.bodyAsJson(Map.class);
+                } catch (RuntimeException | java.io.IOException ignored) {
+                    // 旧客户端不带 body：按“恢复”处理，保持兼容。
+                }
+                if (body != null && Boolean.TRUE.equals(body.get("paused"))) {
+                    boolean paused = service.pause(accountId, id);
+                    ctx.sendJson(paused ? 200 : 404, Map.of("paused", paused));
+                    return;
+                }
                 boolean resumed = service.resume(accountId, id);
                 ctx.sendJson(resumed ? 200 : 404, Map.of("resumed", resumed));
                 return;
@@ -297,6 +308,76 @@ public final class SystemHandlers {
                 list.add(store.describe(s));
             }
             ctx.sendJson(200, Map.of("schedules", list));
+        }
+    }
+
+    /** 手动运行一次用户定时任务 —— `POST /api/schedules/{id}/run`。 */
+    public static final class RunSchedule implements RouteHandler {
+        private final com.jujin.agent.scheduler.ScheduleRunner runner;
+        private final com.jujin.agent.scheduler.ScheduleStorePort store;
+        private final com.jujin.agent.account.AccountDirectoryPort accounts;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        private final java.util.Set<String> running = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+        public RunSchedule(@Inject com.jujin.agent.scheduler.ScheduleRunner runner,
+                           @Inject com.jujin.agent.scheduler.ScheduleStorePort store,
+                           @Inject com.jujin.agent.account.AccountDirectoryPort accounts,
+                           @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.runner = runner;
+            this.store = store;
+            this.accounts = accounts;
+            this.requestAccounts = requestAccounts;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            if (id == null || id.isBlank()) throw badRequest("缺少 scheduleId");
+            String accountId = requestAccounts.id();
+            var s = store.get(accountId, id);
+            if (s == null) {
+                ctx.sendJson(404, Map.of("error", "没有这个定时任务：" + id));
+                return;
+            }
+            var account = accounts.find(accountId).orElse(null);
+            if (account == null) {
+                ctx.sendJson(404, Map.of("error", "账户不存在：" + accountId));
+                return;
+            }
+            if (!running.add(id)) {
+                ctx.sendJson(409, Map.of(
+                    "scheduleId", id, "started", false,
+                    "message", "任务已在手动运行"));
+                return;
+            }
+            Thread.ofVirtual().name("schedule-manual-" + id).start(() -> {
+                try {
+                    runner.fire(account, s, "manual");
+                } catch (RuntimeException e) {
+                    // 失败已由 runner 写入 last_error / run 记录；这里只防线程泄漏
+                } finally {
+                    running.remove(id);
+                }
+            });
+            ctx.sendJson(202, Map.of(
+                "scheduleId", id, "started", true,
+                "message", "已提交手动运行；结果写入任务运行历史"));
+        }
+    }
+
+    /** 暂停用户定时任务 —— `POST /api/schedules/{id}/pause`。 */
+    public static final class PauseSchedule implements RouteHandler {
+        private final com.jujin.agent.scheduler.ScheduleService service;
+        private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
+        public PauseSchedule(@Inject com.jujin.agent.scheduler.ScheduleService service,
+                             @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
+            this.service = service;
+            this.requestAccounts = requestAccounts;
+        }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            if (id == null || id.isBlank()) throw badRequest("缺少 scheduleId");
+            boolean paused = service.pause(requestAccounts.id(), id);
+            ctx.sendJson(paused ? 200 : 404, Map.of("paused", paused));
         }
     }
 

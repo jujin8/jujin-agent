@@ -280,6 +280,7 @@ public final class BacktestAbility implements Ability {
                     // 文案由本能力给（服务只回结构化结果）；跑完那一刻写入，兜底用服务的摘要
                     case DONE -> summaries.getOrDefault(runId, run.summary() == null ? "已完成" : run.summary());
                     case FAILED -> summaries.getOrDefault(runId, "回测失败：" + run.summary());
+                    case CANCELLED -> "回测 " + runId + " 已取消 —— 结果不采用。";
                 };
             }
         };

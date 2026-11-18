@@ -90,6 +90,16 @@ class TuiPanelsTest {
         assertTrue(all.contains("可接收 否（blocked）"), all);
     }
 
+    /** 回测取消不能被显示成"未在运行"或失败。 */
+    @Test
+    void backtestProgressShowsCancelled() {
+        assertEquals("⏹ 回测已取消", TuiPanels.backtestProgress("""
+            {"running":false,"state":"CANCELLED","totalDays":20}"""));
+        assertTrue(TuiPanels.backtestProgress("""
+            {"running":false,"state":"FAILED","error":"数据不足"}""")
+            .contains("数据不足"));
+    }
+
     /** `/history`：turnId 必须完整可见，最近回退点要标在对应 turn 上。 */
     @Test
     void historyShowsTurnIdsAndRewindPoint() {

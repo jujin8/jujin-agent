@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -54,7 +55,7 @@ public final class BacktestJobService {
     /** 并发回测上限。回测吃满 CPU，放开只会让每个都变慢。 */
     public static final int MAX_CONCURRENT = 2;
 
-    public enum State { RUNNING, DONE, FAILED }
+    public enum State { RUNNING, DONE, FAILED, CANCELLED }
 
     /** 一次回测的可见状态（进度查询与结果取用都读它）。 */
     public record Run(String runId, State state, String strategyId, LocalDate from, LocalDate to,
@@ -143,6 +144,8 @@ public final class BacktestJobService {
     /** 实际生效的并发上限（测试可用 0 构造）—— 拒绝文案读它，别读常量。 */
     private final int maxConcurrent;
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
+    /** 已请求取消、但还没在下一个交易日边界停下的 run。 */
+    private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final AtomicInteger seq = new AtomicInteger();
 
     // 显式 @Inject：本类有两个构造器（另一个是给测试用的并发上限口子），
@@ -281,6 +284,9 @@ public final class BacktestJobService {
                 md.preloadRange(req.from(), req.to());
                 var dayCounter = new AtomicInteger();
                 var result = engine.run(config, provider, md, portfolio, day -> {
+                    if (cancelled.contains(runId)) {
+                        throw new java.util.concurrent.CancellationException("回测已取消");
+                    }
                     int done = dayCounter.incrementAndGet();
                     int pct = (int) Math.min(99, done * 100L / totalDays);
                     var cur = runs.get(runId);
@@ -324,16 +330,25 @@ public final class BacktestJobService {
                 finishRun(runId, result, elapsed, dayCounter.get(), listener);
             } catch (Exception e) {
                 long elapsed = System.currentTimeMillis() - t0;
-                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                boolean wasCancelled = e instanceof java.util.concurrent.CancellationException
+                    || cancelled.contains(runId);
+                String why = wasCancelled ? "已取消"
+                    : (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
                 var cur = runs.get(runId);
                 if (cur != null) {
-                    runs.put(runId, new Run(cur.runId(), State.FAILED, cur.strategyId(),
+                    runs.put(runId, new Run(cur.runId(),
+                        wasCancelled ? State.CANCELLED : State.FAILED, cur.strategyId(),
                         cur.from(), cur.to(), 0, why, elapsed,
                         cur.currentDay(), cur.totalDays(), cur.lastDate()));
                 }
-                LOG.error("Backtest failed runId={}: {}", runId, why);
+                if (wasCancelled) {
+                    LOG.info("Backtest cancelled runId={}", runId);
+                } else {
+                    LOG.error("Backtest failed runId={}: {}", runId, why);
+                }
                 listener.failed(runId, why);
             } finally {
+                cancelled.remove(runId);
                 if (btHandler != null) {
                     btLogger.removeHandler(btHandler);
                     btHandler.close();
@@ -388,6 +403,17 @@ public final class BacktestJobService {
     Run track(Run run) {
         runs.put(run.runId(), run);
         return run;
+    }
+
+    /**
+     * 请求取消一个仍在跑的 run。真正停下发生在下一个交易日边界；
+     * 已结束/不存在的 run 返回 false（调用方据此返回 409/404）。
+     */
+    public boolean cancel(String runId) {
+        var run = runId == null ? null : runs.get(runId);
+        if (run == null || run.state() != State.RUNNING) return false;
+        cancelled.add(runId);
+        return true;
     }
 
     /** 进度快照（未知 runId 返回 null）。 */

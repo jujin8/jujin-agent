@@ -62,6 +62,9 @@
     "/api/backtest/batch/{market}/csv": {
       "get": {"operationId": "BatchBacktestCsv", "responses": {"200": {"description": "OK"}}, "x-handler": "BatchBacktestCsv"}
     },
+    "/api/backtest/cancel": {
+      "post": {"operationId": "CancelBacktest", "responses": {"200": {"description": "OK"}}, "x-handler": "CancelBacktest"}
+    },
     "/api/backtest/latest": {
       "get": {"operationId": "BacktestLatest", "responses": {"200": {"description": "OK"}}, "x-handler": "BacktestLatest"}
     },
@@ -327,8 +330,14 @@
     "/api/schedules/{id}": {
       "delete": {"operationId": "SchedulesHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulesHandler"}
     },
+    "/api/schedules/{id}/pause": {
+      "post": {"operationId": "PauseSchedule", "responses": {"200": {"description": "OK"}}, "x-handler": "PauseSchedule"}
+    },
     "/api/schedules/{id}/resume": {
       "post": {"operationId": "SchedulesHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "SchedulesHandler"}
+    },
+    "/api/schedules/{id}/run": {
+      "post": {"operationId": "RunSchedule", "responses": {"200": {"description": "OK"}}, "x-handler": "RunSchedule"}
     },
     "/api/schedules/{id}/runs": {
       "get": {"operationId": "ScheduleRunsHandler", "responses": {"200": {"description": "OK"}}, "x-handler": "ScheduleRunsHandler"}

@@ -256,6 +256,34 @@ public final class AnalysisBacktestRunHandlers {
         }
     }
 
+    /** POST /api/backtest/cancel?runId=xxx — 请求取消仍在跑的回测。 */
+    public static final class CancelBacktest implements RouteHandler {
+        private final com.jujin.agent.quant.backtest.BacktestJobService jobs;
+        public CancelBacktest(@Inject com.jujin.agent.quant.backtest.BacktestJobService jobs) {
+            this.jobs = jobs;
+        }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String runId = queryParam(ctx, "runId", "");
+            if (runId == null || runId.isBlank()) throw badRequest("缺少 runId");
+            var run = jobs.status(runId);
+            if (run == null) throw com.jujin.agent.web.support.ApiSupport.notFound(
+                "没有这个回测 runId：" + runId);
+            if (!jobs.cancel(runId)) {
+                ctx.sendJson(409, Map.of(
+                    "runId", runId,
+                    "cancelled", false,
+                    "state", run.state().name(),
+                    "message", "回测已结束，无法取消"));
+                return;
+            }
+            ctx.sendJson(202, Map.of(
+                "runId", runId,
+                "cancelled", true,
+                "state", run.state().name(),
+                "message", "取消信号已提交；回测会在下一个交易日边界停下"));
+        }
+    }
+
     /**
      * GET /api/backtest/progress?runId=xxx — 查看回测进度。
      *
@@ -281,11 +309,13 @@ public final class AnalysisBacktestRunHandlers {
                 m.put("error", "未知 runId：" + runId + "（句柄在内存里，重启后失效）");
             } else {
                 m.put("running", r.state() == com.jujin.agent.quant.backtest.BacktestJobService.State.RUNNING);
+                m.put("state", r.state().name());
                 m.put("strategyId", r.strategyId());
                 m.put("currentDay", r.currentDay());
                 m.put("totalDays", r.totalDays());
                 m.put("date", r.lastDate());
-                if (r.state() == com.jujin.agent.quant.backtest.BacktestJobService.State.FAILED) {
+                if (r.state() == com.jujin.agent.quant.backtest.BacktestJobService.State.FAILED
+                        || r.state() == com.jujin.agent.quant.backtest.BacktestJobService.State.CANCELLED) {
                     m.put("error", r.summary());
                 }
             }

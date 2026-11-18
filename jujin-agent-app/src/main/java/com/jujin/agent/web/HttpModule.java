@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（149 条端点 / 141 个 handler 类）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（152 条端点 / 144 个 handler 类）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -136,6 +136,7 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.post("/api/precompute/reset", AnalysisPrecomputeHandlers.PrecomputeReset.class));
         r.add(Route.post("/api/precompute/reset/tech", AnalysisPrecomputeHandlers.PrecomputeResetTech.class));
         r.add(Route.post("/api/backtest/run", AnalysisBacktestRunHandlers.BacktestRun.class));
+        r.add(Route.post("/api/backtest/cancel", AnalysisBacktestRunHandlers.CancelBacktest.class));
         r.add(Route.get("/api/backtest/progress", AnalysisBacktestRunHandlers.BacktestProgress.class));
         r.add(Route.get("/api/backtest/results", AnalysisBacktestRunHandlers.BacktestResultsList.class));
         r.add(Route.get("/api/backtest/results/{runId}", AnalysisBacktestRunHandlers.BacktestResultGet.class));
@@ -264,6 +265,8 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/schedules", SystemHandlers.SchedulesHandler.class));
         r.add(Route.post("/api/schedules", SystemHandlers.SchedulesHandler.class));
         r.add(Route.post("/api/schedules/{id}/resume", SystemHandlers.SchedulesHandler.class));
+        r.add(Route.post("/api/schedules/{id}/pause", SystemHandlers.PauseSchedule.class));
+        r.add(Route.post("/api/schedules/{id}/run", SystemHandlers.RunSchedule.class));
         r.add(Route.delete("/api/schedules/{id}", SystemHandlers.SchedulesHandler.class));
         r.add(Route.get("/api/schedules/{id}/runs", SystemHandlers.ScheduleRunsHandler.class));
         r.add(Route.get("/api/scheduler/status", SystemHandlers.TaskProgressStatus.class));

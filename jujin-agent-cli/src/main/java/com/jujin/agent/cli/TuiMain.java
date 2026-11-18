@@ -196,7 +196,7 @@ public final class TuiMain {
                       /new [id]        新建本地会话（下一条消息落盘）
                       /brief           今日收盘简报（走对话，工具取数）
                       /diag <代码> [light|full|agent]  诊断（默认 light；full 含辩论；agent 由 PM 自主问）
-                      /bt [策略] [起] [止]  回测 + 进度
+                      /bt [策略] [起] [止]  回测 + 进度；/bt cancel <runId> 取消
                       /stop            停止当前这一轮（并暂停队列）
                       /continue [id]   继续发送并重新订阅队列（默认当前会话）
                       /report [source] 准确率报告（diagnosis 默认 / backtest）
@@ -212,7 +212,7 @@ public final class TuiMain {
                       /run-cancel <id>  取消长任务
                       /watch           事件盯盘快照
                       /rewind <turnId> [原因] 回退对话上下文（执行前确认）
-                      /sched [resume|runs <id>] 定时任务列表 / 恢复 / 运行历史
+                      /sched [resume|pause|run|runs <id>] 定时任务列表/恢复/暂停/运行/历史
                       /help            本帮助
                     其余输入直接作为对话提交；流式输出期间 Ctrl+C 可中断。""");
                 t.writer().flush();
@@ -263,6 +263,12 @@ public final class TuiMain {
                 } else if (arg.equals("runs") || arg.startsWith("runs ")) {
                     printScheduleRuns(t, arg.equals("runs") ? ""
                         : arg.substring("runs ".length()).strip());
+                } else if (arg.equals("pause") || arg.startsWith("pause ")) {
+                    pauseSchedule(t, arg.equals("pause") ? ""
+                        : arg.substring("pause ".length()).strip());
+                } else if (arg.equals("run") || arg.startsWith("run ")) {
+                    runSchedule(t, arg.equals("run") ? ""
+                        : arg.substring("run ".length()).strip());
                 } else {
                     printSchedules(t);
                 }
@@ -1710,7 +1716,7 @@ public final class TuiMain {
             return;
         }
         try {
-            var req = request("/api/schedules/" + encode(scheduleId))
+            var req = request("/api/schedules/" + encode(scheduleId) + "/resume")
                 .timeout(Duration.ofSeconds(10))
                 .POST(HttpRequest.BodyPublishers.noBody()).build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
@@ -1725,6 +1731,57 @@ public final class TuiMain {
             }
         } catch (Exception e) {
             t.writer().println("✗ 恢复失败：" + e.getMessage());
+        }
+        t.writer().flush();
+    }
+
+    void pauseSchedule(Terminal t, String scheduleId) {
+        if (scheduleId == null || scheduleId.isBlank()) {
+            t.writer().println("用法：/sched pause <scheduleId>");
+            t.writer().flush();
+            return;
+        }
+        try {
+            var req = request("/api/schedules/" + encode(scheduleId) + "/pause")
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() / 100 == 2
+                    && resp.body() != null && resp.body().contains("\"paused\":true")) {
+                t.writer().println("⏸ 已暂停定时任务 " + scheduleId);
+            } else if (resp.statusCode() == 404) {
+                t.writer().println("✗ 未找到定时任务 " + scheduleId);
+            } else {
+                t.writer().println("✗ 暂停失败：HTTP " + resp.statusCode());
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 暂停失败：" + e.getMessage());
+        }
+        t.writer().flush();
+    }
+
+    void runSchedule(Terminal t, String scheduleId) {
+        if (scheduleId == null || scheduleId.isBlank()) {
+            t.writer().println("用法：/sched run <scheduleId>（ID 见 /sched 列表）");
+            t.writer().flush();
+            return;
+        }
+        try {
+            var req = request("/api/schedules/" + encode(scheduleId) + "/run")
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            String body = resp.body() == null ? "" : resp.body();
+            if (resp.statusCode() / 100 == 2) {
+                t.writer().println("▶ 已提交手动运行 " + scheduleId
+                    + "；结果会写入 /sched runs " + scheduleId);
+            } else if (resp.statusCode() == 409) {
+                t.writer().println("! 任务已在手动运行，未重复提交");
+            } else {
+                t.writer().println("✗ 运行失败：HTTP " + resp.statusCode() + " " + oneLine(body));
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 运行失败：" + e.getMessage());
         }
         t.writer().flush();
     }
@@ -1825,6 +1882,10 @@ public final class TuiMain {
     /** `/bt [策略] [起] [止]`：提交回测 → 轮询进度 → 打结果摘要。 */
     private void backtest(String args, Terminal t) {
         String[] a = args.isBlank() ? new String[0] : args.split("\\s+");
+        if (a.length > 0 && "cancel".equalsIgnoreCase(a[0])) {
+            cancelBacktest(t, a.length > 1 ? a[1] : "");
+            return;
+        }
         String strategy = a.length > 0 ? a[0] : "momentum";
         String start = a.length > 1 ? a[1] : "2024-01-01";
         String end = a.length > 2 ? a[2] : java.time.LocalDate.now().toString();
@@ -1891,6 +1952,31 @@ public final class TuiMain {
         } catch (Exception e) {
             t.writer().println("✗ 回测失败：" + (e.getMessage() == null
                 ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+        t.writer().flush();
+    }
+
+    void cancelBacktest(Terminal t, String runId) {
+        if (runId == null || runId.isBlank()) {
+            t.writer().println("用法：/bt cancel <runId>（runId 在 /bt 提交时显示）");
+            t.writer().flush();
+            return;
+        }
+        try {
+            var req = request("/api/backtest/cancel?runId=" + encode(runId))
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            String body = resp.body() == null ? "" : resp.body();
+            if (resp.statusCode() / 100 == 2) {
+                t.writer().println("⏹ 已提交取消 " + runId + "；回测会在下一个交易日边界停下");
+            } else if (resp.statusCode() == 409) {
+                t.writer().println("! 回测已结束，无法取消");
+            } else {
+                t.writer().println("✗ 取消失败：HTTP " + resp.statusCode() + " " + oneLine(body));
+            }
+        } catch (Exception e) {
+            t.writer().println("✗ 取消失败：" + e.getMessage());
         }
         t.writer().flush();
     }

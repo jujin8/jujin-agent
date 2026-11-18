@@ -544,6 +544,10 @@ public final class TuiPanels {
             if (date != null && date.startsWith("ERROR:")) {
                 return "✗ 回测失败：" + date.substring(6).strip();
             }
+            String state = str(r, "state");
+            String error = str(r, "error");
+            if ("CANCELLED".equals(state)) return "⏹ 回测已取消";
+            if (error != null && !error.isBlank()) return "✗ 回测失败：" + oneLine(error);
             if (tot > 0) {
                 return String.format("⏳ %s %d/%d (%d%%) %s",
                     str(r, "strategyId"), cur, tot, cur * 100 / tot, date == null ? "" : date);

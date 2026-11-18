@@ -79,6 +79,44 @@ class TuiLongCommandTest {
         assertTrue(query.get().contains("status=OK"), query.get());
     }
 
+    @Test
+    void backtestCancelAndScheduleActionsUseEndpoints() throws Exception {
+        var paths = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/backtest/cancel", exchange -> {
+            paths.add(exchange.getRequestURI().getPath() + "?" + exchange.getRequestURI().getQuery());
+            byte[] out = "{\"cancelled\":true}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(202, out.length);
+            exchange.getResponseBody().write(out);
+            exchange.close();
+        });
+        server.createContext("/api/schedules/sch-1/pause", exchange -> {
+            paths.add(exchange.getRequestURI().getPath() + " pause");
+            byte[] out = "{\"paused\":true}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, out.length);
+            exchange.getResponseBody().write(out);
+            exchange.close();
+        });
+        server.createContext("/api/schedules/sch-1/run", exchange -> {
+            paths.add(exchange.getRequestURI().getPath());
+            byte[] out = "{\"started\":true}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(202, out.length);
+            exchange.getResponseBody().write(out);
+            exchange.close();
+        });
+        server.start();
+        try (Terminal t = TerminalBuilder.builder()
+                .dumb(true).streams(InputStream.nullInputStream(), new ByteArrayOutputStream()).build()) {
+            var tui = new TuiMain(base(), "alice", "s1");
+            tui.cancelBacktest(t, "bt1");
+            tui.pauseSchedule(t, "sch-1");
+            tui.runSchedule(t, "sch-1");
+        }
+        assertTrue(paths.contains("/api/backtest/cancel?runId=bt1"), paths.toString());
+        assertTrue(paths.contains("/api/schedules/sch-1/pause pause"), paths.toString());
+        assertTrue(paths.contains("/api/schedules/sch-1/run"), paths.toString());
+    }
+
     /** `/diag` 必须使用相对路径订阅；曾经把 base 拼了两次，真实命令直接 URI 失败。 */
     @Test
     void diagnoseStreamsFromRelativePath() throws Exception {
