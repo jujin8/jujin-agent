@@ -42,6 +42,12 @@ class TuiCommandDispatchTest {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
+    /** JLine 在无 TTY 环境仍可能写终端能力查询序列；断言前去掉 CSI/OSC。 */
+    private static String plain(String s) {
+        return s.replaceAll("\033\\[[0-?]*[ -/]*[@-~]", "")
+            .replace("\r", "");
+    }
+
     private static String run(TuiMain tui, String... commands) throws Exception {
         var out = new ByteArrayOutputStream();
         try (Terminal t = TerminalBuilder.builder().dumb(true)
@@ -50,8 +56,10 @@ class TuiCommandDispatchTest {
                 assertTrue(tui.command(command, t, null), command);
             }
             t.writer().flush();
+            // JLine 的 PTY output pump 是独立线程；立即 close 会截断尾部输出。
+            Thread.sleep(150);
         }
-        return out.toString(StandardCharsets.UTF_8);
+        return plain(out.toString(StandardCharsets.UTF_8));
     }
 
     @Test
@@ -179,11 +187,13 @@ class TuiCommandDispatchTest {
             assertTrue(tui.command("/clear", t, null));
             assertFalse(tui.command("/quit", t, null), "/quit 必须让主循环退出");
             t.writer().flush();
+            Thread.sleep(150);
         }
-        String text = out.toString(StandardCharsets.UTF_8);
+        String raw = out.toString(StandardCharsets.UTF_8);
+        String text = plain(raw);
         assertTrue(text.contains("/sched"), text);
         assertTrue(text.contains("/run"), text);
-        assertTrue(text.contains("\u001b[2J"), "清屏必须发 ANSI clear 序列");
+        assertTrue(raw.contains("\u001b[2J"), "清屏必须发 ANSI clear 序列");
     }
 
 }

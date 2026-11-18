@@ -59,10 +59,6 @@ jobs:
       LLM_FAST_MODEL: ${{ secrets.LLM_FAST_MODEL }}
       LLM_DEEP_MODEL: ${{ secrets.LLM_DEEP_MODEL }}
       CLOUD_AGENT_URL: http://127.0.0.1:8082
-      CLOUD_DIAGNOSIS_CODE: ${{ inputs.code }}
-      CLOUD_DIAGNOSIS_MODE: ${{ inputs.mode }}
-      CLOUD_DIAGNOSIS_TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
-      CLOUD_DIAGNOSIS_OUTPUT: ${{ runner.temp }}/cloud-diagnosis-e2e.sse
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -101,6 +97,11 @@ jobs:
           exit 1
 
       - name: Run cloud diagnosis E2E
+        env:
+          CLOUD_DIAGNOSIS_CODE: ${{ inputs.code }}
+          CLOUD_DIAGNOSIS_MODE: ${{ inputs.mode }}
+          CLOUD_DIAGNOSIS_TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
+          CLOUD_DIAGNOSIS_OUTPUT: ${{ runner.temp }}/cloud-diagnosis-e2e.sse
         run: bash scripts/check-cloud-diagnosis-e2e.sh
 
       - name: 上传 SSE 现场

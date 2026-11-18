@@ -71,7 +71,8 @@ body = body.replace('/var/log/nginx/jujin.access.log', '$WORK/nginx/logs/access.
 body = body.replace('/var/log/nginx/jujin.error.log', '$WORK/nginx/logs/error.log')
 body = body.replace('/srv/jujin/frontend', '$WORK/nginx/frontend')
 conf = ('pid $WORK/nginx/nginx.pid;\nerror_log $WORK/nginx/logs/error.log;\n'
-        'worker_processes 1;\nevents { worker_connections 128; }\nhttp {\n' + body + '\n}\n')
+        'worker_processes 1;\nevents { worker_connections 128; }\nhttp {\n'
+        'access_log $WORK/nginx/logs/access.log;\n' + body + '\n}\n')
 Path('$WORK/nginx/nginx.conf').write_text(conf)
 PY
 
