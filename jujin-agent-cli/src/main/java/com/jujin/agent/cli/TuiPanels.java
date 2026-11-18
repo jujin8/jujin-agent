@@ -242,6 +242,35 @@ public final class TuiPanels {
         return String.format(java.util.Locale.ROOT, "%.1fs", ms / 1000.0);
     }
 
+    /** `/sched runs`：定时任务最近运行历史（结果只给一行摘要）。 */
+    public static List<String> scheduleRuns(String json) {
+        if (json == null || json.isBlank()) return List.of("（/api/schedules/{id}/runs 不可用）");
+        try {
+            var r = JsonUtils.parseObject(json);
+            var out = new ArrayList<String>();
+            String sid = str(r, "scheduleId");
+            out.add("定时任务运行历史" + (sid == null || sid.isBlank() ? "" : " · " + sid));
+            var runs = r.getArray("runs");
+            if (runs == null || runs.isEmpty()) {
+                out.add("  （还没有运行记录）");
+                return out;
+            }
+            for (int i = 0; i < runs.size(); i++) {
+                var run = runs.getObject(i);
+                Instant at = instant(run, "firedAt");
+                boolean ok = Boolean.TRUE.equals(run.getBoolean("ok"));
+                String result = str(run, "result");
+                String error = str(run, "error");
+                out.add("  " + (at == null ? "—" : TIME.format(at)) + "  "
+                    + (ok ? "✓ " : "✗ ")
+                    + cut(oneLine(ok ? result : error), 110));
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of("（运行历史解析失败：" + e.getMessage() + "）");
+        }
+    }
+
     /** `/status`：会话只读状态快照（running/审批/问题/队列/插话/接收）。 */
     public static List<String> sessionStatus(String json) {
         if (json == null || json.isBlank()) return List.of("（/api/sessions/{id}/status 不可用）");
@@ -590,7 +619,8 @@ public final class TuiPanels {
                     cut(str(o, "message"), 48)));
             }
             if (Boolean.TRUE.equals(r.getBoolean("hasMore"))) {
-                out.add("  …还有更多；用 /audit 的 offset 参数或 API 继续查询");
+                long next = num(r, "offset") + count;
+                out.add("  …还有更多；用 /audit [origin] [status] <limit> " + next + " 继续");
             }
             return out;
         } catch (RuntimeException e) {

@@ -193,6 +193,21 @@ class TuiPanelsTest {
         assertTrue(all.contains("建议观察"), all);
     }
 
+    /** `/sched runs`：时间、成功/失败和结果摘要。 */
+    @Test
+    void scheduleRunsShowHistory() {
+        var lines = TuiPanels.scheduleRuns("""
+            {"scheduleId":"sch-1","runs":[
+              {"id":"r1","ok":true,"firedAt":"2026-11-17T09:00:00Z","result":"简报已生成","error":""},
+              {"id":"r2","ok":false,"firedAt":"2026-11-16T09:00:00Z","result":"","error":"LLM 超时"}]}""");
+        String all = String.join("\n", lines);
+        assertTrue(all.contains("sch-1"), all);
+        assertTrue(all.contains("简报已生成"), all);
+        assertTrue(all.contains("LLM 超时"), all);
+        assertTrue(all.contains("✓"), all);
+        assertTrue(all.contains("✗"), all);
+    }
+
     @Test
     void channelsMarksThrottlingAndBlocking() {
         var lines = TuiPanels.channels("""

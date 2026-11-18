@@ -200,10 +200,10 @@ public final class TuiMain {
                       /stop            停止当前这一轮（并暂停队列）
                       /continue [id]   继续发送并重新订阅队列（默认当前会话）
                       /report [source] 准确率报告（diagnosis 默认 / backtest）
-                      /backfill        回填到期决策（与 Web 报告页同一命令）
+                      /backfill        回填到期决策（执行前确认）
                       /calibrate [source] 刷新校准（只读重算）
                       /export [source] 导出准确率报告（Markdown 文件）
-                      /audit [origin] [status] 命令审计（来源/状态筛选）
+                      /audit [origin] [status] [limit] [offset] 命令审计（可翻页）
                       /model           LLM 用量与缓存命中
                       /data            渠道限流与压力
                       /status [id]     会话状态（默认当前会话）
@@ -212,7 +212,7 @@ public final class TuiMain {
                       /run-cancel <id>  取消长任务
                       /watch           事件盯盘快照
                       /rewind <turnId> [原因] 回退对话上下文（执行前确认）
-                      /sched [resume <id>] 定时任务列表 / 恢复自动停用任务
+                      /sched [resume|runs <id>] 定时任务列表 / 恢复 / 运行历史
                       /help            本帮助
                     其余输入直接作为对话提交；流式输出期间 Ctrl+C 可中断。""");
                 t.writer().flush();
@@ -234,7 +234,7 @@ public final class TuiMain {
                 p.length > 1 ? p[1].strip() : currentSession, reader);
             case "/report", "/accuracy" -> printAccuracy(t,
                 p.length > 1 ? p[1].strip() : null);
-            case "/backfill" -> runBackfill(t);
+            case "/backfill" -> runBackfill(t, reader);
             case "/calibrate" -> runCalibration(t, p.length > 1 ? p[1].strip() : null);
             case "/export" -> exportAccuracyReport(t, p.length > 1 ? p[1].strip() : null);
             case "/audit" -> printAudit(t, p.length > 1 ? p[1].strip() : null);
@@ -260,6 +260,9 @@ public final class TuiMain {
                 if (arg.equals("resume") || arg.startsWith("resume ")) {
                     resumeSchedule(t, arg.equals("resume") ? ""
                         : arg.substring("resume ".length()).strip());
+                } else if (arg.equals("runs") || arg.startsWith("runs ")) {
+                    printScheduleRuns(t, arg.equals("runs") ? ""
+                        : arg.substring("runs ".length()).strip());
                 } else {
                     printSchedules(t);
                 }
@@ -1733,6 +1736,19 @@ public final class TuiMain {
         t.writer().flush();
     }
 
+    void printScheduleRuns(Terminal t, String scheduleId) {
+        if (scheduleId == null || scheduleId.isBlank()) {
+            t.writer().println("用法：/sched runs <scheduleId>（ID 见 /sched 列表）");
+            t.writer().flush();
+            return;
+        }
+        for (String line : TuiPanels.scheduleRuns(
+                get("/api/schedules/" + encode(scheduleId) + "/runs"))) {
+            t.writer().println(line);
+        }
+        t.writer().flush();
+    }
+
     // ── 诊断 / 回测 / 用量（M3）────────────────────────────
 
     /**
@@ -1740,7 +1756,7 @@ public final class TuiMain {
      *
      * <p>节点 `start` 不占屏（只记时间），`done` 打一行带耗时 —— 40 节点平铺会淹掉结论。
      */
-    private void diagnose(String args, Terminal t) {
+    void diagnose(String args, Terminal t) {
         // 默认 light：21 节点跳过辩论（full 要 30 节点、5~10 分钟、多次 LLM）。
         // 想看完整辩论必须显式要 —— 默认值应该是"便宜的那个"。
         String[] a = args.isBlank() ? new String[0] : args.split("\\s+");
@@ -1759,7 +1775,7 @@ public final class TuiMain {
         t.writer().println("⏺ 诊断 " + code + "（" + mode + "）…");
         t.writer().flush();
         try {
-            sse(base + "/api/analysis/" + code + "/stream?mode=" + mode, data -> {
+            sse("/api/analysis/" + code + "/stream?mode=" + mode, data -> {
                 try {
                     var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(data);
                     String node = o.getString("node");
@@ -1960,8 +1976,19 @@ public final class TuiMain {
         t.writer().flush();
     }
 
-    /** `/backfill`：显式确认后调用与 Web 报告页相同的 `ledger_backfill` 命令。 */
-    private void runBackfill(Terminal t) {
+    /** `/backfill`：显式确认后才发 confirm=true，避免误触回填。 */
+    void runBackfill(Terminal t, LineReader reader) {
+        runBackfill(t, prompt -> askYesNo(reader, prompt));
+    }
+
+    void runBackfill(Terminal t, java.util.function.Predicate<String> confirm) {
+        t.writer().println("将回填所有已到期、尚未判责的决策；这会写入账本。");
+        t.writer().flush();
+        if (!confirm.test("确认回填？[y/N]：")) {
+            t.writer().println("已取消，未回填");
+            t.writer().flush();
+            return;
+        }
         String json = postJsonForAccount("/api/commands/ledger_backfill",
             "{\"confirm\":true}");
         for (String line : TuiPanels.commandResult(json)) {
@@ -1970,15 +1997,26 @@ public final class TuiMain {
         t.writer().flush();
     }
 
-    /** `/audit [WEB|TUI|AGENT] [status]`：命令审计，服务端做来源/状态过滤。 */
-    private void printAudit(Terminal t, String args) {
+    /** `/audit [WEB|TUI|AGENT] [status] [limit] [offset]`：命令审计，服务端过滤/翻页。 */
+    void printAudit(Terminal t, String args) {
         String origin = null, status = null;
+        int limit = 20, offset = 0;
         if (args != null && !args.isBlank()) {
             String[] a = args.strip().split("\\s+");
-            origin = a.length > 0 ? a[0].toUpperCase(java.util.Locale.ROOT) : null;
-            status = a.length > 1 ? a[1].toUpperCase(java.util.Locale.ROOT) : null;
+            if (a.length > 0) origin = a[0].toUpperCase(java.util.Locale.ROOT);
+            if (a.length > 1) status = a[1].toUpperCase(java.util.Locale.ROOT);
+            try {
+                if (a.length > 2 && !a[2].isBlank()) limit = Integer.parseInt(a[2]);
+                if (a.length > 3 && !a[3].isBlank()) offset = Integer.parseInt(a[3]);
+            } catch (NumberFormatException e) {
+                t.writer().println("用法：/audit [origin] [status] [limit] [offset]");
+                t.writer().flush();
+                return;
+            }
+            limit = Math.max(1, Math.min(200, limit));
+            offset = Math.max(0, offset);
         }
-        String path = "/api/commands/audit?limit=20";
+        String path = "/api/commands/audit?limit=" + limit + "&offset=" + offset;
         if (origin != null && !origin.isBlank()) path += "&origin=" + encode(origin);
         if (status != null && !status.isBlank()) path += "&status=" + encode(status);
         String json = getForAccount(path);
@@ -2000,6 +2038,14 @@ public final class TuiMain {
         var req = request(url)
             .timeout(Duration.ofMinutes(30)).GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() / 100 != 2) {
+            String body;
+            try (var in = resp.body()) {
+                body = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            String why = body.isBlank() ? "" : " " + oneLine(body);
+            throw new java.io.IOException("SSE 请求失败：HTTP " + resp.statusCode() + why);
+        }
         try (var in = resp.body();
              var br = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8))) {
             String line;

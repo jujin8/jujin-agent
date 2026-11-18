@@ -79,10 +79,10 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/stop` | 停止当前轮并暂停队列 |
 | `/continue [sessionId]` | 恢复队列并重新订阅事件流（默认当前会话） |
 | `/report [diagnosis\|backtest]` | 准确率报告，默认 `diagnosis` |
-| `/backfill` | 回填到期决策 |
+| `/backfill` | 回填到期决策（执行前确认） |
 | `/calibrate [diagnosis\|backtest]` | 重新计算校准快照（只读） |
 | `/export [diagnosis\|backtest]` | 导出准确率报告 Markdown |
-| `/audit [origin] [status]` | 命令审计，可按来源/状态筛选 |
+| `/audit [origin] [status] [limit] [offset]` | 命令审计，可按来源/状态筛选并翻页 |
 | `/model` | LLM 用量与缓存命中 |
 | `/data` | 渠道限流与压力 |
 | `/status [sessionId]` | 会话状态（默认当前会话） |
@@ -93,6 +93,7 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/rewind <turnId> [原因]` | 回退对话上下文；执行前必须确认（不撤销工具副作用） |
 | `/sched` | 定时任务列表 |
 | `/sched resume <id>` | 恢复被自动停用的定时任务 |
+| `/sched runs <id>` | 查看定时任务最近运行历史 |
 
 ### 事件渲染
 
@@ -139,6 +140,13 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 ```
 
 HOLD 不参与方向性校准；历史样本少于 10 条时也不校准。
+
+### 长命令安全与翻页
+
+- `/backfill` 会先打印影响范围并要求 `y`/`yes` 确认，取消时不发请求；
+- `/diag` 的 SSE 请求会检查 HTTP 状态；非 2xx 时显示状态码和响应体，不会静默显示空树；
+- `/audit` 支持 `limit` / `offset`，例如 `/audit TUI OK 20 40`；结果底部会给出下一页 offset；
+- `/sched runs <id>` 查看定时任务运行历史。
 
 ### `/history` 与 `/rewind`
 
@@ -238,6 +246,7 @@ bin/tui.sh --session main    # 启动时选择会话
 
 列表包含任务 `id`、cron、下次触发、上次结果，以及 `［已暂停］`/`［自动停用］` 标记。
 连续失败会自动停用任务；恢复必须显式执行 `/sched resume <id>`。
+`/sched runs <id>` 显示最近运行时间、成功/失败和结果摘要。
 
 ## 环境变量
 
