@@ -35,6 +35,14 @@
 
 ## 1. 已完成
 
+### R60 BFF 旧计费表 drop 与告警 A1–A3（2026-11-18）
+
+- `V7__retire_legacy_billing_and_alert.sql` 删除无引用的 `bff_billing_reservation` / `bff_model_price`；
+- `bff_bill_pending` 增加 `alert_status/attempts/error/next_attempt_at/sent_at`，同一 turn 只告警一次；
+- 新增 `AlertPort` + `WebhookAlertSender`：企业微信/钉钉/飞书/自定义 HTTP，签名头与钉钉 timestamp/sign；
+- 超时即时投递，失败退避重试；未配置 URL 仅 ERROR 日志并标记 DISABLED，不阻塞计费；
+- BFF 测试 16 → 20：Webhook 内容/签名、超时一次、失败重试、重复不推送、旧表已删除。
+
 ### R59 Cloud Agent 完整诊断 E2E 耗时基线（2026-11-18）
 
 - 实测 Cloud `600519 mode=full`：**546s / HTTP 200 / 最终 result**，与历史基线 649s 同量级；

@@ -2,6 +2,14 @@
 
 > 最后更新: 2026-11-17 | jujin-agent v0.1.12
 
+## R60 BFF 旧计费表 drop 与告警 A1–A3（2026-11-18）
+
+- 删除 `bff_billing_reservation` / `bff_model_price`；
+- 增加账单超时 AlertPort/Webhook、签名、失败重试与投递状态；
+- BFF 测试 16 → 20。
+
+---
+
 ## R59 Cloud Agent 完整诊断 E2E 耗时基线（2026-11-18）
 
 - Cloud full 600519 实测 546s / HTTP 200；历史基线 649s，300s 超时不合理；
