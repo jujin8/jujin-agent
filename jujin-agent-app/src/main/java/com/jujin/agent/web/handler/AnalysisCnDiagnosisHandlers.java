@@ -245,6 +245,10 @@ public final class AnalysisCnDiagnosisHandlers {
             // 过程不可复现（模型自己决定问谁），命中缓存等于把上一次的探索当成这一次的结论，
             // 所以**不查缓存、也不写缓存**；结果同样不落 DiagnosisStore（历史/测评口径不被污染）。
             if ("agent".equals(mode)) {
+                // 工具闭包要的账户/市场上下文；web 工具不报进度，事件出口用 NOOP。
+                var webCtx = new com.jujin.agent.runtime.tool.AbilityContext(
+                    requestAccounts.id(), requestAccounts.id(), "CN",
+                    com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP, () -> false);
                 try (SseEmitter emitter = ctx.sse()) {
                     DiagnosisEvent.Listener listener = abortingListener(emitter,
                         event -> JsonUtils.toJson(AnalysisSerialization.Serialize.eventMap(event)));
@@ -252,8 +256,8 @@ public final class AnalysisCnDiagnosisHandlers {
                     try {
                         result = agentDiagnosis.diagnose(requestAccounts.id(), code, Market.CN,
                             listener, investStyle,
-                            (registry, ledger) -> webAbility.registerInto(registry, ledger,
-                                requestAccounts.id()));   // (registry, ledger) -> 三工具带账本
+                            (registry, ledger) -> registry.registerAll(
+                                webAbility.toolsFor(webCtx, ledger)));   // 三工具带 run 级账本
                     } catch (RuntimeException e) {
                         if (isClientGone(e)) {
                             LOG.debug("client disconnected, agent diagnosis aborted for {}", code);

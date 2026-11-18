@@ -102,13 +102,6 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
         return java.util.List.copyOf(base);
     }
 
-    /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-
-
-public void registerInto(ToolRegistry reg, AccountContext account, Market market) {
-        reg.register(deepDiagnosis(account, market));
-    }
-
     Tool deepDiagnosis(AccountContext account, Market market) {
         return deepDiagnosis(account, market, com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP);
     }

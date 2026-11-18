@@ -69,7 +69,8 @@
   `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
   `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到
   `EastMoneyHttp`；AbilityContext → 账户/市场统一到 `AbilityContexts`；
-  剩余：`Ability.toolsFor` 与 `registerInto/registryFor` 两条注册路径待删 legacy；
+  `Ability` 的 legacy 注册路径（`registerInto`/`registryFor`）已删除，测试统一走
+  `toolsFor`；Web 的 ledger-aware 入口改为 `toolsFor(ctx, ledger)`；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；

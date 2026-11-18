@@ -29,9 +29,17 @@ class MarketAbilityTest {
             new com.jujin.agent.account.WatchlistStore(homeDir));
     }
 
+    /** 用生产入口 toolsFor 组注册表；legacy registryFor 已删除。 */
+    private static ToolRegistry registry(MarketAbility ability, AccountContext account, Market market) {
+        var ctx = new com.jujin.agent.runtime.tool.AbilityContext(
+            account.accountId(), account.accountName(), market.name(),
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP, () -> false);
+        return new ToolRegistry().registerAll(ability.toolsFor(ctx));
+    }
+
     @Test
     void registryExposesSixLightTools(@TempDir Path homeDir) {
-        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
+        var reg = registry(tools(homeDir), AccountContext.local(), Market.CN);
 
         assertEquals(List.of(
                 "get_quote", "search_news", "search_stock",
@@ -43,7 +51,7 @@ class MarketAbilityTest {
     /** 每个工具都必须有说明和可解析的 schema —— 模型靠它决定调不调。 */
     @Test
     void everyToolHasDescriptionAndSchema(@TempDir Path homeDir) {
-        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
+        var reg = registry(tools(homeDir), AccountContext.local(), Market.CN);
         for (var spec : reg.specs()) {
             assertFalse(spec.description().isBlank(), spec.name() + " 缺说明");
             assertEquals("object", spec.parametersSchema().get("type"), spec.name() + " schema 须为 object");
@@ -53,7 +61,7 @@ class MarketAbilityTest {
     /** 需要参数的三个工具必须声明 required；纯查询的可以不声明。 */
     @Test
     void requiredParamsAreDeclared(@TempDir Path homeDir) {
-        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
+        var reg = registry(tools(homeDir), AccountContext.local(), Market.CN);
 
         for (String name : List.of("get_quote", "search_news", "search_stock")) {
             var t = find(reg, name);
@@ -66,7 +74,7 @@ class MarketAbilityTest {
 
     @Test
     void watchlistWriteStatuses(@TempDir Path homeDir) {
-        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
+        var reg = registry(tools(homeDir), AccountContext.local(), Market.CN);
         // 必填参数缺失由注册表拦（MissingToolArgs）；这里测的是"给了但解析后为空"
         assertEquals(ToolStatus.FAILED, reg.invoke("add_to_watchlist",
             java.util.Map.of("codes", ",,")).status());
@@ -79,7 +87,7 @@ class MarketAbilityTest {
     /** 多 code：一个有效、一个无效 → PARTIAL，并把无效代码说清楚。 */
     @Test
     void watchlistMultiCodePartial(@TempDir Path homeDir) {
-        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
+        var reg = registry(tools(homeDir), AccountContext.local(), Market.CN);
 
         var add = reg.invoke("add_to_watchlist",
             java.util.Map.of("codes", "999999,abc"));
@@ -103,7 +111,7 @@ class MarketAbilityTest {
         var store = new com.jujin.agent.account.WatchlistStore(homeDir);
         var t = new MarketAbility(null, null, null, store);
 
-        var local = t.registryFor(AccountContext.local(), Market.CN);
+        var local = registry(t, AccountContext.local(), Market.CN);
         local.invoke("add_to_watchlist", java.util.Map.of("codes", "999999,888888"));
         var listed = local.invoke("list_watchlist", java.util.Map.of()).text();
         assertTrue(listed.contains("999999"), listed);
@@ -116,7 +124,7 @@ class MarketAbilityTest {
 
         // 另一账户：显式传 family，不能看到 local 的自选
         var familyCtx = new AccountContext("family", "家人账户", null, Market.CN);
-        var family = t.registryFor(familyCtx, Market.CN);
+        var family = registry(t, familyCtx, Market.CN);
         var familyList = family.invoke("list_watchlist", java.util.Map.of()).text();
         assertFalse(familyList.contains("888888"), "family 不得看到 local 的自选: " + familyList);
     }
@@ -124,7 +132,7 @@ class MarketAbilityTest {
     @Test
     void addParsesSeparators(@TempDir Path homeDir) {
         var t = tools(homeDir);
-        var reg = t.registryFor(AccountContext.local(), Market.HK);
+        var reg = registry(t, AccountContext.local(), Market.HK);
         reg.invoke("add_to_watchlist", java.util.Map.of("codes", "00700，09988、00388 00941"));
 
         var listed = reg.invoke("list_watchlist", java.util.Map.of()).text();
@@ -143,7 +151,7 @@ class MarketAbilityTest {
      */
     @Test
     void blankCodesRejectedByRegistry_separatorOnlyHandledByTool(@TempDir Path homeDir) {
-        var reg = tools(homeDir).registryFor(AccountContext.local(), Market.CN);
+        var reg = registry(tools(homeDir), AccountContext.local(), Market.CN);
 
         var e = assertThrows(com.jujin.agent.runtime.tool.ToolRegistry.MissingToolArgsException.class,
             () -> reg.invoke("add_to_watchlist", java.util.Map.of("codes", "   ")));

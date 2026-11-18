@@ -19,17 +19,23 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 投喂链路：list → read → 物化 → 可被 doc_search 检索。 */
 class DocumentAbilityTest {
 
+    private static com.jujin.agent.runtime.tool.AbilityContext ctx(AccountContext account) {
+        return new com.jujin.agent.runtime.tool.AbilityContext(
+            account.accountId(), account.accountName(), account.defaultMarket().name(),
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP, () -> false);
+    }
+
     private static ToolRegistry reg(Path homeDir, AccountContext account) {
         var r = new ToolRegistry();
-        new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir)).registerInto(r, account);
+        r.registerAll(new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir)).toolsFor(ctx(account)));;
         return r;
     }
 
     /** 生产装配：注入 PDFBox 抽取器。 */
     private static ToolRegistry regWithPdf(Path homeDir, AccountContext account) {
         var r = new ToolRegistry();
-        new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir),
-            new PdfBoxTextExtractor()).registerInto(r, account);
+        r.registerAll(new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir),
+            new PdfBoxTextExtractor()).toolsFor(ctx(account)));;
         return r;
     }
 
@@ -40,8 +46,8 @@ class DocumentAbilityTest {
             @Override public String extract(byte[] bytes) { return "OCR body text"; }
             @Override public String unavailableReason() { return "unused"; }
         };
-        new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir),
-            new PdfBoxTextExtractor(), ocr).registerInto(r, account);
+        r.registerAll(new DocumentAbility(new InboxStore(homeDir), new DocumentStore(homeDir),
+            new PdfBoxTextExtractor(), ocr).toolsFor(ctx(account)));;
         return r;
     }
 

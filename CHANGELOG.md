@@ -8794,7 +8794,8 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 - P2-3 大文件首批拆分：`SessionHandlers` 按生命周期/队列/审批/问题拆成 4 个文件；
   `ActionGrounding` 的静态规则表移到 `ActionRules`（匹配逻辑 894 → 435 行）；
 - P2-4 重复代码收敛：PM 规范化/因子读分/组合 codec/记忆 decode/时长解析/EastMoney
-  请求样板/AbilityContext 转换各收敛到单一实现；剩余 Ability legacy 注册路径；
+  请求样板/AbilityContext 转换各收敛到单一实现；Ability legacy 注册路径已删除，
+  统一走 `toolsFor`；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
 - 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2277。

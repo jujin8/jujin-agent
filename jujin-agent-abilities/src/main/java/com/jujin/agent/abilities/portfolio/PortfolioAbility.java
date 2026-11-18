@@ -72,14 +72,6 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         return java.util.List.of(portfolioRisk(a, m), holdingReview(a, m));
     }
 
-    /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-
-
-public void registerInto(ToolRegistry reg, AccountContext account, Market market) {
-        reg.register(portfolioRisk(account, market));
-        reg.register(holdingReview(account, market));
-    }
-
     // ── portfolio_risk ──────────────────────────────────────
 
     Tool portfolioRisk(AccountContext account, Market market) {

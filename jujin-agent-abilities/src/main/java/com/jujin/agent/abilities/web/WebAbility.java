@@ -92,16 +92,6 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
             webSearch(accountId, ledger));
     }
 
-    public void registerInto(ToolRegistry reg, String accountId) {
-        registerInto(reg, null, accountId);
-    }
-
-    public void registerInto(ToolRegistry reg, EvidenceLedger ledger, String accountId) {
-        reg.register(webFetch(accountId, ledger));
-        reg.register(docSearch(accountId, ledger));
-        reg.register(webSearch(accountId, ledger));
-    }
-
     // ── web_fetch ───────────────────────────────────────────
 
     Tool webFetch(String accountId, EvidenceLedger ledger) {

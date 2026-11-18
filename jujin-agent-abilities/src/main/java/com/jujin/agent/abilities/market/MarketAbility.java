@@ -27,7 +27,7 @@ import java.util.Set;
  *
  * <p>所以这批工具的价值不是"重构"，是**第一次把已有能力交到对话手里**。
  *
- * <p>装配方式：{@link #registryFor} 按账户 + 市场构造**请求级**注册表 ——
+ * <p>装配方式：{@link #toolsFor} 按账户 + 市场构造**请求级**注册表 ——
  * 工具闭包捕获当前账户（写自选、读持仓都只作用于该账户的数据分区）。
  */
 public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability {
@@ -63,21 +63,6 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         var m = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
         return java.util.List.of(getQuote(m), searchNews(m), searchStock(m),
             listWatchlist(a, m), addToWatchlist(a, m), removeFromWatchlist(a, m));
-    }
-
-    /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-
-
-public ToolRegistry registryFor(AccountContext account, com.jujin.agent.storage.Market market) {
-        var m = market == null ? account.defaultMarket() : market;
-        var reg = new ToolRegistry();
-        reg.register(getQuote(m));
-        reg.register(searchNews(m));
-        reg.register(searchStock(m));
-        reg.register(listWatchlist(account, m));
-        reg.register(addToWatchlist(account, m));
-        reg.register(removeFromWatchlist(account, m));
-        return reg;
     }
 
     // ── 行情 ────────────────────────────────────────────────

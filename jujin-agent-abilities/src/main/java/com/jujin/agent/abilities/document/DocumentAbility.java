@@ -64,14 +64,6 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
         return java.util.List.of(listInbox(a), readDocument(a));
     }
 
-    /** 从能力上下文还原账户对象（runtime 只给 id/名，业务对象留在本层构造）。 */
-
-
-public void registerInto(ToolRegistry reg, AccountContext account) {
-        reg.register(listInbox(account));
-        reg.register(readDocument(account));
-    }
-
     // ── list_inbox ──────────────────────────────────────────
 
     Tool listInbox(AccountContext account) {

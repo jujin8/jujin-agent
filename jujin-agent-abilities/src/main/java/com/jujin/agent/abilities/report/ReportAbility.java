@@ -47,12 +47,6 @@ public final class ReportAbility implements Ability {
         return List.of(dailyBriefing(ctx), writeReport(ctx.accountId()), saveReport(ctx.accountId()));
     }
 
-    /** 测试/无 AbilityContext 的旧注册入口；账户必须显式给，不能隐式回退。 */
-    public void registerInto(ToolRegistry reg, String accountId) {
-        reg.register(writeReport(accountId));
-        reg.register(saveReport(accountId));
-    }
-
     // ── get_daily_briefing ──────────────────────────────────
 
     private Tool dailyBriefing(AbilityContext ctx) {

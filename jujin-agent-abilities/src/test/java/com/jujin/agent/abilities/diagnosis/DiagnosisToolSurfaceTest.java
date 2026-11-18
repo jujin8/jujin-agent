@@ -252,7 +252,7 @@ class DiagnosisToolSurfaceTest {
 
     private static com.jujin.agent.runtime.tool.Tool tool(DiagnosisAbility ability, String name) {
         // 只走 toolsFor（它已含 deep_diagnosis + diagnosis_timing + run_status）；
-        // 再调 registerInto 会重复注册 deep_diagnosis
+        // 再注册一次同名工具会抛重名
         var reg = new com.jujin.agent.runtime.tool.ToolRegistry();
         for (var t : ability.toolsFor(new com.jujin.agent.runtime.tool.AbilityContext(
                 "local", "本地账户", "CN", com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP))) {

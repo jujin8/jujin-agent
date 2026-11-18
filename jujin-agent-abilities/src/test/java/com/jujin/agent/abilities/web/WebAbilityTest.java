@@ -36,8 +36,19 @@ class WebAbilityTest {
 
     private static ToolRegistry reg(Path homeDir) {
         var r = new ToolRegistry();
-        tools(homeDir).registerInto(r, "local");
+        register(r, tools(homeDir));
         return r;
+    }
+
+    private static void register(ToolRegistry reg, WebAbility ability) {
+        reg.registerAll(ability.toolsFor(
+            com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
+    }
+
+    private static void register(ToolRegistry reg, WebAbility ability,
+                                 com.jujin.agent.storage.evidence.EvidenceLedger ledger) {
+        reg.registerAll(ability.toolsFor(
+            com.jujin.agent.runtime.tool.AbilityContext.local("CN"), ledger));
     }
 
     @Test
@@ -92,10 +103,10 @@ class WebAbilityTest {
         docs.materialize("local", DocumentStore.Kind.WEB, "https://ex.example/news",
             "某页标题", "公司公告：控股股东拟减持不超过百分之二", false, "2024-06-01");
         var r = new ToolRegistry();
-        new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
+        register(r, new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs),
-            new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs).registerInto(r, "local");
+            new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs));;
 
         String out = r.invoke("doc_search", Map.of("query", "减持")).text();
         assertTrue(out.contains("[E1]"), "证据要带编号，模型才引得动：" + out);
@@ -127,9 +138,9 @@ class WebAbilityTest {
             new com.jujin.agent.content.search.SiteSpec("bing", "Bing",
                 "http://127.0.0.1:1/search?q={q}", Set.of("q"))));
         var r = new ToolRegistry();
-        new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
+        register(r, new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
-            new DocSearchStore(docs), sites, docs).registerInto(r, "local");
+            new DocSearchStore(docs), sites, docs));;
 
         assertEquals(ToolStatus.FAILED,
             r.invoke("web_search", Map.of("query", "北京银行 601169")).status(),
@@ -163,9 +174,9 @@ class WebAbilityTest {
             }
         };
         var r = new ToolRegistry();
-        new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
+        register(r, new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
-            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r, "local");
+            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null));;
 
         assertEquals(ToolStatus.OK, r.invoke("web_search", Map.of("query", "任何词")).status());
         String out = r.invoke("web_search", Map.of("query", "任何词")).text();
@@ -187,9 +198,9 @@ class WebAbilityTest {
             }
         };
         var r = new ToolRegistry();
-        new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
+        register(r, new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
-            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r, "local");
+            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null));;
 
         var result = r.invoke("web_search", Map.of("query", "没有这个词"));
         assertEquals(ToolStatus.OK, result.status());
@@ -208,9 +219,9 @@ class WebAbilityTest {
             }
         };
         var r = new ToolRegistry();
-        new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
+        register(r, new WebAbility(new com.jujin.agent.content.search.WebSearch(provider),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
-            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null).registerInto(r, "local");
+            null, new com.jujin.agent.content.search.SiteRegistry(Map.of()), null));;
 
         var result = r.invoke("web_search", Map.of("query", "任何词"));
         assertEquals(ToolStatus.FAILED, result.status());
@@ -240,11 +251,10 @@ class WebAbilityTest {
         var docs = new DocumentStore(homeDir);
         var reg = new ToolRegistry();
         var ledger = new com.jujin.agent.storage.evidence.EvidenceLedger();
-        new WebAbility(ws,
+        register(reg, new WebAbility(ws,
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs),
-            new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs)
-            .registerInto(reg, ledger, "local");
+            new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs), ledger);
 
         String first = reg.invoke("web_search", Map.of("query", "一")).text();
         String second = reg.invoke("web_search", Map.of("query", "二")).text();
@@ -290,8 +300,8 @@ class WebAbilityTest {
             new com.jujin.agent.content.evidence.LocalCorpusSource(new DocSearchStore(docs)),
             news));
         var reg = new ToolRegistry();
-        new WebAbility(gw, new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs)
-            .registerInto(reg, "local");
+        register(reg, new WebAbility(gw,
+            new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs));
 
         String out = reg.invoke("web_search", Map.of("query", "中远海能 公告")).text();
 

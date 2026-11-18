@@ -11,7 +11,6 @@ import com.jujin.agent.content.docs.ReportStore;
 import com.jujin.agent.content.fetch.WebFetcher;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.core.Sensitivity;
-import com.jujin.agent.runtime.core.ToolSpec;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import com.jujin.agent.abilities.document.DocumentAbility;
 import com.jujin.agent.abilities.market.MarketAbility;
@@ -39,19 +38,18 @@ class ToolDeclarationsTest {
         var docs = new DocumentStore(homeDir);
         var reg = new ToolRegistry();
 
-        new MarketAbility(null, null, null, new WatchlistStore(homeDir))
-            .registryFor(AccountContext.local(), Market.CN)
-            .specs().forEach(s -> reg.register(noop(s)));
-        new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
+        reg.registerAll(new MarketAbility(null, null, null, new WatchlistStore(homeDir))
+            .toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
+        reg.registerAll(new WebAbility(new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com"),
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs),
             new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of()), docs)
-            .registerInto(reg, AccountContext.local().accountId());
-        new DocumentAbility(new InboxStore(homeDir), docs).registerInto(reg, AccountContext.local());
-        new ReportAbility(new ReportStore(homeDir, docs), null).registerInto(reg, AccountContext.local().accountId());
-        new DiagnosisAbility(fakePort()).registerInto(reg, AccountContext.local(), Market.CN);
-        new PortfolioAbility(null, null, null, null, fakePort())
-            .registerInto(reg, AccountContext.local(), Market.CN);
+            .toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
+        reg.registerAll(new DocumentAbility(new InboxStore(homeDir), docs).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
+        reg.registerAll(new ReportAbility(new ReportStore(homeDir, docs), null).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
+        reg.registerAll(new DiagnosisAbility(fakePort()).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
+        reg.registerAll(new PortfolioAbility(null, null, null, null, fakePort())
+            .toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
         reg.registerAbility(new com.jujin.agent.abilities.memory.MemoryAbility(
             new com.jujin.agent.storage.memory.AgentMemoryStore(homeDir)),
             com.jujin.agent.runtime.tool.AbilityContext.local("CN"));
@@ -67,20 +65,6 @@ class ToolDeclarationsTest {
             @Override public com.jujin.agent.assess.core.DiagnosisResult full(String account, String c, Market m, String s, com.jujin.agent.assess.core.DiagnosisEvent.Listener l) {
                 return null;
             }
-        };
-    }
-
-    /** 按声明造一个空壳（只为让注册表能装下 spec，永不执行）。 */
-    private static com.jujin.agent.runtime.tool.Tool noop(ToolSpec spec) {
-        return new com.jujin.agent.runtime.tool.Tool() {
-            @Override public String name() { return spec.name(); }
-            @Override public String description() { return spec.description(); }
-            @Override public String whenToUse() { return spec.whenToUse(); }
-            @Override public Sensitivity sensitivity() { return spec.sensitivity(); }
-            @Override public java.util.Map<String, Object> parametersSchema() {
-                return spec.parametersSchema();
-            }
-            @Override public com.jujin.agent.runtime.tool.ToolResult invoke(java.util.Map<String, Object> args) { return com.jujin.agent.runtime.tool.ToolResult.ok(""); }
         };
     }
 

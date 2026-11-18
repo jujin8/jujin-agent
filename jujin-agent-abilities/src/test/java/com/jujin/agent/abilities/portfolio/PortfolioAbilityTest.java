@@ -48,7 +48,7 @@ class PortfolioAbilityTest {
     @Test
     void registersBothTools() throws Exception {
         var reg = new ToolRegistry();
-        bare(failing()).registerInto(reg, AccountContext.local(), Market.CN);
+        reg.registerAll(bare(failing()).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
         assertEquals(List.of("portfolio_risk", "holding_review"),
             reg.specs().stream().map(ToolSpec::name).toList());
     }
@@ -57,7 +57,7 @@ class PortfolioAbilityTest {
     @Test
     void holdingReviewDescriptionStatesCost() throws Exception {
         var reg = new ToolRegistry();
-        bare(failing()).registerInto(reg, AccountContext.local(), Market.CN);
+        reg.registerAll(bare(failing()).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
         var spec = reg.specs().stream()
             .filter(s -> s.name().equals("holding_review")).findFirst().orElseThrow();
 
@@ -71,7 +71,7 @@ class PortfolioAbilityTest {
     @Test
     void portfolioRiskIsZeroLlm() throws Exception {
         var reg = new ToolRegistry();
-        bare(failing()).registerInto(reg, AccountContext.local(), Market.CN);
+        reg.registerAll(bare(failing()).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
         var spec = reg.specs().stream()
             .filter(s -> s.name().equals("portfolio_risk")).findFirst().orElseThrow();
         assertTrue(spec.description().contains("组合") || spec.description().contains("集中度"),

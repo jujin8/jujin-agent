@@ -23,7 +23,7 @@ class ReportAbilityTest {
 
     private static ToolRegistry reg(Path homeDir, ReportStore store) {
         var r = new ToolRegistry();
-        new ReportAbility(store, null).registerInto(r, "local");
+        r.registerAll(new ReportAbility(store, null).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
         return r;
     }
 
