@@ -96,7 +96,7 @@ class ApprovalHandlersTest {
 
         var listCtx = new FakeCtx();
         listCtx.path.put("id", SID);
-        call(new SessionHandlers.PendingApprovalList(approvals, accounts), listCtx);
+        call(new SessionApprovalHandlers.PendingApprovalList(approvals, accounts), listCtx);
         assertEquals(200, listCtx.status, listCtx.json);
         assertTrue(listCtx.json.contains(pending.approvalId()), listCtx.json);
 
@@ -104,7 +104,7 @@ class ApprovalHandlersTest {
         decideCtx.path.put("id", SID);
         decideCtx.path.put("approvalId", pending.approvalId());
         decideCtx.body = Map.of("callId", pending.askCalls().get(0).callId(), "granted", true);
-        call(new SessionHandlers.DecideApproval(approvals, factory, accounts), decideCtx);
+        call(new SessionApprovalHandlers.DecideApproval(approvals, factory, accounts), decideCtx);
 
         assertEquals(200, decideCtx.status, decideCtx.json);
         assertTrue(decideCtx.json.contains("\"resumed\":true"), decideCtx.json);

@@ -8791,6 +8791,8 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 - P2-2 OpenAPI schema：文档改为路由表 + `ApiContracts` 生成，含 components/参数/
   请求体/响应/ErrorBody；48/154 条操作已建模，其余显式 `x-unmodeled`，覆盖率与
   真实响应一致性均有测试钉住；
+- P2-3 大文件首批拆分：`SessionHandlers` 按生命周期/队列/审批/问题拆成 4 个文件；
+  `ActionGrounding` 的静态规则表移到 `ActionRules`（匹配逻辑 894 → 435 行）；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
 - 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2265。

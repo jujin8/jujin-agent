@@ -56,7 +56,7 @@ class SessionRewindEndToEndTest {
     private static final String ACC = AccountContext.LOCAL_ID;
     private static final String SID = "s-rewind-e2e";
 
-    private static void call(SessionHandlers.Rewind handler, FakeCtx ctx) throws Exception {
+    private static void call(SessionLifecycleHandlers.Rewind handler, FakeCtx ctx) throws Exception {
         RequestContext.call(RequestAccount.local(ACC), () -> {
             handler.handle(ctx.proxy());
             return null;
@@ -155,7 +155,7 @@ class SessionRewindEndToEndTest {
         final TurnRunner runner;
         final TurnFactory factory;
         final RecordModel model = new RecordModel();
-        final SessionHandlers.Rewind handler;
+        final SessionLifecycleHandlers.Rewind handler;
 
         Fixture(Path dir) {
             store = new SessionStore(dir);
@@ -170,7 +170,7 @@ class SessionRewindEndToEndTest {
             var approvals = new PendingApprovals(store, hub, 600_000);
             var questions = new PendingQuestions(store, hub);
             var status = new SessionStatusService(store, runner, factory, approvals, questions);
-            handler = new SessionHandlers.Rewind(store, status,
+            handler = new SessionLifecycleHandlers.Rewind(store, status,
                 new RequestAccounts(new AccountStore(dir)), hub, leases);
         }
 

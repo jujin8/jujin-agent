@@ -55,7 +55,7 @@ class QuestionHandlersTest {
 
         var listCtx = new FakeCtx();
         listCtx.path.put("id", SID);
-        call(new SessionHandlers.ListQuestions(svc, store, accounts(dir)), listCtx);
+        call(new SessionQuestionHandlers.ListQuestions(svc, store, accounts(dir)), listCtx);
         assertEquals(200, listCtx.status);
         assertTrue(listCtx.json.contains("q1"), listCtx.json);
         assertTrue(listCtx.json.contains("q2"), listCtx.json);
@@ -64,7 +64,7 @@ class QuestionHandlersTest {
         answerCtx.path.put("id", SID);
         answerCtx.path.put("questionId", "q1");
         answerCtx.body = Map.of("answer", "A");
-        call(new SessionHandlers.AnswerQuestion(svc, store, accounts(dir), null), answerCtx);
+        call(new SessionQuestionHandlers.AnswerQuestion(svc, store, accounts(dir), null), answerCtx);
         assertEquals(200, answerCtx.status, answerCtx.json);
         assertTrue(answerCtx.json.contains("\"status\":\"answered\""), answerCtx.json);
         assertTrue(store.messages(ACC, SID).stream().anyMatch(m ->
@@ -73,7 +73,7 @@ class QuestionHandlersTest {
         var withdrawCtx = new FakeCtx();
         withdrawCtx.path.put("id", SID);
         withdrawCtx.path.put("questionId", "q2");
-        call(new SessionHandlers.WithdrawQuestion(svc, store, accounts(dir)), withdrawCtx);
+        call(new SessionQuestionHandlers.WithdrawQuestion(svc, store, accounts(dir)), withdrawCtx);
         assertEquals(200, withdrawCtx.status, withdrawCtx.json);
         assertTrue(withdrawCtx.json.contains("\"status\":\"withdrawn\""), withdrawCtx.json);
     }
@@ -91,7 +91,7 @@ class QuestionHandlersTest {
         missing.path.put("id", SID);
         missing.path.put("questionId", "missing");
         missing.body = Map.of("answer", "A");
-        call(new SessionHandlers.AnswerQuestion(svc, store, accounts(dir), null), missing);
+        call(new SessionQuestionHandlers.AnswerQuestion(svc, store, accounts(dir), null), missing);
         assertEquals(404, missing.status, missing.json);
 
         var blank = new FakeCtx();
@@ -99,7 +99,7 @@ class QuestionHandlersTest {
         blank.path.put("questionId", "q1");
         blank.body = Map.of("answer", " ");
         assertThrows(RuntimeException.class, () ->
-            call(new SessionHandlers.AnswerQuestion(svc, store, accounts(dir), null), blank));
+            call(new SessionQuestionHandlers.AnswerQuestion(svc, store, accounts(dir), null), blank));
     }
 
     private static final class FakeCtx {

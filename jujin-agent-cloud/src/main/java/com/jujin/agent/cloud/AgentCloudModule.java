@@ -49,7 +49,10 @@ import com.jujin.agent.web.handler.AnalysisCnDiagnosisHandlers;
 import com.jujin.agent.web.handler.AgentBillingHandlers;
 import com.jujin.agent.web.handler.ChatHandlers;
 import com.jujin.agent.web.handler.ChatStreamHandlers;
-import com.jujin.agent.web.handler.SessionHandlers;
+import com.jujin.agent.web.handler.SessionApprovalHandlers;
+import com.jujin.agent.web.handler.SessionLifecycleHandlers;
+import com.jujin.agent.web.handler.SessionQuestionHandlers;
+import com.jujin.agent.web.handler.SessionQueueHandlers;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
@@ -160,24 +163,24 @@ public final class AgentCloudModule implements ModuleEx {
             ChatHandlers.RestoreSession.class));
         routes.add(Route.delete("/internal/v1/chat/session/permanent",
             ChatHandlers.PermanentDeleteSession.class));
-        routes.add(Route.get("/internal/v1/sessions", SessionHandlers.ListSessions.class));
+        routes.add(Route.get("/internal/v1/sessions", SessionLifecycleHandlers.ListSessions.class));
         routes.add(Route.get("/internal/v1/billing/turns/{sessionId}/{turnId}",
             AgentBillingHandlers.TurnBill.class));
-        routes.add(Route.get("/internal/v1/sessions/{id}/events", SessionHandlers.Events.class));
-        routes.add(Route.post("/internal/v1/sessions/{id}/interrupt", SessionHandlers.Interrupt.class));
-        routes.add(Route.post("/internal/v1/sessions/{id}/continue", SessionHandlers.ContinueQueue.class));
-        routes.add(Route.post("/internal/v1/sessions/{id}/steer", SessionHandlers.Steer.class));
-        routes.add(Route.post("/internal/v1/sessions/{id}/approvals", SessionHandlers.Approvals.class));
+        routes.add(Route.get("/internal/v1/sessions/{id}/events", SessionLifecycleHandlers.Events.class));
+        routes.add(Route.post("/internal/v1/sessions/{id}/interrupt", SessionQueueHandlers.Interrupt.class));
+        routes.add(Route.post("/internal/v1/sessions/{id}/continue", SessionQueueHandlers.ContinueQueue.class));
+        routes.add(Route.post("/internal/v1/sessions/{id}/steer", SessionQueueHandlers.Steer.class));
+        routes.add(Route.post("/internal/v1/sessions/{id}/approvals", SessionApprovalHandlers.Approvals.class));
         routes.add(Route.get("/internal/v1/sessions/{id}/approvals/pending",
-            SessionHandlers.PendingApprovalList.class));
+            SessionApprovalHandlers.PendingApprovalList.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/approvals/{approvalId}/decide",
-            SessionHandlers.DecideApproval.class));
+            SessionApprovalHandlers.DecideApproval.class));
         routes.add(Route.get("/internal/v1/sessions/{id}/questions",
-            SessionHandlers.ListQuestions.class));
+            SessionQuestionHandlers.ListQuestions.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/questions/{questionId}/answer",
-            SessionHandlers.AnswerQuestion.class));
+            SessionQuestionHandlers.AnswerQuestion.class));
         routes.add(Route.post("/internal/v1/sessions/{id}/questions/{questionId}/withdraw",
-            SessionHandlers.WithdrawQuestion.class));
+            SessionQuestionHandlers.WithdrawQuestion.class));
         routes.add(Route.get("/internal/v1/diagnose/{code}",
             AnalysisCnDiagnosisHandlers.Diagnose.class));
         routes.add(Route.get("/internal/v1/diagnose/{code}/stream",

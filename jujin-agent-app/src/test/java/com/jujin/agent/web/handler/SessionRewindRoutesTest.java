@@ -36,7 +36,7 @@ class SessionRewindRoutesTest {
         return new RequestAccounts(new AccountStore(dir));
     }
 
-    private static void call(SessionHandlers.Rewind handler, FakeCtx ctx) throws Exception {
+    private static void call(SessionLifecycleHandlers.Rewind handler, FakeCtx ctx) throws Exception {
         RequestContext.call(RequestAccount.local(ACC), () -> {
             handler.handle(ctx.proxy());
             return null;
@@ -53,7 +53,7 @@ class SessionRewindRoutesTest {
             1_700_000_000_000L + seq, Map.of("state", state, "turnId", turnId)));
     }
 
-    private static SessionHandlers.Rewind handler(SessionStore store, SessionHub hub,
+    private static SessionLifecycleHandlers.Rewind handler(SessionStore store, SessionHub hub,
                                                   TurnQueue queue, RequestAccounts accounts,
                                                   com.jujin.agent.harness.loop.TurnLeaseStore leases) {
         var runner = new TurnRunner(store, hub);
@@ -62,10 +62,10 @@ class SessionRewindRoutesTest {
         var approvals = new PendingApprovals(store, hub, 600_000);
         var questions = new PendingQuestions(store, hub);
         var status = new SessionStatusService(store, runner, factory, approvals, questions);
-        return new SessionHandlers.Rewind(store, status, accounts, hub, leases);
+        return new SessionLifecycleHandlers.Rewind(store, status, accounts, hub, leases);
     }
 
-    private static SessionHandlers.Rewind handler(SessionStore store, SessionHub hub,
+    private static SessionLifecycleHandlers.Rewind handler(SessionStore store, SessionHub hub,
                                                   TurnQueue queue, RequestAccounts accounts) {
         return handler(store, hub, queue, accounts,
             new com.jujin.agent.harness.loop.InMemoryTurnLeaseStore());

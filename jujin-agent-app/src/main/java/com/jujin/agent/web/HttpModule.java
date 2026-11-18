@@ -227,28 +227,28 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/events/stream", SystemHandlers.SseStream.class));
         // 会话与能力清单 —— **不依赖 LLM**：读事件流、读能力目录、发控制信号都不调模型。
         // 放进 addLlm 会让"未配 key 时连历史都看不到"，也让启动断言失真。
-        r.add(Route.get("/api/sessions", SessionHandlers.ListSessions.class));
+        r.add(Route.get("/api/sessions", SessionLifecycleHandlers.ListSessions.class));
         // 一个 PM 的履历：身份（风格人设）+ 判断史（decision_ledger 的时间线视角）
         r.add(Route.get("/api/pm/{style}", PmHandlers.Dossier.class));
-        r.add(Route.get("/api/sessions/{id}/events", SessionHandlers.Events.class));
-        r.add(Route.get("/api/sessions/{id}/status", SessionHandlers.Status.class));
-        r.add(Route.post("/api/sessions/{id}/rewind", SessionHandlers.Rewind.class));
+        r.add(Route.get("/api/sessions/{id}/events", SessionLifecycleHandlers.Events.class));
+        r.add(Route.get("/api/sessions/{id}/status", SessionLifecycleHandlers.Status.class));
+        r.add(Route.post("/api/sessions/{id}/rewind", SessionLifecycleHandlers.Rewind.class));
         r.add(Route.get("/api/watch", WatchHandlers.Status.class));
-        r.add(Route.post("/api/sessions/{id}/interrupt", SessionHandlers.Interrupt.class));
-        r.add(Route.post("/api/sessions/{id}/continue", SessionHandlers.ContinueQueue.class));
+        r.add(Route.post("/api/sessions/{id}/interrupt", SessionQueueHandlers.Interrupt.class));
+        r.add(Route.post("/api/sessions/{id}/continue", SessionQueueHandlers.ContinueQueue.class));
         // 运行中补充一句（下一次模型调用前生效；不接受则转排队）
-        r.add(Route.post("/api/sessions/{id}/steer", SessionHandlers.Steer.class));
-        r.add(Route.post("/api/sessions/{id}/approvals", SessionHandlers.Approvals.class));
+        r.add(Route.post("/api/sessions/{id}/steer", SessionQueueHandlers.Steer.class));
+        r.add(Route.post("/api/sessions/{id}/approvals", SessionApprovalHandlers.Approvals.class));
         r.add(Route.get("/api/sessions/{id}/approvals/pending",
-            SessionHandlers.PendingApprovalList.class));
+            SessionApprovalHandlers.PendingApprovalList.class));
         r.add(Route.post("/api/sessions/{id}/approvals/{approvalId}/decide",
-            SessionHandlers.DecideApproval.class));
+            SessionApprovalHandlers.DecideApproval.class));
         // 独立于 turn 的用户问题：列表 / 回答 / 撤回
-        r.add(Route.get("/api/sessions/{id}/questions", SessionHandlers.ListQuestions.class));
+        r.add(Route.get("/api/sessions/{id}/questions", SessionQuestionHandlers.ListQuestions.class));
         r.add(Route.post("/api/sessions/{id}/questions/{questionId}/answer",
-            SessionHandlers.AnswerQuestion.class));
+            SessionQuestionHandlers.AnswerQuestion.class));
         r.add(Route.post("/api/sessions/{id}/questions/{questionId}/withdraw",
-            SessionHandlers.WithdrawQuestion.class));
+            SessionQuestionHandlers.WithdrawQuestion.class));
         r.add(Route.get("/api/chat/history", ChatHandlers.GetHistory.class));
         r.add(Route.delete("/api/chat/session", ChatHandlers.ClearSession.class));
         r.add(Route.post("/api/chat/session/restore", ChatHandlers.RestoreSession.class));

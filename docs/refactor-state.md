@@ -61,6 +61,10 @@
   components/参数/请求体/响应/ErrorBody；154 条操作中 48 条已建模，其余带
   `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 3 组真实响应一致性抽样；
   handler DTO 化、错误 envelope 统一、前端 API client 仍是 P2-2 剩余；
+- P2-3 首批拆分：`SessionHandlers`（832 行）按生命周期/队列/审批/问题拆成
+  `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
+  `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到
+  `ActionRules`，匹配逻辑留 435 行。其余大文件按审计顺序后续处理；
 - citation 前端只允许绝对 http(s) URL；ChatView/来源卡片不再把 javascript:/data:/相对路径变成可点击链接；
 - `FactorStorePort.DATA_VERSION` 上提、`SectorPort` 扩面、`SystemHandlers` 改注入 `NewsPort`；
 - `check-cycles.sh` 升级为去注释/字符串的 Python SCC，新增 `check_fqn_edges.py` 补 FQN 盲区；

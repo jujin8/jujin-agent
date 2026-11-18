@@ -30,7 +30,7 @@ class SessionApprovalsTest {
 
     private static SessionKey key(String sid) { return SessionKey.of(ACC, sid); }
 
-    private static void handle(SessionHandlers.Approvals handler, HttpExchange ctx) throws Exception {
+    private static void handle(SessionApprovalHandlers.Approvals handler, HttpExchange ctx) throws Exception {
         RequestContext.call(RequestAccount.local(ACC), () -> { handler.handle(ctx); return null; });
     }
 
@@ -67,8 +67,8 @@ class SessionApprovalsTest {
         }
     }
 
-    private static SessionHandlers.Approvals handler(ApprovalGrants grants) {
-        return new SessionHandlers.Approvals(grants);
+    private static SessionApprovalHandlers.Approvals handler(ApprovalGrants grants) {
+        return new SessionApprovalHandlers.Approvals(grants);
     }
 
     /** granted=true → 记入会话授权表；响应回显当前已授权清单。 */
