@@ -14,7 +14,7 @@ class TuiTurnGateTest {
 
     @Test
     void ignoresPreviousTurnUntilOwnUserMessageArrives() {
-        var gate = new TuiMain.TurnGate("再查一下", QUEUED_AT);
+        var gate = new TuiTurnStream.TurnGate("再查一下", QUEUED_AT);
 
         assertFalse(gate.accept(frame("turn_state", QUEUED_AT + 10, Map.of("state", "IDLE"))));
         assertFalse(gate.accept(frame("finished", QUEUED_AT + 20, Map.of())));
@@ -28,7 +28,7 @@ class TuiTurnGateTest {
 
     @Test
     void canMarkAnAlreadySeenQueuedMessageActive() {
-        var gate = new TuiMain.TurnGate("继续", QUEUED_AT);
+        var gate = new TuiTurnStream.TurnGate("继续", QUEUED_AT);
         var own = message("user", "继续", QUEUED_AT + 100);
         assertTrue(gate.matches(own));
         assertFalse(gate.active());
@@ -40,7 +40,7 @@ class TuiTurnGateTest {
     /** 开闸后只认本次 turnId；迟到的旧轮事件不能再改写本轮。 */
     @Test
     void filtersFramesByCapturedTurnId() {
-        var gate = new TuiMain.TurnGate("继续", QUEUED_AT);
+        var gate = new TuiTurnStream.TurnGate("继续", QUEUED_AT);
         var own = message("user", "继续", QUEUED_AT + 100, "t_1");
         assertTrue(gate.accept(own));
         assertFalse(gate.accept(frame("model_delta", QUEUED_AT + 200,
@@ -53,7 +53,7 @@ class TuiTurnGateTest {
 
     @Test
     void ignoresUserMessageWithDifferentTextOrBeforeQueuedAt() {
-        var gate = new TuiMain.TurnGate("继续", QUEUED_AT);
+        var gate = new TuiTurnStream.TurnGate("继续", QUEUED_AT);
 
         assertFalse(gate.accept(message("user", "继续", QUEUED_AT - 5_000)));
         assertFalse(gate.accept(message("user", "别的", QUEUED_AT + 100)));

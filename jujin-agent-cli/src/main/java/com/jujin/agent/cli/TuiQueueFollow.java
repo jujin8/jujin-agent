@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 队列跟随 —— /continue 之后重新订阅会话事件流，直到队列跑空。
  *
  * <p>从 {@link TuiMain} 抽出。它与 ask() 的流循环是两条路径：ask 手里有本次提交的
- * {@link TuiMain.TurnGate}（"等这条 user 消息开闸"），而重启恢复/其他客户端排入队列时
+ * {@link TuiTurnStream.TurnGate}（"等这条 user 消息开闸"），而重启恢复/其他客户端排入队列时
  * 没有 gate，只能用 /status 的 lastSeq 当游标 —— 既不重放旧历史，也不漏掉随后写出的
  * queued user 消息。两条路径的差别与理由都写在这里，避免以后再被"统一"掉。
  */

@@ -8818,6 +8818,7 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
   五个组件、事件流 composable 与两个 utils；前端测试 10 → 23；
 - P2-3 第九批：`TuiMain`（1945 → 1502）抽出报表/回测命令组与独立问题控制器；
 - P2-3 第十批：`TuiMain`（1502 → 1225）抽出忙时插话（`TuiBusyInput`）与队列跟随（`TuiQueueFollow`）；
+- P2-3 第十一批：`TuiMain`（1225 → 919）把 ask/TurnGate/queuedTurns 抽成 `TuiTurnStream`；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
 - 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2317。

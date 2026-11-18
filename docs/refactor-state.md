@@ -74,7 +74,7 @@
   逐项/批量决策、恢复过程流跟随、`/approvals` 与 `/approve` `/deny` 渲染）；
   `AgentMemoryStore`（1029 → 736）抽出 `MemoryText`（清洗/种类归一/近义判定/
   数字修正视图/切词匹配，`clean`/`normalizeKind`/`kindLabel` 与 `KIND_*` 保留同名委托）；
-  剩余大文件：`TurnFactory`（596）、`TuiMain`（1225：仍含 ask 主循环与 HTTP 小工具）；`FactorMath` 暂缓；
+  剩余大文件：`TurnFactory`（596）、`TuiMain`（919：REPL/分发/HTTP 小工具）；`FactorMath` 暂缓；
 - P2-3 第四批：`LlmClientDefault`（1092 → 569）按审计方向拆成 facade + 四个协作类：
   `LlmRequestBuilder`（请求体形状）、`LlmHttpTransport`（连接池/鉴权/并发槽位/主备网关
   故障转移/响应外壳解析）、`LlmRetryPolicy`（空正文、finish=length 抬预算、400 退回，
@@ -106,6 +106,9 @@
 - P2-3 第十批：`TuiMain`（1502 → 1225）抽出 `TuiBusyInput`（停止/继续/插话/排队提交，
   含 Shift+Enter 识别与 /steer 兜底）与 `TuiQueueFollow`（/continue 后按 lastSeq 跟随队列，
   与 ask() 的 TurnGate 路径差异写在类注释里）；纯函数与枚举留在主类供测试引用；
+- P2-3 第十一批：`TuiMain`（1225 → 919）把 `ask` 与 `TurnGate`、`queuedTurns` 一起抽成
+  `TuiTurnStream`（提交/订阅/开闸/渲染/排队接力 + 流式期键盘）；`TurnGate` 随类型迁移，
+  测试与 `TuiBusyInput` 的引用同步更新；
 - P2-4 重复代码收敛：PM 输出规范化统一到 `PmDecisionNormalizer`；因子均值/便宜度统一到
   `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
   `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到

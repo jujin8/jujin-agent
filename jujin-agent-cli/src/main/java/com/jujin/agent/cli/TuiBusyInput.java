@@ -134,7 +134,7 @@ final class TuiBusyInput {
      */
     void submitWhileBusy(Terminal t, String message) {
         // 先登记再做请求：服务端可能在这条请求返回前就把事件推过来。
-        var gate = new TuiMain.TurnGate(message, System.currentTimeMillis());
+        var gate = new TuiTurnStream.TurnGate(message, System.currentTimeMillis());
         owner.queueGate(gate);
         try {
             var body = TuiMain.chatBody(message, owner.sessionId());
