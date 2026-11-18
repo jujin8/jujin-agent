@@ -67,35 +67,17 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     /** 单条正文上限。长了就不是"记得住的事实"，是一段文档。 */
     public static final int MAX_TEXT_CHARS = 240;
 
-    /** {@link #digest} 的默认条数与预算（"最近 N 条"，给抽取器看去重口径）。 */
-    public static final int DIGEST_ENTRIES = 12;
-    public static final int DIGEST_MAX_CHARS = 1_500;
-
-    /**
-     * 注入提示词时，**长期约束**（preference/decision）的条数与字符上限。
-     *
-     * <p>这不是"最近 N 条"：用户的写入顺序是"先交代原则，后补充琐事"，
-     * 按时间截断恰好会先丢掉最重要的那批（实测 24 条时核心约束全军覆没）。
-     */
-    public static final int INJECT_CORE_ENTRIES = 30;
-    public static final int INJECT_CORE_CHARS = 2_000;
-
-    /**
-     * 核心条目超限时，额外保留**最早几条**。
-     *
-     * <p>最早说定的东西（"只做中线""不碰 ST"）是基础约定，不该因为后来记了一堆
-     * 琐碎事实就被挤出去；同时保留最新的若干条，让后来的修正也能进。
-     */
-    public static final int INJECT_FOUNDING = 4;
-
-    /** 注入提示词时，**近期事实/记录**（fact/note）的条数与字符上限。 */
-    public static final int INJECT_RECENT_ENTRIES = 6;
-    public static final int INJECT_RECENT_CHARS = 600;
-
-    /** 索引注入的行数/单行/总字符上限（正文按需 memory_read）。 */
-    public static final int INDEX_MAX_LINES = 18;
-    public static final int INDEX_LINE_CHARS = 80;
-    public static final int INDEX_MAX_CHARS = 1_600;
+    // 公共常量保留在 store（API/测试引用）；实现在 MemoryPromptRenderer。
+    public static final int DIGEST_ENTRIES = MemoryPromptRenderer.DIGEST_ENTRIES;
+    public static final int DIGEST_MAX_CHARS = MemoryPromptRenderer.DIGEST_MAX_CHARS;
+    public static final int INJECT_CORE_ENTRIES = MemoryPromptRenderer.INJECT_CORE_ENTRIES;
+    public static final int INJECT_CORE_CHARS = MemoryPromptRenderer.INJECT_CORE_CHARS;
+    public static final int INJECT_FOUNDING = MemoryPromptRenderer.INJECT_FOUNDING;
+    public static final int INJECT_RECENT_ENTRIES = MemoryPromptRenderer.INJECT_RECENT_ENTRIES;
+    public static final int INJECT_RECENT_CHARS = MemoryPromptRenderer.INJECT_RECENT_CHARS;
+    public static final int INDEX_MAX_LINES = MemoryPromptRenderer.INDEX_MAX_LINES;
+    public static final int INDEX_LINE_CHARS = MemoryPromptRenderer.INDEX_LINE_CHARS;
+    public static final int INDEX_MAX_CHARS = MemoryPromptRenderer.INDEX_MAX_CHARS;
 
     /** 单字在打分里的权重（二元组是 1.0）：召回更宽，但精度低，只在二元组全空时兜底。 */
     private static final double UNIGRAM_WEIGHT = 0.3;
@@ -350,29 +332,9 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         return hits;
     }
 
-    /**
-     * "最近 N 条"的摘要（**没有记忆时返回空串**，不要占位噪声）。
-     *
-     * <p>用途是**去重口径**（抽取器看"已经记过什么"），不是注入提示 ——
-     * 注入走 {@link #injectForPrompt}：按最近截断会让最早交代的核心约束先消失。
-     */
     @Override
     public String digest(String accountId, int maxEntries, int maxChars) {
-        int cap = maxEntries > 0 ? maxEntries : DIGEST_ENTRIES;
-        int budget = maxChars > 0 ? maxChars : DIGEST_MAX_CHARS;
-        var entries = active(accountId);
-        if (entries.isEmpty()) return "";
-
-        var sb = new StringBuilder();
-        int used = 0;
-        for (var e : entries) {
-            String line = render(e);
-            if (used + line.length() > budget) break;
-            if (--cap < 0) break;
-            sb.append(line);
-            used += line.length();
-        }
-        return sb.toString();
+        return MemoryPromptRenderer.digest(active(accountId), maxEntries, maxChars);
     }
 
     /**
@@ -407,154 +369,24 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         var out = new ArrayList<Entry>();
         var ids = new HashSet<String>();
         for (var e : hits) {
-            if (isDecision(e) && ids.add(e.id())) out.add(e);
+            if (MemoryPromptRenderer.isDecision(e) && ids.add(e.id())) out.add(e);
         }
         // decision 填充：最早的 4 条 + 最新的若干条（与注入同一套选法）。
         // 只按"最新"填会把最早定下的规则挤出候选 —— 而语义漏召回最容易漏的正是它们。
-        for (var e : decisionSelection(entries, n)) {
+        for (var e : MemoryPromptRenderer.decisionSelection(entries, n)) {
             if (out.size() >= n) break;
             if (ids.add(e.id())) out.add(e);
         }
         return List.copyOf(out);
     }
 
-    /**
-     * 渲染**注入系统提示**的记忆块：长期约束常驻 + 近期事实补充。
-     *
-     * <h2>为什么不能按"最近 N 条"注入</h2>
-     * 记忆的写入顺序天然是"先交代原则，后补充琐事"。按时间截断会先丢掉最早、也最重要的
-     * 那批：实测 24 条时，"只做中线 / 单票 20% / 不碰 ST / 回撤 15%"全部不在提示词里，
-     * 而用户看不到自己交代的约束已经丢了 —— 失效是静默的。
-     *
-     * <h2>选谁进</h2>
-     * <ul>
-     *   <li><b>长期约束</b>（preference / decision）：全进，最多
-     *       {@value #INJECT_CORE_ENTRIES} 条 / {@value #INJECT_CORE_CHARS} 字；</li>
-     *   <li><b>超限</b>：保留最早 {@value #INJECT_FOUNDING} 条（基础约定）＋ 最新的若干条
-     *       （后来的修正），并明说"另有 N 条未列出" —— 截断可以是能力边界，不能是静默的；</li>
-     *   <li><b>近期事实/记录</b>（fact / note）：最新 {@value #INJECT_RECENT_ENTRIES} 条，
-     *       只负责"最近在聊什么"，不占用核心约束的位置。</li>
-     * </ul>
-     *
-     * <p>与 {@link #digest} 的分工：digest 是"最近 N 条"，给抽取器看"已经记过什么"；
-     * 这里回答的是"这一轮该让模型记住什么"。
-     */
     @Override
     public String injectForPrompt(String accountId) {
-        var entries = active(accountId);
-        if (entries.isEmpty()) return "";
-
-        var core = new ArrayList<Entry>();
-        var recent = new ArrayList<Entry>();
-        for (var e : entries) {
-            if (KIND_PREFERENCE.equals(e.kind()) || KIND_DECISION.equals(e.kind())) core.add(e);
-            else recent.add(e);
-        }
-
-        var chosen = new ArrayList<Entry>();
-        int hidden = 0;
-        if (core.size() <= INJECT_CORE_ENTRIES) {
-            chosen.addAll(core);                       // 全进，按时间顺序（最早的原则在最前）
-        } else {
-            chosen.addAll(core.subList(0, INJECT_FOUNDING));
-            int keep = INJECT_CORE_ENTRIES - INJECT_FOUNDING;
-            chosen.addAll(core.subList(core.size() - keep, core.size()));
-            hidden = core.size() - chosen.size();
-        }
-
-        var sb = new StringBuilder();
-        int used = 0;
-        int rendered = 0;
-        for (; rendered < chosen.size(); rendered++) {
-            String line = render(chosen.get(rendered));
-            if (used + line.length() > INJECT_CORE_CHARS) break;
-            sb.append(line);
-            used += line.length();
-        }
-        hidden += chosen.size() - rendered;
-
-        if (hidden > 0) {
-            sb.append("（另有 ").append(hidden)
-                .append(" 条长期约束未列出，需要时用 memory_search 查）\n");
-        }
-
-        // 近期事实/记录：最新几条，只补"最近在聊什么"，不与核心约束抢位置
-        int recentUsed = 0;
-        for (int i = recent.size() - 1, n = 0;
-             i >= 0 && n < INJECT_RECENT_ENTRIES; i--, n++) {
-            String line = render(recent.get(i));
-            if (recentUsed + line.length() > INJECT_RECENT_CHARS) break;
-            sb.append(line);
-            recentUsed += line.length();
-        }
-        return sb.toString();
+        return MemoryPromptRenderer.injectForPrompt(active(accountId));
     }
 
-    /**
-     * 只读索引：system prompt 里不贴全文，只列"有哪些记忆 + id + 一行摘要"。
-     *
-     * <p>正文由 {@code memory_read(id)} 按需取回；这样核心约束仍有可见的一行，
-     * 但 240 字的正文不会每轮重复烧 token。索引同样是有界的，并明确告诉模型
-     * "还有 N 条未列出" —— 截断可以是能力边界，不能是静默的。
-     */
     public String injectIndexForPrompt(String accountId) {
-        var entries = active(accountId);
-        if (entries.isEmpty()) return "";
-
-        var core = new ArrayList<Entry>();
-        var symbols = new ArrayList<Entry>();
-        var recent = new ArrayList<Entry>();
-        for (var e : entries) {
-            if (e.scopeType() == MemoryEntryScope.SYMBOL) symbols.add(e);
-            else if (KIND_PREFERENCE.equals(e.kind()) || KIND_DECISION.equals(e.kind())) core.add(e);
-            else recent.add(e);
-        }
-        // 与全文注入同一套"最早 founding + 最新修正"的选法。
-        var chosen = new ArrayList<Entry>();
-        if (core.size() <= INJECT_CORE_ENTRIES) chosen.addAll(core);
-        else {
-            chosen.addAll(core.subList(0, INJECT_FOUNDING));
-            int keep = INJECT_CORE_ENTRIES - INJECT_FOUNDING;
-            chosen.addAll(core.subList(core.size() - keep, core.size()));
-        }
-        int hidden = entries.size() - chosen.size();
-        // symbol 记忆放核心之后；再补最近事实，让"最近聊过什么"仍有一行。
-        int symbolBudget = Math.min(6, Math.max(0, INDEX_MAX_LINES - chosen.size()));
-        for (int i = symbols.size() - 1; i >= 0 && symbolBudget > 0; i--, symbolBudget--) {
-            chosen.add(symbols.get(i));
-        }
-        int recentBudget = Math.min(4, Math.max(0, INDEX_MAX_LINES - chosen.size()));
-        for (int i = recent.size() - 1; i >= 0 && recentBudget > 0; i--, recentBudget--) {
-            chosen.add(recent.get(i));
-        }
-        hidden = Math.max(0, entries.size() - chosen.size());
-
-        var sb = new StringBuilder("### 记忆索引（共 ").append(entries.size())
-            .append(" 条；正文用 memory_read(id) 取，未列出的不要假设）\n");
-        int used = sb.length();
-        int rendered = 0;
-        for (; rendered < chosen.size(); rendered++) {
-            String line = indexLine(chosen.get(rendered));
-            if (used + line.length() > INDEX_MAX_CHARS) break;
-            sb.append(line);
-            used += line.length();
-        }
-        hidden += chosen.size() - rendered;
-        if (hidden > 0) {
-            sb.append("（另有 ").append(hidden)
-                .append(" 条未列出，需要时用 memory_search 查）\n");
-        }
-        return sb.toString();
-    }
-
-    /** 单条记忆的索引行；正文截断，id/scope 保留，供 memory_read 定位。 */
-    private static String indexLine(Entry e) {
-        String scope = e.scopeType() == MemoryEntryScope.SYMBOL && !e.symbol().isBlank()
-            ? "个股 " + e.symbol() : "账户";
-        String text = e.text() == null ? "" : e.text();
-        if (text.length() > INDEX_LINE_CHARS) text = text.substring(0, INDEX_LINE_CHARS) + "…";
-        return "- [" + kindLabel(e.kind()) + "|" + scope + "] " + text
-            + "（id " + e.id() + "）\n";
+        return MemoryPromptRenderer.injectIndexForPrompt(active(accountId));
     }
 
     /** 按 id 取一条（不过滤过期：审计/删除需要看到它；调用方展示时标注过期）。 */
@@ -568,34 +400,6 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         if (symbol != null && !symbol.isBlank()
             && !symbol.strip().equalsIgnoreCase(e.symbol())) return false;
         return true;
-    }
-
-    /** 补漏只认 decision：用户明确"定下来"的规则，补错的空间最小。 */
-    private static boolean isDecision(Entry e) {
-        return KIND_DECISION.equals(e.kind());
-    }
-
-    /**
-     * decision 的候选顺序：按写入时间从早到晚；超过 cap 时保留最早 {@value #INJECT_FOUNDING}
-     * 条（基础规则）+ 最新的若干条（后来的修正）。
-     */
-    private static List<Entry> decisionSelection(List<Entry> newestFirst, int cap) {
-        var chronological = new ArrayList<Entry>(newestFirst);
-        java.util.Collections.reverse(chronological);
-        var decisions = new ArrayList<Entry>();
-        for (var e : chronological) {
-            if (isDecision(e)) decisions.add(e);
-        }
-        if (decisions.size() <= cap) return decisions;
-        var out = new ArrayList<Entry>(cap);
-        out.addAll(decisions.subList(0, INJECT_FOUNDING));
-        out.addAll(decisions.subList(decisions.size() - (cap - INJECT_FOUNDING), decisions.size()));
-        return out;
-    }
-
-    /** 一行记忆的渲染（注入与摘要共用同一形状，避免两处格式漂移）。 */
-    private static String render(Entry e) {
-        return "- [" + kindLabel(e.kind()) + "] " + e.text() + "\n";
     }
 
     // ═══════════════════════════════════════════════════════════

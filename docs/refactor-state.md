@@ -65,6 +65,11 @@
   `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
   `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到
   `ActionRules`，匹配逻辑留 435 行。其余大文件按审计顺序后续处理；
+- P2-3 第二批：`TuiMain`（2497 → 2298）抽出 `TuiSessionController`（会话列表/
+  切换/历史/状态/队列快照）与 `TuiScheduleController`（定时任务列表/暂停/恢复/
+  手动运行/运行历史/补全刷新）；`AgentMemoryStore`（1225 → 1029）抽出
+  `MemoryPromptRenderer`（摘要/注入/索引渲染）；剩余 TuiApproval/事件跟随、
+  MemoryText/MemoryRanker/MemoryConsolidator 等；
 - P2-4 重复代码收敛：PM 输出规范化统一到 `PmDecisionNormalizer`；因子均值/便宜度统一到
   `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
   `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到

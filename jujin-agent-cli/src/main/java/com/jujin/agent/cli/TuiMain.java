@@ -43,11 +43,13 @@ public final class TuiMain {
 
     private final String base;
     private final String account;
-    private final HttpClient http = HttpClient.newBuilder()
+    final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5)).build();
     /** SSE 客户端要用**同一个 base**：默认构造落在 8080，而 TUI 可能连 18099（踩过）。 */
     private final SessionEventClient events;
     private final TuiCompleter completer = new TuiCompleter();
+    private final TuiSessionController sessions = new TuiSessionController(this);
+    private final TuiScheduleController schedules = new TuiScheduleController(this);
     private final AtomicBoolean streaming = new AtomicBoolean(false);
     /** 当前会话 id —— /stop、/continue 与 Ctrl+C 都要用它，而它们不在 ask() 的作用域里。 */
     private volatile String currentSession;
@@ -73,6 +75,13 @@ public final class TuiMain {
     /** 当前会话（测试/状态栏用）。 */
     String sessionId() {
         return currentSession;
+    }
+
+    /** 切换当前会话：补全缓存与排队接力都要跟着换，旧队列不能带过去。 */
+    void switchSession(String sessionId) {
+        currentSession = sessionId;
+        completer.addSession(sessionId);
+        queuedTurns.clear();
     }
 
     /** 补全缓存（测试用）。 */
@@ -251,17 +260,17 @@ public final class TuiMain {
             case "/audit" -> printAudit(t, p.length > 1 ? p[1].strip() : null);
             case "/model" -> printLlm(t);
             case "/data" -> printDataCoverage(t);
-            case "/sessions" -> printSessions(t);
+            case "/sessions" -> sessions.printSessions(t);
             case "/approvals" -> approvalsCommand(t,
                 p.length > 1 ? p[1].strip() : "");
             case "/approve" -> approveCommand(t, p.length > 1 ? p[1].strip() : "");
             case "/deny" -> denyCommand(t, p.length > 1 ? p[1].strip() : "");
             case "/questions" -> questionsCommand(t,
                 p.length > 1 ? p[1].strip() : "");
-            case "/use" -> useSession(t, p.length > 1 ? p[1].strip() : "");
-            case "/new" -> newSession(t, p.length > 1 ? p[1].strip() : "");
-            case "/status" -> printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
-            case "/history" -> printHistory(t, p.length > 1 ? p[1].strip() : currentSession);
+            case "/use" -> sessions.useSession(t, p.length > 1 ? p[1].strip() : "");
+            case "/new" -> sessions.newSession(t, p.length > 1 ? p[1].strip() : "");
+            case "/status" -> sessions.printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
+            case "/history" -> sessions.printHistory(t, p.length > 1 ? p[1].strip() : currentSession);
             case "/run" -> runCommand(t, p.length > 1 ? p[1].strip() : "");
             case "/run-cancel" -> cancelRun(t, p.length > 1 ? p[1].strip() : "");
             case "/watch" -> printWatch(t);
@@ -269,19 +278,19 @@ public final class TuiMain {
             case "/sched" -> {
                 String arg = p.length > 1 ? p[1].strip() : "";
                 if (arg.equals("resume") || arg.startsWith("resume ")) {
-                    resumeSchedule(t, arg.equals("resume") ? ""
+                    schedules.resumeSchedule(t, arg.equals("resume") ? ""
                         : arg.substring("resume ".length()).strip());
                 } else if (arg.equals("runs") || arg.startsWith("runs ")) {
-                    printScheduleRuns(t, arg.equals("runs") ? ""
+                    schedules.printScheduleRuns(t, arg.equals("runs") ? ""
                         : arg.substring("runs ".length()).strip());
                 } else if (arg.equals("pause") || arg.startsWith("pause ")) {
-                    pauseSchedule(t, arg.equals("pause") ? ""
+                    schedules.pauseSchedule(t, arg.equals("pause") ? ""
                         : arg.substring("pause ".length()).strip());
                 } else if (arg.equals("run") || arg.startsWith("run ")) {
-                    runSchedule(t, arg.equals("run") ? ""
+                    schedules.runSchedule(t, arg.equals("run") ? ""
                         : arg.substring("run ".length()).strip());
                 } else {
-                    printSchedules(t);
+                    schedules.printSchedules(t);
                 }
             }
             default -> {
@@ -718,7 +727,7 @@ public final class TuiMain {
         }
     }
 
-    private static String oneLine(String s) {
+    static String oneLine(String s) {
         if (s == null) return "";
         String v = s.replaceAll("\\s+", " ").strip();
         return v.length() <= 120 ? v : v.substring(0, 120) + "…";
@@ -963,7 +972,7 @@ public final class TuiMain {
             t.writer().println("❓ 有 " + questions.size()
                 + " 个待答问题 —— /questions 查看");
         }
-        var q = queueSnapshot(sid);
+        var q = sessions.queueSnapshot(sid);
         if (q != null && (q.queued() > 0 || q.inflight() > 0 || q.running())) {
             String queueText = q.queued() > 0 ? "有 " + q.queued() + " 条排队消息" : "";
             if (q.inflight() > 0 || q.running()) {
@@ -1029,7 +1038,7 @@ public final class TuiMain {
     private DecisionStream decideWithStream(Terminal t, String sessionId, String approvalId,
                                             String callId, boolean granted) {
         long after = 0;
-        var status = queueSnapshot(sessionId);
+        var status = sessions.queueSnapshot(sessionId);
         if (status == null) {
             // 旧服务端/状态接口异常：至少保留同步决策，不能因此拒绝审批。
             return new DecisionStream(postDecision(t, sessionId, approvalId, callId, granted), null);
@@ -1345,67 +1354,6 @@ public final class TuiMain {
         t.writer().flush();
     }
 
-    private void printSessions(Terminal t) {
-        String body = get("/api/sessions");
-        var ids = TuiCompleter.sessionIds(body);
-        if (ids != null) {
-            completer.updateSessions(ids);
-            completer.addSession(currentSession);
-        }
-        for (String line : TuiPanels.sessions(body, currentSession)) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
-    }
-
-    private void useSession(Terminal t, String sessionId) {
-        if (sessionId.isBlank()) {
-            t.writer().println("用法：/use <sessionId>（先用 /sessions 查看）");
-            t.writer().flush();
-            return;
-        }
-        if (!validSessionId(sessionId)) {
-            t.writer().println("✗ 非法会话 id：" + sessionId);
-            t.writer().flush();
-            return;
-        }
-        String status = get("/api/sessions/" + encode(sessionId) + "/status");
-        if (status == null) {
-            t.writer().println("✗ 会话不存在：" + sessionId + "（新建请用 /new，再发一条消息）");
-            t.writer().flush();
-            return;
-        }
-        currentSession = sessionId;
-        completer.addSession(sessionId);
-        queuedTurns.clear();   // 旧会话的排队接力不能带到新会话
-        t.writer().println("✓ 已切换到会话 " + sessionId);
-        for (String line : TuiPanels.sessionStatus(status)) t.writer().println(line);
-        t.writer().flush();
-    }
-
-    private void newSession(Terminal t, String requestedId) {
-        String sessionId = requestedId.isBlank() ? newSessionId() : requestedId.strip();
-        if (!validSessionId(sessionId)) {
-            t.writer().println("✗ 非法会话 id：" + sessionId
-                + "（只允许字母、数字、点、下划线、短横线，最长 64）");
-            t.writer().flush();
-            return;
-        }
-        currentSession = sessionId;
-        completer.addSession(sessionId);
-        queuedTurns.clear();
-        t.writer().println("✓ 新会话 " + sessionId + "（发送下一条消息后落盘）");
-        t.writer().flush();
-    }
-
-    private void printHistory(Terminal t, String sessionId) {
-        String sid = sessionId == null || sessionId.isBlank() ? currentSession : sessionId;
-        for (String line : TuiPanels.history(get("/api/chat/history"), sid)) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
-    }
-
     /**
      * `/continue`：解除队列暂停，并在确有排队/运行任务时重新订阅事件流。
      *
@@ -1426,7 +1374,7 @@ public final class TuiMain {
             return;
         }
         long startedAt = System.currentTimeMillis();
-        QueueSnapshot before = queueSnapshot(sid);
+        TuiSessionController.QueueSnapshot before = sessions.queueSnapshot(sid);
         int queued = continueQueue(t, sid);
         if (queued < 0) return;
         currentSession = sid;
@@ -1521,7 +1469,7 @@ public final class TuiMain {
                     if ("AWAITING_USER".equals(st)) {
                         following.set(false);
                     } else if ("IDLE".equals(st)) {
-                        var q = queueSnapshot(sessionId);
+                        var q = sessions.queueSnapshot(sessionId);
                         if (q == null || !q.hasWork()) following.set(false);
                     }
                 }
@@ -1530,7 +1478,7 @@ public final class TuiMain {
                     Thread.ofVirtual().start(() -> {
                         try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
                         if (!following.get()) return;
-                        var q = queueSnapshot(sessionId);
+                        var q = sessions.queueSnapshot(sessionId);
                         if (q == null || !q.hasWork()) following.set(false);
                     });
                 }
@@ -1578,52 +1526,6 @@ public final class TuiMain {
             handleApprovals(msg, sessionId, t, reader, 0, awaiting.get());
         }
         handlePendingQuestions(sessionId, t, reader);
-    }
-
-    private record QueueSnapshot(int queued, int inflight, boolean running,
-                                 boolean paused, long lastSeq) {
-        /** paused 时排队的不会自己动；但正在收尾的轮次仍值得等。 */
-        boolean hasWork() {
-            return inflight > 0 || running || (!paused && queued > 0);
-        }
-    }
-
-    private QueueSnapshot queueSnapshot(String sessionId) {
-        try {
-            var json = get("/api/sessions/" + encode(sessionId) + "/status");
-            if (json == null || json.isBlank()) return null;
-            var r = JsonUtils.parseObject(json);
-            if (r == null) return null;
-            return new QueueSnapshot(
-                (int) num(r, "queued"), (int) num(r, "inflight"),
-                Boolean.TRUE.equals(r.getBoolean("running")),
-                Boolean.TRUE.equals(r.getBoolean("queuePaused")),
-                num(r, "lastSeq"));
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
-    private static long num(com.jujin.freeway.commons.json.JsonObject o, String k) {
-        try {
-            Long v = o.getLong(k);
-            return v == null ? 0 : v;
-        } catch (RuntimeException e) {
-            return 0;
-        }
-    }
-
-    private void printSessionStatus(Terminal t, String sessionId) {
-        if (sessionId == null || sessionId.isBlank()) {
-            t.writer().println("还没有会话（先发一条消息，或用 /status <id>）");
-            t.writer().flush();
-            return;
-        }
-        for (String line : TuiPanels.sessionStatus(
-            get("/api/sessions/" + encode(sessionId) + "/status"))) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
     }
 
     void runCommand(Terminal t, String args) {
@@ -1730,118 +1632,17 @@ public final class TuiMain {
         }
     }
 
-    private void resumeSchedule(Terminal t, String scheduleId) {
-        if (scheduleId.isBlank()) {
-            t.writer().println("用法：/sched resume <scheduleId>（ID 见 /sched 列表）");
-            t.writer().flush();
-            return;
-        }
-        try {
-            var req = request("/api/schedules/" + encode(scheduleId) + "/resume")
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.noBody()).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            boolean resumed = resp.statusCode() / 100 == 2
-                && resp.body() != null && resp.body().contains("\"resumed\":true");
-            if (resumed) {
-                t.writer().println("✓ 已恢复定时任务 " + scheduleId);
-            } else if (resp.statusCode() == 404) {
-                t.writer().println("✗ 未找到定时任务 " + scheduleId);
-            } else {
-                t.writer().println("✗ 恢复失败：HTTP " + resp.statusCode());
-            }
-        } catch (Exception e) {
-            t.writer().println("✗ 恢复失败：" + e.getMessage());
-        }
-        t.writer().flush();
-    }
-
+    // 兼容测试直接调用；实现已移入 TuiScheduleController。
     void pauseSchedule(Terminal t, String scheduleId) {
-        if (scheduleId == null || scheduleId.isBlank()) {
-            t.writer().println("用法：/sched pause <scheduleId>");
-            t.writer().flush();
-            return;
-        }
-        try {
-            var req = request("/api/schedules/" + encode(scheduleId) + "/pause")
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.noBody()).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() / 100 == 2
-                    && resp.body() != null && resp.body().contains("\"paused\":true")) {
-                t.writer().println("⏸ 已暂停定时任务 " + scheduleId);
-            } else if (resp.statusCode() == 404) {
-                t.writer().println("✗ 未找到定时任务 " + scheduleId);
-            } else {
-                t.writer().println("✗ 暂停失败：HTTP " + resp.statusCode());
-            }
-        } catch (Exception e) {
-            t.writer().println("✗ 暂停失败：" + e.getMessage());
-        }
-        t.writer().flush();
+        schedules.pauseSchedule(t, scheduleId);
     }
 
     void runSchedule(Terminal t, String scheduleId) {
-        if (scheduleId == null || scheduleId.isBlank()) {
-            t.writer().println("用法：/sched run <scheduleId>（ID 见 /sched 列表）");
-            t.writer().flush();
-            return;
-        }
-        try {
-            var req = request("/api/schedules/" + encode(scheduleId) + "/run")
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.noBody()).build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            String body = resp.body() == null ? "" : resp.body();
-            if (resp.statusCode() / 100 == 2) {
-                t.writer().println("▶ 已提交手动运行 " + scheduleId
-                    + "；结果会写入 /sched runs " + scheduleId);
-            } else if (resp.statusCode() == 409) {
-                t.writer().println("! 任务已在手动运行，未重复提交");
-            } else {
-                t.writer().println("✗ 运行失败：HTTP " + resp.statusCode() + " " + oneLine(body));
-            }
-        } catch (Exception e) {
-            t.writer().println("✗ 运行失败：" + e.getMessage());
-        }
-        t.writer().flush();
+        schedules.runSchedule(t, scheduleId);
     }
 
-    private void printSchedules(Terminal t) {
-        String body = get("/api/schedules");
-        var ids = TuiCompleter.scheduleIds(body);
-        if (ids != null) completer.updateSchedules(ids);
-        for (String line : TuiPanels.schedules(body)) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
-    }
-
-    /**
-     * 刷新动态补全缓存：只缓存，不参与补全调用链。
-     * 解析失败/接口不可用时保留旧缓存，不能因为一次 500 把可用 id 清空。
-     */
     void refreshCompletionIds() {
-        var sessions = TuiCompleter.sessionIds(get("/api/sessions"));
-        if (sessions != null) {
-            completer.updateSessions(sessions);
-            completer.addSession(currentSession);
-        }
-        var schedules = TuiCompleter.scheduleIds(get("/api/schedules"));
-        if (schedules != null) completer.updateSchedules(schedules);
-    }
-
-    void printScheduleRuns(Terminal t, String scheduleId) {
-        if (scheduleId == null || scheduleId.isBlank()) {
-            t.writer().println("用法：/sched runs <scheduleId>（ID 见 /sched 列表）");
-            t.writer().flush();
-            return;
-        }
-        for (String line : TuiPanels.scheduleRuns(
-                get("/api/schedules/" + encode(scheduleId) + "/runs"))) {
-            t.writer().println(line);
-        }
-        t.writer().flush();
+        schedules.refreshCompletionIds();
     }
 
     // ── 诊断 / 回测 / 用量（M3）────────────────────────────
@@ -2196,7 +1997,7 @@ public final class TuiMain {
         }
     }
 
-    private String get(String path) {
+    String get(String path) {
         try {
             var b = request(path)
                 .timeout(Duration.ofSeconds(5)).GET();
@@ -2442,7 +2243,7 @@ public final class TuiMain {
     }
 
     /** 所有 TUI 请求都带账户头；否则 --account 只对报告生效。 */
-    private HttpRequest.Builder request(String path) {
+    HttpRequest.Builder request(String path) {
         var b = HttpRequest.newBuilder(URI.create(base + path));
         if (account != null && !account.isBlank()) {
             b.header("X-JJ-Account", account);
@@ -2450,7 +2251,7 @@ public final class TuiMain {
         return b;
     }
 
-    private static String encode(String s) {
+    static String encode(String s) {
         return java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8);
     }
 
