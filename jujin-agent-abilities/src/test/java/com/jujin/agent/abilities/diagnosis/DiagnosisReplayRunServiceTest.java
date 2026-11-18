@@ -76,13 +76,14 @@ class DiagnosisReplayRunServiceTest {
             new FileObjectStorage(home)), runs);
     }
 
+    /** 15s 上限：CI（覆盖率 agent + 共享 runner）下 4s 会抖，本地空跑只需 0.2s。 */
     private static RunHandle awaitTerminal(RunStore runs, RunId id) throws Exception {
-        for (int i = 0; i < 400; i++) {
+        for (int i = 0; i < 1500; i++) {
             var h = runs.get(id).orElseThrow();
             if (h.terminal()) return h;
             Thread.sleep(10);
         }
-        fail("run 在 4s 内没有结束: " + id);
+        fail("run 在 15s 内没有结束: " + id);
         return null;
     }
 

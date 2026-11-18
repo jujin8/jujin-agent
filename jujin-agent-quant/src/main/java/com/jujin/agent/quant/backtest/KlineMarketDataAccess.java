@@ -474,7 +474,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             .toList();
         if (filtered.size() < 20) return null;
 
-        // 与 FactorPrecomputeService.computeMarketContext 完全同口径（统一择时实现）：
+        // 与 MarketContextPrecomputer.compute 完全同口径（统一择时实现）：
         // 修复前此处用简化公式（MA 交叉 ±10/±15、regime 恒 1、benchChange 用 20 日涨幅），
         // 与预计算的 TimingScoreUtil 四维度公式（趋势/波动/回撤/量比）+ regime + 日涨幅
         // 不一致 → 预计算范围外的日期（resolveCtx 实时补算路径）择时分/regime 与范围内跳变。
