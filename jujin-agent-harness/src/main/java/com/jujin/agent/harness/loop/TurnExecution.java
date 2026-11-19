@@ -9,13 +9,10 @@ import com.jujin.agent.harness.prompt.ChatContext;
 import com.jujin.agent.harness.prompt.ChatContextSource;
 import com.jujin.agent.harness.prompt.ChatPrompt;
 import com.jujin.agent.harness.approval.PendingApprovals;
-import com.jujin.agent.harness.tool.AskUserTool;
-import com.jujin.agent.harness.tool.ToolEvidenceTool;
 import com.jujin.agent.runtime.ledger.ToolLedger;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.core.AgentCitation;
-import com.jujin.agent.runtime.core.AgentCitationRegistry;
 import com.jujin.agent.runtime.core.AgentContentBlock;
 import com.jujin.agent.runtime.core.AgentReply;
 import com.jujin.agent.storage.evidence.EvidenceLedger;
@@ -24,10 +21,7 @@ import com.jujin.agent.runtime.billing.AgentBill;
 import com.jujin.agent.runtime.billing.AgentBilling;
 import com.jujin.agent.runtime.core.ModelStopReason;
 import com.jujin.agent.runtime.core.ModelUsage;
-import com.jujin.agent.runtime.core.ToolFreshness;
 import com.jujin.agent.effects.ApprovalPolicy;
-import com.jujin.agent.runtime.tool.ToolRegistry;
-import com.jujin.agent.runtime.event.SessionEventType;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,13 +95,12 @@ public final class TurnExecution {
     private final AgentBilling billing;
     /** 当前 Agent 使用的模型名；价格表按它查价。 */
     private final String billingModel;
-    /**
-     * 已告警的过期证据（account|session|evidenceId）。
-     *
-     * <p>同一份旧证据只告警一次；模型真正刷新后会产生新的 evidenceId。
-     */
-    private final java.util.Set<String> freshnessAlerts =
-        java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** 过期证据告警（同一份旧证据只告警一次）。 */
+    private final TurnFreshnessAlerts freshness = new TurnFreshnessAlerts();
+    /** 循环结束后的接地/引用/事件/账单组装。 */
+    private final TurnOutcomeAssembler assembler;
+    /** 每轮开始前的工具表 / 系统提示 / 预算（构造期拿不到"今天的日期"）。 */
+    private final TurnSetup setup;
 
     @Inject
     public TurnExecution(AbilityCatalog catalog, AgentModel model) {
@@ -211,6 +204,7 @@ public final class TurnExecution {
             ? com.jujin.agent.harness.memory.TurnMemoryHook.NONE : memoryHook;
         this.billing = billing == null ? AgentBilling.none() : billing;
         this.billingModel = billingModel == null ? "" : billingModel.strip();
+        this.assembler = new TurnOutcomeAssembler(this.memoryHook, this.billing, this.billingModel);
         this.toolTimeoutMs = toolTimeoutMs;
         this.catalog = catalog;
         this.model = model;
@@ -223,6 +217,8 @@ public final class TurnExecution {
         this.contextPolicy = com.jujin.agent.runtime.context.ContextPolicy.DEFAULT
             .withMaxChars(com.jujin.agent.runtime.context.ContextPolicy.resolveMaxChars(
                 configuredMaxChars, window, this.outputReserveTokens, ChatPrompt.coreChars()));
+        this.setup = new TurnSetup(catalog, this.contextSource, this.contextPolicy,
+            configuredMaxChars, this.outputReserveTokens, model);
         // 预算是一次对话里最影响成本与成败的数字，却完全不可见 —— 打出来
         LOG.info("[context] 轮内预算 {} 字符（配置 {} / 模型窗口 {} / 输出预留 {} / 提示 {}）",
             contextPolicy.maxChars(), configuredMaxChars,
@@ -440,24 +436,9 @@ public final class TurnExecution {
             String sessionId = ctx == null ? "" : String.valueOf(ctx.sessionId());
             var evidenceLedger = new EvidenceLedger(ctx == null ? 0 : ctx.evidenceStartSeq());
             ToolLedger toolLedger = ctx == null ? ToolLedger.empty() : ctx.toolLedger();
-            ToolRegistry tools = catalog.registryFor(new AbilityContext(
-                account == null ? AccountContext.LOCAL_ID : account.accountId(),
-                account == null ? AccountContext.LOCAL_ID : account.accountName(),
-                market == null ? "CN" : market.name(),
-                events,
-                // 长任务（回测/深挖诊断）靠它轮询"用户按了停止没有"
-                ctx::cancelled), evidenceLedger);
-            // 工具表必须在会话内稳定：台账从“无”变“有”时不能突然多一个工具。
-            // 先确认能力池非空，避免把“空能力池”误报成可用的单工具会话。
-            boolean hasCapabilities = !tools.specs().isEmpty();
-            if (hasCapabilities && !tools.has(ToolEvidenceTool.NAME)) {
-                tools.register(new ToolEvidenceTool(toolLedger));
-            }
-            // 问题工具也必须常驻：会话中途不能因为“有没有待答问题”增删工具。
-            if (hasCapabilities && !tools.has(AskUserTool.NAME)) {
-                tools.register(new AskUserTool(events, sessionId));
-            }
-
+            var prepared = setup.prepare(account, market, events, toolLedger, evidenceLedger,
+                ctx, accountId, sessionId);
+            var tools = prepared.tools();
             if (tools.specs().isEmpty()) {
                 // 空工具集要明说：否则模型只能干聊，用户会以为"它不会用工具"
                 return new Result("当前没有可用能力（能力池为空）—— 这是部署问题，请检查能力注册。",
@@ -468,30 +449,10 @@ public final class TurnExecution {
                 return new Result("agent 路径不可用：未配置 LLM 客户端。", false, "NO_MODEL", 0, 0, 0,
                     java.util.List.of(), java.util.List.of(), null, null);
             }
-
-            // ── 本轮系统提示：日期 / 账户 / 画像 / 长期记忆 ──────────────
-            // 为什么在这里拼而不是构造期：TurnExecution 是单例，构造期拿到的日期
-            // 跑过午夜就是错的，画像与记忆更是每轮都可能变。
-            emitFreshnessAlert(accountId, sessionId, toolLedger, events);
-            ChatContext chatCtx;
-            try {
-                chatCtx = contextSource.forTurn(accountId,
-                    ctx == null ? "" : String.valueOf(ctx.sessionId()));
-            } catch (RuntimeException e) {
-                // 取上下文失败不该让整轮失败：记忆/画像是增强项，退化成"只有日期"
-                LOG.warn("[chat] 本轮上下文获取失败，退化为仅日期: {}", e.getMessage());
-                chatCtx = ChatContext.empty();
-            }
-            String systemPrompt = ChatPrompt.build(chatCtx, toolLedger.promptBlock());
-
-            // 提示变长会挤掉对话预算 —— 按本轮的提示重算一次（窗口仍是硬上限）
-            var turnPolicy = contextPolicy;
-            if (configuredMaxChars > 0) {
-                turnPolicy = contextPolicy.withMaxChars(
-                    com.jujin.agent.runtime.context.ContextPolicy.resolveMaxChars(
-                        configuredMaxChars, model.contextWindowTokens(),
-                        outputReserveTokens, systemPrompt.length()));
-            }
+            // 本轮系统提示与预算：日期 / 账户 / 画像 / 长期记忆 + 按提示长度重算的轮内预算
+            freshness.emit(accountId, sessionId, toolLedger, events);
+            String systemPrompt = prepared.systemPrompt();
+            var turnPolicy = prepared.policy();
 
             // token 级增量：包装成一个"带回调的模型"，回调把文本推进会话流。
             // 注意解析与归并仍在 LlmStreamParser 里，这里只是转发。
@@ -525,37 +486,8 @@ public final class TurnExecution {
                 : loop.runResume(effectiveModel, tools, TurnTranscript.resumeTranscript(ctx, pending),
                     TurnTranscript.resumeApprovals(pending), cancelled, steers);
 
-            String finalText = outcome.finalText();
-            finalText = TurnGrounding.applyGrounding(finalText, outcome, userMessage, events);
-            TurnGrounding.scheduleMemory(memoryHook, accountId,
-                ctx == null ? "" : String.valueOf(ctx.sessionId()), outcome, userMessage);
-
-            // 结构化判定，不做文案匹配：文案一改就静默失效，
-            // 而失效的表现是"该等的没等" —— 用户下一轮答复就接不上。
-            boolean awaiting = outcome.awaitingApproval();
-            if (outcome.error() != null) {
-                LOG.warn("[agent-turn] 本轮失败: {}", outcome.error());
-            }
-            var citations = new AgentCitationRegistry();
-            citations.addAll(outcome.citations());
-            for (var e : evidenceLedger.entries()) {
-                int[] pos = TurnTranscript.citationPosition(finalText, e.id());
-                citations.add(new AgentCitation(e.id(), e.uri(), e.title(), "",
-                    e.siteName(), e.dated() == null ? "" : e.dated().toString(),
-                    e.summary(), pos[0], pos[1]));
-            }
-            // 证据编号要跨轮持久化：即使这一轮失败/被停止，下一轮也要从已分配的 E# 之后继续
-            TurnEvents.recordEvidence(ctx, evidenceLedger);
-            if (outcome.stop() == com.jujin.agent.runtime.core.StopReason.HITL_PENDING) {
-                TurnEvents.recordApprovalRequest(ctx, outcome, events, finalText);
-            }
-            TurnEvents.recordContextRebuild(ctx, outcome, events);
-            AgentBill bill = billing.quote(billingModel, turnUsage.get());
-            LOG.info("[billing] model={} usage={} bill={}", billingModel, turnUsage.get(),
-                bill == null ? "none" : bill.amount());
-            return new Result(finalText, awaiting, outcome.stop().name(),
-                outcome.turns(), outcome.toolCalls(), outcome.toolFailures(),
-                outcome.approvalsAsked(), citations.citations(), null, bill);
+            return assembler.assemble(outcome, userMessage, events, ctx, evidenceLedger,
+                accountId, sessionId, turnUsage.get());
         };
     }
 
@@ -565,52 +497,6 @@ public final class TurnExecution {
      * <p>为什么不在 {@link AgentModel} 端口上加 `onDelta`：端口是**模型无关**的契约，
      * 流式是**某个实现的能力**。给端口加回调，会让所有实现（含测试替身）都被迫关心流式。
      */
-
-    /**
-     * 把过期证据打进日志和会话事件流。
-     *
-     * <p>只在台账里第一次见到某个 evidenceId 时告警，避免每个追问都重复刷同一条；
-     * 这里不展开原文，只上报摘要级元数据（evidenceId/tool/freshness/ttl/age）。
-     */
-    private void emitFreshnessAlert(String accountId, String sessionId, ToolLedger ledger,
-                                    AbilityContext.EventSink events) {
-        if (ledger == null || ledger.isEmpty()) return;
-        long now = System.currentTimeMillis();
-        var stale = new java.util.ArrayList<Map<String, Object>>();
-        int staleRealtime = 0;
-        for (var e : ledger.entries()) {
-            long age = e.at() <= 0 ? 0 : Math.max(0, (now - e.at()) / 1000);
-            if (!e.freshness().expiredAfter(age)) continue;
-            String key = accountId + "|" + sessionId + "|" + e.evidenceId();
-            if (!freshnessAlerts.add(key)) continue;
-            if (e.freshness() == ToolFreshness.REALTIME) staleRealtime++;
-            var row = new java.util.LinkedHashMap<String, Object>();
-            row.put("evidenceId", e.evidenceId());
-            row.put("tool", e.toolName());
-            row.put("freshness", e.freshness().name());
-            row.put("ttl", e.freshness().ttlLabel());
-            row.put("ageSeconds", age);
-            row.put("state", "STALE");
-            stale.add(row);
-        }
-        if (stale.isEmpty()) return;
-
-        LOG.warn("[tool-ledger] 过期证据需要刷新 session={} count={} realtime={} ids={}",
-            sessionId, stale.size(), staleRealtime,
-            stale.stream().map(m -> m.get("evidenceId")).toList());
-        var data = new java.util.LinkedHashMap<String, Object>();
-        data.put("severity", "warn");
-        data.put("action", "refresh_required");
-        data.put("count", stale.size());
-        data.put("realtime", staleRealtime);
-        data.put("entries", stale);
-        try {
-            events.accept(SessionEventType.TOOL_FRESHNESS_ALERT.type(), data);
-        } catch (RuntimeException e) {
-            // 监控/事件是旁路：告警失败不能让对话失败
-            LOG.debug("[tool-ledger] 时效告警事件写入失败: {}", e.getMessage());
-        }
-    }
 
 
     /**
