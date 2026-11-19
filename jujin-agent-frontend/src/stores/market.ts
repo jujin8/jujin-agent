@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, toQuery } from '../api/client'
-import type { KlineBar, MarketQuote, Watchlist } from '../api/generated'
+import type { KlineBar, MarketQuote, SearchResponse, Watchlist } from '../api/generated'
 
 export type Market = 'CN' | 'US' | 'HK'
 
@@ -103,7 +103,7 @@ export const useMarketStore = defineStore('market', () => {
   async function searchStocks(query: string) {
     if (!query || query.length < 1) { searchResults.value = []; return }
     try {
-      const data = await api.get<{ results?: StockIdentity[] }>(
+      const data = await api.get<SearchResponse>(
         `/api/search` + toQuery({ q: query, limit: 8 }))
       searchResults.value = data?.results || []
     } catch { searchResults.value = [] }

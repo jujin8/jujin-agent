@@ -27,36 +27,27 @@ public final class MetricsLlmHandler implements RouteHandler {
     @Override
     public void handle(HttpExchange ctx) throws Exception {
         var s = LlmUsageTracker.snapshot();
-        var m = new LinkedHashMap<String, Object>();
-        m.put("requests", s.requests());
-        m.put("promptTokens", s.promptTokens());
-        m.put("completionTokens", s.completionTokens());
-        m.put("cacheCreationTokens", s.cacheCreationTokens());
-        m.put("cacheHitTokens", s.cacheHitTokens());
-        m.put("serverToolCalls", s.serverToolCalls());
-        m.put("cacheMissTokens", s.cacheMissTokens());
-        // -1 = 无数据（provider 未上报），不以 0 冒充
-        m.put("cacheHitRate", s.cacheHitRate());
-        m.put("firstTokenSamples", s.firstTokenSamples());
-        m.put("avgFirstTokenMs", s.avgFirstTokenMs());
-        m.put("maxFirstTokenMs", s.firstTokenMsMax());
-        m.put("byModel", s.byModel());
         // 按节点归属：回答"哪一步烧 token / 哪一步缓存没命中 / 哪一步首 token 慢"
-        var roles = new java.util.LinkedHashMap<String, Object>();
+        var roles = new LinkedHashMap<String, com.jujin.agent.web.dto.MetricsViews.RoleUsage>();
         s.byRole().forEach((role, u) -> {
-            var r = new java.util.LinkedHashMap<String, Object>();
-            r.put("requests", u.requests());
-            r.put("promptTokens", u.promptTokens());
             long total = u.cacheHit() + u.cacheMiss();
-            r.put("cacheHitRate", total <= 0 ? -1 : (double) u.cacheHit() / total);
-            r.put("avgFirstTokenMs", u.firstTokenSamples() <= 0 ? -1
-                : (double) u.firstTokenMsTotal() / u.firstTokenSamples());
-            roles.put(role, r);
+            roles.put(role, new com.jujin.agent.web.dto.MetricsViews.RoleUsage(
+                u.requests(), u.promptTokens(),
+                total <= 0 ? -1 : (double) u.cacheHit() / total,
+                u.firstTokenSamples() <= 0 ? -1
+                    : (double) u.firstTokenMsTotal() / u.firstTokenSamples()));
         });
-        m.put("byRole", roles);
-        m.put("note", List.of(
-            "cacheHitRate=-1 表示 provider 未上报缓存字段（非 0 命中）",
-            "avgFirstTokenMs 只统计流式请求；非流式没有首 token 概念"));
-        ctx.sendJson(200, m);
+
+        ctx.sendJson(200, new com.jujin.agent.web.dto.MetricsViews.LlmReport(
+            s.requests(), s.promptTokens(), s.completionTokens(),
+            s.cacheCreationTokens(), s.cacheHitTokens(), s.cacheMissTokens(),
+            s.serverToolCalls(),
+            // -1 = 无数据（provider 未上报），不以 0 冒充
+            s.cacheHitRate(),
+            s.firstTokenSamples(), s.avgFirstTokenMs(), s.firstTokenMsMax(),
+            s.byModel(), roles,
+            List.of(
+                "cacheHitRate=-1 表示 provider 未上报缓存字段（非 0 命中）",
+                "avgFirstTokenMs 只统计流式请求；非流式没有首 token 概念")));
     }
 }

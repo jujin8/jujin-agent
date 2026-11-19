@@ -34,13 +34,13 @@ public final class ToolFreshnessHealth {
     }
 
     /** 当前账户下全部会话的健康报告。 */
-    public Map<String, Object> report(String accountId) {
+    public com.jujin.agent.web.dto.MetricsViews.ToolFreshnessReport report(String accountId) {
         return report(accountId, System.currentTimeMillis());
     }
 
     /** 可注入时钟的版本（测试用）。 */
-    public Map<String, Object> report(String accountId, long now) {
-        var rows = new ArrayList<Map<String, Object>>();
+    public com.jujin.agent.web.dto.MetricsViews.ToolFreshnessReport report(String accountId, long now) {
+        var rows = new ArrayList<com.jujin.agent.web.dto.MetricsViews.SessionFreshness>();
         int healthy = 0, warning = 0, critical = 0;
         int staleEvidence = 0, staleRealtime = 0, totalAlerts = 0;
         long lastAlertAt = 0;
@@ -77,61 +77,42 @@ public final class ToolFreshnessHealth {
             totalAlerts += alerts;
             lastAlertAt = Math.max(lastAlertAt, sessionLastAlert);
 
-            var row = new LinkedHashMap<String, Object>();
-            row.put("sessionId", meta.sessionId());
-            row.put("title", meta.title() == null || meta.title().isBlank()
-                ? meta.sessionId() : meta.title());
-            row.put("status", status);
-            row.put("staleEvidence", stale.size());
-            row.put("staleRealtime", sessionRealtime);
-            row.put("alerts", alerts);
-            row.put("lastAlertAt", sessionLastAlert > 0 ? sessionLastAlert : null);
-            row.put("lastAlertAgeMs", sessionLastAlert > 0
-                ? Math.max(0, now - sessionLastAlert) : null);
-            row.put("staleEntries", stale.stream()
-                .sorted(Comparator.comparing((ToolLedger.Entry e) -> e.freshness() == ToolFreshness.REALTIME ? 0 : 1)
-                    .thenComparingLong(e -> e.at()))
+            var staleEntries = stale.stream()
+                .sorted(Comparator.comparing(
+                        (ToolLedger.Entry e) -> e.freshness() == ToolFreshness.REALTIME ? 0 : 1)
+                    .thenComparingLong(ToolLedger.Entry::at))
                 .limit(MAX_ENTRIES)
                 .map(e -> entry(e, now))
-                .toList());
-            rows.add(row);
+                .toList();
+
+            rows.add(new com.jujin.agent.web.dto.MetricsViews.SessionFreshness(
+                meta.sessionId(),
+                meta.title() == null || meta.title().isBlank() ? meta.sessionId() : meta.title(),
+                status, stale.size(), sessionRealtime, alerts,
+                sessionLastAlert > 0 ? sessionLastAlert : null,
+                sessionLastAlert > 0 ? Math.max(0, now - sessionLastAlert) : null,
+                staleEntries));
         }
 
         rows.sort(Comparator
-            .comparingInt((Map<String, Object> r) -> statusRank(String.valueOf(r.get("status"))))
-            .thenComparingLong(r -> {
-                Object v = r.get("lastAlertAt");
-                return v instanceof Number n ? -n.longValue() : Long.MAX_VALUE;
-            }));
+            .comparingInt((com.jujin.agent.web.dto.MetricsViews.SessionFreshness r) ->
+                statusRank(r.status()))
+            .thenComparingLong(r -> r.lastAlertAt() == null ? Long.MAX_VALUE : -r.lastAlertAt()));
 
-        var summary = new LinkedHashMap<String, Object>();
-        summary.put("sessions", rows.size());
-        summary.put("healthy", healthy);
-        summary.put("warning", warning);
-        summary.put("critical", critical);
-        summary.put("staleEvidence", staleEvidence);
-        summary.put("staleRealtime", staleRealtime);
-        summary.put("alerts", totalAlerts);
-        summary.put("lastAlertAt", lastAlertAt > 0 ? lastAlertAt : null);
+        var summary = new com.jujin.agent.web.dto.MetricsViews.FreshnessSummary(
+            rows.size(), healthy, warning, critical, staleEvidence, staleRealtime, totalAlerts,
+            lastAlertAt > 0 ? lastAlertAt : null);
 
-        var out = new LinkedHashMap<String, Object>();
-        out.put("checkedAt", Instant.ofEpochMilli(now).toString());
-        out.put("accountId", accountId);
-        out.put("summary", summary);
-        out.put("sessions", rows);
-        return out;
+        return new com.jujin.agent.web.dto.MetricsViews.ToolFreshnessReport(
+            Instant.ofEpochMilli(now).toString(), accountId, summary, rows);
     }
 
-    private static Map<String, Object> entry(ToolLedger.Entry e, long now) {
+    private static com.jujin.agent.web.dto.MetricsViews.StaleEntry entry(
+            ToolLedger.Entry e, long now) {
         long age = ToolLedger.ageSeconds(e, now);
-        var m = new LinkedHashMap<String, Object>();
-        m.put("evidenceId", e.evidenceId());
-        m.put("tool", e.toolName());
-        m.put("freshness", e.freshness().name());
-        m.put("ttl", e.freshness().ttlLabel());
-        m.put("ageSeconds", age);
-        m.put("state", "STALE");
-        return m;
+        return new com.jujin.agent.web.dto.MetricsViews.StaleEntry(
+            e.evidenceId(), e.toolName(), e.freshness().name(), e.freshness().ttlLabel(),
+            age, "STALE");
     }
 
     private static int statusRank(String status) {

@@ -182,11 +182,18 @@
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
-  components/参数/请求体/响应/ErrorBody；154 条操作中 54 条已建模，其余 100 条带
+  components/参数/请求体/响应/ErrorBody；154 条操作中 64 条已建模，其余 90 条带
   `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 3 组真实响应一致性抽样；
   前端请求统一走 `src/api/client.ts`，响应类型由 `npm run gen:api` 从快照生成
-  `src/api/generated.ts`（67 个 schema），`check:api-types` 绑进构建；store 与视图
-  不再手写重复 DTO；handler DTO 化（响应体仍是 Map）是 P2-2 剩余；
+  `src/api/generated.ts`（84 个 schema），`check:api-types` 绑进构建；store 与视图
+  不再手写重复 DTO；handler DTO 化见下条（搜索/指标/metrics 三组已收口）；
+- P2-2 handler DTO 化（2026-11-19，第二批）：搜索 / 指标 / metrics 三组响应体从
+  `Map<String,Object>` 换成 DTO —— `web.dto.SearchViews`、`web.dto.MetricsViews`（系统指标与
+  llm/debate/invalidation/channels/tool-freshness 五条子指标）、`indicators.IndicatorViews`
+  （每类指标一个 Row，只有自己的列；未知指标仍是 200 + `error` 说明，与旧行为一致）；
+  `ApiContracts` 补 21 个 component + 10 条操作（coverage 54→64，unmodeled 100→90）；
+  前端指标/搜索/监控视图改用生成类型（`IndicatorSeries` / `SearchResponse` / `ToolFreshnessReport`），
+  不再手写第二份接口。真实端点已逐个 curl 核对（含未知指标与空数据形态）；
 - P2-3 首批拆分：`SessionHandlers`（832 行）按生命周期/队列/审批/问题拆成
   `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
   `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到

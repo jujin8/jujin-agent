@@ -104,6 +104,24 @@ export interface BatchStrategyPicks {
   picks: BatchPick[];
 }
 
+/** ChannelObserved */
+export interface ChannelObserved {
+  host: string;
+  ratePerSecond: number;
+  requests: number;
+  status429: number;
+  status403: number;
+  errors: number;
+  avgMillis: number;
+}
+
+/** ChannelsReport */
+export interface ChannelsReport {
+  policies: Record<string, unknown>;
+  observed: ChannelObserved[];
+  blocked: boolean;
+}
+
 /** ChatAccepted */
 export interface ChatAccepted {
   accepted: boolean;
@@ -195,6 +213,26 @@ export interface Citation {
   endIndex: number;
 }
 
+/** DebateReport */
+export interface DebateReport {
+  rounds: number;
+  avgBullBearSim: number;
+  avgRoundDriftSim: number;
+  debate: SimDrift;
+  risk: SimDrift;
+  detail: DebateRow[];
+  note: string[];
+}
+
+/** DebateRow */
+export interface DebateRow {
+  code: string;
+  round: number;
+  bullBearSim: number;
+  roundDriftSim: number;
+  kind: string;
+}
+
 /** DiagnosisHistory */
 export interface DiagnosisHistory {
   code: string;
@@ -265,6 +303,55 @@ export interface ErrorBody {
   details?: Record<string, unknown>;
 }
 
+/** FreshnessSummary */
+export interface FreshnessSummary {
+  sessions: number;
+  healthy: number;
+  warning: number;
+  critical: number;
+  staleEvidence: number;
+  staleRealtime: number;
+  alerts: number;
+  lastAlertAt?: number | null;
+}
+
+/** 指标行：date 恒有，其余按指标而定（macd / rsi / kdj / boll / ma） */
+export interface IndicatorRow {
+  date: string;
+  dif?: number;
+  dea?: number;
+  macdHist?: number;
+  rsi?: number;
+  k?: number;
+  d?: number;
+  j?: number;
+  upper?: number;
+  middle?: number;
+  lower?: number;
+  bandwidth?: number;
+  ma5?: number;
+  ma10?: number;
+  ma20?: number;
+  ma60?: number;
+}
+
+/** 指标响应；未知指标时 indicator=null、data=[]、error 为原因（仍是 200） */
+export interface IndicatorSeries {
+  indicator?: string | null;
+  data: IndicatorRow[];
+  error?: string | null;
+}
+
+/** InvalidationReport */
+export interface InvalidationReport {
+  conditions: number;
+  byKind: KindCount[];
+  automatable: number;
+  automatableRatio: number;
+  sampleSufficient: boolean;
+  note: string[];
+}
+
 /** InvestorProfile */
 export interface InvestorProfile {
   userId: string;
@@ -275,6 +362,13 @@ export interface InvestorProfile {
   maxSinglePosition: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** KindCount */
+export interface KindCount {
+  kind: string;
+  n: number;
+  automatable: boolean;
 }
 
 /** KlineBar */
@@ -370,6 +464,24 @@ export interface LedgerStats {
   notes: string[];
   account: string;
   source: string;
+}
+
+/** LlmReport */
+export interface LlmReport {
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+  cacheCreationTokens: number;
+  cacheHitTokens: number;
+  cacheMissTokens: number;
+  serverToolCalls: number;
+  cacheHitRate: number;
+  firstTokenSamples: number;
+  avgFirstTokenMs: number;
+  maxFirstTokenMs: number;
+  byModel: Record<string, unknown>;
+  byRole: Record<string, unknown>;
+  note: string[];
 }
 
 /** MarketQuote */
@@ -642,6 +754,36 @@ export interface RunView {
   error?: string | null;
 }
 
+/** SearchHit */
+export interface SearchHit {
+  code: string;
+  name: string;
+  market: string;
+  exchange?: string | null;
+  board?: string | null;
+  area?: string | null;
+}
+
+/** SearchResponse */
+export interface SearchResponse {
+  query: string;
+  count: number;
+  results: SearchHit[];
+}
+
+/** SessionFreshness */
+export interface SessionFreshness {
+  sessionId: string;
+  title: string;
+  status: string;
+  staleEvidence: number;
+  staleRealtime: number;
+  alerts: number;
+  lastAlertAt?: number | null;
+  lastAlertAgeMs?: number | null;
+  staleEntries: StaleEntry[];
+}
+
 /** SessionItem */
 export interface SessionItem {
   id: string;
@@ -684,9 +826,25 @@ export interface SessionStatus {
   admission: string;
 }
 
+/** SimDrift */
+export interface SimDrift {
+  sim: number;
+  drift: number;
+}
+
 /** SimpleStatus */
 export interface SimpleStatus {
   status: string;
+}
+
+/** StaleEntry */
+export interface StaleEntry {
+  evidenceId: string;
+  tool: string;
+  freshness: string;
+  ttl: string;
+  ageSeconds: number;
+  state: string;
 }
 
 /** StockReplay */
@@ -724,6 +882,43 @@ export interface StockScore {
   aiguBear: number;
   aiguStrike: number;
   aiguPullback: number;
+}
+
+/** SystemReport */
+export interface SystemReport {
+  uptime: string;
+  startTime: string;
+  cache: {
+  hitRate: number;
+  totalHits: number;
+  totalMisses: number;
+  byType: Record<string, unknown>;
+};
+  adapters: Record<string, unknown>;
+  diagnosis: {
+  total: number;
+  success: number;
+  failed: number;
+  successRate: number;
+  lastDurationMs: number;
+};
+  llm: {
+  tokensUsed: number;
+  estimatedCost: string;
+};
+  dataCollection?: {
+  lastTime: string;
+  stockCount: number;
+  durationMs: number;
+} | null;
+}
+
+/** ToolFreshnessReport */
+export interface ToolFreshnessReport {
+  checkedAt: string;
+  accountId: string;
+  summary: FreshnessSummary;
+  sessions: SessionFreshness[];
 }
 
 /** Watchlist */

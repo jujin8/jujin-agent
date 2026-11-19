@@ -160,19 +160,14 @@ public final class SystemHandlers {
             var results = idx.search(q, limit).stream()
                 .map(id -> {
                     var core = idx.getCore(id);
-                    var m = new LinkedHashMap<String, Object>();
-                    m.put("code", id.code());
-                    m.put("name", id.name());
-                    m.put("market", id.market().name());
-                    if (core != null) {
-                        m.put("exchange", core.exchange().name());
-                        m.put("board", core.board().name());
-                        m.put("area", core.area());
-                    }
-                    return m;
+                    return new com.jujin.agent.web.dto.SearchViews.Hit(
+                        id.code(), id.name(), id.market().name(),
+                        core == null ? null : core.exchange().name(),
+                        core == null ? null : core.board().name(),
+                        core == null ? null : core.area());
                 })
                 .toList();
-            ctx.sendJson(200, Map.of("query", q, "count", results.size(), "results", results));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.SearchViews.Response(q, results.size(), results));
         }
     }
 

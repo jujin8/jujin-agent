@@ -60,7 +60,7 @@
         :pagination="false"
         :bordered="false"
         size="small"
-        :row-key="(row: SessionHealth) => row.sessionId"
+        :row-key="(row: SessionFreshness) => row.sessionId"
       />
       <div v-if="!loading && !error && sessions.length === 0" class="empty">
         暂无会话健康数据。发起一次对话后，这里会显示工具证据时效状态。
@@ -72,55 +72,17 @@
 <script setup lang="ts">
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
+import type { FreshnessSummary, SessionFreshness, ToolFreshnessReport } from '../api/generated'
 import {
   NAlert, NButton, NCard, NDataTable, NSpace, NTag, type DataTableColumns,
 } from 'naive-ui'
 
-interface StaleEntry {
-  evidenceId: string
-  tool: string
-  freshness: string
-  ttl: string
-  ageSeconds: number
-  state: string
-}
-
-interface SessionHealth {
-  sessionId: string
-  title: string
-  status: 'critical' | 'warning' | 'healthy' | string
-  staleEvidence: number
-  staleRealtime: number
-  alerts: number
-  lastAlertAt: number | null
-  lastAlertAgeMs: number | null
-  staleEntries: StaleEntry[]
-}
-
-interface Summary {
-  sessions: number
-  healthy: number
-  warning: number
-  critical: number
-  staleEvidence: number
-  staleRealtime: number
-  alerts: number
-  lastAlertAt: number | null
-}
-
-interface HealthReport {
-  checkedAt: string
-  accountId: string
-  summary: Summary
-  sessions: SessionHealth[]
-}
-
 const loading = ref(false)
 const error = ref('')
-const sessions = ref<SessionHealth[]>([])
+const sessions = ref<SessionFreshness[]>([])
 const accountId = ref('')
 const checkedAt = ref('')
-const summary = ref<Summary>({
+const summary = ref<FreshnessSummary>({
   sessions: 0, healthy: 0, warning: 0, critical: 0,
   staleEvidence: 0, staleRealtime: 0, alerts: 0, lastAlertAt: null,
 })
@@ -145,12 +107,12 @@ function statusLabel(status: string) {
   return '健康'
 }
 
-function formatTime(epochMs: number | null) {
+function formatTime(epochMs: number | null | undefined) {
   if (!epochMs) return '—'
   return new Date(epochMs).toLocaleString('zh-CN', { hour12: false })
 }
 
-function formatAge(ms: number | null) {
+function formatAge(ms: number | null | undefined) {
   if (ms == null) return '—'
   const s = Math.max(0, Math.floor(ms / 1000))
   if (s < 60) return `${s}s`
@@ -159,7 +121,7 @@ function formatAge(ms: number | null) {
   return `${Math.floor(s / 86_400)}d`
 }
 
-function entryTags(row: SessionHealth) {
+function entryTags(row: SessionFreshness) {
   if (!row.staleEntries?.length) return h('span', { class: 'muted' }, '—')
   return h('div', { class: 'entry-list' }, row.staleEntries.map(e =>
     h(NTag, {
@@ -173,7 +135,7 @@ function entryTags(row: SessionHealth) {
   ))
 }
 
-const columns: DataTableColumns<SessionHealth> = [
+const columns: DataTableColumns<SessionFreshness> = [
   {
     title: '状态', key: 'status', width: 82,
     render: row => h(NTag, { size: 'small', type: statusType(row.status), bordered: false },
@@ -192,7 +154,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const data = await api.get<HealthReport>('/api/metrics/tool-freshness')
+    const data = await api.get<ToolFreshnessReport>('/api/metrics/tool-freshness')
     summary.value = data.summary ?? summary.value
     sessions.value = Array.isArray(data.sessions) ? data.sessions : []
     accountId.value = data.accountId || ''

@@ -116,6 +116,7 @@
 
 import { computed, h, ref } from 'vue'
 import { api } from '../api/client'
+import type { IndicatorRow, IndicatorSeries } from '../api/generated'
 import { NCard, NDataTable, NButton, NSpace, NTag, NEmpty, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from '../components/KLineChart.vue'
@@ -133,7 +134,7 @@ const selectedCode = computed({
   get: () => marketStore.selectedCode,
   set: (v: string) => { marketStore.selectedCode = v },
 })
-const indicatorData = ref<any[]>([])
+const indicatorData = ref<IndicatorRow[]>([])
 const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
 const chartIndicators = ref<any>(null)
@@ -294,8 +295,8 @@ async function fetchChartOverlays(code: string, mkt: string) {
   const prefix = mkt === 'US' ? 'us' : mkt === 'HK' ? 'hk' : 'cn'
   try {
     const [maR, bollR] = await Promise.all([
-      api.get<any>(`/api/${prefix}/indicator/${code}/ma`),
-      api.get<any>(`/api/${prefix}/indicator/${code}/boll`),
+      api.get<IndicatorSeries>(`/api/${prefix}/indicator/${code}/ma`),
+      api.get<IndicatorSeries>(`/api/${prefix}/indicator/${code}/boll`),
     ])
     if (maR.data?.length || bollR.data?.length) {
       chartIndicators.value = {
@@ -314,7 +315,7 @@ async function fetchCnIndicator(name: string) {
   if (!selectedCode.value) return
   indName.value = name
   try {
-    const json = await api.get<any>(`/api/cn/indicator/${selectedCode.value}/${name}`)
+    const json = await api.get<IndicatorSeries>(`/api/cn/indicator/${selectedCode.value}/${name}`)
     indicatorData.value = json.data || []
     if (json.data?.length) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
@@ -334,7 +335,7 @@ async function fetchIndicator(name: string) {
   const m = marketStore.activeMarket
   const prefix = m === 'US' ? 'us' : 'hk'
   try {
-    const json = await api.get<any>(`/api/${prefix}/indicator/${selectedCode.value}/${name}`)
+    const json = await api.get<IndicatorSeries>(`/api/${prefix}/indicator/${selectedCode.value}/${name}`)
     indicatorData.value = json.data || []
     if (json.data?.length) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')

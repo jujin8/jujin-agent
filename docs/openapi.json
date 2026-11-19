@@ -1437,13 +1437,13 @@
     "/api/cn/indicator/{code}/{name}": {
       "get": {
         "operationId": "CnIndicator",
-        "summary": "未建模的路由",
+        "summary": "A 股技术指标",
         "parameters": [
           {
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
             "schema": {
               "type": "string"
             }
@@ -1452,9 +1452,18 @@
             "name": "name",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "macd / rsi / kdj / boll / ma",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "回看天数，默认 120",
+            "schema": {
+              "type": "integer"
             }
           }
         ],
@@ -1464,9 +1473,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/IndicatorSeries"
                 }
               }
             }
@@ -1481,8 +1488,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/commands": {
@@ -2397,13 +2403,13 @@
     "/api/hk/indicator/{code}/{name}": {
       "get": {
         "operationId": "HkIndicator",
-        "summary": "未建模的路由",
+        "summary": "港股技术指标",
         "parameters": [
           {
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
             "schema": {
               "type": "string"
             }
@@ -2412,7 +2418,25 @@
             "name": "name",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "macd / rsi / kdj / boll / ma",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bars",
+            "in": "query",
+            "required": false,
+            "description": "K 线根数（优先于 range）",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "description": "Yahoo 档位，默认 6mo",
             "schema": {
               "type": "string"
             }
@@ -2424,9 +2448,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/IndicatorSeries"
                 }
               }
             }
@@ -2441,8 +2463,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/hk/kline/{code}": {
@@ -2923,16 +2944,14 @@
     "/api/metrics": {
       "get": {
         "operationId": "MetricsHandler",
-        "summary": "未建模的路由",
+        "summary": "系统指标（缓存/适配器/诊断/成本/采集）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SystemReport"
                 }
               }
             }
@@ -2947,23 +2966,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/metrics/channels": {
       "get": {
         "operationId": "MetricsChannelsHandler",
-        "summary": "未建模的路由",
+        "summary": "数据渠道限流规则与实际压力",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ChannelsReport"
                 }
               }
             }
@@ -2978,23 +2994,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/metrics/debate": {
       "get": {
         "operationId": "MetricsDebateHandler",
-        "summary": "未建模的路由",
+        "summary": "辩论收敛度（多空/风险分开）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/DebateReport"
                 }
               }
             }
@@ -3009,23 +3022,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/metrics/invalidation": {
       "get": {
         "operationId": "MetricsInvalidationHandler",
-        "summary": "未建模的路由",
+        "summary": "失效条件种类分布（可自动判定占比）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/InvalidationReport"
                 }
               }
             }
@@ -3040,23 +3050,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/metrics/llm": {
       "get": {
         "operationId": "MetricsLlmHandler",
-        "summary": "未建模的路由",
+        "summary": "LLM 用量与前缀缓存命中（总览 + 按模型/节点）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/LlmReport"
                 }
               }
             }
@@ -3071,23 +3078,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/metrics/tool-freshness": {
       "get": {
         "operationId": "MetricsToolFreshnessHandler",
-        "summary": "未建模的路由",
+        "summary": "当前账户各会话的工具证据健康",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ToolFreshnessReport"
                 }
               }
             }
@@ -3102,8 +3106,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/playbook": {
@@ -4519,16 +4522,34 @@
     "/api/search": {
       "get": {
         "operationId": "Search",
-        "summary": "未建模的路由",
+        "summary": "股票搜索（代码 / 名称 / 拼音）",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "查询词",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "返回条数，默认 10（上限 20）",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SearchResponse"
                 }
               }
             }
@@ -4543,8 +4564,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sectors/acceleration": {
@@ -5670,13 +5690,13 @@
     "/api/us/indicator/{ticker}/{name}": {
       "get": {
         "operationId": "UsIndicator",
-        "summary": "未建模的路由",
+        "summary": "美股技术指标",
         "parameters": [
           {
             "name": "ticker",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
             "schema": {
               "type": "string"
             }
@@ -5685,9 +5705,18 @@
             "name": "name",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "macd / rsi / kdj / boll / ma",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "bars",
+            "in": "query",
+            "required": false,
+            "description": "K 线根数，默认 120",
+            "schema": {
+              "type": "integer"
             }
           }
         ],
@@ -5697,9 +5726,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/IndicatorSeries"
                 }
               }
             }
@@ -5714,8 +5741,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/us/kline/{ticker}": {
@@ -6361,6 +6387,70 @@
           "picks"
         ]
       },
+      "ChannelObserved": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "ratePerSecond": {
+            "type": "number"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status429": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status403": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgMillis": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "host",
+          "ratePerSecond",
+          "requests",
+          "status429",
+          "status403",
+          "errors",
+          "avgMillis"
+        ]
+      },
+      "ChannelsReport": {
+        "type": "object",
+        "properties": {
+          "policies": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "host → ChannelPolicy"
+          },
+          "observed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelObserved"
+            }
+          },
+          "blocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "policies",
+          "observed",
+          "blocked"
+        ]
+      },
       "ChatAccepted": {
         "type": "object",
         "properties": {
@@ -6646,6 +6736,75 @@
           "endIndex"
         ]
       },
+      "DebateReport": {
+        "type": "object",
+        "properties": {
+          "rounds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgBullBearSim": {
+            "type": "number"
+          },
+          "avgRoundDriftSim": {
+            "type": "number"
+          },
+          "debate": {
+            "$ref": "#/components/schemas/SimDrift"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/SimDrift"
+          },
+          "detail": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DebateRow"
+            }
+          },
+          "note": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "rounds",
+          "avgBullBearSim",
+          "avgRoundDriftSim",
+          "debate",
+          "risk",
+          "detail",
+          "note"
+        ]
+      },
+      "DebateRow": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "bullBearSim": {
+            "type": "number"
+          },
+          "roundDriftSim": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "round",
+          "bullBearSim",
+          "roundDriftSim",
+          "kind"
+        ]
+      },
       "DiagnosisHistory": {
         "type": "object",
         "properties": {
@@ -6917,6 +7076,184 @@
         ],
         "description": "统一错误体（框架 ErrorMapper 输出）"
       },
+      "FreshnessSummary": {
+        "type": "object",
+        "properties": {
+          "sessions": {
+            "type": "integer"
+          },
+          "healthy": {
+            "type": "integer"
+          },
+          "warning": {
+            "type": "integer"
+          },
+          "critical": {
+            "type": "integer"
+          },
+          "staleEvidence": {
+            "type": "integer"
+          },
+          "staleRealtime": {
+            "type": "integer"
+          },
+          "alerts": {
+            "type": "integer"
+          },
+          "lastAlertAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sessions",
+          "healthy",
+          "warning",
+          "critical",
+          "staleEvidence",
+          "staleRealtime",
+          "alerts"
+        ]
+      },
+      "IndicatorRow": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "dif": {
+            "type": "number"
+          },
+          "dea": {
+            "type": "number"
+          },
+          "macdHist": {
+            "type": "number"
+          },
+          "rsi": {
+            "type": "number"
+          },
+          "k": {
+            "type": "number"
+          },
+          "d": {
+            "type": "number"
+          },
+          "j": {
+            "type": "number"
+          },
+          "upper": {
+            "type": "number"
+          },
+          "middle": {
+            "type": "number"
+          },
+          "lower": {
+            "type": "number"
+          },
+          "bandwidth": {
+            "type": "number"
+          },
+          "ma5": {
+            "type": "number"
+          },
+          "ma10": {
+            "type": "number"
+          },
+          "ma20": {
+            "type": "number"
+          },
+          "ma60": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "description": "指标行：date 恒有，其余按指标而定（macd / rsi / kdj / boll / ma）"
+      },
+      "IndicatorSeries": {
+        "type": "object",
+        "properties": {
+          "indicator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IndicatorRow"
+            }
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "description": "指标响应；未知指标时 indicator=null、data=[]、error 为原因（仍是 200）"
+      },
+      "InvalidationReport": {
+        "type": "object",
+        "properties": {
+          "conditions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "byKind": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KindCount"
+            }
+          },
+          "automatable": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "automatableRatio": {
+            "type": "number"
+          },
+          "sampleSufficient": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "conditions",
+          "byKind",
+          "automatable",
+          "automatableRatio",
+          "sampleSufficient",
+          "note"
+        ]
+      },
       "InvestorProfile": {
         "type": "object",
         "properties": {
@@ -6971,6 +7308,26 @@
           "maxSinglePosition",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "KindCount": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "automatable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "n",
+          "automatable"
         ]
       },
       "KlineBar": {
@@ -7323,6 +7680,85 @@
           "notes",
           "account",
           "source"
+        ]
+      },
+      "LlmReport": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "promptTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completionTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheCreationTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheMissTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "serverToolCalls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number"
+          },
+          "firstTokenSamples": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgFirstTokenMs": {
+            "type": "number"
+          },
+          "maxFirstTokenMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "byModel": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "模型 → token 数"
+          },
+          "byRole": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "节点角色 → RoleUsage"
+          },
+          "note": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "requests",
+          "promptTokens",
+          "completionTokens",
+          "cacheCreationTokens",
+          "cacheHitTokens",
+          "cacheMissTokens",
+          "serverToolCalls",
+          "cacheHitRate",
+          "firstTokenSamples",
+          "avgFirstTokenMs",
+          "maxFirstTokenMs",
+          "byModel",
+          "byRole",
+          "note"
         ]
       },
       "MarketQuote": {
@@ -8218,6 +8654,137 @@
           "elapsedMs"
         ]
       },
+      "SearchHit": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "board": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "market"
+        ]
+      },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            }
+          }
+        },
+        "required": [
+          "query",
+          "count",
+          "results"
+        ]
+      },
+      "SessionFreshness": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "staleEvidence": {
+            "type": "integer"
+          },
+          "staleRealtime": {
+            "type": "integer"
+          },
+          "alerts": {
+            "type": "integer"
+          },
+          "lastAlertAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastAlertAgeMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "staleEntries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaleEntry"
+            }
+          }
+        },
+        "required": [
+          "sessionId",
+          "title",
+          "status",
+          "staleEvidence",
+          "staleRealtime",
+          "alerts",
+          "staleEntries"
+        ]
+      },
       "SessionItem": {
         "type": "object",
         "properties": {
@@ -8363,6 +8930,21 @@
           "admission"
         ]
       },
+      "SimDrift": {
+        "type": "object",
+        "properties": {
+          "sim": {
+            "type": "number"
+          },
+          "drift": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sim",
+          "drift"
+        ]
+      },
       "SimpleStatus": {
         "type": "object",
         "properties": {
@@ -8372,6 +8954,38 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "StaleEntry": {
+        "type": "object",
+        "properties": {
+          "evidenceId": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "freshness": {
+            "type": "string"
+          },
+          "ttl": {
+            "type": "string"
+          },
+          "ageSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidenceId",
+          "tool",
+          "freshness",
+          "ttl",
+          "ageSeconds",
+          "state"
         ]
       },
       "StockReplay": {
@@ -8507,6 +9121,159 @@
           "aiguPullback"
         ]
       },
+      "SystemReport": {
+        "type": "object",
+        "properties": {
+          "uptime": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "cache": {
+            "type": "object",
+            "properties": {
+              "hitRate": {
+                "type": "number"
+              },
+              "totalHits": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "totalMisses": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "byType": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "缓存类型 → {hits,misses,hitRate}"
+              }
+            },
+            "required": [
+              "hitRate",
+              "totalHits",
+              "totalMisses",
+              "byType"
+            ]
+          },
+          "adapters": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "适配器名 → Latency{count,avgMs,minMs,maxMs}"
+          },
+          "diagnosis": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "success": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "failed": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "successRate": {
+                "type": "number"
+              },
+              "lastDurationMs": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "required": [
+              "total",
+              "success",
+              "failed",
+              "successRate",
+              "lastDurationMs"
+            ]
+          },
+          "llm": {
+            "type": "object",
+            "properties": {
+              "tokensUsed": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "estimatedCost": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tokensUsed",
+              "estimatedCost"
+            ]
+          },
+          "dataCollection": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "lastTime": {
+                    "type": "string"
+                  },
+                  "stockCount": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "durationMs": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "lastTime",
+                  "stockCount",
+                  "durationMs"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "uptime",
+          "startTime",
+          "cache",
+          "adapters",
+          "diagnosis",
+          "llm"
+        ]
+      },
+      "ToolFreshnessReport": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FreshnessSummary"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionFreshness"
+            }
+          }
+        },
+        "required": [
+          "checkedAt",
+          "accountId",
+          "summary",
+          "sessions"
+        ]
+      },
       "Watchlist": {
         "type": "object",
         "properties": {
@@ -8529,7 +9296,7 @@
   },
   "x-contract-coverage": {
     "total": 154,
-    "modeled": 54,
-    "unmodeled": 100
+    "modeled": 64,
+    "unmodeled": 90
   }
 }

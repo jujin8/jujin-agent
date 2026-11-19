@@ -30,6 +30,7 @@ public final class ApiContracts {
         defineChatHistory();
         defineLedgerAndDiagnosis();
         defineMarketAndAccount();
+        defineSearchIndicatorsAndMetrics();
     }
 
     private ApiContracts() {}
@@ -51,6 +52,7 @@ public final class ApiContracts {
     // ── 组件 ────────────────────────────────────────────────
 
     private static void defineComponents() {
+        defineSearchIndicatorMetricComponents();
         component("ErrorBody", obj("统一错误体（框架 ErrorMapper 输出）",
             req("error", str()), req("code", str()),
             opt("details", freeform("结构化细节（校验字段、405 Allow 等）"))));
@@ -541,6 +543,154 @@ public final class ApiContracts {
         op("GET", "/api/reports/{id}", "报告详情",
             ps(ApiParameter.path("id", "报告 id")), null,
             Map.of("200", ref("ReportDetail"), "404", ref("ErrorBody")));
+    }
+
+    // ── 搜索 / 指标 / 系统指标 ─────────────────────────────
+
+    private static void defineSearchIndicatorMetricComponents() {
+        component("SearchHit", obj(
+            req("code", str()), req("name", str()), req("market", str()),
+            // 只有基础索引、没有核心档案时这三个为空
+            opt("exchange", nullable(str())), opt("board", nullable(str())),
+            opt("area", nullable(str()))));
+        component("SearchResponse", obj(
+            req("query", str()), req("count", integer()), req("results", arr(ref("SearchHit")))));
+
+        component("IndicatorRow", obj(
+            "指标行：date 恒有，其余按指标而定（macd / rsi / kdj / boll / ma）",
+            req("date", date()),
+            opt("dif", number()), opt("dea", number()), opt("macdHist", number()),
+            opt("rsi", number()),
+            opt("k", number()), opt("d", number()), opt("j", number()),
+            opt("upper", number()), opt("middle", number()), opt("lower", number()),
+            opt("bandwidth", number()),
+            opt("ma5", number()), opt("ma10", number()), opt("ma20", number()),
+            opt("ma60", number())));
+        component("IndicatorSeries", obj(
+            "指标响应；未知指标时 indicator=null、data=[]、error 为原因（仍是 200）",
+            opt("indicator", nullable(str())), req("data", arr(ref("IndicatorRow"))),
+            opt("error", nullable(str()))));
+
+        component("CacheStats", obj(
+            req("hits", integer("int64")), req("misses", integer("int64")),
+            req("hitRate", number())));
+        component("Latency", obj(
+            req("count", integer("int64")), req("avgMs", integer("int64")),
+            req("minMs", integer("int64")), req("maxMs", integer("int64"))));
+        component("SystemReport", obj(
+            req("uptime", str()), req("startTime", str()),
+            req("cache", obj(req("hitRate", number()), req("totalHits", integer("int64")),
+                req("totalMisses", integer("int64")),
+                req("byType", freeform("缓存类型 → {hits,misses,hitRate}")))),
+            req("adapters", freeform("适配器名 → Latency{count,avgMs,minMs,maxMs}")),
+            req("diagnosis", obj(req("total", integer("int64")), req("success", integer("int64")),
+                req("failed", integer("int64")), req("successRate", number()),
+                req("lastDurationMs", integer("int64")))),
+            req("llm", obj(req("tokensUsed", integer("int64")), req("estimatedCost", str()))),
+            opt("dataCollection", nullable(obj(req("lastTime", str()),
+                req("stockCount", integer("int64")), req("durationMs", integer("int64")))))));
+
+        component("RoleUsage", obj(
+            req("requests", integer("int64")), req("promptTokens", integer("int64")),
+            req("cacheHitRate", number()), req("avgFirstTokenMs", number())));
+        component("LlmReport", obj(
+            req("requests", integer("int64")), req("promptTokens", integer("int64")),
+            req("completionTokens", integer("int64")),
+            req("cacheCreationTokens", integer("int64")),
+            req("cacheHitTokens", integer("int64")), req("cacheMissTokens", integer("int64")),
+            req("serverToolCalls", integer("int64")),
+            req("cacheHitRate", number()), req("firstTokenSamples", integer("int64")),
+            req("avgFirstTokenMs", number()), req("maxFirstTokenMs", integer("int64")),
+            req("byModel", freeform("模型 → token 数")),
+            req("byRole", freeform("节点角色 → RoleUsage")),
+            req("note", arr(str()))));
+
+        component("SimDrift", obj(req("sim", number()), req("drift", number())));
+        component("DebateRow", obj(
+            req("code", str()), req("round", integer()), req("bullBearSim", number()),
+            req("roundDriftSim", number()), req("kind", str())));
+        component("DebateReport", obj(
+            req("rounds", integer("int64")), req("avgBullBearSim", number()),
+            req("avgRoundDriftSim", number()),
+            req("debate", ref("SimDrift")), req("risk", ref("SimDrift")),
+            req("detail", arr(ref("DebateRow"))), req("note", arr(str()))));
+
+        component("KindCount", obj(
+            req("kind", str()), req("n", integer("int64")), req("automatable", bool())));
+        component("InvalidationReport", obj(
+            req("conditions", integer("int64")), req("byKind", arr(ref("KindCount"))),
+            req("automatable", integer("int64")), req("automatableRatio", number()),
+            req("sampleSufficient", bool()), req("note", arr(str()))));
+
+        component("ChannelPolicy", obj(
+            req("channel", str()), req("ratePerSecond", number()),
+            req("timeoutSeconds", integer("int64")), req("maxAttempts", integer()),
+            req("backoffMs", integer("int64"))));
+        component("ChannelObserved", obj(
+            req("host", str()), req("ratePerSecond", number()),
+            req("requests", integer("int64")), req("status429", integer("int64")),
+            req("status403", integer("int64")), req("errors", integer("int64")),
+            req("avgMillis", integer("int64"))));
+        component("ChannelsReport", obj(
+            req("policies", freeform("host → ChannelPolicy")),
+            req("observed", arr(ref("ChannelObserved"))), req("blocked", bool())));
+
+        component("StaleEntry", obj(
+            req("evidenceId", str()), req("tool", str()), req("freshness", str()),
+            req("ttl", str()), req("ageSeconds", integer("int64")), req("state", str())));
+        component("SessionFreshness", obj(
+            req("sessionId", str()), req("title", str()), req("status", str()),
+            req("staleEvidence", integer()), req("staleRealtime", integer()),
+            req("alerts", integer()),
+            opt("lastAlertAt", nullable(integer("int64"))),
+            opt("lastAlertAgeMs", nullable(integer("int64"))),
+            req("staleEntries", arr(ref("StaleEntry")))));
+        component("FreshnessSummary", obj(
+            req("sessions", integer()), req("healthy", integer()), req("warning", integer()),
+            req("critical", integer()), req("staleEvidence", integer()),
+            req("staleRealtime", integer()), req("alerts", integer()),
+            opt("lastAlertAt", nullable(integer("int64")))));
+        component("ToolFreshnessReport", obj(
+            req("checkedAt", dateTime()), req("accountId", str()),
+            req("summary", ref("FreshnessSummary")),
+            req("sessions", arr(ref("SessionFreshness")))));
+    }
+
+    private static void defineSearchIndicatorsAndMetrics() {
+        op("GET", "/api/search", "股票搜索（代码 / 名称 / 拼音）",
+            ps(ApiParameter.query("q", str(), true, "查询词"),
+               ApiParameter.query("limit", integer(), false, "返回条数，默认 10（上限 20）")),
+            null, Map.of("200", ref("SearchResponse")));
+
+        op("GET", "/api/cn/indicator/{code}/{name}", "A 股技术指标",
+            ps(ApiParameter.path("code", "股票代码"),
+               ApiParameter.path("name", "macd / rsi / kdj / boll / ma"),
+               ApiParameter.query("days", integer(), false, "回看天数，默认 120")),
+            null, Map.of("200", ref("IndicatorSeries")));
+        op("GET", "/api/us/indicator/{ticker}/{name}", "美股技术指标",
+            ps(ApiParameter.path("ticker", "股票代码"),
+               ApiParameter.path("name", "macd / rsi / kdj / boll / ma"),
+               ApiParameter.query("bars", integer(), false, "K 线根数，默认 120")),
+            null, Map.of("200", ref("IndicatorSeries")));
+        op("GET", "/api/hk/indicator/{code}/{name}", "港股技术指标",
+            ps(ApiParameter.path("code", "股票代码"),
+               ApiParameter.path("name", "macd / rsi / kdj / boll / ma"),
+               ApiParameter.query("bars", integer(), false, "K 线根数（优先于 range）"),
+               ApiParameter.query("range", str(), false, "Yahoo 档位，默认 6mo")),
+            null, Map.of("200", ref("IndicatorSeries")));
+
+        op("GET", "/api/metrics", "系统指标（缓存/适配器/诊断/成本/采集）", ps(), null,
+            Map.of("200", ref("SystemReport")));
+        op("GET", "/api/metrics/llm", "LLM 用量与前缀缓存命中（总览 + 按模型/节点）", ps(), null,
+            Map.of("200", ref("LlmReport")));
+        op("GET", "/api/metrics/debate", "辩论收敛度（多空/风险分开）", ps(), null,
+            Map.of("200", ref("DebateReport")));
+        op("GET", "/api/metrics/invalidation", "失效条件种类分布（可自动判定占比）", ps(), null,
+            Map.of("200", ref("InvalidationReport")));
+        op("GET", "/api/metrics/channels", "数据渠道限流规则与实际压力", ps(), null,
+            Map.of("200", ref("ChannelsReport")));
+        op("GET", "/api/metrics/tool-freshness", "当前账户各会话的工具证据健康", ps(), null,
+            Map.of("200", ref("ToolFreshnessReport")));
     }
 
     // ── 构造辅助 ────────────────────────────────────────────

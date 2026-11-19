@@ -34,13 +34,11 @@ class MetricsCollectorTest {
 
         var report = collector.report();
         assertNotNull(report);
-        assertTrue(report.containsKey("cache"));
+        assertNotNull(report.cache());
 
-        @SuppressWarnings("unchecked")
-        var cache = (Map<String, Object>) report.get("cache");
-        assertEquals(2L, cache.get("totalHits"));
-        assertEquals(1L, cache.get("totalMisses"));
-        assertEquals(2.0 / 3.0, (Double) cache.get("hitRate"), 0.01);
+        assertEquals(2L, report.cache().totalHits());
+        assertEquals(1L, report.cache().totalMisses());
+        assertEquals(2.0 / 3.0, report.cache().hitRate(), 0.01);
     }
 
     @Test
@@ -55,13 +53,12 @@ class MetricsCollectorTest {
         bus.publishEvent(new MetricEvent.DiagnosisFailure("AAPL", "US", "timeout"));
 
         var report = collector.report();
-        @SuppressWarnings("unchecked")
-        var diag = (Map<String, Object>) report.get("diagnosis");
-        assertEquals(2L, diag.get("total"));
-        assertEquals(1L, diag.get("success"));
-        assertEquals(1L, diag.get("failed"));
-        assertEquals(0.5, (Double) diag.get("successRate"), 0.01);
-        assertEquals(5000L, diag.get("lastDurationMs"));
+        var diag = report.diagnosis();
+        assertEquals(2L, diag.total());
+        assertEquals(1L, diag.success());
+        assertEquals(1L, diag.failed());
+        assertEquals(0.5, diag.successRate(), 0.01);
+        assertEquals(5000L, diag.lastDurationMs());
     }
 
     @Test
@@ -75,16 +72,14 @@ class MetricsCollectorTest {
         bus.publishEvent(new MetricEvent.AdapterLatency("tencent-quote", 150L));
 
         var report = collector.report();
-        @SuppressWarnings("unchecked")
-        var adapters = (Map<String, Object>) report.get("adapters");
+        var adapters = report.adapters();
         assertTrue(adapters.containsKey("tencent-quote"));
 
-        @SuppressWarnings("unchecked")
-        var stats = (Map<String, Object>) adapters.get("tencent-quote");
-        assertEquals(3L, stats.get("count"));
-        assertEquals(150L, stats.get("avgMs"));
-        assertEquals(100L, stats.get("minMs"));
-        assertEquals(200L, stats.get("maxMs"));
+        var stats = adapters.get("tencent-quote");
+        assertEquals(3L, stats.count());
+        assertEquals(150L, stats.avgMs());
+        assertEquals(100L, stats.minMs());
+        assertEquals(200L, stats.maxMs());
     }
 
     @Test
@@ -95,12 +90,11 @@ class MetricsCollectorTest {
         bus.publishEvent(new MetricEvent.DataCollectionComplete(50, 12000L));
 
         var report = collector.report();
-        assertTrue(report.containsKey("dataCollection"));
+        assertNotNull(report.dataCollection());
 
-        @SuppressWarnings("unchecked")
-        var coll = (Map<String, Object>) report.get("dataCollection");
-        assertEquals(50L, coll.get("stockCount"));
-        assertEquals(12000L, coll.get("durationMs"));
+        var coll = report.dataCollection();
+        assertEquals(50L, coll.stockCount());
+        assertEquals(12000L, coll.durationMs());
     }
 
     @Test
@@ -110,11 +104,11 @@ class MetricsCollectorTest {
 
         var report = collector.report();
         assertNotNull(report);
-        assertTrue(report.containsKey("uptime"));
-        assertTrue(report.containsKey("startTime"));
-        assertTrue(report.containsKey("cache"));
-        assertTrue(report.containsKey("adapters"));
-        assertTrue(report.containsKey("diagnosis"));
-        assertTrue(report.containsKey("llm"));
+        assertNotNull(report.uptime());
+        assertNotNull(report.startTime());
+        assertNotNull(report.cache());
+        assertNotNull(report.adapters());
+        assertNotNull(report.diagnosis());
+        assertNotNull(report.llm());
     }
 }

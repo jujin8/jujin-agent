@@ -46,21 +46,19 @@ class ToolFreshnessHealthTest {
         store.append("local", "s-healthy", event(1, SessionEventType.TOOL_LEDGER.type(),
             now - 10_000, ledgerData("call-new", ToolFreshness.STATIC, "现价 1600")));
 
-        Map<String, Object> report = new ToolFreshnessHealth(store).report("local", now);
-        @SuppressWarnings("unchecked")
-        var summary = (Map<String, Object>) report.get("summary");
-        assertEquals(2, summary.get("sessions"));
-        assertEquals(1, summary.get("critical"));
-        assertEquals(0, summary.get("warning"));
-        assertEquals(1, summary.get("healthy"));
-        assertEquals(1, summary.get("staleEvidence"));
-        assertEquals(1, summary.get("staleRealtime"));
-        assertEquals(1, summary.get("alerts"));
+        var report = new ToolFreshnessHealth(store).report("local", now);
+        var summary = report.summary();
+        assertEquals(2, summary.sessions());
+        assertEquals(1, summary.critical());
+        assertEquals(0, summary.warning());
+        assertEquals(1, summary.healthy());
+        assertEquals(1, summary.staleEvidence());
+        assertEquals(1, summary.staleRealtime());
+        assertEquals(1, summary.alerts());
 
-        @SuppressWarnings("unchecked")
-        var rows = (java.util.List<Map<String, Object>>) report.get("sessions");
-        assertEquals("critical", rows.get(0).get("status"));
-        assertEquals("s-critical", rows.get(0).get("sessionId"));
+        var rows = report.sessions();
+        assertEquals("critical", rows.get(0).status());
+        assertEquals("s-critical", rows.get(0).sessionId());
 
         String json = JsonUtils.toJson(report);
         assertFalse(json.contains("RAW-QUOTE-SECRET"), "健康报告只带元数据，不带原始正文");

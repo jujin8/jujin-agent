@@ -24,36 +24,24 @@ import java.util.Map;
 public final class MetricsChannelsHandler implements RouteHandler {
 
     @Override public void handle(HttpExchange ctx) throws Exception {
-        var policies = new LinkedHashMap<String, Object>();
-        ChannelPolicies.all().forEach((host, p) -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("channel", p.channel());
-            m.put("ratePerSecond", p.ratePerSecond());
-            m.put("timeoutSeconds", p.timeout().toSeconds());
-            m.put("maxAttempts", p.maxAttempts());
-            m.put("backoffMs", p.backoffMs());
-            policies.put(host, m);
-        });
+        var policies = new LinkedHashMap<String, com.jujin.agent.web.dto.MetricsViews.ChannelPolicy>();
+        ChannelPolicies.all().forEach((host, p) -> policies.put(host,
+            new com.jujin.agent.web.dto.MetricsViews.ChannelPolicy(
+                p.channel(), p.ratePerSecond(), p.timeout().toSeconds(),
+                p.maxAttempts(), p.backoffMs())));
 
-        var observed = new java.util.ArrayList<Map<String, Object>>();
+        var observed = new java.util.ArrayList<com.jujin.agent.web.dto.MetricsViews.ChannelObserved>();
+        boolean anyBlocked = false;
         for (var s : HttpExecutor.stats()) {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("host", s.host());
-            m.put("ratePerSecond", s.ratePerSecond());       // -1 = 未配规则（用默认）
-            m.put("requests", s.requests());
-            m.put("status429", s.status429());
-            m.put("status403", s.status403());
-            m.put("errors", s.errors());
-            m.put("avgMillis", Math.round(s.avgMillis()));
-            observed.add(m);
+            observed.add(new com.jujin.agent.web.dto.MetricsViews.ChannelObserved(
+                s.host(),
+                s.ratePerSecond(),       // -1 = 未配规则（用默认）
+                s.requests(), s.status429(), s.status403(), s.errors(),
+                Math.round(s.avgMillis())));
+            // 有 403 = 可能已被风控
+            if (s.status403() > 0) anyBlocked = true;
         }
-
-        boolean anyBlocked = HttpExecutor.stats().stream()
-            .anyMatch(s -> s.status403() > 0);
-        var out = new LinkedHashMap<String, Object>();
-        out.put("policies", policies);
-        out.put("observed", observed);
-        out.put("blocked", anyBlocked);        // 有 403 = 可能已被风控
-        ctx.sendJson(200, out);
+        ctx.sendJson(200, new com.jujin.agent.web.dto.MetricsViews.ChannelsReport(
+            policies, observed, anyBlocked));
     }
 }

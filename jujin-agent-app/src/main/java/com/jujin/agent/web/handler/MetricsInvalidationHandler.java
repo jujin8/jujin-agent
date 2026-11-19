@@ -43,30 +43,24 @@ public final class MetricsInvalidationHandler implements RouteHandler {
     public void handle(HttpExchange ctx) throws Exception {
         // 只统计当前请求账户；跨账户合计由运维/管理员接口另做。
         var kinds = ledger.invalidationKindsAll(new String[]{requestAccounts.id()});
-
         long total = kinds.stream().mapToLong(AttributionStore.KindCount::n).sum();
         long automatable = kinds.stream()
             .filter(k -> AUTOMATABLE.contains(k.kind()))
             .mapToLong(AttributionStore.KindCount::n).sum();
+        var byKind = kinds.stream()
+            .map(k -> new com.jujin.agent.web.dto.MetricsViews.KindCount(
+                k.kind(), k.n(), AUTOMATABLE.contains(k.kind())))
+            .toList();
 
-        var m = new LinkedHashMap<String, Object>();
-        m.put("conditions", total);
-        m.put("byKind", kinds.stream().map(k -> {
-            var x = new LinkedHashMap<String, Object>();
-            x.put("kind", k.kind());
-            x.put("n", k.n());
-            x.put("automatable", AUTOMATABLE.contains(k.kind()));
-            return x;
-        }).toList());
-        m.put("automatable", automatable);
-        // -1 = 还没有样本（不是 0%）
-        m.put("automatableRatio", total == 0 ? -1.0 : (double) automatable / total);
-        m.put("sampleSufficient", total >= 50);
-        m.put("note", List.of(
-            "automatableRatio = price_below/price_above/metric 占全部失效条件的比例（带数值阈值→可自动比对）",
-            "event 类型需要语义判断（读新闻/财报），不能直接变成阈值预警",
-            "样本 <50 条时只作参考：这个比例是用来决定「建静态预警还是让 agent 定期复查」的",
-            "只统计当前请求账户的种类与次数，不含条件内容"));
-        ctx.sendJson(200, m);
+        ctx.sendJson(200, new com.jujin.agent.web.dto.MetricsViews.InvalidationReport(
+            total, byKind, automatable,
+            // -1 = 还没有样本（不是 0%）
+            total == 0 ? -1.0 : (double) automatable / total,
+            total >= 50,
+            List.of(
+                "automatableRatio = price_below/price_above/metric 占全部失效条件的比例（带数值阈值→可自动比对）",
+                "event 类型需要语义判断（读新闻/财报），不能直接变成阈值预警",
+                "样本 <50 条时只作参考：这个比例是用来决定「建静态预警还是让 agent 定期复查」的",
+                "只统计当前请求账户的种类与次数，不含条件内容")));
     }
 }

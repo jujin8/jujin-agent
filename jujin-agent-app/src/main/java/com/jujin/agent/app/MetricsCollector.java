@@ -114,66 +114,47 @@ public final class MetricsCollector {
     // ── Public API ─────────────────────────────────────────────
 
     /**
-     * Generate metrics report as a Map for JSON serialization.
+     * Generate the metrics report —— **DTO 唯一构造点**（handler 不再拼 Map）。
      */
-    public Map<String, Object> report() {
-        var m = new LinkedHashMap<String, Object>();
-
-        // System
-        m.put("uptime", formatDuration(Duration.between(startTime, Instant.now())));
-        m.put("startTime", startTime.toString());
-
-        // Cache
-        var cache = new LinkedHashMap<String, Object>();
+    public com.jujin.agent.web.dto.MetricsViews.SystemReport report() {
         long totalHits = cacheHits.values().stream().mapToLong(LongAdder::sum).sum();
         long totalMisses = cacheMisses.values().stream().mapToLong(LongAdder::sum).sum();
         long total = totalHits + totalMisses;
-        cache.put("hitRate", total > 0 ? (double) totalHits / total : 0.0);
-        cache.put("totalHits", totalHits);
-        cache.put("totalMisses", totalMisses);
-        cache.put("byType", cacheStatsByType());
-        m.put("cache", cache);
+        var cache = new com.jujin.agent.web.dto.MetricsViews.CacheSection(
+            total > 0 ? (double) totalHits / total : 0.0, totalHits, totalMisses,
+            cacheStatsByType());
 
-        // Adapters
-        var adapters = new LinkedHashMap<String, Object>();
+        var adapters = new java.util.LinkedHashMap<String, com.jujin.agent.web.dto.MetricsViews.Latency>();
         for (var entry : adapterLatency.entrySet()) {
-            adapters.put(entry.getKey(), entry.getValue().toMap());
+            adapters.put(entry.getKey(), entry.getValue().toView());
         }
-        m.put("adapters", adapters);
 
-        // Diagnosis
-        var diag = new LinkedHashMap<String, Object>();
         long diagTotal = diagnosisTotal.sum();
         long diagSuccess = diagnosisSuccess.sum();
         long diagFail = diagnosisFailure.sum();
-        diag.put("total", diagTotal);
-        diag.put("success", diagSuccess);
-        diag.put("failed", diagFail);
-        diag.put("successRate", diagTotal > 0 ? (double) diagSuccess / diagTotal : 0.0);
-        diag.put("lastDurationMs", lastDiagnosisDurationMs.get());
-        m.put("diagnosis", diag);
+        var diagnosis = new com.jujin.agent.web.dto.MetricsViews.DiagnosisSection(
+            diagTotal, diagSuccess, diagFail,
+            diagTotal > 0 ? (double) diagSuccess / diagTotal : 0.0,
+            lastDiagnosisDurationMs.get());
 
-        // LLM
-        var llm = new LinkedHashMap<String, Object>();
-        llm.put("tokensUsed", llmTokensUsed.sum());
-        llm.put("estimatedCost", String.format(java.util.Locale.US, "$%.2f", llmEstimatedCost));
-        m.put("llm", llm);
+        var llm = new com.jujin.agent.web.dto.MetricsViews.CostSection(
+            llmTokensUsed.sum(), String.format(java.util.Locale.US, "$%.2f", llmEstimatedCost));
 
-        // Data collection
+        com.jujin.agent.web.dto.MetricsViews.CollectionSection collection = null;
         if (lastCollectionTime != null) {
-            var coll = new LinkedHashMap<String, Object>();
-            coll.put("lastTime", lastCollectionTime.toString());
-            coll.put("stockCount", lastCollectionStockCount.get());
-            coll.put("durationMs", lastCollectionDurationMs.get());
-            m.put("dataCollection", coll);
+            collection = new com.jujin.agent.web.dto.MetricsViews.CollectionSection(
+                lastCollectionTime.toString(), lastCollectionStockCount.get(),
+                lastCollectionDurationMs.get());
         }
 
-        return m;
+        return new com.jujin.agent.web.dto.MetricsViews.SystemReport(
+            formatDuration(Duration.between(startTime, Instant.now())),
+            startTime.toString(), cache, adapters, diagnosis, llm, collection);
     }
 
-    private Map<String, Object> cacheStatsByType() {
-        var result = new LinkedHashMap<String, Object>();
-        var allTypes = new TreeSet<String>();
+    private Map<String, com.jujin.agent.web.dto.MetricsViews.CacheStats> cacheStatsByType() {
+        var result = new java.util.LinkedHashMap<String, com.jujin.agent.web.dto.MetricsViews.CacheStats>();
+        var allTypes = new java.util.TreeSet<String>();
         allTypes.addAll(cacheHits.keySet());
         allTypes.addAll(cacheMisses.keySet());
 
@@ -181,11 +162,8 @@ public final class MetricsCollector {
             long hits = cacheHits.getOrDefault(type, new LongAdder()).sum();
             long misses = cacheMisses.getOrDefault(type, new LongAdder()).sum();
             long total = hits + misses;
-            var stats = new LinkedHashMap<String, Object>();
-            stats.put("hits", hits);
-            stats.put("misses", misses);
-            stats.put("hitRate", total > 0 ? (double) hits / total : 0.0);
-            result.put(type, stats);
+            result.put(type, new com.jujin.agent.web.dto.MetricsViews.CacheStats(
+                hits, misses, total > 0 ? (double) hits / total : 0.0));
         }
         return result;
     }
@@ -212,14 +190,12 @@ public final class MetricsCollector {
             if (ms > max) max = ms;
         }
 
-        Map<String, Object> toMap() {
+        com.jujin.agent.web.dto.MetricsViews.Latency toView() {
             long cnt = count.sum();
-            var m = new LinkedHashMap<String, Object>();
-            m.put("count", cnt);
-            m.put("avgMs", cnt > 0 ? sum.sum() / cnt : 0);
-            m.put("minMs", min == Long.MAX_VALUE ? 0 : min);
-            m.put("maxMs", max == Long.MIN_VALUE ? 0 : max);
-            return m;
+            return new com.jujin.agent.web.dto.MetricsViews.Latency(
+                cnt, cnt > 0 ? sum.sum() / cnt : 0,
+                min == Long.MAX_VALUE ? 0 : min,
+                max == Long.MIN_VALUE ? 0 : max);
         }
     }
 }

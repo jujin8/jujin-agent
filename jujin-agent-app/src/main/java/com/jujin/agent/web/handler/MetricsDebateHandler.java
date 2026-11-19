@@ -21,31 +21,23 @@ public final class MetricsDebateHandler implements RouteHandler {
     @Override
     public void handle(HttpExchange ctx) throws Exception {
         var s = DebateConvergence.snapshot();
-        var m = new LinkedHashMap<String, Object>();
-        m.put("rounds", s.rounds());
-        m.put("avgBullBearSim", s.avgBullBearSim());
-        m.put("avgRoundDriftSim", s.avgRoundDriftSim());
         // 分开给：多空辩论与风险辩论是两套东西，混着看会得出错误结论
-        m.put("debate", Map.of(
-            "sim", s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_DEBATE, false),
-            "drift", s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_DEBATE, true)));
-        m.put("risk", Map.of(
-            "sim", s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_RISK, false),
-            "drift", s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_RISK, true)));
-        m.put("rounds", s.rounds());
-        m.put("detail", s.detail().stream().map(r -> {
-            var x = new LinkedHashMap<String, Object>();
-            x.put("code", r.code());
-            x.put("round", r.round());
-            x.put("bullBearSim", r.bullBearSim());
-            x.put("roundDriftSim", r.roundDriftSim());
-            x.put("kind", r.kind());
-            return x;
-        }).toList());
-        m.put("note", List.of(
-            "bullBearSim 高 = 多空论据高度重合 = 没分歧（辩论在白花钱）",
-            "roundDriftSim 高 = 与上一轮几乎一样 = 多轮没有推进",
-            "相似度是中文二元组 Jaccard：衡量措辞重合，不是语义等价"));
-        ctx.sendJson(200, m);
+        var debate = new com.jujin.agent.web.dto.MetricsViews.SimDrift(
+            s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_DEBATE, false),
+            s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_DEBATE, true));
+        var risk = new com.jujin.agent.web.dto.MetricsViews.SimDrift(
+            s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_RISK, false),
+            s.avgOf(com.jujin.agent.assess.core.DebateConvergence.Round.KIND_RISK, true));
+        var detail = s.detail().stream()
+            .map(r -> new com.jujin.agent.web.dto.MetricsViews.DebateRow(
+                r.code(), r.round(), r.bullBearSim(), r.roundDriftSim(), r.kind()))
+            .toList();
+
+        ctx.sendJson(200, new com.jujin.agent.web.dto.MetricsViews.DebateReport(
+            s.rounds(), s.avgBullBearSim(), s.avgRoundDriftSim(), debate, risk, detail,
+            List.of(
+                "bullBearSim 高 = 多空论据高度重合 = 没分歧（辩论在白花钱）",
+                "roundDriftSim 高 = 与上一轮几乎一样 = 多轮没有推进",
+                "相似度是中文二元组 Jaccard：衡量措辞重合，不是语义等价")));
     }
 }
