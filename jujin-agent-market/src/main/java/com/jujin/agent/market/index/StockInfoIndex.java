@@ -52,7 +52,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * 行业和概念标签的加载由 {@link StockInfoEnricher} 负责。
  *
  * <h3>数据来源</h3>
- * East Money 批量 API（fields=f12,f14,f15），启动时加载，持久化到 stocks.jsonl。
+ * East Money 批量 API（fields=f12,f14），启动时加载，持久化到 stocks.jsonl。
  * Exchange 和 Board 从代码前缀推导。
  *
  * <h3>与 StockInfoEnricher 的关系</h3>
@@ -70,7 +70,7 @@ public final class StockInfoIndex {
         "https://push2.eastmoney.com/api/qt/clist/get"
         + "?pn=1&pz=6000&po=1&np=1&fltt=2&invt=2"
         + "&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
-        + "&fields=f12,f14,f15";
+        + "&fields=f12,f14";
 
     /** 内存索引 — 全量股票列表。 */
     private final List<CoreEntry> entries = new CopyOnWriteArrayList<>();
@@ -285,6 +285,9 @@ public final class StockInfoIndex {
                     Board board = (boardStr != null)
                         ? Board.valueOf(boardStr) : Board.detect(code);
                     if (area == null) area = "";
+                    // 旧版本把接口的 f15（现价）写进了 area。价格不是地区：
+                    // 纯数字一律视为那种脏数据清成空串；真实地区是中文省/直辖市名。
+                    if (area.strip().matches("\\d+(\\.\\d+)?")) area = "";
 
                     entries.add(new CoreEntry(code, name, market, exchange, board, area));
                 } catch (Exception e) {
@@ -320,13 +323,12 @@ public final class StockInfoIndex {
                     if (item == null) continue;
                     String code = item.getString("f12");
                     String name = item.getString("f14");
-                    String area = item.getString("f15");
                     if (code == null || name == null || code.isBlank() || name.isBlank()) continue;
                     if (IndexCatalog.isCnStockAbsent(code)) continue;
                     Market market = Market.detect(code);
-                    if (area == null) area = "";
+                    // 这个接口没有地区字段：f15 是现价，曾被误当 area 写进索引
                     entries.add(new CoreEntry(code, name, market,
-                        Exchange.detect(code), Board.detect(code), area));
+                        Exchange.detect(code), Board.detect(code), ""));
                 }
 
                 Integer total = data.getInt("total");
