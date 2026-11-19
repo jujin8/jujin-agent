@@ -25,6 +25,7 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
 - **命名**：工具名统一 lower_snake_case（推荐动词_对象），**不加 `tool_` 前缀**；角色 ID 统一 lower_snake_case 并带分类前缀（如 `analyst_technical`）。注册边界由 `NamingRules` 校验，禁止驼峰/短横线/空段。详见 `docs/naming-conventions.md`；角色目录见 `RoleCatalog`（`RoleSpec` / `RoleView`）。
 - 审查必须验证计算逻辑与失败语义，不只看命名。
 - 文档只描述已落地事实；历史实验和踩坑写 `CHANGELOG.md` / 研究文档，并标注是否退场。
+- 受控数字（模块数 / DAG 节点与类型 / 路由数 / 分析师数）由 `scripts/check-docs.py` 在 `mvn verify` 中比对；改代码后同步改 README/AGENTS。
 
 ## 构建与运行
 
@@ -183,7 +184,7 @@ cli 只经 HTTP 访问后端
 
 ### 诊断与回测
 
-- 诊断 DAG：`graphs/stock-diagnosis.json`，共 46 节点（含 fork/join；业务节点 30），light/full 的可达子图由 mode 路由；7 位分析师。
+- 诊断 DAG：`graphs/stock-diagnosis.json`，共 46 节点（31 activity / 9 parallel / 4 exclusive / start·end 各 1），activity 含 light 专属的 assumptions_light；light/full 的可达子图由 mode 路由；7 位分析师。
   PM 终判 5 档 + 仓位硬上限 + 置信度；`confidence=0` 是未知，不是 0%。
 - 决策账本 `quality/coverage/quality_reason`：失败/降级/未知不进胜率与校准；
   未回填不是 0% 收益。
@@ -246,4 +247,5 @@ facts/跑 `ContextRecallEvalTest`；记忆复测另需 ≥20 条真实记忆 + �
 - `docs/configuration.md` — 配置键与默认值
 - `docs/deployment.md` — 部署
 - `docs/migration-window.md` — 旧数据迁移截止日期与迁移点
-- `CHANGELOG.md` — 历史轮次、踩坑与回滚原因
+- `CHANGELOG.md` — 最近 17 轮（R50+）的轮次、踩坑与回滚原因
+- `docs/archive/` — 更早的重构日志与 CHANGELOG（原文保留，按需检索）

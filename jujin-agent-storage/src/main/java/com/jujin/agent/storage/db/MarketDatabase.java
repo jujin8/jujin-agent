@@ -17,7 +17,7 @@ import java.time.Duration;
  * 配置读<b>框架级联</b>（SymbolSource — sysprop > env > config 文件 tier，热重载一致）。
  * 旧形态在 AppModule.bind() 用 ConfigBootstrap 手造链急切建池：看不见文件 tier
  * （主库读到的 {@code freeway.db.password} 这里读不到，"两库统一受控"对文件层是假的），
- * 且 warmUp 预连接与启动期 SHUTDOWN COMPACT 撞车。</p>
+ * 且 warmUp 预连接与启动期维护（旧版为 H2 的 SHUTDOWN COMPACT）撞车。</p>
  *
  * <p>生命周期：{@link #close()} 随容器 shutdown 关闭自持的池 — 旧形态把库
  * contribute 给 DatabaseCatalog 后无人 close（named DB 不在框架关闭清单）。</p>

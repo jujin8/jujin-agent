@@ -44,7 +44,7 @@ final class MarketContextPrecomputer {
         var tradingDays = PrecomputeCalendar.tradingDays(from, to);
         if (tradingDays.isEmpty()) return;
 
-        // 串行计算（H2 连接池很小，VT 并发会撑爆），收集后一次批量写入。
+        // 串行计算（SQLite 连接池很小，VT 并发会撑爆），收集后一次批量写入。
         // 板块热度按日取历史快照（loadSectorHeat(asOf)）— 修复"最新快照写全部历史日期"的前视。
         var rows = new ArrayList<MarketContextRow>();
         int count = 0;

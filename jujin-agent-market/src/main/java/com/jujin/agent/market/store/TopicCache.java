@@ -17,7 +17,7 @@ import java.util.Set;
  * 本地持久缓存 SPI — TopicDataResolver 的 cache-or-fetch 读取侧抽象。
  *
  * <p>与 {@link com.jujin.agent.market.spi.SourceAdapter}（采集侧）对称：每类持久缓存
- * （K 线文件 / 新闻 JSONL / 基本面 H2 / 资金流 JSONL…）实现本接口并在 DataModule
+ * （K 线文件 / 新闻 JSONL / 基本面库 / 资金流 JSONL…）实现本接口并在 DataModule
  * 注册，TopicDataResolver 按 {@link #topics()} 自动分发 — 新增缓存/topic 无需改主流程。
  *
  * <p>实现类放 {@code com.jujin.agent.market.store} 包（与 {@link DataSession} 同包，

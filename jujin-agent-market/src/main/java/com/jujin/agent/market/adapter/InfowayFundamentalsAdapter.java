@@ -20,7 +20,7 @@ import java.util.Set;
 /**
  * Infoway financial data adapter — valuation statistics + income statement.
  *
- * <p>Writes supplementary fundamentals (ROE, margins, etc.) to H2 fin_data,
+ * <p>Writes supplementary fundamentals (ROE, margins, etc.) to SQLite fundamental.db,
  * complementing EastMoney data. PE/PB/PS go to LLM as formatted text.
  * Requires {@code INFOWAY_API_KEY} env/sysprop; gracefully disables when unset.
  */
@@ -51,13 +51,13 @@ public final class InfowayFundamentalsAdapter implements SourceAdapter {
         var items = new ArrayList<DataItem>();
         var now = Instant.now();
 
-        // 1. Valuation statistics → H2 + LLM
+        // 1. Valuation statistics → 基本面库 + LLM
         try {
             var stats = client.fetchStatistics(StockIdentity.of(code, market));
             if (!stats.isEmpty()) {
                 items.add(new DataItem(DataCategory.FUNDAMENTALS, "valuation",
                     "infoway", 7, now, code, InfowayClient.formatStats(stats)));
-                // 写入 H2: 补充 EastMoney 可能缺失的 ROE/利润率等
+                // 写入基本面库: 补充 EastMoney 可能缺失的 ROE/利润率等
                 var patch = new java.util.LinkedHashMap<String, Double>();
                 InfowayClient.statValue(stats, "roe").ifPresent(v -> patch.put("roe", v));
                 InfowayClient.statValue(stats, "gross_margin").ifPresent(v -> patch.put("gross_margin", v));

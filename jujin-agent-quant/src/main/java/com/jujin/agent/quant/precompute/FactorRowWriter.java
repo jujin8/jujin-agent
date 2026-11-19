@@ -35,7 +35,7 @@ final class FactorRowWriter {
 
     private static final Logger LOG = LoggerFactory.getLogger(FactorRowWriter.class);
 
-    /** 边算边写：writer 单批次行数（与 H2 executeBatch 粒度一致）。 */
+    /** 边算边写：writer 单批次行数（与 SQLite 批量写粒度一致）。 */
     private static final int WRITE_BATCH_SIZE = 5000;
 
     /** 队列哨兵：通知 writer 线程收尾。 */
@@ -89,7 +89,7 @@ final class FactorRowWriter {
             Thread.currentThread().interrupt();
             LOG.warn("precompute interrupted while flushing writer: {}", e.getMessage());
         }
-        LOG.info("H2 write done ({} rows, streaming)", rowsWritten.get());
+        LOG.info("SQLite write done ({} rows, streaming)", rowsWritten.get());
         if (failure.get() != null) {
             throw new IllegalStateException("预计算写入失败: " + failure.get());
         }

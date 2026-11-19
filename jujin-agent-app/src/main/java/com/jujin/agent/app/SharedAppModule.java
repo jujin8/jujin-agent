@@ -26,24 +26,16 @@ public final class SharedAppModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
-        // ── H2 两库（方案 A，2026-08）——按"可再生快照"语义隔离 ─
-        // 业务库（主库）: store/fundamentals.mv.db → fin_data + precomputed_factors
-        //   + tech_indicators + stock_daily_meta + market_context（三库合并后预计算并入）
-        //   DbModule 自动创建，freeway.db.url 见 AgentConfigLoader 内嵌默认值
-        // 回测快照库: store/market.mv.db → daily_chunk + market_context
-        //   （可独立归档/重建：删除文件重启即从 KlineStore 重建，不影响业务库）
-        // URL 参数（AUTO_SERVER/DB_CLOSE_DELAY/MODE/TRACE_LEVEL_FILE/LOCK_TIMEOUT/
-        //   WRITE_DELAY/CACHE_SIZE）见 AgentConfigLoader/各 Store 的 jdbcUrl()。
-        // 连接池参数与主库共用 freeway.db.pool.* 配置键（AgentConfigLoader 提供默认值，
-        // 用户可在 config.json 覆盖）——两库统一受控。
-        // 回测快照库改由 DataModule 的 MarketDatabase lazy provider 持有
+        // ── 公开数据库（SQLite，布局见 STORAGE.md）─────────────────────
+        // 5 个公开库：quote.db / fundamental.db / factor.db / event.db / snapshot.db，
+        // 由 DbModule 按 freeway.db.* 打开（默认值见 AgentConfigLoader 内嵌默认值）。
+        // 快照类库（quote / snapshot）可独立归档：删除文件重启即从 KlineStore 重建，
+        // 不影响业务库。连接池参数与账户库共用 freeway.db.pool.*（config.json 可覆盖）。
+        // 库膨胀不自动压缩：SQLite 删行不缩文件，RetentionSweep 只提示人工 VACUUM。
+        // 回测快照库由 DataModule 的 MarketDatabase lazy provider 持有
         //（配置读框架级联、首用才建池、随 shutdown 关闭）— 旧版在此 bind 期
         // 用手造配置链急切建池：看不见 config 文件 tier（与主库凭证观感分裂），
-        // 且预热连接与启动 compact 竞争。
-
-        // ── H2 库空洞回收: 启动早期(两库均未建连)对超过阈值的库执行 SHUTDOWN COMPACT ──
-        // 阈值 agent.db.compact-threshold-mb 在 hook 内从容器级联读取；注册在
-        // AppModule 首位，确保先于 freeway.db.migration 执行。
+        // 且预热连接与启动维护竞争。
 
         // ── Named log files 重挂：JUL LogManager 惰性初始化会清掉 bootstrap 阶段
         //    挂上的 named file handler（scheduler/backtest-trade 等），框架约定由

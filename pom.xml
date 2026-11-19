@@ -288,6 +288,24 @@
                             <workingDirectory>${project.basedir}</workingDirectory>
                         </configuration>
                     </execution>
+                    <!--
+                      文档受控数字（P1-7）：模块数 / DAG 节点与类型 / 路由数 / 分析师数
+                      必须与 pom、图文件、HttpModule 一致。手写数字漂移过一次
+                      （17 模块写成 15、46 节点写成 40、154 路由写成 95），
+                      没有守卫时只能靠人肉审计发现。
+                    -->
+                    <execution>
+                        <id>check-docs</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>python3</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-docs.py</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>check-pom-versions</id>
                         <phase>verify</phase>

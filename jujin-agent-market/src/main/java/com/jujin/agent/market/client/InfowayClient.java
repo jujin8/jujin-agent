@@ -235,7 +235,7 @@ public final class InfowayClient {
 
     // ── Formatting ───────────────────────────────────────────
 
-    /** Extract a single stat value as Optional, for H2 patch path. */
+    /** Extract a single stat value as Optional, for the SQLite patch path. */
     public static java.util.Optional<Double> statValue(Map<String, StatEntry> stats, String key) {
         var e = stats.get(key);
         return e != null && e.value() != null ? java.util.Optional.of(e.value()) : java.util.Optional.empty();

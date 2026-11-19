@@ -52,7 +52,7 @@ final class StorageWiring {
         }
 
         // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
-        // H2 默认配置在 AgentConfigLoader 中提供（内嵌最低优先级默认值）
+        // SQLite 默认配置在 AgentConfigLoader 中提供（内嵌最低优先级默认值）
 
         // freeway 1.5.0 移除了 Binding.to(T instance)；预构建实例改用 provider 绑定
         // （默认 SINGLETON，只创建一次，与原语义等价）。

@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""文档受控数字守卫 —— README/AGENTS 里的计数必须与代码一致。
+
+背景（P1-7）：模块数、DAG 节点数、路由数这类数字在文档里手写，漂移一次就会
+误导 onboarding 与架构判断（审计时已抓到多处：17 模块写成 15、46 节点写成 40、
+154 条路由写成 95）。这份守卫只校验"能被代码算出来"的几个数字，
+其余叙述性内容不参与比对 —— 宁可少管，也不要管出误报。
+
+用法：python3 scripts/check-docs.py   （verify 里跑；不一致即非零退出）
+"""
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+failures = []
+
+
+def read(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def line_of(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
+def check_group(rel: str, pattern: str, expected: list, what: str) -> None:
+    """按顺序比对正则分组里的数字；找不到受控数字本身也算失败。"""
+    text = read(rel)
+    m = re.search(pattern, text, re.MULTILINE)
+    if not m:
+        failures.append(rel + ": 找不到" + what + "（受控数字缺失，守卫无法校验）")
+        return
+    got = [int(g) for g in m.groups()]
+    if got != list(expected):
+        failures.append(
+            rel + ":" + str(line_of(text, m.start())) + " " + what
+            + " 写 " + "/".join(str(g) for g in got)
+            + "，实际 " + "/".join(str(e) for e in expected))
+
+
+# ── 1) 模块数：pom.xml 是唯一事实源 ──
+modules = re.findall(r"<module>([^<]+)</module>", read("pom.xml"))
+module_count = len(modules)
+check_group("README.md", r"## 模块结构（(\d+) 个 Maven 模块）", [module_count], "模块数")
+check_group("AGENTS.md", r"^(\d+) 个 Maven 模块", [module_count], "模块数")
+
+# ── 2) 诊断 DAG：节点总数、类型分布、分析师数 ──
+dag = json.loads(read("jujin-agent-assess/src/main/resources/graphs/stock-diagnosis.json"))
+nodes = dag.get("nodes", [])
+kinds = Counter(str(n.get("type", "")) for n in nodes)
+analyst_count = len([n for n in nodes if str(n.get("id", "")).startswith("analyst_")])
+check_group("README.md", r"（(\d+) 节点 DAG、(\d+) 分析师", [len(nodes), analyst_count], "DAG 节点/分析师数")
+check_group(
+    "AGENTS.md",
+    r"共 (\d+) 节点（(\d+) activity / (\d+) parallel / (\d+) exclusive / start·end 各 (\d+)）.*?(\d+) 位分析师",
+    [len(nodes), kinds.get("activity", 0), kinds.get("parallel", 0),
+     kinds.get("exclusive", 0), kinds.get("start", 0), analyst_count],
+    "DAG 节点/类型/分析师数",
+)
+
+# ── 3) 路由：注册条数与唯一路径数（与 AGENTS 的 grep 口径一致）──
+route_calls = 0
+route_paths = set()
+for f in (ROOT / "jujin-agent-app/src/main/java").rglob("*.java"):
+    text = f.read_text(encoding="utf-8")
+    route_calls += len(re.findall(r"Route\.(?:get|post|put|delete|patch)\(", text))
+    route_paths.update(re.findall(r"Route\.(?:get|post|put|delete|patch)\(\"([^\"]+)\"", text))
+check_group("AGENTS.md", r"（(\d+) 条注册 / (\d+) 个唯一路径）",
+            [route_calls, len(route_paths)], "路由数")
+
+if failures:
+    print("❌ 文档数字与代码不一致（P1-7 守卫）：")
+    for f in failures:
+        print("   " + f)
+    sys.exit(1)
+
+print("✅ 文档数字与代码一致："
+      + str(module_count) + " 模块 / " + str(len(nodes)) + " DAG 节点（"
+      + str(kinds.get("activity", 0)) + " activity）/ "
+      + str(route_calls) + " 路由（" + str(len(route_paths)) + " 唯一）/ "
+      + str(analyst_count) + " 分析师")

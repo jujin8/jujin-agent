@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Startup enrichment: fill missing ROE/margin fields in H2 fin_data
+ * Startup enrichment: fill missing ROE/margin fields in SQLite fundamental.db
  * using Infoway API for stocks where EastMoney returned zero/null.
  *
  * <p>Runs once per boot as a RuntimeHook, after warmup. Skips if

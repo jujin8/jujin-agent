@@ -13,7 +13,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
-/** 基本面持久缓存（H2 fin_data 表）。 */
+/** 基本面持久缓存（SQLite fundamental.db 的 fin_data 表）。 */
 public final class FundamentalsTopicCache implements TopicCache {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsTopicCache.class);

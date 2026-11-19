@@ -124,7 +124,7 @@ Agent 只加载 freeway-cloud 的通用能力，不启用 Fleet 或服务注册�
 
 LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
-## 架构断言（五道守卫）
+## 架构断言与质量门
 
 全部绑在 `mvn verify`，命中即构建失败：
 
@@ -135,6 +135,14 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
 | `check-cycles.sh` | 包级不得互相 `import` |
 | `check-packages.sh` | quant 包依赖 DAG + 契约面方向 + 端口化债务零容忍 + 长活唯一落点 + 提示词唯一装配点 + 图机不认节点 + 业务日期只来自注入时钟 |
 | `check-unused-deps.sh` | 外部依赖声明了却不用（含未登记） |
+
+质量门（非架构断言，同样绑在 `mvn verify`）：
+
+| 守卫 | 一句话 |
+|---|---|
+| `check-format.py` | 行尾空白 / EOF 换行 / Java 制表符 |
+| `check-pom-versions.py` | 模块 pom 不得出现第三方字面版本 |
+| `check-docs.py` | README/AGENTS 的模块数、DAG 节点与类型、路由数、分析师数必须与代码一致 |
 
 **各自的误报/漏报边界见 `docs/refactor-state.md` 的「五道守卫」一节；静态断言共同的盲区
 （反射、JDBC 驱动、容器装配、配置里的类名）与运行期怎么兜底，见同一文档的
@@ -152,7 +160,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
 - `deploy/nginx/README.md` — Nginx SSE 入口配置与验证
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
 - `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
-- `scripts/*.sh` — 五道架构断言；查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
+- `scripts/*.sh` — 五道架构断言；另有质量门 `check-format.py` / `check-pom-versions.py` / `check-docs.py`（文档受控数字）。查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
 - `scripts/export-session-fixture.py` — 把真实会话导出成上下文压缩评测的 fixture（脱敏 + 自动挑事实候选）
 - `tools/llm-stub/LlmStub.java` — **可预期的模型端桩**：按剧本让某个角色拒答 / 429 / 5xx / 超时 / 慢响应 / 半截 JSON / 空响应 / 传输中断 / 先要工具 / 流式 SSE（`--fail none|429|5xx|timeout|slow|trunc|empty|empty-content|drop|tool-calls|sse`），其余返回合法 JSON。
   用来验证"模型出错时应用怎么表现"（重试次数、错误措辞、质量门、完整性摘要、缓存行为）。
@@ -162,9 +170,9 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
   加新依赖时补一行前缀；靠 SPI / JDBC 驱动 / 反射按名字找类的库写 `runtime`
   （源码里永远没有 import，写成前缀必误报）。报红时的三种处置见
   `docs/refactor-state.md` 的「白名单怎么维护」
-- `docs/refactor-state.md` — 当前架构状态与决策记录（9 模块基线、已清掉的包级环与债务、待办）
+- `docs/refactor-state.md` — 当前基线、守卫边界、剩余与必须记住的约束（历史在 `docs/archive/refactor-state-history.md`）
 - `docs/configuration.md` — 配置参考（LLM / 诊断 / HTTP / 日志 / TUI）；⚠️ §4.2 的数据库段仍是 H2 时代的旧文，存储配置以 `STORAGE.md` 为准
-- `docs/architecture-review.md` — 2026-11 架构重构方案（历史：9→5 模块、统一 HTTP 层、H2 两库 —— 此后模块数又回到 9，现状见 `refactor-state.md`）
+- `docs/architecture-review.md` — 2026-11 架构重构方案（历史：9→5 模块、统一 HTTP 层、H2 两库；模块数此后继续变化，现状见 `refactor-state.md`）
 - `docs/database-roi.md` — H2 三库→两库合并的 ROI 评估（历史文档，H2 已退役）
 - `docs/strategy-design.md` — 策略与回测架构
 - `docs/DATA_ARCH.md` / `docs/DATA_SPEC.md` — 数据层架构与契约

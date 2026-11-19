@@ -109,7 +109,7 @@ public final class AgentApp {
 
         Files.createDirectories(runtimeDir());
 
-        // 嵌入式 H2/CORS 默认值已下沉到 AgentConfigLoader（最低优先级地板层，
+        // 嵌入式 SQLite/CORS 默认值已下沉到 AgentConfigLoader（最低优先级地板层，
         // 由 provider 链顺序保证任何显式值都赢）— 此处不再 System.setProperty
         // （TIER_SYS_PROPS 会反压 application.* 文件层用户值）。
 

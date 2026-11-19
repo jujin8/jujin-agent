@@ -43,7 +43,7 @@ import java.util.Set;
  *       nested objects flattened with UPPER_SNAKE aliases (e.g.
  *       {@code {"diagnosis":{"debateCompress":true}}} →
  *       {@code diagnosis.debateCompress} + {@code DIAGNOSIS_DEBATE_COMPRESS});</li>
- *   <li>{@code TIER_EMBEDDED(30)} — embedded runtime defaults (H2/CORS),
+ *   <li>{@code TIER_EMBEDDED(30)} — embedded runtime defaults (SQLite/CORS),
  *       lowest priority, any explicit value wins.</li>
  * </ul>
  *
