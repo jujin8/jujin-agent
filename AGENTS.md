@@ -38,7 +38,7 @@ bash scripts/smoke-agent.sh                      # 真实进程冒烟（local）
 bash scripts/smoke-cloud.sh                      # 真实进程冒烟（cloud，需 PostgreSQL）
 bash scripts/smoke-nginx.sh                      # 生产 Nginx 配置冒烟
 mvn -pl jujin-agent-cloud exec:java -Dexec.mainClass=com.jujin.agent.cloud.CloudApp # cloud 入口
-bin/backend.sh start|stop|status          # 开发后端管理
+bin/jujin.sh start|stop|status          # 开发后端管理
 bin/jujin-agent.sh start|stop|status      # 生产 uber-jar
 cd jujin-agent-frontend && npm run dev    # 前端 :3000
 ```
@@ -51,7 +51,7 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data \
   java -jar jujin-agent-app/target/jujin-agent.jar
 ```
 
-  `bin/backend.sh` 会自动探测同级 `../jujin-agent-data/data`；显式 `JJ_DATA` 优先。
+  `bin/jujin.sh` 会自动探测同级 `../jujin-agent-data/data`；显式 `JJ_DATA` 优先。
   启动首行 `[layout]` 若出现 `APP_ROOT_IN_BUILD_DIR` / `DATA_ROOT_IGNORED`，说明没生效。
 - 日志：SLF4J→JUL，配置在 `jujin-agent-app/src/main/resources/freeway-logging.properties`；
   `scheduler.log` / `backtest-trade.log` 在 `~/.jujin-agent/logs/`。

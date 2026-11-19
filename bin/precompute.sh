@@ -9,7 +9,7 @@ TO="${2:-$(date +%F)}"
 PORT="${PORT:-8080}"
 
 [ "$(curl -s -m 2 -o /dev/null -w "%{http_code}" "http://localhost:$PORT/healthz" 2>/dev/null)" = "200" ] \
-    || { echo "ERROR: backend not running on :$PORT (bin/backend.sh start)"; exit 1; }
+    || { echo "ERROR: backend not running on :$PORT (bin/jujin.sh start)"; exit 1; }
 
 echo "==> POST /api/precompute/factor?from=$FROM&to=$TO"
 curl -s -X POST "http://localhost:$PORT/api/precompute/factor?from=$FROM&to=$TO" | python3 -m json.tool

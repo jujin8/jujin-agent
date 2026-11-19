@@ -11,7 +11,7 @@ STRATEGY="${1:-all}"
 MODE="${2:-current}"
 
 [ "$(curl -s -m 2 -o /dev/null -w "%{http_code}" "http://localhost:$PORT/healthz" 2>/dev/null)" = "200" ] \
-    || { echo "ERROR: backend not running on :$PORT (bin/backend.sh start)"; exit 1; }
+    || { echo "ERROR: backend not running on :$PORT (bin/jujin.sh start)"; exit 1; }
 
 echo "==> POST /api/batch/run（今日全量评分）"
 curl -s -X POST "http://localhost:$PORT/api/batch/run" | python3 -c "

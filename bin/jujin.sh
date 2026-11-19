@@ -1,6 +1,6 @@
 #!/bin/bash
 # jujin-agent 开发模式后端管理（exec:java，非 uber-jar）
-# Usage: bin/backend.sh {start|stop|restart|status}
+# Usage: bin/jujin.sh {start|stop|restart|status}
 # start 会先 install 依赖模块（data/quant/assess/abilities/harness/app），再以 exec:java 启动并等待健康。
 set -e
 

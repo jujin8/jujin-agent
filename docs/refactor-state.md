@@ -152,7 +152,7 @@
 
 **顺带修掉的两个问题**：
 
-1. `bin/backend.sh` 的模块清单早就过期了 —— 还列着已不存在的 `jujin-agent-script`，
+1. `bin/jujin.sh` 的模块清单早就过期了 —— 还列着已不存在的 `jujin-agent-script`，
    又漏了上次拆出来的 `jujin-agent-storage`。这两行一执行就 `mvn -pl` 失败。
 2. `check-deps.sh` **不能**把 `storage` 放进 `MODULES`：它和 `data` 共用
    `com.jujin.agent.market.*` 包名（拆包不拆命名空间），前缀判定会把它自己当成
