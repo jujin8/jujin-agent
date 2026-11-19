@@ -214,6 +214,7 @@ cli 只经 HTTP 访问后端
 ## API 与前端
 
 路由全部在 `web/HttpModule.java`（154 条注册 / 146 个唯一路径），用 `grep 'Route\.'` 查精确签名；
+前端请求只走 `src/api/client.ts`：base URL、JSON 头、错误 envelope `{error, code, details}` 解析成 `ApiError(status, code, message, details)`；其他文件出现裸 `fetch` 会被 `scripts/check-api-fetch.mjs` 拦下（`npm run build` 内）。
 不要在本文件维护端点清单。健康检查 `GET /healthz`。
 
 前端 Vue 3 + TS + Vite + naive-ui + Pinia；6 个视图懒加载，4 个 store

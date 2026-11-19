@@ -39,6 +39,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { NSelect, NButton } from 'naive-ui'
+import { api } from '../api/client'
 
 interface AccelEntry {
   name: string
@@ -62,9 +63,8 @@ onMounted(() => fetchData())
 async function fetchData() {
   loading.value = true
   try {
-    const r = await fetch(`/api/sectors/acceleration?days=${days.value}&topN=30`)
-    const j = await r.json()
-    entries.value = j.entries || []
+    const j = await api.get<{ entries?: any[] }>(`/api/sectors/acceleration?days=${days.value}&topN=30`)
+    entries.value = j?.entries || []
   } catch (e) { /* noop */ }
   finally { loading.value = false }
 }

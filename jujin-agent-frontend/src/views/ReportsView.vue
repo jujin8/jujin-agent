@@ -165,6 +165,7 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
+import { api } from '../api/client'
 import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NPopconfirm, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
@@ -388,9 +389,7 @@ async function load() {
   error.value = ''
   pendingError.value = ''
   try {
-    const r = await fetch(`/api/ledger/stats?source=${source.value}`)
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    stats.value = await r.json()
+    stats.value = await api.get<any>(`/api/ledger/stats?source=${source.value}`)
     account.value = stats.value?.account || ''
   } catch (e: any) {
     stats.value = null
@@ -398,9 +397,7 @@ async function load() {
   }
   if (source.value === 'diagnosis') {
     try {
-      const r = await fetch('/api/ledger/pending')
-      if (!r.ok) throw new Error(`HTTP ${r.status}`)
-      pending.value = await r.json()
+      pending.value = await api.get<any>('/api/ledger/pending')
     } catch (e: any) {
       pending.value = null
       pendingError.value = '读取待回填数据失败：' + (e?.message || '网络错误')
@@ -410,9 +407,7 @@ async function load() {
     pending.value = null
   }
   try {
-    const r = await fetch('/api/commands')
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const data: CommandsResponse = await r.json()
+    const data = await api.get<CommandsResponse>('/api/commands')
     commands.value = Array.isArray(data.commands) ? data.commands : []
   } catch (e: any) {
     commands.value = []
@@ -428,18 +423,9 @@ function idempotencyKey(): string {
 
 async function postCommand(id: string, args: Record<string, unknown> = {})
   : Promise<CommandResponse> {
-  const r = await fetch(`/api/commands/${encodeURIComponent(id)}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-JJ-Command-Origin': 'web',
-      'Idempotency-Key': idempotencyKey(),
-    },
-    body: JSON.stringify({ ...args, confirm: true }),
-  })
-  const data: CommandResponse = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(data.error || data.message || `HTTP ${r.status}`)
-  return data
+  return await api.post<CommandResponse>(`/api/commands/${encodeURIComponent(id)}`,
+    { ...args, confirm: true },
+    { headers: { 'X-JJ-Command-Origin': 'web', 'Idempotency-Key': idempotencyKey() } })
 }
 
 async function runCommand(id: string, failurePrefix: string,

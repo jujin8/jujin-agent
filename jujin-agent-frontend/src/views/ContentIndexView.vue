@@ -54,6 +54,7 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
+import { api } from '../api/client'
 import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NSelect, NPagination } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
@@ -127,9 +128,7 @@ async function load() {
       offset: String((page.value - 1) * pageSize.value),
     })
     if (filterCode.value) params.set('code', filterCode.value)
-    const r = await fetch('/api/content-index/repairs?' + params.toString())
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const data = await r.json()
+    const data = await api.get<any>('/api/content-index/repairs?' + params.toString())
     account.value = data.account || ''
     total.value = Number(data.total) || 0
     codes.value = Array.isArray(data.codes) ? data.codes : []

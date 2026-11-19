@@ -86,6 +86,7 @@ import ApprovalCard from '../components/chat/ApprovalCard.vue'
 import QuestionCards from '../components/chat/QuestionCards.vue'
 import SessionArchivesModal, { type ArchivedSession } from '../components/chat/SessionArchivesModal.vue'
 import { useSessionStream } from '../composables/useSessionStream'
+import { api } from '../api/client'
 import { formatTime } from '../utils/chatFormat'
 import {
   normalizeApproval,
@@ -164,9 +165,7 @@ const diagProgress = stream.progress
 
 async function loadHistory() {
   try {
-    const res = await fetch('/api/chat/history')
-    if (!res.ok) return
-    const data = await res.json()
+    const data = await api.get<any>('/api/chat/history')
     const sessions = Array.isArray(data.sessions) ? data.sessions : []
     const chosen = sessions.find((x: any) => x.sessionId === (sessionId.value || 'main'))
       || sessions.find((x: any) => x.sessionId === 'main') || sessions[0]
@@ -202,9 +201,7 @@ onMounted(async () => {
 async function loadPendingApproval() {
   const sid = sessionId.value || 'main'
   try {
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/approvals/pending`)
-    if (!res.ok) return
-    const data = await res.json()
+    const data = await api.get<any>(`/api/sessions/${encodeURIComponent(sid)}/approvals/pending`)
     if (data.pending && data.approval) pendingApproval.value = data.approval
   } catch (e) {
     console.warn('读取待审批失败', e)
@@ -218,14 +215,9 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
   try {
     if (!diagProgress.active) startSessionProgress()
     const sid = sessionId.value || 'main'
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/approvals/`
-      + `${encodeURIComponent(approval.approvalId)}/decide`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ callId: call.callId, granted, hitl: true }),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    const data = await api.post<any>(`/api/sessions/${encodeURIComponent(sid)}/approvals/`
+      + `${encodeURIComponent(approval.approvalId)}/decide`,
+      { callId: call.callId, granted, hitl: true })
     if (data.resumed) {
       pendingApproval.value = null
       if (data.text) {
@@ -261,13 +253,8 @@ async function rewindTo(target: ChatMsg, index: number) {
   rewindBusy.value = true
   try {
     const sid = sessionId.value || 'main'
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/rewind`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ throughTurnId: target.turnId, reason: '从消息处重问' }),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    const data = await api.post<any>(`/api/sessions/${encodeURIComponent(sid)}/rewind`,
+      { throughTurnId: target.turnId, reason: '从消息处重问' })
     messages.value = messages.value.slice(0, index + 1)
     await loadHistory()
     await loadPendingQuestions()
@@ -290,9 +277,7 @@ async function rewindTo(target: ChatMsg, index: number) {
 async function loadPendingQuestions() {
   const sid = sessionId.value || 'main'
   try {
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/questions?status=pending`)
-    if (!res.ok) return
-    const data = await res.json()
+    const data = await api.get<any>(`/api/sessions/${encodeURIComponent(sid)}/questions?status=pending`)
     if (Array.isArray(data.questions)) {
       pendingQuestions.value = data.questions
     }
@@ -309,14 +294,9 @@ async function answerQuestion(q: PendingQuestion, text: string, continueTurn: bo
   if (continueTurn) startSessionProgress()
   try {
     const sid = sessionId.value || 'main'
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/questions/`
-      + `${encodeURIComponent(q.questionId)}/answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ answer, continue: continueTurn }),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    const data = await api.post<any>(`/api/sessions/${encodeURIComponent(sid)}/questions/`
+      + `${encodeURIComponent(q.questionId)}/answer`,
+      { answer, continue: continueTurn })
     if (data.question) pendingQuestions.value = upsertQuestion(pendingQuestions.value, data.question)
     if (continueTurn) {
       if (data.continued) {
@@ -341,10 +321,8 @@ async function withdrawQuestion(q: PendingQuestion) {
   questionBusy[q.questionId] = true
   try {
     const sid = sessionId.value || 'main'
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/questions/`
-      + `${encodeURIComponent(q.questionId)}/withdraw`, { method: 'POST' })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    const data = await api.post<any>(`/api/sessions/${encodeURIComponent(sid)}/questions/`
+      + `${encodeURIComponent(q.questionId)}/withdraw`)
     if (data.question) pendingQuestions.value = upsertQuestion(pendingQuestions.value, data.question)
     else q.status = 'withdrawn'
   } catch (e: any) {
@@ -381,25 +359,14 @@ async function sendMessage() {
     // 但先订阅能让"提交到首个事件"之间的间隔不计入等待感。
     startSessionProgress()
 
-    const res = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message: text,
-        sessionId: sessionId.value || undefined,
-        // 有审批卡 UI：让写操作走 HITL，而不是默认全放行。
-        hitl: true,
-      })
+    const data = await api.post<any>('/api/chat', {
+      message: text,
+      sessionId: sessionId.value || undefined,
+      // 有审批卡 UI：让写操作走 HITL，而不是默认全放行。
+      hitl: true,
     })
     // 持久化会话 id — 旧实现只读 localStorage 从不写入 → 会话恒 default
     if (sessionId.value) localStorage.setItem('chat_session', sessionId.value)
-
-    if (!res.ok) {
-      const err = await res.text()
-      throw new Error(`HTTP ${res.status}: ${err}`)
-    }
-
-    const data = await res.json()
 
     // 后端已 cutover 到能力池 agent 路径：响应统一为 {"type":"TEXT","text":"..."}
     // 旧的 DIAGNOSIS_STREAMING / DIAGNOSIS / RECOMMENDATIONS / PROFILE_GUIDANCE 分支
@@ -443,9 +410,7 @@ async function openArchives() {
   showArchives.value = true
   archivedLoading.value = true
   try {
-    const res = await fetch('/api/chat/history?includeArchived=true')
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = await res.json()
+    const data = await api.get<any>('/api/chat/history?includeArchived=true')
     archivedSessions.value = (data.sessions || [])
       .filter((x: any) => x.visible === false)
       .map((x: any) => ({
@@ -464,10 +429,8 @@ async function permanentlyDelete(a: ArchivedSession) {
   if (!confirm(`永久删除会话 ${a.sessionId}？\n\n这会删除事件、消息、队列和授权，且不可恢复。`)) return
   archivedRestoring.value = a.sessionId
   try {
-    const res = await fetch(`/api/chat/session/permanent?sessionId=`
-      + `${encodeURIComponent(a.sessionId)}&confirm=true`, { method: 'DELETE' })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.reason || data.error || `HTTP ${res.status}`)
+    await api.del(`/api/chat/session/permanent?sessionId=`
+      + `${encodeURIComponent(a.sessionId)}&confirm=true`)
     archivedSessions.value = archivedSessions.value.filter(x => x.sessionId !== a.sessionId)
     messageApi.success('会话已永久删除')
   } catch (e: any) {
@@ -480,10 +443,7 @@ async function permanentlyDelete(a: ArchivedSession) {
 async function restoreArchived(a: ArchivedSession) {
   archivedRestoring.value = a.sessionId
   try {
-    const res = await fetch(`/api/chat/session/restore?sessionId=${encodeURIComponent(a.sessionId)}`,
-      { method: 'POST' })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.reason || data.error || `HTTP ${res.status}`)
+    await api.post(`/api/chat/session/restore?sessionId=${encodeURIComponent(a.sessionId)}`)
     stream.stop()
     stream.resetSeq()
     sessionId.value = a.sessionId
@@ -504,10 +464,7 @@ async function clearHistory() {
   clearing.value = true
   try {
     const sid = sessionId.value || 'main'
-    const res = await fetch(`/api/chat/session?sessionId=${encodeURIComponent(sid)}`,
-      { method: 'DELETE' })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.reason || data.error || `HTTP ${res.status}`)
+    const data = await api.del<any>(`/api/chat/session?sessionId=${encodeURIComponent(sid)}`)
     stream.stop()
     stream.resetSeq()
     diagProgress.active = false

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { api, toQuery } from '../api/client'
 
 export type Market = 'CN' | 'US' | 'HK'
 
@@ -34,9 +35,8 @@ export const useMarketStore = defineStore('market', () => {
 
   async function loadWatchlist(market: Market): Promise<string[]> {
     try {
-      const r = await fetch(`/api/watchlist/${market}`)
-      const data = await r.json()
-      const stocks = (data.stocks || []) as string[]
+      const data = await api.get<{ stocks?: string[] }>(`/api/watchlist/${market}`)
+      const stocks = (data?.stocks || []) as string[]
       watchlistCache.value[market] = stocks
       return stocks
     } catch {
@@ -52,9 +52,7 @@ export const useMarketStore = defineStore('market', () => {
     loading.value = true
     try {
       const path = m === 'US' ? '/us/quotes/batch' : m === 'HK' ? '/hk/quotes/batch' : '/quotes/batch'
-      const r = await fetch(`${apiBase}${path}?codes=${codes.join(',')}`)
-      if (!r.ok) { quotes.value = []; return }
-      const body = await r.json()
+      const body = await api.get<any>(`${apiBase}${path}?codes=${codes.join(',')}`)
       quotes.value = m === 'CN' ? Object.values(body) : body
     } catch { quotes.value = [] } finally { loading.value = false }
   }
@@ -63,25 +61,21 @@ export const useMarketStore = defineStore('market', () => {
   async function fetchKLine(code: string, market?: Market) {
     const m = market || activeMarket.value
     try {
-      let r: Response
-      if (m === 'US') r = await fetch(`${apiBase}/us/kline/${code}?bars=120`)
-      else if (m === 'HK') r = await fetch(`${apiBase}/hk/kline/${code}?range=6mo`)
-      else r = await fetch(`${apiBase}/quote/${code}/kline?bars=250`)
-      if (!r.ok) { kline.value = []; return }
-      kline.value = await r.json()
+      const path = m === 'US' ? `/us/kline/${code}?bars=120`
+        : m === 'HK' ? `/hk/kline/${code}?range=6mo`
+        : `/quote/${code}/kline?bars=250`
+      kline.value = await api.get<any[]>(`${apiBase}${path}`)
     } catch { kline.value = [] }
   }
 
   // ── Screener ──────────────────────────────────────────
   async function runScreener() {
-    const r = await fetch(`${apiBase}/screen`)
-    signals.value = await r.json()
+    signals.value = await api.get<any[]>(`${apiBase}/screen`)
   }
 
   // ── Data collection ───────────────────────────────────
   async function collectData() {
-    const r = await fetch(`${apiBase}/scheduler/collect/run`, { method: 'POST' })
-    return await r.json()
+    return await api.post<any>(`${apiBase}/scheduler/collect/run`)
   }
 
   // ── Watchlist management ─────────────────────────────
@@ -89,14 +83,14 @@ export const useMarketStore = defineStore('market', () => {
     const current = await loadWatchlist(market)
     if (current.includes(code)) return
     current.push(code)
-    await fetch(`/api/watchlist/${market}?stocks=${current.join(',')}`, { method: 'POST' })
+    await api.post(`/api/watchlist/${market}?stocks=${current.join(',')}`)
     watchlistCache.value[market] = current
     fetchQuotes(market)
   }
 
   async function removeFromWatchlist(market: Market, code: string) {
     const current = (await loadWatchlist(market)).filter(c => c !== code)
-    await fetch(`/api/watchlist/${market}?stocks=${current.join(',')}`, { method: 'POST' })
+    await api.post(`/api/watchlist/${market}?stocks=${current.join(',')}`)
     watchlistCache.value[market] = current
     fetchQuotes(market)
   }
@@ -107,9 +101,8 @@ export const useMarketStore = defineStore('market', () => {
   async function searchStocks(query: string) {
     if (!query || query.length < 1) { searchResults.value = []; return }
     try {
-      const r = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=8`)
-      const data = await r.json()
-      searchResults.value = (data.results || []) as any[]
+      const data = await api.get<{ results?: any[] }>(`/api/search` + toQuery({ q: query, limit: 8 }))
+      searchResults.value = (data?.results || []) as any[]
     } catch { searchResults.value = [] }
   }
 

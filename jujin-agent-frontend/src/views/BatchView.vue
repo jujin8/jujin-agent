@@ -26,6 +26,7 @@
 </template>
 <script setup lang="ts">
 import { computed, h, ref } from 'vue'
+import { api } from '../api/client'
 import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
@@ -72,15 +73,12 @@ async function runBatch() {
   batchLoading.value = true
   batchResult.value = null
   try {
-    await fetch('/api/batch/run', { method: 'POST' })
-    const r = await fetch('/api/batch/recommendations')
-    if (!r.ok) throw new Error('评分失败')
-    const data = await r.json()
+    await api.post('/api/batch/run')
+    const data = await api.get<any>('/api/batch/recommendations')
     batchResult.value = data
     batchDate.value = data.date || new Date().toLocaleDateString('zh-CN')
     batchStrategy.value = 'all'
-    const s = await fetch('/api/batch/status')
-    if (s.ok) batchSummary.value = await s.json()
+    batchSummary.value = await api.get<any>('/api/batch/status').catch(() => null)
   } catch (e: unknown) {
     alert('批量评分失败: ' + ((e as Error).message ?? String(e)))
   } finally {

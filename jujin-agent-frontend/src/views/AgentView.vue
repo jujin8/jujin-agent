@@ -38,6 +38,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { api } from '../api/client'
 import { NAlert, NButton, NCard, NSpin, NSpace, NTag } from 'naive-ui'
 
 interface RoleView {
@@ -98,9 +99,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const response = await fetch('/api/roles')
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const data = await response.json()
+    const data = await api.get<{ roles?: any[] }>('/api/roles')
     roles.value = Array.isArray(data.roles) ? data.roles : []
   } catch (e: any) {
     error.value = '角色目录加载失败：' + (e?.message || '未知错误')

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { api } from '../api/client'
 
 type Market = 'CN' | 'US' | 'HK'
 
@@ -180,8 +181,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   async function fetchDiagHistory(code: string) {
     try {
       const style = lastStyle.value ? `&style=${lastStyle.value}` : ''
-      const r = await fetch(`${apiBase}/analysis/${code}/history?limit=15${style}`)
-      const body = await r.json()
+      const body = await api.get<any>(`${apiBase}/analysis/${code}/history?limit=15${style}`)
       // 后端返回 {code, style, total, history: [...]} — 取 history 数组（旧契约错位修复）
       diagHistory.value = Array.isArray(body) ? body : (body?.history ?? [])
     } catch { diagHistory.value = [] }

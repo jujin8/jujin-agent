@@ -3,6 +3,15 @@
 > 最后更新: 2026-11-19 | jujin-agent v0.1.12
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 前端 API client 统一（2026-11-19）
+
+- 新增 `src/api/client.ts`：base URL、JSON 头、query 拼接、204/空 body 语义，
+  错误 envelope `{error, code, details}` → `ApiError(status, code, message, details)`；
+- 15 个文件的 53 处裸 `fetch` 全部收敛（store / 组件 / 视图），页面只处理业务语义；
+- 新增 `scripts/check-api-fetch.mjs`（绑 `npm run build`）：除 client 外出现裸 fetch 直接失败；
+- 新增 11 个 client 单测（成功/204/错误 envelope/旧 `{error}`/非 JSON/headers/文本）；前端测试 23 → 35。
+
+---
 ## 文档一致性守卫与文档瘦身（2026-11-19）
 
 - 新增 `scripts/check-docs.py`：README/AGENTS 的模块数、DAG 节点与类型、

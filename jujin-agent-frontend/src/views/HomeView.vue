@@ -115,6 +115,7 @@
 <script setup lang="ts">
 
 import { computed, h, ref } from 'vue'
+import { api } from '../api/client'
 import { NCard, NDataTable, NButton, NSpace, NTag, NEmpty, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from '../components/KLineChart.vue'
@@ -293,8 +294,8 @@ async function fetchChartOverlays(code: string, mkt: string) {
   const prefix = mkt === 'US' ? 'us' : mkt === 'HK' ? 'hk' : 'cn'
   try {
     const [maR, bollR] = await Promise.all([
-      fetch(`/api/${prefix}/indicator/${code}/ma`).then(r => r.json()),
-      fetch(`/api/${prefix}/indicator/${code}/boll`).then(r => r.json()),
+      api.get<any>(`/api/${prefix}/indicator/${code}/ma`),
+      api.get<any>(`/api/${prefix}/indicator/${code}/boll`),
     ])
     if (maR.data?.length || bollR.data?.length) {
       chartIndicators.value = {
@@ -313,8 +314,7 @@ async function fetchCnIndicator(name: string) {
   if (!selectedCode.value) return
   indName.value = name
   try {
-    const r = await fetch(`/api/cn/indicator/${selectedCode.value}/${name}`)
-    const json = await r.json()
+    const json = await api.get<any>(`/api/cn/indicator/${selectedCode.value}/${name}`)
     indicatorData.value = json.data || []
     if (json.data?.length) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
@@ -334,8 +334,7 @@ async function fetchIndicator(name: string) {
   const m = marketStore.activeMarket
   const prefix = m === 'US' ? 'us' : 'hk'
   try {
-    const r = await fetch(`/api/${prefix}/indicator/${selectedCode.value}/${name}`)
-    const json = await r.json()
+    const json = await api.get<any>(`/api/${prefix}/indicator/${selectedCode.value}/${name}`)
     indicatorData.value = json.data || []
     if (json.data?.length) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
@@ -352,9 +351,9 @@ async function fetchIndicator(name: string) {
 async function fetchMemory(code: string) {
   try {
     const styleParam = uiStore.defaultInvestStyle ? `?investStyle=${uiStore.defaultInvestStyle}` : ''
-    const r = await fetch(`/api/memory/${code}${styleParam}`)
-    if (r.ok) {
-      memoryEntry.value = await r.json()
+    const entry = await api.get<any>(`/api/memory/${code}${styleParam}`).catch(() => null)
+    if (entry) {
+      memoryEntry.value = entry
       memoryEntry.value._expand = false
     } else {
       memoryEntry.value = null
@@ -366,9 +365,9 @@ async function triggerReflect(code: string) {
   reflectLoading.value = true
   try {
     const styleParam = uiStore.defaultInvestStyle ? `?investStyle=${uiStore.defaultInvestStyle}` : ''
-    const r = await fetch(`/api/memory/${code}/reflect${styleParam}`, { method: 'POST' })
-    if (r.ok) {
-      memoryEntry.value = await r.json()
+    const entry = await api.post<any>(`/api/memory/${code}/reflect${styleParam}`).catch(() => null)
+    if (entry) {
+      memoryEntry.value = entry
       memoryEntry.value._expand = true
     }
   } catch (e) { console.error(e) }

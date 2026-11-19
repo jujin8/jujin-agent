@@ -68,7 +68,8 @@ mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.u
 
 - handler 仍大量使用 `Map<String,Object>` 拼响应；schema 是契约层，尚未把 DTO 变成
   唯一构造点（已对 run/chat-accepted/batch-status 做反向一致性抽样，其余靠评审）。
-- 错误体仍是框架的 `{error, code, details?}`；审计建议的
-  `{code, message, detail, requestId}` 统一需要改 55 处 handler 与客户端，单独一轮。
-- 前端仍是散落的 `fetch`，没有统一 `src/api/client.ts` 与生成类型。
+- 错误体沿用框架的 `{error, code, details?}`（2026-11-19 定案：不改 envelope 形状，只统一消费端）。
+  前端已收敛到 `src/api/client.ts`，错误解析成 `ApiError(status, code, message, details)`；
+  `scripts/check-api-fetch.mjs` 禁止其他文件裸 fetch（绑在 `npm run build`）。
+- handler 的响应体仍是 `Map<String,Object>`；DTO 化与生成类型是下一轮。
 - cloud 的 `/internal/v1/*` 别名（19 条）是 BFF 入口，不在本快照内（复用同一批 handler）。

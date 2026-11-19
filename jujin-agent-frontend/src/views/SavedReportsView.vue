@@ -43,6 +43,7 @@
 
 <script setup lang="ts">
 import { renderMarkdown } from '../utils/markdown'
+import { api } from '../api/client'
 import { onMounted, ref } from 'vue'
 import { NCard, NButton, NSpace, NAlert } from 'naive-ui'
 
@@ -60,9 +61,7 @@ const error = ref('')
 async function load() {
   loading.value = true; error.value = ''
   try {
-    const res = await fetch('/api/reports')
-    if (!res.ok) throw new Error(await res.text())
-    const data = await res.json()
+    const data = await api.get<any>('/api/reports')
     account.value = data.account || ''
     reports.value = Array.isArray(data.reports) ? data.reports : []
     if (!selectedId.value && reports.value.length) await open(reports.value[0]!.reportId)
@@ -74,9 +73,7 @@ async function load() {
 async function open(id: string) {
   selectedId.value = id; error.value = ''
   try {
-    const res = await fetch('/api/reports/' + encodeURIComponent(id))
-    if (!res.ok) throw new Error(await res.text())
-    detail.value = await res.json()
+    detail.value = await api.get<any>('/api/reports/' + encodeURIComponent(id))
   } catch (e: any) {
     error.value = '读取报告详情失败：' + (e?.message || e)
     detail.value = null

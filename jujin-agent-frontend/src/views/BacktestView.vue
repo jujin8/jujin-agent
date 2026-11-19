@@ -40,6 +40,7 @@ function yearAgo(): string {
 }
 
 import { computed, ref } from 'vue'
+import { api } from '../api/client'
 import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import BacktestNavChart from '../components/BacktestNavChart.vue'
@@ -139,18 +140,15 @@ async function runBacktest() {
   btResult.value = null
   try {
     // 后端为异步 202：立即返回 {status, runId, totalDays}，结果在 /api/backtest/results/{runId}
-    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=${yearAgo()}`, { method: 'POST' })
-    if (!r.ok) throw new Error('回测启动失败')
-    const start = await r.json()
+    const start = await api.post<any>(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=${yearAgo()}`)
     if (!start.runId) throw new Error('回测启动失败: 无 runId')
     // 轮询进度（每秒一次）直到 running=false
     let running = true
     let miss = 0
     while (running) {
       await new Promise(res => setTimeout(res, 1000))
-      const pr = await fetch(`/api/backtest/progress?runId=${start.runId}`)
-      if (pr.ok) {
-        const p = await pr.json()
+      const p = await api.get<any>(`/api/backtest/progress?runId=${start.runId}`).catch(() => null)
+      if (p) {
         running = !!p.running
         miss = 0
       } else if (++miss >= 3) {
@@ -158,9 +156,7 @@ async function runBacktest() {
       }
     }
     // 取结果
-    const rr = await fetch(`/api/backtest/results/${start.runId}`)
-    if (!rr.ok) throw new Error('回测结果获取失败')
-    const result = await rr.json()
+    const result = await api.get<any>(`/api/backtest/results/${start.runId}`)
     if (result.error) throw new Error(result.error)
     btResult.value = result
   } catch (e: unknown) {

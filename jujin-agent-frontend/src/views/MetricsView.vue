@@ -71,6 +71,7 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, onUnmounted, ref } from 'vue'
+import { api } from '../api/client'
 import {
   NAlert, NButton, NCard, NDataTable, NSpace, NTag, type DataTableColumns,
 } from 'naive-ui'
@@ -191,9 +192,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const resp = await fetch('/api/metrics/tool-freshness')
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-    const data = (await resp.json()) as HealthReport
+    const data = await api.get<HealthReport>('/api/metrics/tool-freshness')
     summary.value = data.summary ?? summary.value
     sessions.value = Array.isArray(data.sessions) ? data.sessions : []
     accountId.value = data.accountId || ''

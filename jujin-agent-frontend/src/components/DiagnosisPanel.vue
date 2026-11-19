@@ -123,6 +123,7 @@ import { computed, ref } from 'vue'
 import { NCard, NButton, NTag, NCollapse, NCollapseItem } from 'naive-ui'
 import { useDiagnosisStore } from '../stores/diagnosis'
 import { useMarketStore } from '../stores/market'
+import { api } from '../api/client'
 
 const diagStore = useDiagnosisStore()
 const marketStore = useMarketStore()
@@ -225,9 +226,9 @@ async function downloadReport() {
   if (marketStore.activeMarket === 'CN') {
     // CN：下载后端每次诊断落盘的独立 HTML（/report 直读文件，不再现算）。
     try {
-      const resp = await fetch(`/api/analysis/${encodeURIComponent(d.ticker)}/report`)
-      if (resp.ok) {
-        const blob = new Blob([await resp.text()], { type: 'text/html;charset=utf-8' })
+      {
+        const html = await api.text(`/api/analysis/${encodeURIComponent(d.ticker)}/report`)
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
         const a = document.createElement('a')
         a.href = URL.createObjectURL(blob)
         a.download = `${d.tickerName || d.ticker}_诊股报告_${d.date}.html`

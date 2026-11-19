@@ -75,6 +75,7 @@ import { useMarketStore } from '../../stores/market'
 import { useDiagnosisStore } from '../../stores/diagnosis'
 import { useNotificationStore } from '../../stores/notification'
 import { useUiStore } from '../../stores/ui'
+import { api } from '../../api/client'
 
 const marketStore = useMarketStore()
 const diagStore = useDiagnosisStore()
@@ -101,8 +102,7 @@ async function goDiagnosis() {
   if (!diagCode.value) return
   // 先检查 LLM 是否可用,避免 SSE 连上即失效
   try {
-    const r = await fetch('/api/analysis/health')
-    const health = await r.json()
+    const health = await api.get<{ llm?: string }>('/api/analysis/health')
     if (health.llm !== 'configured') {
       diagStore.diagnosis = { error: 'LLM 未配置', help: '请设置 DEEPSEEK_API_KEY 或 LLM_API_KEY 后重启' }
       return
@@ -115,8 +115,7 @@ async function goDiagnosis() {
 
 async function fetchHealth() {
   try {
-    const r = await fetch('/api/datafeed')
-    const data = await r.json()
+    const data = await api.get<{ topics?: Record<string, any> }>('/api/datafeed')
     healthTopics.value = Object.entries(data.topics || {})
       .filter(([k,_]) => k !== 'empty')
       .map(([k,v]: [string,any]) => {
@@ -135,8 +134,7 @@ function topicLabel(t: string) {
 
 function refresh() { marketStore.fetchQuotes() }
 async function collect() {
-  const r = await fetch('/api/scheduler/collect/run', { method: 'POST' })
-  const data = await r.json()
+  const data = await api.post<any>('/api/scheduler/collect/run')
   if (data.status === 'skipped') {
     alert('采集任务已在运行中')
   } else if (data.status === 'ok') {

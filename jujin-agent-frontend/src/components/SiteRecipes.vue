@@ -86,6 +86,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { NButton, NCard, NInput, NModal, useMessage } from 'naive-ui'
+import { api } from '../api/client'
 
 interface SiteRow {
   id: string
@@ -123,9 +124,7 @@ const declaredParams = computed<string[]>(() =>
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const r = await fetch('/api/sites')
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const body = await r.json()
+    const body = await api.get<{ sites?: SiteRow[] }>('/api/sites')
     rows.value = (body.sites ?? []) as SiteRow[]
   } catch (e) {
     message.error(`读取站点列表失败：${(e as Error).message}`)
@@ -165,17 +164,11 @@ async function doVerify(): Promise<void> {
   verifying.value = true
   verify.value = null
   try {
-    const r = await fetch('/api/sites/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        url: form.url,
-        params: declaredParams.value,
-        values: { ...sampleValues },
-      }),
+    const body = await api.post<VerifyResult>('/api/sites/verify', {
+      url: form.url,
+      params: declaredParams.value,
+      values: { ...sampleValues },
     })
-    const body = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(body.error || body.message || `HTTP ${r.status}`)
     verify.value = body as VerifyResult
   } catch (e) {
     message.error(`试抓失败：${(e as Error).message}`)
@@ -189,13 +182,8 @@ async function doSave(): Promise<void> {
   if (!id) { message.warning('站点 id 不能为空'); return }
   saving.value = true
   try {
-    const r = await fetch(`/api/sites/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: form.title, url: form.url, params: declaredParams.value }),
-    })
-    const body = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(body.error || body.message || `HTTP ${r.status}`)
+    await api.put(`/api/sites/${encodeURIComponent(id)}`,
+      { title: form.title, url: form.url, params: declaredParams.value })
     message.success('已保存')
     editing.value = false
     await load()
@@ -208,9 +196,7 @@ async function doSave(): Promise<void> {
 
 async function doDelete(): Promise<void> {
   try {
-    const r = await fetch(`/api/sites/${encodeURIComponent(form.id)}`, { method: 'DELETE' })
-    const body = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(body.error || body.message || `HTTP ${r.status}`)
+    await api.del(`/api/sites/${encodeURIComponent(form.id)}`)
     message.success('已删除')
     editing.value = false
     await load()
