@@ -1517,16 +1517,55 @@
     "/api/chat/session": {
       "delete": {
         "operationId": "ClearSession",
-        "summary": "未建模的路由",
+        "summary": "归档当前会话（给可写的新会话 id）",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": false,
+            "description": "缺省 = main",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SessionArchived"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionArchived"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionArchived"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionArchived"
                 }
               }
             }
@@ -1541,23 +1580,80 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/chat/session/permanent": {
       "delete": {
         "operationId": "PermanentDeleteSession",
-        "summary": "未建模的路由",
+        "summary": "永久删除已归档会话（不可恢复）",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": true,
+            "description": "必须显式指定",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirm",
+            "in": "query",
+            "required": true,
+            "description": "必须为 true",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SessionPurged"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPurged"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPurged"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPurged"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPurged"
                 }
               }
             }
@@ -1572,23 +1668,51 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/chat/session/restore": {
       "post": {
         "operationId": "RestoreSession",
-        "summary": "未建模的路由",
+        "summary": "恢复已归档会话",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": false,
+            "description": "缺省 = main",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SessionRestored"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRestored"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRestored"
                 }
               }
             }
@@ -1603,8 +1727,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/cn/indicator/{code}/{name}": {
@@ -1965,16 +2088,43 @@
     "/api/content-index/repairs": {
       "get": {
         "operationId": "Repairs",
-        "summary": "未建模的路由",
+        "summary": "索引修复历史",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "条数，默认 20，上限 500",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "偏移",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "按动作码过滤",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/RepairList"
                 }
               }
             }
@@ -1989,8 +2139,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/content-index/reports/export": {
@@ -4324,16 +4473,44 @@
       },
       "put": {
         "operationId": "PutProfile",
-        "summary": "未建模的路由",
+        "summary": "保存用户画像",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdateBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SuccessBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4348,8 +4525,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/pulse/{code}": {
@@ -5608,27 +5784,45 @@
     "/api/sessions/{id}/approvals": {
       "post": {
         "operationId": "Approvals",
-        "summary": "未建模的路由",
+        "summary": "授予/撤销会话级工具授权",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "会话 id",
             "schema": {
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolGrantBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ToolGrant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5643,8 +5837,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sessions/{id}/approvals/pending": {
@@ -5767,27 +5960,35 @@
     "/api/sessions/{id}/continue": {
       "post": {
         "operationId": "ContinueQueue",
-        "summary": "未建模的路由",
+        "summary": "解除队列暂停并继续消费",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "会话 id",
             "schema": {
               "type": "string"
             }
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "202": {
+            "description": "Accepted（异步任务已提交）",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SessionContinued"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5802,8 +6003,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sessions/{id}/events": {
@@ -5849,27 +6049,35 @@
     "/api/sessions/{id}/interrupt": {
       "post": {
         "operationId": "Interrupt",
-        "summary": "未建模的路由",
+        "summary": "停止当前轮并暂停队列",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "会话 id",
             "schema": {
               "type": "string"
             }
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "202": {
+            "description": "Accepted（异步任务已提交）",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SessionInterrupted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5884,8 +6092,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sessions/{id}/questions": {
@@ -6218,27 +6425,75 @@
     "/api/sessions/{id}/steer": {
       "post": {
         "operationId": "Steer",
-        "summary": "未建模的路由",
+        "summary": "运行中补充一句（steered/queued/turn/unknown）",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "会话 id",
             "schema": {
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SteerBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SessionSteered"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted（异步任务已提交）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSteered"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSteered"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "限流/并发已满",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSteered"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "未就绪（模型未配置等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSteered"
                 }
               }
             }
@@ -6253,23 +6508,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sites": {
       "get": {
         "operationId": "ListSites",
-        "summary": "未建模的路由",
+        "summary": "站点配方列表（内置 + 用户）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SiteList"
                 }
               }
             }
@@ -6284,23 +6536,60 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sites/verify": {
       "post": {
         "operationId": "VerifySite",
-        "summary": "未建模的路由",
+        "summary": "试抓一次（不落盘）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteVerifyBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SiteVerified"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "上游失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6315,20 +6604,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sites/{id}": {
       "delete": {
         "operationId": "DeleteSite",
-        "summary": "未建模的路由",
+        "summary": "删除站点配方",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "站点 id",
             "schema": {
               "type": "string"
             }
@@ -6340,9 +6628,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SiteDeleted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6357,32 +6653,49 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       },
       "put": {
         "operationId": "SaveSite",
-        "summary": "未建模的路由",
+        "summary": "保存站点配方",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "站点 id",
             "schema": {
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteSaveBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SiteSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6397,8 +6710,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/strategy/health": {
@@ -11375,6 +11687,45 @@
           "doneStocks"
         ]
       },
+      "ProfileUpdateBody": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "riskTolerance": {
+            "type": "string",
+            "enum": [
+              "CONSERVATIVE",
+              "BALANCED",
+              "AGGRESSIVE"
+            ]
+          },
+          "horizon": {
+            "type": "string",
+            "enum": [
+              "SHORT_TERM",
+              "MEDIUM_TERM",
+              "LONG_TERM"
+            ]
+          },
+          "style": {
+            "type": "string",
+            "enum": [
+              "VALUE",
+              "GROWTH",
+              "TREND"
+            ]
+          },
+          "totalCapital": {
+            "type": "number"
+          },
+          "maxSinglePosition": {
+            "type": "number"
+          }
+        },
+        "description": "缺省字段用默认值；传了非法枚举值一律 400"
+      },
       "Pulse": {
         "type": "object",
         "properties": {
@@ -11812,6 +12163,91 @@
           "allFiveReady",
           "allFiveFresh",
           "sectorSnapshots"
+        ]
+      },
+      "RepairList": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "count": {
+            "type": "integer"
+          },
+          "repairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepairRow"
+            }
+          }
+        },
+        "required": [
+          "account",
+          "total",
+          "limit",
+          "offset",
+          "codes",
+          "count",
+          "repairs"
+        ]
+      },
+      "RepairRow": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "code": {
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remainingIssues": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "at",
+          "code",
+          "remainingIssues"
         ]
       },
       "ReplayCsv": {
@@ -13282,6 +13718,117 @@
           "bullRatio"
         ]
       },
+      "SessionArchived": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alreadyArchived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextSessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "messageCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queued": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "description": "归档回执；失败时 archived/alreadyArchived 等为 null，code 说明原因"
+      },
+      "SessionContinued": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "resumed": {
+            "type": "boolean"
+          },
+          "queued": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessionId",
+          "resumed",
+          "queued"
+        ]
+      },
       "SessionFreshness": {
         "type": "object",
         "properties": {
@@ -13340,6 +13887,29 @@
           "staleRealtime",
           "alerts",
           "staleEntries"
+        ]
+      },
+      "SessionInterrupted": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "requested": {
+            "type": "boolean"
+          },
+          "wasRunning": {
+            "type": "boolean"
+          },
+          "queuePaused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId",
+          "requested",
+          "wasRunning",
+          "queuePaused"
         ]
       },
       "SessionItem": {
@@ -13410,6 +13980,139 @@
         },
         "required": [
           "sessions"
+        ]
+      },
+      "SessionPurged": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "purged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "messageCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queued": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "description": "永久删除回执（不可恢复）"
+      },
+      "SessionRestored": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "restored": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alreadyVisible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "success"
         ]
       },
       "SessionStatus": {
@@ -13487,6 +14190,73 @@
           "admission"
         ]
       },
+      "SessionSteered": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "steered",
+              "queued",
+              "turn",
+              "unknown",
+              "rejected"
+            ]
+          },
+          "steerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sessionId",
+          "mode",
+          "retryable"
+        ],
+        "description": "mode：steered/queued/turn/unknown/rejected；rejected 用 retryable 区分改内容或稍后重试"
+      },
       "SimDrift": {
         "type": "object",
         "properties": {
@@ -13512,6 +14282,177 @@
         "required": [
           "status"
         ]
+      },
+      "Site": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "user"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "url",
+          "params",
+          "source"
+        ],
+        "description": "站点配方；url 是带 {name} 占位的模板"
+      },
+      "SiteDeleted": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "deleted"
+        ]
+      },
+      "SiteList": {
+        "type": "object",
+        "properties": {
+          "sites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Site"
+            }
+          }
+        },
+        "required": [
+          "sites"
+        ]
+      },
+      "SiteSaveBody": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "SiteSaved": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "saved"
+        ]
+      },
+      "SiteVerified": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chars": {
+            "type": "integer"
+          },
+          "suspect": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "snippet": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "status",
+          "chars",
+          "ok",
+          "snippet"
+        ],
+        "description": "试抓结果；suspect 非空 = 内容像反爬页/JS 空壳，ok 才表示真的能抓"
+      },
+      "SiteVerifyBody": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "两种姿势：给 id（验证已保存的）或给 url 草稿模板"
       },
       "StaleEntry": {
         "type": "object",
@@ -13543,6 +14484,20 @@
           "ttl",
           "ageSeconds",
           "state"
+        ]
+      },
+      "SteerBody": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "hitl": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message"
         ]
       },
       "StockIdentityView": {
@@ -13884,6 +14839,17 @@
           "garp"
         ]
       },
+      "SuccessBody": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ]
+      },
       "SystemReport": {
         "type": "object",
         "properties": {
@@ -14122,6 +15088,47 @@
           "sessions"
         ]
       },
+      "ToolGrant": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "grantedTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "sessionId",
+          "tool",
+          "granted",
+          "grantedTools"
+        ]
+      },
+      "ToolGrantBody": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "granted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tool",
+          "granted"
+        ]
+      },
       "Watch": {
         "type": "object",
         "properties": {
@@ -14325,7 +15332,7 @@
   },
   "x-contract-coverage": {
     "total": 154,
-    "modeled": 132,
-    "unmodeled": 22
+    "modeled": 145,
+    "unmodeled": 9
   }
 }

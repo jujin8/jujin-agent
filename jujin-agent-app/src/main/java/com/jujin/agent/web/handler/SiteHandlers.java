@@ -46,17 +46,14 @@ public final class SiteHandlers {
         public ListSites(@Inject SiteRegistry sites) { this.sites = sites; }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var out = new ArrayList<Map<String, Object>>();
+            var out = new ArrayList<com.jujin.agent.web.dto.ConfigViews.Site>();
             for (var e : sites.entries()) {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("id", e.spec().id());
-                m.put("title", e.spec().title());
-                m.put("url", e.spec().urlTemplate());
-                m.put("params", e.spec().params());
-                m.put("source", e.source() == SiteRegistry.Source.BUILTIN ? "builtin" : "user");
-                out.add(m);
+                out.add(new com.jujin.agent.web.dto.ConfigViews.Site(
+                    e.spec().id(), e.spec().title(), e.spec().urlTemplate(),
+                    List.copyOf(e.spec().params()),
+                    e.source() == SiteRegistry.Source.BUILTIN ? "builtin" : "user"));
             }
-            ctx.sendJson(200, Map.of("sites", out));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.ConfigViews.SiteList(out));
         }
     }
 
@@ -78,7 +75,7 @@ public final class SiteHandlers {
             } catch (IllegalStateException e) {
                 throw new ApiException(500, e.getMessage());
             }
-            ctx.sendJson(200, Map.of("id", spec.id(), "saved", true));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.ConfigViews.SiteSaved(spec.id(), true));
         }
     }
 
@@ -98,7 +95,7 @@ public final class SiteHandlers {
             } catch (IllegalStateException e) {
                 throw new ApiException(500, e.getMessage());
             }
-            ctx.sendJson(200, Map.of("id", id, "deleted", true));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.ConfigViews.SiteDeleted(id, true));
         }
     }
 
@@ -160,15 +157,11 @@ public final class SiteHandlers {
                 var r = fetcher.fetch(url, Duration.ofSeconds(20));
                 String suspect = ContentQuality.boilerplateReason(r.text());
                 String text = r.text() == null ? "" : r.text();
-                var out = new LinkedHashMap<String, Object>();
-                out.put("url", r.url());
-                out.put("status", r.status());
-                out.put("title", r.title());
-                out.put("chars", text.length());
-                out.put("suspect", suspect);          // null = 看起来像正文
-                out.put("ok", suspect == null && r.status() == 200);
-                out.put("snippet", text.length() > 240 ? text.substring(0, 240) : text);
-                ctx.sendJson(200, out);
+                ctx.sendJson(200, new com.jujin.agent.web.dto.ConfigViews.SiteVerified(
+                    r.url(), r.status(), r.title(), text.length(),
+                    suspect,          // null = 看起来像正文
+                    suspect == null && r.status() == 200,
+                    text.length() > 240 ? text.substring(0, 240) : text));
             } catch (java.io.IOException e) {
                 throw new ApiException(502, "抓取失败（网络/超时）：" + e.getMessage());
             } catch (InterruptedException e) {

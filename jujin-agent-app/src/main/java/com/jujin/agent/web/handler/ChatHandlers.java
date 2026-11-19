@@ -283,19 +283,18 @@ public final class ChatHandlers {
                 sessionId = com.jujin.agent.session.Sessions.main();
             }
             if (!sessions.exists(userId, sessionId)) {
-                ctx.sendJson(404, Map.of(
-                    "success", false, "reason", "会话不存在：" + sessionId));
+                ctx.sendJson(404, new com.jujin.agent.web.dto.SessionViews.Archived(
+                    false, null, null, sessionId, null, null, null,
+                    "会话不存在：" + sessionId, null));
                 return;
             }
             // 运行中的会话不能被“归档”成一个用户看不见、但后台仍在写的对象。
             // 先停止/等这一轮结束，再归档；否则用户会以为已经清空。
             if (sessions.live(userId, sessionId,
                     com.jujin.agent.session.SessionStore.LIVE_STALE_MS)) {
-                ctx.sendJson(409, Map.of(
-                    "success", false,
-                    "archived", false,
-                    "reason", "会话正在执行，请先停止或等这一轮结束再归档",
-                    "code", "SESSION_RUNNING"));
+                ctx.sendJson(409, new com.jujin.agent.web.dto.SessionViews.Archived(
+                    false, false, null, sessionId, null, null, null,
+                    "会话正在执行，请先停止或等这一轮结束再归档", "SESSION_RUNNING"));
                 return;
             }
             var queued = sessions.loadQueue(userId, sessionId);
@@ -303,12 +302,10 @@ public final class ChatHandlers {
             int queuedCount = Math.max(queued == null ? 0 : queued.items().size(),
                 queue.size(key));
             if (queuedCount > 0) {
-                ctx.sendJson(409, Map.of(
-                    "success", false,
-                    "archived", false,
-                    "reason", "会话还有 " + queuedCount + " 条排队输入，请先处理完或停止队列再归档",
-                    "code", "SESSION_QUEUED",
-                    "queued", queuedCount));
+                ctx.sendJson(409, new com.jujin.agent.web.dto.SessionViews.Archived(
+                    false, false, null, sessionId, null, null, queuedCount,
+                    "会话还有 " + queuedCount + " 条排队输入，请先处理完或停止队列再归档",
+                    "SESSION_QUEUED"));
                 return;
             }
             int count = sessions.messages(userId, sessionId).size();
@@ -316,9 +313,9 @@ public final class ChatHandlers {
             if (!alreadyArchived) {
                 sessions.setVisible(userId, sessionId, false);
                 if (sessions.visible(userId, sessionId)) {
-                    ctx.sendJson(500, Map.of(
-                        "success", false, "reason", "归档写入失败，会话仍可见",
-                        "code", "ARCHIVE_FAILED"));
+                    ctx.sendJson(500, new com.jujin.agent.web.dto.SessionViews.Archived(
+                        false, false, null, sessionId, null, null, null,
+                        "归档写入失败，会话仍可见", "ARCHIVE_FAILED"));
                     return;
                 }
             }
@@ -326,11 +323,9 @@ public final class ChatHandlers {
             grants.clear(key);
             // 归档后必须给客户端一个可写的“新会话 id”。main 是固定 id，不能原地复活；
             // 否则下一条消息会写进已归档的 main，普通历史里看不到。
-            ctx.sendJson(200, Map.of(
-                "success", true, "archived", true, "alreadyArchived", alreadyArchived,
-                "sessionId", sessionId,
-                "nextSessionId", com.jujin.agent.session.Sessions.next(),
-                "messageCount", count));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.SessionViews.Archived(
+                true, true, alreadyArchived, sessionId,
+                com.jujin.agent.session.Sessions.next(), count, null, null, null));
         }
     }
 
@@ -360,28 +355,23 @@ public final class ChatHandlers {
                 sessionId = com.jujin.agent.session.Sessions.main();
             }
             if (!sessions.exists(userId, sessionId)) {
-                ctx.sendJson(404, Map.of(
-                    "success", false, "restored", false,
-                    "reason", "会话不存在：" + sessionId,
-                    "code", "SESSION_NOT_FOUND"));
+                ctx.sendJson(404, new com.jujin.agent.web.dto.SessionViews.Restored(
+                    false, false, null, sessionId, "会话不存在：" + sessionId,
+                    "SESSION_NOT_FOUND"));
                 return;
             }
             boolean alreadyVisible = sessions.visible(userId, sessionId);
             if (!alreadyVisible) {
                 sessions.setVisible(userId, sessionId, true);
                 if (!sessions.visible(userId, sessionId)) {
-                    ctx.sendJson(500, Map.of(
-                        "success", false, "restored", false,
-                        "reason", "恢复写入失败，会话仍不可见",
-                        "code", "RESTORE_FAILED"));
+                    ctx.sendJson(500, new com.jujin.agent.web.dto.SessionViews.Restored(
+                        false, false, null, sessionId, "恢复写入失败，会话仍不可见",
+                        "RESTORE_FAILED"));
                     return;
                 }
             }
-            ctx.sendJson(200, Map.of(
-                "success", true,
-                "restored", true,
-                "alreadyVisible", alreadyVisible,
-                "sessionId", sessionId));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.SessionViews.Restored(
+                true, true, alreadyVisible, sessionId, null, null));
         }
     }
 
@@ -432,32 +422,28 @@ public final class ChatHandlers {
                 throw badRequest("sessionId 只允许字母、数字、点、下划线和短横线（1–64）");
             }
             if (!"true".equalsIgnoreCase(ctx.queryParam("confirm").orElse(""))) {
-                ctx.sendJson(400, Map.of(
-                    "success", false, "purged", false,
-                    "reason", "永久删除需要显式 confirm=true",
-                    "code", "CONFIRM_REQUIRED"));
+                ctx.sendJson(400, new com.jujin.agent.web.dto.SessionViews.Purged(
+                    false, false, sessionId, null, null,
+                    "永久删除需要显式 confirm=true", "CONFIRM_REQUIRED"));
                 return;
             }
             if (!sessions.exists(userId, sessionId)) {
-                ctx.sendJson(404, Map.of(
-                    "success", false, "purged", false,
-                    "reason", "会话不存在：" + sessionId,
-                    "code", "SESSION_NOT_FOUND"));
+                ctx.sendJson(404, new com.jujin.agent.web.dto.SessionViews.Purged(
+                    false, false, sessionId, null, null,
+                    "会话不存在：" + sessionId, "SESSION_NOT_FOUND"));
                 return;
             }
             if (sessions.visible(userId, sessionId)) {
-                ctx.sendJson(409, Map.of(
-                    "success", false, "purged", false,
-                    "reason", "只能永久删除已归档会话；请先归档",
-                    "code", "SESSION_NOT_ARCHIVED"));
+                ctx.sendJson(409, new com.jujin.agent.web.dto.SessionViews.Purged(
+                    false, false, sessionId, null, null,
+                    "只能永久删除已归档会话；请先归档", "SESSION_NOT_ARCHIVED"));
                 return;
             }
             if (sessions.live(userId, sessionId,
                     com.jujin.agent.session.SessionStore.LIVE_STALE_MS)) {
-                ctx.sendJson(409, Map.of(
-                    "success", false, "purged", false,
-                    "reason", "会话正在执行，不能永久删除",
-                    "code", "SESSION_RUNNING"));
+                ctx.sendJson(409, new com.jujin.agent.web.dto.SessionViews.Purged(
+                    false, false, sessionId, null, null,
+                    "会话正在执行，不能永久删除", "SESSION_RUNNING"));
                 return;
             }
             var queued = sessions.loadQueue(userId, sessionId);
@@ -465,19 +451,17 @@ public final class ChatHandlers {
             int queuedCount = Math.max(queued == null ? 0 : queued.items().size(),
                 queue.size(key));
             if (queuedCount > 0) {
-                ctx.sendJson(409, Map.of(
-                    "success", false, "purged", false,
-                    "reason", "会话还有 " + queuedCount + " 条排队输入，不能永久删除",
-                    "code", "SESSION_QUEUED",
-                    "queued", queuedCount));
+                ctx.sendJson(409, new com.jujin.agent.web.dto.SessionViews.Purged(
+                    false, false, sessionId, null, queuedCount,
+                    "会话还有 " + queuedCount + " 条排队输入，不能永久删除",
+                    "SESSION_QUEUED"));
                 return;
             }
             int count = sessions.messages(userId, sessionId).size();
             if (!sessions.purge(userId, sessionId)) {
-                ctx.sendJson(500, Map.of(
-                    "success", false, "purged", false,
-                    "reason", "会话永久删除失败，存储未确认清空",
-                    "code", "PURGE_FAILED"));
+                ctx.sendJson(500, new com.jujin.agent.web.dto.SessionViews.Purged(
+                    false, false, sessionId, null, null,
+                    "会话永久删除失败，存储未确认清空", "PURGE_FAILED"));
                 return;
             }
             grants.clear(key);
@@ -486,11 +470,8 @@ public final class ChatHandlers {
             org.slf4j.LoggerFactory.getLogger(ChatHandlers.class)
                 .warn("[session] 永久删除 account={} session={} messages={}",
                     userId, sessionId, count);
-            ctx.sendJson(200, Map.of(
-                "success", true,
-                "purged", true,
-                "sessionId", sessionId,
-                "messageCount", count));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.SessionViews.Purged(
+                true, true, sessionId, count, null, null, null));
         }
     }
 

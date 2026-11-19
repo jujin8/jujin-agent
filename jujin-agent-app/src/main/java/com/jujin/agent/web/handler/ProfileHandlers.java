@@ -101,7 +101,7 @@ public final class ProfileHandlers {
                 throw new com.jujin.agent.web.support.ApiException(409,
                     "画像已被其他请求修改，请刷新后重试");
             }
-            ctx.sendJson(200, Map.of("success", true));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.ConfigViews.Success(true));
         }
 
         /**

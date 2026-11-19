@@ -174,11 +174,8 @@ public final class SessionApprovalHandlers {
             if (granted) grants.grant(key, tool);
             else grants.revoke(key, tool);
 
-            ctx.sendJson(200, Map.of(
-                "sessionId", sessionId,
-                "tool", tool,
-                "granted", granted,
-                "grantedTools", grants.granted(key)));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.SessionViews.ToolGrant(
+                sessionId, tool, granted, grants.granted(key)));
         }
     }
 }

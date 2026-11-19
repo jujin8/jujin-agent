@@ -182,8 +182,9 @@
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
-  components/参数/请求体/响应/ErrorBody；154 条操作中 132 条已建模，其余 22 条带
-  `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 10 组真实响应一致性抽样；
+  components/参数/请求体/响应/ErrorBody；154 条操作中 145 条已建模，其余 9 条全部是
+  非 JSON 路由（SSE/CSV/HTML/文本），按真实媒体类型输出；新增 OpenAPI 快照、覆盖率
+  棘轮与 11 组真实响应一致性抽样；
   前端请求统一走 `src/api/client.ts`，响应类型由 `npm run gen:api` 从快照生成
   `src/api/generated.ts`（108 个 schema），`check:api-types` 绑进构建；store 与视图
   不再手写重复 DTO；handler DTO 化见下条（搜索/指标/metrics 三组已收口）；
@@ -241,6 +242,15 @@
   `pulse.lastDiagnosis`、回测结果列表改具名 schema；`AnalysisViewsTest`/`QuantViewsTest`
   钉住索引行映射与 aigu 判定；前端 `gen:api` 重生成（194 schema），
   板块面板与选股信号改用生成类型，构建绿；
+- P2-2 handler DTO 化（2026-11-19，第七批）：**会话控制 + 画像/站点 + 内容维护**，
+  也是最后一批 JSON 路由。
+  `web.dto.SessionViews`（停止/继续/补充/工具授权/归档/恢复/永久删除；补充投递用
+  steered/queued/turn/unknown/rejected 五态回执，失败也走同一外壳 + 稳定 code）、
+  `web.dto.ConfigViews`（站点列表/保存/删除/试抓、画像写入）、`web.dto.ContentViews`
+  （索引修复历史）；`ApiContracts` 补 19 个 component + 13 条操作（coverage 132→145，
+  unmodeled 22→9）；棘轮 132→145；`ApiSchemaConformanceTest` 增加站点列表抽样；
+  前端 `gen:api` 重生成（214 schema），站点配方与索引修复视图改用生成类型，构建绿。
+  至此**所有 JSON 路由均已建模**，剩余 9 条全部是非 JSON（SSE/CSV/HTML/文本）；
 - P2-3 首批拆分：`SessionHandlers`（832 行）按生命周期/队列/审批/问题拆成
   `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
   `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到

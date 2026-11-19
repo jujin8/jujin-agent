@@ -30,7 +30,7 @@
         :pagination="false"
         :bordered="false"
         size="small"
-        :row-key="(row: Repair) => row.runId + ':' + row.code + ':' + row.key"
+        :row-key="(row: RepairRow) => row.runId + ':' + row.code + ':' + row.key"
       />
       <div v-if="!loading && !error && rows.length === 0" class="empty">
         暂无索引修复记录。定时任务执行安全修复后，这里会显示每次动作。
@@ -55,19 +55,11 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
 import { api } from '../api/client'
+import type { RepairList, RepairRow } from '../api/generated'
 import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NSelect, NPagination } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
-interface Repair {
-  runId: string
-  at: string
-  code: string
-  key?: string
-  detail?: string
-  remainingIssues: number
-}
-
-const rows = ref<Repair[]>([])
+const rows = ref<RepairRow[]>([])
 const account = ref('')
 const loading = ref(false)
 const error = ref('')
@@ -101,7 +93,7 @@ function fmtTime(raw: string) {
   return Number.isNaN(d.getTime()) ? raw : d.toLocaleString('zh-CN', { hour12: false })
 }
 
-const columns: DataTableColumns<Repair> = [
+const columns: DataTableColumns<RepairRow> = [
   { title: '时间', key: 'at', width: 170, render: row => h('span', { class: 'mono' }, fmtTime(row.at)) },
   {
     title: '动作', key: 'code', width: 150,
@@ -128,7 +120,7 @@ async function load() {
       offset: String((page.value - 1) * pageSize.value),
     })
     if (filterCode.value) params.set('code', filterCode.value)
-    const data = await api.get<any>('/api/content-index/repairs?' + params.toString())
+    const data = await api.get<RepairList>('/api/content-index/repairs?' + params.toString())
     account.value = data.account || ''
     total.value = Number(data.total) || 0
     codes.value = Array.isArray(data.codes) ? data.codes : []

@@ -34,27 +34,14 @@ public final class ContentIndexHandlers {
             int offset = Math.max(0, ApiSupport.intParam(ctx, "offset", 0));
             String code = ApiSupport.queryParam(ctx, "code");
             var page = repairs.historyPage(accountId, limit, offset, code);
-            List<Map<String, Object>> rows = page.entries().stream()
-                .map(e -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("runId", e.runId());
-                    m.put("at", e.at().toString());
-                    m.put("code", e.code());
-                    m.put("key", e.key());
-                    m.put("detail", e.detail());
-                    m.put("remainingIssues", e.remainingIssues());
-                    return m;
-                })
+            var rows = page.entries().stream()
+                .map(e -> new com.jujin.agent.web.dto.ContentViews.RepairRow(
+                    e.runId(), e.at().toString(), e.code(), e.key(), e.detail(),
+                    e.remainingIssues()))
                 .toList();
-            var body = new LinkedHashMap<String, Object>();
-            body.put("account", accountId);
-            body.put("total", page.total());
-            body.put("limit", limit);
-            body.put("offset", offset);
-            body.put("codes", repairs.actionCodes(accountId));
-            body.put("count", rows.size());
-            body.put("repairs", rows);
-            ctx.sendJson(200, body);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.ContentViews.RepairList(
+                accountId, page.total(), limit, offset,
+                repairs.actionCodes(accountId), rows.size(), rows));
         }
     }
 }

@@ -87,33 +87,16 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { NButton, NCard, NInput, NModal, useMessage } from 'naive-ui'
 import { api } from '../api/client'
-
-interface SiteRow {
-  id: string
-  title: string
-  url: string
-  params: string[]
-  source: 'builtin' | 'user'
-}
-
-interface VerifyResult {
-  ok: boolean
-  url: string
-  status: number
-  title: string | null
-  chars: number
-  suspect: string | null
-  snippet: string
-}
+import type { Site, SiteList, SiteVerified } from '../api/generated'
 
 const message = useMessage()
 
-const rows = ref<SiteRow[]>([])
+const rows = ref<Site[]>([])
 const loading = ref(false)
 const editing = ref(false)
 const saving = ref(false)
 const verifying = ref(false)
-const verify = ref<VerifyResult | null>(null)
+const verify = ref<SiteVerified | null>(null)
 const sampleValues = reactive<Record<string, string>>({})
 
 const form = reactive({ isNew: true, id: '', title: '', url: '', paramsText: '' })
@@ -124,8 +107,8 @@ const declaredParams = computed<string[]>(() =>
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const body = await api.get<{ sites?: SiteRow[] }>('/api/sites')
-    rows.value = (body.sites ?? []) as SiteRow[]
+    const body = await api.get<SiteList>('/api/sites')
+    rows.value = body.sites ?? []
   } catch (e) {
     message.error(`读取站点列表失败：${(e as Error).message}`)
   } finally {
@@ -148,7 +131,7 @@ function startCreate(): void {
   editing.value = true
 }
 
-function startEdit(row: SiteRow): void {
+function startEdit(row: Site): void {
   reset()
   // 内置条目只读：点"复制"是新建同模板的用户条目（换 id）
   const builtin = row.source === 'builtin'
@@ -164,12 +147,12 @@ async function doVerify(): Promise<void> {
   verifying.value = true
   verify.value = null
   try {
-    const body = await api.post<VerifyResult>('/api/sites/verify', {
+    const body = await api.post<SiteVerified>('/api/sites/verify', {
       url: form.url,
       params: declaredParams.value,
       values: { ...sampleValues },
     })
-    verify.value = body as VerifyResult
+    verify.value = body
   } catch (e) {
     message.error(`试抓失败：${(e as Error).message}`)
   } finally {

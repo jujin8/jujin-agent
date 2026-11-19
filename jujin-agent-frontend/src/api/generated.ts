@@ -1146,6 +1146,16 @@ export interface PrecomputeTechStatus {
   doneStocks: number;
 }
 
+/** 缺省字段用默认值；传了非法枚举值一律 400 */
+export interface ProfileUpdateBody {
+  userId?: string;
+  riskTolerance?: "CONSERVATIVE" | "BALANCED" | "AGGRESSIVE";
+  horizon?: "SHORT_TERM" | "MEDIUM_TERM" | "LONG_TERM";
+  style?: "VALUE" | "GROWTH" | "TREND";
+  totalCapital?: number;
+  maxSinglePosition?: number;
+}
+
 /** Pulse */
 export interface Pulse {
   code: string;
@@ -1276,6 +1286,27 @@ export interface ReadinessSummary {
   allFiveFresh: number;
   sectorSnapshots: Record<string, number>;
   coverage?: ReadinessCoverage | null;
+}
+
+/** RepairList */
+export interface RepairList {
+  account: string;
+  total: number;
+  limit: number;
+  offset: number;
+  codes: string[];
+  count: number;
+  repairs: RepairRow[];
+}
+
+/** RepairRow */
+export interface RepairRow {
+  runId: string;
+  at: string;
+  code: string;
+  key?: string | null;
+  detail?: string | null;
+  remainingIssues: number;
 }
 
 /** ReplayCsv */
@@ -1671,6 +1702,26 @@ export interface Sentiment {
   bullRatio: string;
 }
 
+/** 归档回执；失败时 archived/alreadyArchived 等为 null，code 说明原因 */
+export interface SessionArchived {
+  success: boolean;
+  archived?: boolean | null;
+  alreadyArchived?: boolean | null;
+  sessionId?: string | null;
+  nextSessionId?: string | null;
+  messageCount?: number | null;
+  queued?: number | null;
+  reason?: string | null;
+  code?: string | null;
+}
+
+/** SessionContinued */
+export interface SessionContinued {
+  sessionId: string;
+  resumed: boolean;
+  queued: number;
+}
+
 /** SessionFreshness */
 export interface SessionFreshness {
   sessionId: string;
@@ -1682,6 +1733,14 @@ export interface SessionFreshness {
   lastAlertAt?: number | null;
   lastAlertAgeMs?: number | null;
   staleEntries: StaleEntry[];
+}
+
+/** SessionInterrupted */
+export interface SessionInterrupted {
+  sessionId: string;
+  requested: boolean;
+  wasRunning: boolean;
+  queuePaused: boolean;
 }
 
 /** SessionItem */
@@ -1705,6 +1764,27 @@ export interface SessionList {
   sessions: SessionItem[];
 }
 
+/** 永久删除回执（不可恢复） */
+export interface SessionPurged {
+  success: boolean;
+  purged?: boolean | null;
+  sessionId?: string | null;
+  messageCount?: number | null;
+  queued?: number | null;
+  reason?: string | null;
+  code?: string | null;
+}
+
+/** SessionRestored */
+export interface SessionRestored {
+  success: boolean;
+  restored?: boolean | null;
+  alreadyVisible?: boolean | null;
+  sessionId?: string | null;
+  reason?: string | null;
+  code?: string | null;
+}
+
 /** SessionStatus */
 export interface SessionStatus {
   sessionId: string;
@@ -1726,6 +1806,17 @@ export interface SessionStatus {
   admission: string;
 }
 
+/** mode：steered/queued/turn/unknown/rejected；rejected 用 retryable 区分改内容或稍后重试 */
+export interface SessionSteered {
+  sessionId: string;
+  mode: "steered" | "queued" | "turn" | "unknown" | "rejected";
+  steerId?: string | null;
+  position?: number | null;
+  reason?: string | null;
+  retryable: boolean;
+  error?: string | null;
+}
+
 /** SimDrift */
 export interface SimDrift {
   sim: number;
@@ -1737,6 +1828,58 @@ export interface SimpleStatus {
   status: string;
 }
 
+/** 站点配方；url 是带 {name} 占位的模板 */
+export interface Site {
+  id: string;
+  title: string;
+  url: string;
+  params: string[];
+  source: "builtin" | "user";
+}
+
+/** SiteDeleted */
+export interface SiteDeleted {
+  id: string;
+  deleted: boolean;
+}
+
+/** SiteList */
+export interface SiteList {
+  sites: Site[];
+}
+
+/** SiteSaveBody */
+export interface SiteSaveBody {
+  url: string;
+  title?: string;
+  params?: string[];
+}
+
+/** SiteSaved */
+export interface SiteSaved {
+  id: string;
+  saved: boolean;
+}
+
+/** 试抓结果；suspect 非空 = 内容像反爬页/JS 空壳，ok 才表示真的能抓 */
+export interface SiteVerified {
+  url: string;
+  status: number;
+  title?: string | null;
+  chars: number;
+  suspect?: string | null;
+  ok: boolean;
+  snippet: string;
+}
+
+/** 两种姿势：给 id（验证已保存的）或给 url 草稿模板 */
+export interface SiteVerifyBody {
+  id?: string;
+  url?: string;
+  params?: string[];
+  values?: Record<string, string>;
+}
+
 /** StaleEntry */
 export interface StaleEntry {
   evidenceId: string;
@@ -1745,6 +1888,12 @@ export interface StaleEntry {
   ttl: string;
   ageSeconds: number;
   state: string;
+}
+
+/** SteerBody */
+export interface SteerBody {
+  message: string;
+  hitl?: boolean;
 }
 
 /** StockIdentityView */
@@ -1837,6 +1986,11 @@ export interface StrategyScores {
   garp: number;
 }
 
+/** SuccessBody */
+export interface SuccessBody {
+  success: boolean;
+}
+
 /** SystemReport */
 export interface SystemReport {
   uptime: string;
@@ -1891,6 +2045,20 @@ export interface ToolFreshnessReport {
   accountId: string;
   summary: FreshnessSummary;
   sessions: SessionFreshness[];
+}
+
+/** ToolGrant */
+export interface ToolGrant {
+  sessionId: string;
+  tool: string;
+  granted: boolean;
+  grantedTools: string[];
+}
+
+/** ToolGrantBody */
+export interface ToolGrantBody {
+  tool: string;
+  granted: boolean;
 }
 
 /** 盯盘：events/reviews 是会话事件原始载荷，数量已截断（20 / 5） */

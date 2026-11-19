@@ -24,7 +24,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 154, "modeled": 132, "unmodeled": 22 }
+{ "total": 154, "modeled": 145, "unmodeled": 9 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -36,7 +36,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
 `$ref` 悬空都会让构建失败。
 
-## 已建模域（132 条）
+## 已建模域（145 条）
 
 - 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
 - 状态面：批量评分（状态 + 荐股）、预计算、数据回填。
@@ -51,6 +51,11 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
    `/api/screen`、`/api/sectors/trend|acceleration` —— `web.dto.QuantViews`。
    评分行同时带综合分与 `aiguPattern`/`aiguFail`（分数排名 ≠ 实际可买）；
    `strategy/score` 的 `factors` 与 `factorGroups` 两种视角互斥、另一侧为 null；
+- 会话控制：停止/继续/补充（steered/queued/turn/unknown/rejected 五态回执）/
+   会话级工具授权/归档/恢复/永久删除 —— `web.dto.SessionViews`。动作端点失败也返回
+   **回执**（同一外壳 + 稳定 `code`），不是错误体；
+- 配置：站点的列表/保存/删除/试抓（`web.dto.ConfigViews`）、`PUT /api/profile`；
+- 内容维护：`GET /api/content-index/repairs`（`web.dto.ContentViews`）；
 - 行情/账户读模型：单只/批量行情、K 线、自选、预警、画像、记忆、心法、报告列表/详情（含来源卡片）。
 - 调度：系统任务（`/api/scheduler` 状态/手动触发/进度）与用户定时任务（列表/创建/暂停/恢复/
   取消/手动运行/运行历史）—— 响应体是 `web.dto.ScheduleViews`；
@@ -125,12 +130,11 @@ mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.u
 
 ## 仍未做的（P2-2 剩余）
 
-- 剩余 22 条未建模：**非 JSON 路由**（SSE 5 条、导出 3 条、HTML 报告 1 条、DAG 文本 1 条，
-  按媒体类型输出）、会话控制（approvals/continue/interrupt/steer/restore/清空会话）、
-  站点配置（sites CRUD/verify）与画像写入（PUT /api/profile）。已收口的是
-  **搜索 / 指标 / metrics / 调度 / 数据运维 / 记忆 / 心法 / 命令 / 维护 / 监控 /
-  行情细节 / 目录 / 分析读模型 / 量化筛选 / PM 履历** 十五组。
-  已对 run/chat-accepted/batch-status/命令目录/心法列表/单条记忆/行情/数据源/角色
+- **所有 JSON 路由都已建模**。剩余 9 条全部是**非 JSON 路由**，按真实媒体类型输出
+  （不套 JSON schema）：SSE 5 条（三个诊断流、`/api/events/stream`、
+  `/api/sessions/{id}/events`）、CSV 导出 2 条、HTML 报告 1 条、DAG PlantUML 文本 1 条。
+  这 9 条不是待办，而是"没有 JSON 形状可建模"。
+  已对 run/chat-accepted/batch-status/命令目录/心法列表/单条记忆/行情/数据源/角色/站点
   做反向一致性抽样。
 - 错误体沿用框架的 `{error, code, details?}`（2026-11-19 定案：不改 envelope 形状，只统一消费端）。
   前端已收敛到 `src/api/client.ts`，错误解析成 `ApiError(status, code, message, details)`；

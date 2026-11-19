@@ -33,6 +33,7 @@ public final class ApiContracts {
         defineMemoryPlaybookCommandsAndMaintenance();
         defineMonitorAndMarketDetail();
         defineAnalysisQuantAndPm();
+        defineSessionProfileAndSites();
         defineSearchIndicatorsAndMetrics();
         defineSchedulerAndDataOps();
     }
@@ -1131,6 +1132,151 @@ public final class ApiContracts {
                ApiParameter.query("days", integer(), false, "回看天数，默认 7"),
                ApiParameter.query("topN", integer(), false, "条数，默认 20")), null,
             Map.of("200", ref("SectorAcceleration"), "400", ref("ErrorBody")));
+    }
+
+    // ── 会话控制 / 画像 / 站点 ─────────────────────────────
+
+    /**
+     * 会话控制（停止/继续/补充/授权/归档/恢复/永久删除）、画像写入、站点配方、
+     * 内容索引修复历史 —— P2-2 最后一批 **JSON** 路由。
+     *
+     * <p>动作端点返回的是**回执**而不是错误体：失败也用同一外壳 + 稳定 `code`，
+     * 客户端据此区分"没做"与"做了但结果不可确认"。
+     */
+    private static void defineSessionProfileAndSites() {
+        component("SessionInterrupted", obj(
+            req("sessionId", str()), req("requested", bool()),
+            req("wasRunning", bool()), req("queuePaused", bool())));
+        component("SessionContinued", obj(
+            req("sessionId", str()), req("resumed", bool()), req("queued", integer())));
+        component("SessionSteered", obj(
+            "mode：steered/queued/turn/unknown/rejected；rejected 用 retryable 区分改内容或稍后重试",
+            req("sessionId", str()),
+            req("mode", enumOf(List.of("steered", "queued", "turn", "unknown", "rejected"))),
+            opt("steerId", nullable(str())),
+            opt("position", nullable(integer())),
+            opt("reason", nullable(str())),
+            req("retryable", bool()),
+            opt("error", nullable(str()))));
+        component("ToolGrant", obj(
+            req("sessionId", str()), req("tool", str()), req("granted", bool()),
+            req("grantedTools", arr(str()))));
+        component("SessionArchived", obj(
+            "归档回执；失败时 archived/alreadyArchived 等为 null，code 说明原因",
+            req("success", bool()), opt("archived", nullable(bool())),
+            opt("alreadyArchived", nullable(bool())), opt("sessionId", nullable(str())),
+            opt("nextSessionId", nullable(str())),
+            opt("messageCount", nullable(integer())),
+            opt("queued", nullable(integer())),
+            opt("reason", nullable(str())), opt("code", nullable(str()))));
+        component("SessionRestored", obj(
+            req("success", bool()), opt("restored", nullable(bool())),
+            opt("alreadyVisible", nullable(bool())), opt("sessionId", nullable(str())),
+            opt("reason", nullable(str())), opt("code", nullable(str()))));
+        component("SessionPurged", obj(
+            "永久删除回执（不可恢复）",
+            req("success", bool()), opt("purged", nullable(bool())),
+            opt("sessionId", nullable(str())),
+            opt("messageCount", nullable(integer())),
+            opt("queued", nullable(integer())),
+            opt("reason", nullable(str())), opt("code", nullable(str()))));
+
+        component("SteerBody", obj(
+            req("message", str()), opt("hitl", bool())));
+        component("ToolGrantBody", obj(
+            req("tool", str()), req("granted", bool())));
+
+        component("Site", obj(
+            "站点配方；url 是带 {name} 占位的模板",
+            req("id", str()), req("title", str()), req("url", str()),
+            req("params", arr(str())),
+            req("source", enumOf(List.of("builtin", "user")))));
+        component("SiteList", obj(req("sites", arr(ref("Site")))));
+        component("SiteSaved", obj(req("id", str()), req("saved", bool())));
+        component("SiteDeleted", obj(req("id", str()), req("deleted", bool())));
+        component("SiteVerified", obj(
+            "试抓结果；suspect 非空 = 内容像反爬页/JS 空壳，ok 才表示真的能抓",
+            req("url", str()), req("status", integer()),
+            opt("title", nullable(str())),
+            req("chars", integer()), opt("suspect", nullable(str())),
+            req("ok", bool()), req("snippet", str())));
+        component("SiteSaveBody", obj(
+            req("url", str()), opt("title", str()), opt("params", arr(str()))));
+        component("SiteVerifyBody", obj(
+            "两种姿势：给 id（验证已保存的）或给 url 草稿模板",
+            opt("id", str()), opt("url", str()), opt("params", arr(str())),
+            opt("values", mapOf(str()))));
+
+        component("ProfileUpdateBody", obj(
+            "缺省字段用默认值；传了非法枚举值一律 400",
+            opt("userId", str()),
+            opt("riskTolerance", enumOf(List.of("CONSERVATIVE", "BALANCED", "AGGRESSIVE"))),
+            opt("horizon", enumOf(List.of("SHORT_TERM", "MEDIUM_TERM", "LONG_TERM"))),
+            opt("style", enumOf(List.of("VALUE", "GROWTH", "TREND"))),
+            opt("totalCapital", number()), opt("maxSinglePosition", number())));
+        component("SuccessBody", obj(req("success", bool())));
+
+        component("RepairRow", obj(
+            req("runId", str()), req("at", dateTime()), req("code", str()),
+            opt("key", nullable(str())), opt("detail", nullable(str())),
+            req("remainingIssues", integer())));
+        component("RepairList", obj(
+            req("account", str()), req("total", integer()), req("limit", integer()),
+            req("offset", integer()), req("codes", arr(str())),
+            req("count", integer()), req("repairs", arr(ref("RepairRow")))));
+
+        // ── 会话控制 ──
+        op("POST", "/api/sessions/{id}/interrupt", "停止当前轮并暂停队列",
+            ps(ApiParameter.path("id", "会话 id")), null,
+            Map.of("202", ref("SessionInterrupted"), "400", ref("ErrorBody")));
+        op("POST", "/api/sessions/{id}/continue", "解除队列暂停并继续消费",
+            ps(ApiParameter.path("id", "会话 id")), null,
+            Map.of("202", ref("SessionContinued"), "400", ref("ErrorBody")));
+        op("POST", "/api/sessions/{id}/steer", "运行中补充一句（steered/queued/turn/unknown）",
+            ps(ApiParameter.path("id", "会话 id")), ref("SteerBody"),
+            Map.of("200", ref("SessionSteered"), "202", ref("SessionSteered"),
+                "400", ref("SessionSteered"), "429", ref("SessionSteered"),
+                "503", ref("SessionSteered")));
+        op("POST", "/api/sessions/{id}/approvals", "授予/撤销会话级工具授权",
+            ps(ApiParameter.path("id", "会话 id")), ref("ToolGrantBody"),
+            Map.of("200", ref("ToolGrant"), "400", ref("ErrorBody")));
+        op("DELETE", "/api/chat/session", "归档当前会话（给可写的新会话 id）",
+            ps(ApiParameter.query("sessionId", str(), false, "缺省 = main")), null,
+            Map.of("200", ref("SessionArchived"), "404", ref("SessionArchived"),
+                "409", ref("SessionArchived"), "500", ref("SessionArchived")));
+        op("POST", "/api/chat/session/restore", "恢复已归档会话",
+            ps(ApiParameter.query("sessionId", str(), false, "缺省 = main")), null,
+            Map.of("200", ref("SessionRestored"), "404", ref("SessionRestored"),
+                "500", ref("SessionRestored")));
+        op("DELETE", "/api/chat/session/permanent", "永久删除已归档会话（不可恢复）",
+            ps(ApiParameter.query("sessionId", str(), true, "必须显式指定"),
+               ApiParameter.query("confirm", str(), true, "必须为 true")), null,
+            Map.of("200", ref("SessionPurged"), "400", ref("SessionPurged"),
+                "404", ref("SessionPurged"), "409", ref("SessionPurged"),
+                "500", ref("SessionPurged")));
+
+        // ── 画像 / 站点 ──
+        op("PUT", "/api/profile", "保存用户画像", ps(), ref("ProfileUpdateBody"),
+            Map.of("200", ref("SuccessBody"), "400", ref("ErrorBody"),
+                "409", ref("ErrorBody")));
+        op("GET", "/api/sites", "站点配方列表（内置 + 用户）", ps(), null,
+            Map.of("200", ref("SiteList")));
+        op("PUT", "/api/sites/{id}", "保存站点配方",
+            ps(ApiParameter.path("id", "站点 id")), ref("SiteSaveBody"),
+            Map.of("200", ref("SiteSaved"), "400", ref("ErrorBody")));
+        op("DELETE", "/api/sites/{id}", "删除站点配方",
+            ps(ApiParameter.path("id", "站点 id")), null,
+            Map.of("200", ref("SiteDeleted"), "400", ref("ErrorBody")));
+        op("POST", "/api/sites/verify", "试抓一次（不落盘）", ps(), ref("SiteVerifyBody"),
+            Map.of("200", ref("SiteVerified"), "400", ref("ErrorBody"),
+                "404", ref("ErrorBody"), "502", ref("ErrorBody")));
+
+        // ── 内容索引维护 ──
+        op("GET", "/api/content-index/repairs", "索引修复历史",
+            ps(ApiParameter.query("limit", integer(), false, "条数，默认 20，上限 500"),
+               ApiParameter.query("offset", integer(), false, "偏移"),
+               ApiParameter.query("code", str(), false, "按动作码过滤")), null,
+            Map.of("200", ref("RepairList")));
     }
 
     // ── 搜索 / 指标 / 系统指标 ─────────────────────────────

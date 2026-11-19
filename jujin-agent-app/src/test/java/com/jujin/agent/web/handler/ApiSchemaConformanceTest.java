@@ -174,6 +174,21 @@ class ApiSchemaConformanceTest {
     }
 
     @Test
+    void siteListMatchesActualResponse() throws Exception {
+        var registry = new com.jujin.agent.content.search.SiteRegistry(java.util.Map.of(
+            "demo", new com.jujin.agent.content.search.SiteSpec(
+                "demo", "演示", "https://example.com/{q}", java.util.Set.of("q"))));
+        var ctx = new FakeCtx(null);
+        new SiteHandlers.ListSites(registry).handle(ctx.proxy());
+
+        assertEquals(200, ctx.status);
+        var body = JsonUtils.parseObject(ctx.json).toMap();
+        validate("SiteList", body);
+        var site = (java.util.Map<?, ?>) ((java.util.List<?>) body.get("sites")).get(0);
+        assertEquals("user", site.get("source"), "非内置 id 的来源是 user");
+    }
+
+    @Test
     void roleListMatchesActualResponse() throws Exception {
         var ctx = new FakeCtx(null);
         new RoleHandlers.ListRoles().handle(ctx.proxy());
