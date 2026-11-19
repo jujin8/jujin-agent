@@ -33,7 +33,7 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.abilities.market.MarketAbility.class)
             .to(com.jujin.agent.abilities.market.MarketAbility.class);
         // 网络/文档工具（web_fetch / doc_search / web_search）
-        // 外部搜索：provider 由 WEBSEARCH_PROVIDER / WEBSEARCH_API_KEY 选（默认 none = 显式降级）
+        // 外部搜索：默认 DeepSeek（免费）；无可用密钥时显式降级到财经新闻/Bing
         b.bind(com.jujin.agent.content.search.WebSearch.class)
             .to(com.jujin.agent.content.search.WebSearch.class);
         // 站点配方：内置样例 + config.json 的 websearch.sites 覆盖

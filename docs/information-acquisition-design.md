@@ -128,9 +128,11 @@ Corpus（语料）                        Retriever（检索算法）           
 | `tools/fetch` | `WebFetchSource` 的**第二条通道**（按配置选 `WebFetcher` 或 DeepSeek fetch），**不是新工具** |
 | 429 / 401 / `results:[]` | `RATE_LIMIT` / `AUTH` / `EMPTY` —— 三种必须分开 |
 
-配置：`WEBSEARCH_PROVIDER=deepseek|tavily|brave|none` + `WEBSEARCH_API_KEY`（**独立凭据，
-不复用 LLM 的 key**）；抓取另有 `WEBFETCH_PROVIDER=local|deepseek` + `WEBFETCH_API_KEY`。
-两者各自记账、各自开关：关搜索不必动 LLM 配置，换 LLM 厂家也不会把搜索带停。
+配置：`WEBSEARCH_PROVIDER=deepseek|tavily|brave|none`（默认 `deepseek`，2026-11 起免费）
++ `WEBSEARCH_API_KEY`；抓取默认 `deepseek`（`WEBFETCH_PROVIDER=deepseek|local`）+
+`WEBFETCH_API_KEY`。没有自己的 key 时，仅当 LLM 网关也是 DeepSeek 官方才复用
+`LLM_API_KEY`（判定逻辑在 `DeepSeekCredentials`）；别家网关一律不复用，避免把别家
+key 发给 DeepSeek。
 
 > 实现纪律：字段名以上线后的官方文档为准，先用**桩服务**把三种失败（429/401/空结果）钉住，
 > 再接真 key 跑一次。仓库里没有 DeepSeek key（当前 `LLM_BASE_URL` 指向别家），
@@ -168,7 +170,7 @@ Corpus（语料）                        Retriever（检索算法）           
 
 | 步 | 状态 | 内容 |
 |---|---|---|
-| P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=local\|deepseek`）。配置：`WEBSEARCH_PROVIDER=deepseek` + `WEBSEARCH_API_KEY`（独立凭据，不复用 LLM key）；抓取用 `WEBFETCH_API_KEY`。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
+| P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=deepseek\|local`，默认 deepseek）。配置：`WEBSEARCH_PROVIDER` 默认 `deepseek`（2026-11 起免费）+ `WEBSEARCH_API_KEY`；抓取默认 deepseek + `WEBFETCH_API_KEY`；LLM 也是 DeepSeek 官方时可复用 `LLM_API_KEY`（见 `DeepSeekCredentials`）。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
 | P0（契约） | ✅ 完成 | `storage.evidence`：`Evidence / EvidenceQuery / EvidenceScope / EvidenceResult / EvidenceSource / EvidenceStatus / SourceKind / RetrievalMode / EvidenceGateway`；`content.evidence` 三个适配器：`WebSearchSource`、`WebFetchSource`、`LocalCorpusSource`（RAG 的落点） |
 | P0 余下 | ✅ 7/7（6 个源 + 1 个别名） | ✅ `MarketDataSource`（`market:data`）、`MemorySource`（`memory:diagnosis`）、`NewsSource`（`news:finance`，见 §10）；公告**不单开源**，作为 `market:data` 的 `topic=ANNOUNCEMENTS` 别名落到 `POLICY`（见 §11） |
 | P1 余下 | ⬜ 待做 | `web_search` / `web_fetch` 工具改为经 `EvidenceGateway`（行为不变，换实现路径） |
@@ -187,7 +189,7 @@ Corpus（语料）                        Retriever（检索算法）           
 | | `web:search` | `news:finance` |
 |---|---|---|
 | 形态 | WEB / KEYWORD | WEB / KEYWORD |
-| 后端 | DeepSeek / Tavily / Brave（付费、要凭据）或抓 Bing 搜索页（零 key） | 东方财富（A 股）/ 雅虎 RSS（美港股），**免费、恒可用** |
+| 后端 | DeepSeek（2026-11 起免费，默认；无 key 时 retry 财经新闻→Bing 搜索页） | 东方财富（A 股）/ 雅虎 RSS（美港股），**免费、恒可用** |
 | 覆盖 | 全网任意内容 | 只要财经新闻，但每条带日期与来源 |
 | 日期 | provider 不一定给 | 一定有 |
 
@@ -196,7 +198,7 @@ Corpus（语料）                        Retriever（检索算法）           
 "外部世界访问归 market"）。为一个"同一个 KB 里的两个后端"付这个代价不值。
 
 **怎么合并**：合并**入口**，不合并实现 ——
-`web_search` 的降级链变成 `provider → news:finance → 抓 Bing 搜索页`：
+`web_search` 的降级链：`DeepSeek 搜索 → news:finance → 抓 Bing 搜索页`（有 key 但鉴权/限流失败时不降级，直接报错）：
 免费且结构化的排在抓页面之前，模型看到的是同一个工具、同一套 `[E#]` 编号、同一套失败措辞。
 对使用者来说"通用搜索"与"财经新闻"不再是两条并列的路，而是一条路的两个后端。
 

@@ -12,7 +12,8 @@ public final class NullSearchProvider implements SearchProvider {
     private final String note;
 
     public NullSearchProvider() {
-        this("外部搜索未配置：设置 WEBSEARCH_PROVIDER=tavily|brave 与 WEBSEARCH_API_KEY 后可用。"
+        this("外部搜索未配置（WEBSEARCH_PROVIDER=none）：默认 provider 是 deepseek，需要 DeepSeek 密钥"
+            + "（WEBSEARCH_API_KEY；LLM 也用 DeepSeek 时可复用 LLM_API_KEY）。"
             + "当前可改用 search_news（财经新闻源）或 web_fetch（已知 URL）。");
     }
 

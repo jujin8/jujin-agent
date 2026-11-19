@@ -57,18 +57,17 @@ class WebSearchTest {
         assertTrue(r.note().contains("炸了"), r.note());
     }
     /**
-     * DeepSeek 搜索只用 `WEBSEARCH_API_KEY`，**不回退 LLM 的 key**。
-     *
-     * <p>搜索与聊天是两笔账：混用会让"关掉搜索"必须动 LLM 配置，换 LLM 厂家也会把搜索带停。
-     * 这条测试钉的是"没配搜索 key 就是没就绪"，而不是"能从别处捡一个 key 用"。
+     * provider 装配只认传入的 key；"能否复用 LLM key"由构造器按网关判定
+     * （见 {@link com.jujin.agent.content.DeepSeekCredentialsTest}）。
      */
     @Test
     void deepseekSearchNeedsItsOwnKey() {
         var withoutKey = WebSearch.pick("deepseek", "");
-        assertFalse(withoutKey.ready(), "没有 WEBSEARCH_API_KEY 就不能就绪");
+        assertFalse(withoutKey.ready(), "没有密钥就不能就绪");
         var r = withoutKey.search(SearchQuery.of("x"));
         assertTrue(r.failed());
         assertTrue(r.note().contains("WEBSEARCH_API_KEY"), "错误串要指向正确的键：" + r.note());
+        assertTrue(r.note().contains("LLM_API_KEY"), "同厂 LLM 可复用，错误串要说明：" + r.note());
 
         assertTrue(WebSearch.pick("deepseek", "k").ready());
     }

@@ -76,14 +76,14 @@ class WebAbilityTest {
         assertTrue(file.contains("http"), "要说明只允许 http/https: " + file);
     }
 
-    /** web_search 未接 provider → 显式降级并给替代路径（不得静默返回空）。 */
+    /** web_search 没有可用密钥 → 显式降级并给替代路径（不得静默返回空）。 */
     @Test
     void webSearch_notConfigured_isExplicit(@TempDir Path homeDir) {
         var r = reg(homeDir);
         assertEquals(ToolStatus.FAILED,
-            r.invoke("web_search", Map.of("query", "茅台")).status(), "无 provider 无兜底 → FAILED");
+            r.invoke("web_search", Map.of("query", "茅台")).status(), "无密钥无兜底 → FAILED");
         String out = r.invoke("web_search", Map.of("query", "茅台")).text();
-        assertTrue(out.contains("未配置"), out);
+        assertTrue(out.contains("没有可用"), out);
         assertTrue(out.contains("search_news"), "要给替代方案: " + out);
         assertTrue(out.contains("web_fetch"), "要给替代方案: " + out);
     }
@@ -129,7 +129,7 @@ class WebAbilityTest {
     }
     // ── web_search：没有 key 时的内置 Bing 兜底 ──────────────
 
-    /** 未配置 provider：抓内置 Bing 配方兜底，并且**说清自己是什么**（搜索页，不是结构化结果）。 */
+    /** 没有可用密钥：抓内置 Bing 配方兜底，并且**说清自己是什么**（搜索页，不是结构化结果）。 */
     @Test
     void webSearch_withoutProvider_fallsBackToBingRecipe(@TempDir Path homeDir) {
         var docs = new DocumentStore(homeDir);
@@ -147,7 +147,7 @@ class WebAbilityTest {
             "兜底抓取被拦 → FAILED");
         String out = r.invoke("web_search", Map.of("query", "北京银行 601169")).text();
 
-        assertTrue(out.contains("未配置搜索 API"), out);
+        assertTrue(out.contains("没有可用的 DeepSeek 搜索密钥"), out);
         assertTrue(out.contains("内置 Bing"), out);
         assertTrue(out.contains("抓取被拒绝"), "回环地址必须在发起网络前被拦下：" + out);
     }
@@ -156,7 +156,7 @@ class WebAbilityTest {
     @Test
     void webSearch_withoutProvider_andNoSite_pointsAtAlternatives(@TempDir Path homeDir) {
         String out = reg(homeDir).invoke("web_search", Map.of("query", "央行降准")).text();
-        assertTrue(out.contains("未配置"), out);
+        assertTrue(out.contains("没有可用"), out);
         assertTrue(out.contains("search_news") || out.contains("web_fetch"), out);
     }
 

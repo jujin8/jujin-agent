@@ -254,8 +254,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
             @Override public String name() { return "web_search"; }
             @Override public String description() {
                 return "搜索公开网络（外部信息，非本地语料）。用于查最新政策/新闻/行业数据。"
-                    + "未配置搜索 API 时会自动抓内置 Bing 搜索页兜底（正文带导航噪声，会明确标注）；"
-                    + "配置 WEBSEARCH_PROVIDER=deepseek|tavily|brave 可换成结构化结果。";
+                    + "默认使用 DeepSeek 搜索（免费，结构化结果）；没有可用密钥时退回财经新闻源、"
+                    + "再退回抓内置 Bing 搜索页（正文带噪声，会明确标注）。";
             }
             @Override public String whenToUse() { return "需要外部最新信息但不知道具体 URL 时"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.NETWORK; }
@@ -282,9 +282,9 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
                 var r = evidence.retrieve(SRC_SEARCH,
                     new EvidenceQuery(term, structured, limit), scope(), ledger);
                 if (r.status() == EvidenceStatus.NOT_CONFIGURED) {
-                    // 没配通用搜索：先落到**财经新闻源**（免费、带日期与来源、结构化），
-                    // 再落到抓 Bing 搜索页（零 key，但正文带噪声）。免费且结构化的排在抓页面之前。
-                    // 配了 provider 就**不**兜底 —— 鉴权/限流失败要说清，不在背后换更差的路。
+                    // 没有可用的 DeepSeek 搜索密钥（默认 provider）：先落到**财经新闻源**
+                    // （免费、带日期与来源、结构化），再落到抓 Bing 搜索页（零 key，但正文带噪声）。
+                    // 有密钥但鉴权/限流失败时**不**兜底 —— 要说清，不在背后换更差的路。
                     var news = evidence.retrieve(SRC_NEWS,
                         new EvidenceQuery(term, Map.of(), limit), scope(), ledger);
                     if (news.usable()) return ToolResult.ok(formatNews(news));
@@ -315,7 +315,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
     /** 财经新闻源的输出：明确标注"这是财经新闻，不是全网"。 */
     private static String formatNews(EvidenceResult r) {
         var sb = new StringBuilder();
-        sb.append("【未配置搜索 API（WEBSEARCH_PROVIDER=none），改用财经新闻源】\n")
+        sb.append("【没有可用的 DeepSeek 搜索密钥，改用财经新闻源】\n")
           .append("注意：这是财经新闻（东方财富/雅虎），不是全网检索；每条带日期与来源，引用时用 [E#]。\n");
         for (var e : r.items()) {
             sb.append('\n').append("[").append(label(e)).append("] ").append(e.title()).append('\n');
@@ -342,10 +342,10 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
     ToolResult siteSearchFallback(String accountId, String term, EvidenceLedger ledger) {
         var bing = sites.find("bing").orElse(null);
         if (bing == null) {
-            return ToolResult.failed("外部搜索未配置（WEBSEARCH_PROVIDER=none），且内置搜索站点不可用。"
+            return ToolResult.failed("没有可用的 DeepSeek 搜索密钥（WEBSEARCH_API_KEY / LLM_API_KEY），且内置搜索站点不可用。"
                 + "可改用 search_news（财经新闻源）或 web_fetch（已知 URL）。");
         }
-        final String head = "【未配置搜索 API（WEBSEARCH_PROVIDER=none），改用内置 Bing 搜索页】";
+        final String head = "【没有可用的 DeepSeek 搜索密钥，改用内置 Bing 搜索页】";
         String url;
         try {
             url = bing.resolve(Map.of("q", term));

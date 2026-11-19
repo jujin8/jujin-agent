@@ -83,23 +83,27 @@ OpenAI 兼容地址。
 | `INFOWAY_API_KEY` | Infoway 增强数据(缺省则该 adapter 优雅降级) | 空 |
 | `NOTIFY_WEBHOOK_URL` | 企业微信机器人通知 URL | 空 |
 
-### 3.1 外部搜索 / 抓取（独立凭据，**不复用 LLM key**）
+### 3.1 外部搜索 / 抓取（默认 DeepSeek，2026-11 起免费）
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `WEBSEARCH_PROVIDER` | 搜索 provider：`none` / `deepseek` / `tavily` / `brave` | `none` |
-| `WEBSEARCH_API_KEY` | 搜索凭据（above 任一付费 provider 都要） | 空 |
-| `WEBSEARCH_BASE_URL` | `deepseek` provider 的网关地址 | `https://api.deepseek.com` |
-| `WEBFETCH_PROVIDER` | 抓取通道：`local`（自己抽正文）/ `deepseek`（按其返回的 Markdown） | `local` |
-| `WEBFETCH_API_KEY` | 抓取凭据（`deepseek` 通道要） | 空 |
-| `WEBFETCH_BASE_URL` | `deepseek` 抓取的网关地址 | `https://api.deepseek.com` |
+| `WEBSEARCH_PROVIDER` | 搜索 provider：`deepseek` / `tavily` / `brave` / `none` | `deepseek` |
+| `WEBSEARCH_API_KEY` | DeepSeek 搜索凭据（其他 provider 也用这一项） | 空 |
+| `WEBSEARCH_BASE_URL` | DeepSeek 搜索网关 | 官方 `https://api.deepseek.com` |
+| `WEBFETCH_PROVIDER` | 抓取通道：`deepseek`（返回已抽取的 Markdown）/ `local`（自己抽正文） | `deepseek` |
+| `WEBFETCH_API_KEY` | DeepSeek 抓取凭据 | 空 |
+| `WEBFETCH_BASE_URL` | DeepSeek 抓取网关 | 官方 `https://api.deepseek.com` |
 
-> 搜索与抓取各有自己的 key：与聊天是两笔账、两套权限。混用会让"关掉搜索"必须动 LLM 配置，
-> 换 LLM 厂家也会把搜索带停。四者都支持 env / `-D` / `config.json`，优先级
-> `-D` > 环境变量 > `FREEWAY_` 前缀 > `config.json`。改完需重启（值在构造期注入）。
+> DeepSeek 的 `tools/search` 与 `tools/fetch` 已免费，默认直接用它们，**不需要再配
+> Tavily/Brave 或 Bing 兜底**。密钥解析顺序：
+> 1. `WEBSEARCH_API_KEY` / `WEBFETCH_API_KEY`；
+> 2. 没有自己的 key，且 **LLM 网关也是 DeepSeek 官方**（`LLM_BASE_URL` 为空或域名属于
+>    `deepseek.com`）→ 复用 `LLM_API_KEY`；
+> 3. 否则视为未配置：抓取回退本地（WARN），搜索回退财经新闻源、再回退抓 Bing 搜索页。
 >
-> 没配 `WEBSEARCH_API_KEY` 时 `web_search` 会抓内置 Bing 搜索页兜底（零 key，正文带噪声并明确标注）；
-> 没配 `WEBFETCH_API_KEY` 时 `WEBFETCH_PROVIDER=deepseek` 会回退本地抓取并 WARN。
+> 不会把别家 LLM 的 key 发给 DeepSeek（例如 `LLM_BASE_URL=https://api.xiaomimimo.com/v1`
+> 时搜索/抓取必须有自己的 key）。配置项都支持 env / `-D` / `config.json`，优先级
+> `-D` > 环境变量 > `FREEWAY_` 前缀 > `config.json`。改完需重启（值在构造期注入）。
 
 ### 4. HTTP 服务(框架,可选)
 

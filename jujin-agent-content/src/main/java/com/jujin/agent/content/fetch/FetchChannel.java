@@ -11,10 +11,10 @@ import java.time.Duration;
 import java.util.Map;
 
 /**
- * 抓取通道的选择器 —— {@code WEBFETCH_PROVIDER=local|deepseek}。
+ * 抓取通道的选择器 —— {@code WEBFETCH_PROVIDER=deepseek|local}（默认 deepseek）。
  *
  * <p>为什么要有它：站点的**配方**（{@link SiteSpec}）与"谁来抓"是两件事。配方只负责拼 URL，
- * 抓取可以是本地抽取（免费、离线可控）或 DeepSeek 的 fetch（按次计费、正文质量通常更好）。
+ * 抓取可以是 DeepSeek 的 fetch（免费、正文质量通常更好）或本地抽取（离线可控）。
  * 把它放在一个通道里，上层（工具/节点）只认 {@code fetch(url)}。
  *
  * <p>配置了 {@code deepseek} 却没有 key 时：**回退到本地并 WARN**。理由与"未配置的搜索"
@@ -29,13 +29,14 @@ public final class FetchChannel {
 
     @Inject
     public FetchChannel(WebFetcher local, DeepSeekFetchProvider deepseek,
-                        @Symbol("${WEBFETCH_PROVIDER:local}") String provider) {
+                        @Symbol("${WEBFETCH_PROVIDER:deepseek}") String provider) {
         String p = provider == null ? "" : provider.trim().toLowerCase(java.util.Locale.ROOT);
         if (p.equals("deepseek")) {
             if (deepseek.ready()) {
                 this.active = deepseek;
             } else {
-                LOG.warn("[webfetch] WEBFETCH_PROVIDER=deepseek 但没有 WEBFETCH_API_KEY —— 回退到本地抓取");
+                LOG.warn("[webfetch] WEBFETCH_PROVIDER=deepseek 但没有可用密钥"
+                    + "（WEBFETCH_API_KEY，或 LLM 也是 DeepSeek 时的 LLM_API_KEY）—— 回退到本地抓取");
                 this.active = local;
             }
         } else if (!p.isEmpty() && !p.equals("local") && !p.equals("none")) {

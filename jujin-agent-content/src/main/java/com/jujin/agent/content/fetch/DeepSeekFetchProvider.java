@@ -19,7 +19,8 @@ import java.time.Duration;
  * DeepSeek 抓取 —— {@code POST {base}/v1/tools/fetch}，一个 URL → 标题 + Markdown 正文。
  *
  * <p>与 {@link WebFetcher} 的区别：本地抓取自己做 HTML→正文抽取（规则多、可控、离线）；
- * DeepSeek 那边直接给已抽取的 Markdown，**质量通常更好**，代价是按次计费、且正文在第三方手上过了一遍。
+ * DeepSeek 那边直接给已抽取的 Markdown，**质量通常更好**。该接口自 2026-11 起免费，
+ * 默认通道因此改为 DeepSeek；本地抓取保留为"没有可用密钥"时的降级。
  *
  * <p>两条通道共用 {@link UrlFetcher}，由 {@link FetchChannel} 按配置选 —— 对上层是同一件事。
  *
@@ -34,10 +35,22 @@ public final class DeepSeekFetchProvider implements UrlFetcher {
     private final HttpClient http;
     private final Duration timeout;
 
-    /** 抓取凭据独立配置（{@code WEBFETCH_API_KEY}）—— 与搜索、与 LLM 都不共用。 */
+    /**
+     * 抓取凭据：{@code WEBFETCH_API_KEY} 优先；LLM 网关也是 DeepSeek 官方时复用
+     * {@code LLM_API_KEY}（见 {@link com.jujin.agent.content.DeepSeekCredentials}）。
+     */
     @Inject
     public DeepSeekFetchProvider(@Symbol("${WEBFETCH_API_KEY:}") String apiKey,
-                                 @Symbol("${WEBFETCH_BASE_URL:https://api.deepseek.com}") String baseUrl) {
+                                 @Symbol("${WEBFETCH_BASE_URL:}") String baseUrl,
+                                 @Symbol("${LLM_API_KEY:}") String llmApiKey,
+                                 @Symbol("${LLM_BASE_URL:}") String llmBaseUrl) {
+        this(com.jujin.agent.content.DeepSeekCredentials.key(apiKey, llmApiKey, llmBaseUrl),
+            com.jujin.agent.content.DeepSeekCredentials.baseUrl(baseUrl, llmBaseUrl),
+            Duration.ofSeconds(30));
+    }
+
+    /** 测试/显式配置：用自己的 key 与网关。 */
+    public DeepSeekFetchProvider(String apiKey, String baseUrl) {
         this(apiKey, baseUrl, Duration.ofSeconds(30));
     }
 
