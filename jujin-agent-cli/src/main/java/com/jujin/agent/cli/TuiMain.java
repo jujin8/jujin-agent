@@ -2,17 +2,12 @@ package com.jujin.agent.cli;
 
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
-import org.jline.reader.LineReaderBuilder;
 import org.jline.reader.UserInterruptException;
 import org.jline.terminal.Terminal;
-import org.jline.terminal.TerminalBuilder;
 
-import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -47,6 +42,7 @@ public final class TuiMain {
     /** SSE 客户端要用**同一个 base**：默认构造落在 8080，而 TUI 可能连 18099（踩过）。 */
     private final SessionEventClient events;
     private final TuiCompleter completer = new TuiCompleter();
+    private final TuiRepl repl = new TuiRepl(this);
     private final TuiSessionController sessions = new TuiSessionController(this);
     private final TuiReportCommands reports = new TuiReportCommands(this);
     private final TuiApprovalController approvals = new TuiApprovalController(this, sessions);
@@ -91,6 +87,12 @@ public final class TuiMain {
     }
 
     String account() { return account; }
+
+    String base() { return base; }
+
+    TuiApprovalController approvals() { return approvals; }
+
+    TuiScheduleController schedules() { return schedules; }
 
     SessionEventClient events() { return events; }
 
@@ -150,43 +152,16 @@ public final class TuiMain {
         new TuiMain(base, account, session).run();
     }
 
-    void run() throws Exception {
-        if (!healthy()) {
-            System.out.println("✗ 连不上 " + base + " —— 先启动 agent（或跑一次 bootstrap）");
-            System.out.println("  启动后重试：jujin-agent tui --base " + base);
-            return;
-        }
-        // 动态 id 缓存放后台刷新：/api/sessions 慢不能拖住第一个提示符。
-        Thread.ofVirtual().name("tui-completion-refresh").start(this::refreshCompletionIds);
-        try (Terminal terminal = TerminalBuilder.builder().system(true).build()) {
-            LineReader reader = LineReaderBuilder.builder()
-                .terminal(terminal)
-                .variable(LineReader.HISTORY_FILE, historyFile())
-                .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true)
-                .completer(completer)
-                .build();
+    // ── REPL 与命令分发 —— 实现见 TuiRepl；保留同名委托给 main 与回归测试 ──
 
-            printStatus(terminal);
-            printPendingOnStart(terminal);
-            while (true) {
-                String line;
-                try {
-                    line = reader.readLine("> ").strip();
-                } catch (UserInterruptException e) {
-                    continue;                       // Ctrl+C 在输入行 = 清空当前行
-                } catch (EndOfFileException e) {
-                    return;                          // Ctrl+D = 退出
-                }
-                if (line.isEmpty()) continue;
-                if (line.startsWith("/")) {
-                    if (!command(line, terminal, reader)) return;
-                } else {
-                    ask(line, terminal, reader);
-                }
-                printStatus(terminal);
-            }
-        }
+    void run() throws Exception {
+        repl.run();
     }
+
+    boolean command(String line, Terminal t, LineReader reader) {
+        return repl.command(line, t, reader);
+    }
+
 
     // ── 命令 ────────────────────────────────────────────────
 
@@ -210,113 +185,6 @@ public final class TuiMain {
         return t.getType() != null && !t.getType().startsWith("dumb");
     }
 
-    /** 包内可见：命令分发层要能被无 TTY 回归测试直接调用。 */
-    boolean command(String line, Terminal t, LineReader reader) {
-        String[] p = line.split("\\s+", 2);
-        switch (p[0]) {
-            case "/quit", "/exit", "/q" -> {
-                return false;
-            }
-            case "/help", "/?" -> {
-                t.writer().println("""
-                    命令：
-                      /quit            退出（或 Ctrl+D）
-                      /clear           清屏（不切换/清空服务端会话）
-                      /sessions        会话列表
-                      /approvals [id]  查看待审批批次
-                      /approvals approve|deny [callId|all]  直接决策/全部
-                      /approvals approve-all  一次批准全部待定调用
-                      /approve [callId|all]  批准（无参数=全部）
-                      /questions [id]  查看待答问题
-                      /questions answer <id> <内容> | withdraw <id>
-                      /use <id>        切换当前会话
-                      /new [id]        新建本地会话（下一条消息落盘）
-                      /brief           今日收盘简报（走对话，工具取数）
-                      /diag <代码> [light|full|agent]  诊断（默认 light；full 含辩论；agent 由 PM 自主问）
-                      /bt [策略] [起] [止]  回测 + 进度；/bt cancel <runId> 取消
-                      /stop            停止当前这一轮（并暂停队列）
-                      /continue [id]   继续发送并重新订阅队列（默认当前会话）
-                      /report [source] 准确率报告（diagnosis 默认 / backtest）
-                      /backfill        回填到期决策（执行前确认）
-                      /calibrate [source] 刷新校准（只读重算）
-                      /export [source] 导出准确率报告（Markdown 文件）
-                      /audit [origin] [status] [limit] [offset] 命令审计（可翻页）
-                      /model           LLM 用量与缓存命中
-                      /data            渠道限流与压力
-                      /status [id]     会话状态（默认当前会话）
-                      /history [id]    对话历史、turnId 与回退点
-                      /run <id>        查看长任务（deep_diagnosis full）
-                      /run-cancel <id>  取消长任务
-                      /watch           事件盯盘快照
-                      /rewind <turnId> [原因] 回退对话上下文（执行前确认）
-                      /sched [resume|pause|run|runs <id>] 定时任务列表/恢复/暂停/运行/历史
-                      /help            本帮助
-                    其余输入直接作为对话提交；流式输出期间 Ctrl+C 可中断。""");
-                t.writer().flush();
-            }
-            case "/clear" -> {
-                t.writer().print("\u001b[2J\u001b[H");
-                t.writer().flush();
-            }
-            case "/brief" -> ask("出一份今天的收盘简报（用 get_daily_briefing，别自己编数字）", t, reader);
-            case "/diag" -> diagnose(p.length > 1 ? p[1].strip() : "", t);
-            case "/bt" -> backtest(p.length > 1 ? p[1].strip() : "", t);
-            case "/stop" -> {
-                if (interruptServer(t)) {
-                    t.writer().println("⏹ 已请求停止（队列已暂停；/continue 继续发送）");
-                }
-                t.writer().flush();
-            }
-            case "/continue" -> continueAndFollow(t,
-                p.length > 1 ? p[1].strip() : currentSession, reader);
-            case "/report", "/accuracy" -> printAccuracy(t,
-                p.length > 1 ? p[1].strip() : null);
-            case "/backfill" -> runBackfill(t, reader);
-            case "/calibrate" -> runCalibration(t, p.length > 1 ? p[1].strip() : null);
-            case "/export" -> exportAccuracyReport(t, p.length > 1 ? p[1].strip() : null);
-            case "/audit" -> printAudit(t, p.length > 1 ? p[1].strip() : null);
-            case "/model" -> printLlm(t);
-            case "/data" -> printDataCoverage(t);
-            case "/sessions" -> sessions.printSessions(t);
-            case "/approvals" -> approvals.approvalsCommand(t,
-                p.length > 1 ? p[1].strip() : "");
-            case "/approve" -> approvals.approveCommand(t, p.length > 1 ? p[1].strip() : "");
-            case "/deny" -> approvals.denyCommand(t, p.length > 1 ? p[1].strip() : "");
-            case "/questions" -> questionsCommand(t,
-                p.length > 1 ? p[1].strip() : "");
-            case "/use" -> sessions.useSession(t, p.length > 1 ? p[1].strip() : "");
-            case "/new" -> sessions.newSession(t, p.length > 1 ? p[1].strip() : "");
-            case "/status" -> sessions.printSessionStatus(t, p.length > 1 ? p[1].strip() : currentSession);
-            case "/history" -> sessions.printHistory(t, p.length > 1 ? p[1].strip() : currentSession);
-            case "/run" -> runCommand(t, p.length > 1 ? p[1].strip() : "");
-            case "/run-cancel" -> cancelRun(t, p.length > 1 ? p[1].strip() : "");
-            case "/watch" -> printWatch(t);
-            case "/rewind" -> rewind(t, p.length > 1 ? p[1].strip() : "", reader);
-            case "/sched" -> {
-                String arg = p.length > 1 ? p[1].strip() : "";
-                if (arg.equals("resume") || arg.startsWith("resume ")) {
-                    schedules.resumeSchedule(t, arg.equals("resume") ? ""
-                        : arg.substring("resume ".length()).strip());
-                } else if (arg.equals("runs") || arg.startsWith("runs ")) {
-                    schedules.printScheduleRuns(t, arg.equals("runs") ? ""
-                        : arg.substring("runs ".length()).strip());
-                } else if (arg.equals("pause") || arg.startsWith("pause ")) {
-                    schedules.pauseSchedule(t, arg.equals("pause") ? ""
-                        : arg.substring("pause ".length()).strip());
-                } else if (arg.equals("run") || arg.startsWith("run ")) {
-                    schedules.runSchedule(t, arg.equals("run") ? ""
-                        : arg.substring("run ".length()).strip());
-                } else {
-                    schedules.printSchedules(t);
-                }
-            }
-            default -> {
-                t.writer().println("未知命令 " + p[0] + "（/help 看列表）");
-                t.writer().flush();
-            }
-        }
-        return true;
-    }
 
     // ── 对话 ────────────────────────────────────────────────
 
@@ -331,7 +199,7 @@ public final class TuiMain {
 
     // ── 流式执行 —— 实现见 TuiTurnStream；保留 ask 委托给命令分发与审批重发 ──
 
-    private void ask(String message, Terminal t, LineReader reader) {
+    void ask(String message, Terminal t, LineReader reader) {
         turnStream.ask(message, t, reader);
     }
 
@@ -444,7 +312,7 @@ public final class TuiMain {
     // ── 状态与数据 ──────────────────────────────────────────
 
     /** 状态栏：**只在 IDLE 打一行**（不占固定行）。 */
-    private void printStatus(Terminal t) {
+    void printStatus(Terminal t) {
         String online = healthy() ? "● 在线" : "○ 离线";
         // 「LLM ✓」只能表示"服务端有 key 且能出请求"；`/api/metrics/llm` 不报总调用数，
         // 所以这里如实显示：能连上就是 ?（未知），首轮跑过一次才知道。
@@ -470,7 +338,7 @@ public final class TuiMain {
      * 现在改为：`/api/metrics/channels`（渠道限流与 429）+ 明确提示"覆盖度请看 Web 或 sqlite3"，
      * 而不是给一个假装有数据的空面板。
      */
-    private void printDataCoverage(Terminal t) {
+    void printDataCoverage(Terminal t) {
         for (String line : TuiPanels.channels(get("/api/metrics/channels"))) {
             t.writer().println(line);
         }
@@ -478,7 +346,7 @@ public final class TuiMain {
     }
 
     /** 启动时只提示存在待处理项，不阻塞输入；详情用 /approvals、/questions。 */
-    private void printPendingOnStart(Terminal t) {
+    void printPendingOnStart(Terminal t) {
         String sid = currentSession;
         if (sid == null || sid.isBlank()) return;
         var pending = approvals.getPendingApproval(sid);
@@ -864,13 +732,6 @@ public final class TuiMain {
         return q1 > 0 && q2 > q1 ? json.substring(q1 + 1, q2) : null;
     }
 
-    private Path historyFile() {
-        Path p = Path.of(System.getProperty("user.home"), ".jujin-agent", "tui_history");
-        try {
-            Files.createDirectories(p.getParent());
-        } catch (IOException ignored) { }
-        return p;
-    }
 
     static String esc(String s) {
         return s.replace("\\", "\\\\").replace("\"", "\\\"")
