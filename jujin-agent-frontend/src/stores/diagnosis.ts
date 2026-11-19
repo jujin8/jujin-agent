@@ -1,10 +1,23 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api } from '../api/client'
+import type { DiagnosisHistory, DiagnosisHistoryRow, DiagnosisView } from '../api/generated'
 
 type Market = 'CN' | 'US' | 'HK'
 
 const apiBase = '/api'
+
+/** 流式 result 只带展示所需字段；完整报告类型仍以 DiagnosisView 为准。 */
+type DiagnosisResult = Pick<DiagnosisView,
+  | 'ticker' | 'tickerName' | 'date' | 'decision' | 'confidence'
+  | 'calibratedConfidence' | 'calibrationApplied' | 'position' | 'reasoning'
+  | 'analystReports' | 'debateSummary' | 'investmentPlan' | 'tradingPlan'
+  | 'riskDebateSummary'> & { rawConfidence: number }
+
+interface DiagnosisError {
+  error: string
+  help: string
+}
 
 let activeDiagES: EventSource | null = null
 
@@ -17,7 +30,7 @@ const STREAM_ORDER: Record<string, number> = {
 }
 
 export const useDiagnosisStore = defineStore('diagnosis', () => {
-  const diagnosis = ref<any>(null)
+  const diagnosis = ref<DiagnosisResult | DiagnosisError | null>(null)
   const diagLoading = ref(false)
   const diagProgress = ref(0)
   const diagLabel = ref('')
@@ -34,9 +47,9 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   const diagStages = ref<
     { label: string; status: string; progress: number; sentiment?: string; summary?: string }[]
   >([])
-  const diagHistory = ref<any[]>([])
+  const diagHistory = ref<DiagnosisHistoryRow[]>([])
 
-  function mapResult(evt: any) {
+  function mapResult(evt: any): DiagnosisResult {
     let analystReports = []
     try { analystReports = JSON.parse(evt.analystReportsJson || '[]') } catch (_) {}
     const rawConfidence = parseFloat(evt.confidence) || 0
@@ -181,7 +194,8 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   async function fetchDiagHistory(code: string) {
     try {
       const style = lastStyle.value ? `&style=${lastStyle.value}` : ''
-      const body = await api.get<any>(`${apiBase}/analysis/${code}/history?limit=15${style}`)
+      const body = await api.get<DiagnosisHistory | DiagnosisHistoryRow[]>(
+        `${apiBase}/analysis/${code}/history?limit=15${style}`)
       // 后端返回 {code, style, total, history: [...]} — 取 history 数组（旧契约错位修复）
       diagHistory.value = Array.isArray(body) ? body : (body?.history ?? [])
     } catch { diagHistory.value = [] }

@@ -171,6 +171,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
   （源码里永远没有 import，写成前缀必误报）。报红时的三种处置见
   `docs/refactor-state.md` 的「白名单怎么维护」
 - `jujin-agent-frontend/src/api/client.ts` — 前端唯一请求出口（base URL / 错误 envelope / 取消）；裸 `fetch` 由 `scripts/check-api-fetch.mjs` 在构建期拦截
+- `jujin-agent-frontend/src/api/generated.ts` — 由 `npm run gen:api` 从 `docs/openapi.json` 生成的响应类型；`npm run check:api-types` 防契约漂移
 - `docs/refactor-state.md` — 当前基线、守卫边界、剩余与必须记住的约束（历史在 `docs/archive/refactor-state-history.md`）
 - `docs/configuration.md` — 配置参考（LLM / 诊断 / HTTP / 日志 / TUI）；⚠️ §4.2 的数据库段仍是 H2 时代的旧文，存储配置以 `STORAGE.md` 为准
 - `docs/architecture-review.md` — 2026-11 架构重构方案（历史：9→5 模块、统一 HTTP 层、H2 两库；模块数此后继续变化，现状见 `refactor-state.md`）

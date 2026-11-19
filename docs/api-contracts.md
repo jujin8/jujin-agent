@@ -1,4 +1,4 @@
-# API 契约与 OpenAPI（2026-11-18）
+# API 契约与 OpenAPI（2026-11-19）
 
 > 审计 `docs/audit-2026-11-18.md` P2-2 的 schema 层收敛记录。
 > 目标不是"再手写一份文档"，而是**从代码生成、可校验、覆盖率只能升**。
@@ -24,7 +24,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 154, "modeled": 48, "unmodeled": 106 }
+{ "total": 154, "modeled": 54, "unmodeled": 100 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -36,14 +36,28 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
 `$ref` 悬空都会让构建失败。
 
-## 已建模域（48 条）
+## 已建模域（54 条）
 
 - 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
-- 状态面：批量评分、预计算、数据回填。
-- 对话/会话：同步/异步对话、会话列表/状态/审批/问题。
-- 账本：统计/待回填/角色命中率。
-- 诊断：完整诊断/最新/历史/趋势/重跑。
-- 行情/账户读模型：单只/批量行情、K 线、自选、预警、画像、记忆、心法、报告列表。
+- 状态面：批量评分（状态 + 荐股）、预计算、数据回填。
+- 对话/会话：同步/异步对话、会话列表/状态、审批（待办/决策）、问题（列表/回答/撤回）、消息级回退、对话历史。
+- 账本：统计（策略/周期桶 + 置信度校准）、待回填、角色命中率。
+- 诊断：完整诊断/最新/历史/趋势/重跑；历史行与分析师报告都有命名 schema。
+- 行情/账户读模型：单只/批量行情、K 线、自选、预警、画像、记忆、心法、报告列表/详情（含来源卡片）。
+
+## 前端生成类型
+
+`docs/openapi.json` 是唯一契约快照；前端类型由脚本生成，不手写第二份：
+
+```bash
+cd jujin-agent-frontend
+npm run gen:api          # 重新生成 src/api/generated.ts
+npm run check:api-types  # 只校验，漂移即失败（已绑进 npm run build）
+```
+
+store / view 的响应类型直接 import `src/api/generated`（行情、K 线、自选、诊断、
+审批/问题/历史、账本、批量评分、报告）。只有未建模端点的视图模型仍留在本地，
+例如指标序列与 `/api/search`；这些是待建模清单，不是第二份契约。
 
 ## schema 漂移怎么防
 
@@ -66,10 +80,12 @@ mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.u
 
 ## 仍未做的（P2-2 剩余）
 
-- handler 仍大量使用 `Map<String,Object>` 拼响应；schema 是契约层，尚未把 DTO 变成
-  唯一构造点（已对 run/chat-accepted/batch-status 做反向一致性抽样，其余靠评审）。
+- handler 仍大量使用 `Map<String,Object>` 拼响应；命名 schema 只保证字段契约，
+  尚未把 DTO 变成唯一构造点（已对 run/chat-accepted/batch-status 做反向一致性抽样，
+  其余靠评审）。
 - 错误体沿用框架的 `{error, code, details?}`（2026-11-19 定案：不改 envelope 形状，只统一消费端）。
   前端已收敛到 `src/api/client.ts`，错误解析成 `ApiError(status, code, message, details)`；
   `scripts/check-api-fetch.mjs` 禁止其他文件裸 fetch（绑在 `npm run build`）。
-- handler 的响应体仍是 `Map<String,Object>`；DTO 化与生成类型是下一轮。
+- `qualityCounts`、`MemoryList.entries`、`/api/metrics/*` 等仍是 freeform/未建模；
+  前端对这些端点保留窄视图类型。
 - cloud 的 `/internal/v1/*` 别名（19 条）是 BFF 入口，不在本快照内（复用同一批 handler）。

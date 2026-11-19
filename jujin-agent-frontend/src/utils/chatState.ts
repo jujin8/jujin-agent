@@ -6,16 +6,15 @@
  * upsertQuestion 这类"后端字段 → 视图字段"的映射可以单独测。
  */
 
-export interface ChatCitation {
-  id?: string
-  url: string
-  title?: string
-  siteName?: string
-  publishedAt?: string
-  summary?: string
-  startIndex?: number
-  endIndex?: number
-}
+import type {
+  ApprovalBatch,
+  ApprovalCall,
+  Citation,
+  Question,
+  RewindInfo as ApiRewindInfo,
+} from '../api/generated'
+
+export type ChatCitation = Citation
 
 export interface ChatMsg {
   role: 'user' | 'assistant'
@@ -32,36 +31,30 @@ export interface ChatMsg {
   usable?: boolean
 }
 
-export interface RewindInfo {
-  throughTurnId: string
-  hiddenTurns: number
-  hiddenMessageCount: number
-  at?: string
-}
+/** 回退提示只需要展示字段；cutSeq 等审计字段留在 API 类型里。 */
+export type RewindInfo = Pick<ApiRewindInfo,
+  'throughTurnId' | 'hiddenTurns' | 'hiddenMessageCount'> & { at?: string }
 
-export interface PendingQuestion {
-  questionId: string
+/** 问题卡：状态收敛为三种视图状态，时间/会话字段允许缺失。 */
+export type PendingQuestion = Omit<Question, 'status' | 'sessionId' | 'createdAt'> & {
   sessionId?: string
-  text: string
-  options: string[]
   status: 'pending' | 'answered' | 'withdrawn'
-  answer?: string
   createdAt?: number
 }
 
-export interface PendingApprovalCall {
-  callId: string
-  tool: string
-  args: Record<string, unknown>
-  decision: string
-}
+export type PendingApprovalCall = ApprovalCall
 
-export interface PendingApproval {
-  approvalId: string
+/** 审批卡：decisions 在视图里按 callId 收窄成布尔值。 */
+export type PendingApproval = Omit<ApprovalBatch,
+  | 'sessionId' | 'assistantText' | 'decisions' | 'status'
+  | 'createdAt' | 'expiresAt' | 'allDecided'> & {
+  sessionId?: string
   assistantText?: string
-  calls: PendingApprovalCall[]
   decisions?: Record<string, boolean>
   status?: string
+  createdAt?: number
+  expiresAt?: number
+  allDecided?: boolean
 }
 
 export interface DiagProgress {
@@ -92,34 +85,36 @@ export function emptyProgress(): DiagProgress {
  *
  * @returns null = 这条数据不构成审批（缺 approvalId），调用方应保持现状
  */
-export function normalizeApproval(data: any): PendingApproval | null {
-  if (!data?.approvalId) return null
+export function normalizeApproval(data: unknown): PendingApproval | null {
+  const raw = asRecord(data)
+  if (!raw?.approvalId) return null
   return {
-    approvalId: String(data.approvalId),
-    assistantText: data.assistantText || '',
-    calls: Array.isArray(data.calls) ? data.calls : [],
-    decisions: data.decisions && typeof data.decisions === 'object' ? data.decisions : {},
-    status: data.status,
+    approvalId: String(raw.approvalId),
+    assistantText: typeof raw.assistantText === 'string' ? raw.assistantText : '',
+    calls: Array.isArray(raw.calls) ? raw.calls as ApprovalCall[] : [],
+    decisions: (asRecord(raw.decisions) ?? {}) as Record<string, boolean>,
+    status: typeof raw.status === 'string' ? raw.status : undefined,
   }
 }
 
 /** 问题事件 → 视图形状。 */
-export function normalizeQuestion(data: any): PendingQuestion | null {
-  if (!data?.questionId) return null
+export function normalizeQuestion(data: unknown): PendingQuestion | null {
+  const raw = asRecord(data)
+  if (!raw?.questionId) return null
   return {
-    questionId: String(data.questionId),
-    sessionId: data.sessionId,
-    text: String(data.text || ''),
-    options: Array.isArray(data.options) ? data.options.map(String) : [],
-    status: data.status === 'answered' ? 'answered'
-      : data.status === 'withdrawn' ? 'withdrawn' : 'pending',
-    answer: data.answer || '',
-    createdAt: data.createdAt,
+    questionId: String(raw.questionId),
+    sessionId: typeof raw.sessionId === 'string' ? raw.sessionId : undefined,
+    text: String(raw.text || ''),
+    options: Array.isArray(raw.options) ? raw.options.map(String) : [],
+    status: raw.status === 'answered' ? 'answered'
+      : raw.status === 'withdrawn' ? 'withdrawn' : 'pending',
+    answer: typeof raw.answer === 'string' ? raw.answer : '',
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : undefined,
   }
 }
 
 /** 按 questionId 合并（同 id 覆盖字段，新 id 追加）。返回新数组，便于测试与响应式更新。 */
-export function upsertQuestion(list: PendingQuestion[], data: any): PendingQuestion[] {
+export function upsertQuestion(list: PendingQuestion[], data: unknown): PendingQuestion[] {
   const q = normalizeQuestion(data)
   if (!q) return list
   const i = list.findIndex(x => x.questionId === q.questionId)
@@ -133,16 +128,25 @@ export function upsertQuestion(list: PendingQuestion[], data: any): PendingQuest
  * 时间缺失时用 Date.now() 兜底：历史里个别老消息没有 at，
  * 丢掉它们比显示一个可疑时间是更糟的选择。
  */
-export function normalizeHistoryMessages(raw: any): ChatMsg[] {
+export function normalizeHistoryMessages(raw: unknown): ChatMsg[] {
   if (!Array.isArray(raw)) return []
-  return raw.map((m: any) => ({
-    role: m.role === 'user' ? 'user' : 'assistant',
-    content: m.content || '',
-    timestamp: Date.parse(m.at) || Date.now(),
-    turnId: m.turnId || undefined,
-    citations: Array.isArray(m.citations) ? m.citations : [],
-    stop: m.stop,
-    kind: m.kind,
-    usable: m.usable,
-  }))
+  return raw.map((item) => {
+    const m = asRecord(item) ?? {}
+    return {
+      role: m.role === 'user' ? 'user' : 'assistant',
+      content: typeof m.content === 'string' ? m.content : '',
+      timestamp: typeof m.at === 'string' ? Date.parse(m.at) || Date.now() : Date.now(),
+      turnId: typeof m.turnId === 'string' ? m.turnId : undefined,
+      citations: Array.isArray(m.citations) ? m.citations as ChatCitation[] : [],
+      stop: typeof m.stop === 'string' ? m.stop : undefined,
+      kind: typeof m.kind === 'string' ? m.kind : undefined,
+      usable: typeof m.usable === 'boolean' ? m.usable : undefined,
+    }
+  })
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object'
+    ? value as Record<string, unknown>
+    : null
 }

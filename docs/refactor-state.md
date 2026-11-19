@@ -182,9 +182,11 @@
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
-  components/参数/请求体/响应/ErrorBody；154 条操作中 48 条已建模，其余带
+  components/参数/请求体/响应/ErrorBody；154 条操作中 54 条已建模，其余 100 条带
   `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 3 组真实响应一致性抽样；
-  handler DTO 化、错误 envelope 统一、前端 API client 仍是 P2-2 剩余；
+  前端请求统一走 `src/api/client.ts`，响应类型由 `npm run gen:api` 从快照生成
+  `src/api/generated.ts`（67 个 schema），`check:api-types` 绑进构建；store 与视图
+  不再手写重复 DTO；handler DTO 化（响应体仍是 Map）是 P2-2 剩余；
 - P2-3 首批拆分：`SessionHandlers`（832 行）按生命周期/队列/审批/问题拆成
   `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
   `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到

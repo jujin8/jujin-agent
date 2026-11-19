@@ -166,61 +166,10 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
 import { api } from '../api/client'
+import type { LedgerBucket, LedgerCalibration, LedgerPending, LedgerPendingRow, LedgerStats }
+  from '../api/generated'
 import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NPopconfirm, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
-
-interface Bucket {
-  key: string
-  samples: number
-  directionHitRate?: number | null
-  excessHitRate?: number | null
-  avgConfidence?: number | null
-  sufficient?: boolean
-}
-
-interface Calibration {
-  band: string
-  samples: number
-  claimedAvgPercent?: number | null
-  actualHitRate?: number | null
-  sufficient?: boolean
-}
-
-interface Stats {
-  account?: string
-  totalRows: number
-  excludedRows: number
-  directionalTotal: number
-  unknownConfidenceRows: number
-  qualityCounts?: Record<string, number>
-  byStrategy?: Bucket[]
-  byHorizon?: Bucket[]
-  calibration?: Calibration[]
-  notes?: string[]
-}
-
-interface PendingRow {
-  diagnosisId?: string
-  asOf?: string
-  market?: string
-  ticker?: string
-  strategy?: string
-  decision?: string
-  position?: number
-  confidence?: number | null
-  horizonDays?: number
-  dueDate?: string
-  daysUntilDue?: number
-  maturity?: string
-  quality?: string
-  coverage?: number | null
-}
-
-interface PendingResponse {
-  count: number
-  today?: string
-  pending?: PendingRow[]
-}
 
 interface CommandDescriptor {
   id: string
@@ -242,8 +191,8 @@ interface CommandResponse {
 
 type TagType = 'default' | 'error' | 'info' | 'success' | 'warning'
 
-const stats = ref<Stats | null>(null)
-const pending = ref<PendingResponse | null>(null)
+const stats = ref<LedgerStats | null>(null)
+const pending = ref<LedgerPending | null>(null)
 const account = ref('')
 const source = ref<'diagnosis' | 'backtest'>('diagnosis')
 const sourceOptions = [
@@ -318,7 +267,7 @@ function sufficientTag(row: { sufficient?: boolean }) {
   }, { default: () => row.sufficient ? '样本足够' : '样本不足' })
 }
 
-function bucketColumns(title: string): DataTableColumns<Bucket> {
+function bucketColumns(title: string): DataTableColumns<LedgerBucket> {
   return [
     { title, key: 'key', render: row => row.key || '—' },
     { title: '样本', key: 'samples', width: 72 },
@@ -344,7 +293,7 @@ function bucketColumns(title: string): DataTableColumns<Bucket> {
 const strategyColumns = bucketColumns('策略')
 const horizonColumns = bucketColumns('持有期')
 
-const calibrationColumns: DataTableColumns<Calibration> = [
+const calibrationColumns: DataTableColumns<LedgerCalibration> = [
   { title: '区间', key: 'band', width: 100 },
   { title: '样本', key: 'samples', width: 72 },
   {
@@ -361,7 +310,7 @@ const calibrationColumns: DataTableColumns<Calibration> = [
   },
 ]
 
-const pendingColumns: DataTableColumns<PendingRow> = [
+const pendingColumns: DataTableColumns<LedgerPendingRow> = [
   { title: '到期日', key: 'dueDate', width: 110 },
   { title: '日期', key: 'asOf', width: 110 },
   { title: '标的', key: 'ticker', width: 80 },
@@ -389,7 +338,7 @@ async function load() {
   error.value = ''
   pendingError.value = ''
   try {
-    stats.value = await api.get<any>(`/api/ledger/stats?source=${source.value}`)
+    stats.value = await api.get<LedgerStats>(`/api/ledger/stats?source=${source.value}`)
     account.value = stats.value?.account || ''
   } catch (e: any) {
     stats.value = null
@@ -397,7 +346,7 @@ async function load() {
   }
   if (source.value === 'diagnosis') {
     try {
-      pending.value = await api.get<any>('/api/ledger/pending')
+      pending.value = await api.get<LedgerPending>('/api/ledger/pending')
     } catch (e: any) {
       pending.value = null
       pendingError.value = '读取待回填数据失败：' + (e?.message || '网络错误')

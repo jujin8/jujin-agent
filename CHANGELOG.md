@@ -3,6 +3,19 @@
 > 最后更新: 2026-11-19 | jujin-agent v0.1.12
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 前端响应类型改由 OpenAPI 生成（2026-11-19）
+
+- `ApiContracts` 补齐审批/问题/回退/对话历史之后，继续把前端手写 DTO 对应的
+  嵌套形状命名化：`StockScore`、`BatchRecommendations`、`LedgerBucket`、
+  `LedgerPendingRow`、`DiagnosisHistoryRow`、`AnalystReport`、`ReportDetail`；
+- 建模路由 48 → 54，`x-unmodeled` 106 → 100；新增 `GET /api/batch/recommendations`
+  与报告详情 schema；
+- 新增 `scripts/gen-api-types.mjs`：从 `docs/openapi.json` 生成 `src/api/generated.ts`
+  （66 个 schema）；`gen:api` / `check:api-types` 进 `npm run build`，契约漂移即失败；
+- market/diagnosis store、Batch/Reports/SavedReports/Chat/Backtest 视图改用生成类型；
+  只有未建模端点（指标序列、搜索、metrics）保留本地视图类型。
+
+---
 ## 前端 API client 统一（2026-11-19）
 
 - 新增 `src/api/client.ts`：base URL、JSON 头、query 拼接、204/空 body 语义，

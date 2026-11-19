@@ -9,7 +9,7 @@
         </NSpace>
       </div>
     </template>
-    <NTabs type="line" size="small" :value="batchStrategy" @update:value="(v: any) => switchBatchStrategy(v)">
+    <NTabs type="line" size="small" :value="batchStrategy" @update:value="(v: string) => switchBatchStrategy(v)">
       <NTab name="all">综合 Top 10</NTab>
       <NTab name="value">价值型</NTab>
       <NTab name="momentum">动量型</NTab>
@@ -27,43 +27,39 @@
 <script setup lang="ts">
 import { computed, h, ref } from 'vue'
 import { api } from '../api/client'
+import type { BatchPick, BatchRecommendations, BatchStatus } from '../api/generated'
 import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
 const batchLoading = ref(false)
-interface BatchPick { code: string; name: string; signal?: string; score?: number; reason?: string }
-interface BatchScores {
-  overall?: BatchPick[]
-  strategies?: { strategy: string; picks?: BatchPick[] }[]
-}
-const batchResult = ref<BatchScores | null>(null)
+const batchResult = ref<BatchRecommendations | null>(null)
 const batchStrategy = ref('all')
-const batchSummary = ref<Record<string, unknown> | null>(null)
+const batchSummary = ref<BatchStatus | null>(null)
 const batchDate = ref('')
 
-const batchColumns: DataTableColumns = [
-  { title: '#', key: 'seq', width: 36, render: (_: any, i: number) => i + 1 },
+const batchColumns: DataTableColumns<BatchPick> = [
+  { title: '#', key: 'seq', width: 36, render: (_row, i: number) => i + 1 },
   { title: '代码', key: 'code', width: 72 },
   { title: '名称', key: 'name', width: 84, ellipsis: { tooltip: true } },
-  { title: '综合分', key: 'score', width: 68, render: (r: any) => h('span', {
+  { title: '综合分', key: 'score', width: 68, render: (r) => h('span', {
     style: { color: r.score >= 70 ? '#d03050' : r.score >= 60 ? '#f0a020' : '#999', fontWeight: '500' }
   }, r.score?.toFixed?.(1) ?? '-') },
-  { title: '信号', key: 'signal', width: 66, render: (r: any) => h(NTag, {
+  { title: '信号', key: 'signal', width: 66, render: (r) => h(NTag, {
     size: 'tiny', type: r.signal === 'BUY' ? 'success' : r.signal === 'SELL' ? 'error' : 'warning',
     bordered: false
   }, () => r.signal) },
-  { title: '技术', key: 'techScore', width: 44, render: (r: any) => r.techScore?.toFixed?.(0) ?? '-' },
-  { title: '基本面', key: 'fundamentalScore', width: 56, render: (r: any) => r.fundamentalScore?.toFixed?.(0) ?? '-' },
+  { title: '技术', key: 'techScore', width: 44, render: (r) => r.techScore?.toFixed?.(0) ?? '-' },
+  { title: '基本面', key: 'fundamentalScore', width: 56, render: (r) => r.fundamentalScore?.toFixed?.(0) ?? '-' },
   { title: '推荐理由', key: 'reason', ellipsis: { tooltip: true } },
 ]
 
 const batchDisplay = computed(() => {
   if (!batchResult.value) return []
   if (batchStrategy.value === 'all') {
-    return (batchResult.value.overall || []).map((s: any, i: number) => ({ ...s, _idx: i + 1 }))
+    return (batchResult.value.overall || []).map((s, i) => ({ ...s, _idx: i + 1 }))
   }
-  const pick = batchResult.value.strategies?.find((s: any) => s.strategy === batchStrategy.value)
-  return (pick?.picks || []).map((s: any, i: number) => ({ ...s, _idx: i + 1 }))
+  const pick = (batchResult.value.strategies || []).find((s) => s.strategy === batchStrategy.value)
+  return (pick?.picks || []).map((s, i) => ({ ...s, _idx: i + 1 }))
 })
 
 function switchBatchStrategy(v: string) { batchStrategy.value = v }
@@ -74,11 +70,11 @@ async function runBatch() {
   batchResult.value = null
   try {
     await api.post('/api/batch/run')
-    const data = await api.get<any>('/api/batch/recommendations')
+    const data = await api.get<BatchRecommendations>('/api/batch/recommendations')
     batchResult.value = data
     batchDate.value = data.date || new Date().toLocaleDateString('zh-CN')
     batchStrategy.value = 'all'
-    batchSummary.value = await api.get<any>('/api/batch/status').catch(() => null)
+    batchSummary.value = await api.get<BatchStatus>('/api/batch/status').catch(() => null)
   } catch (e: unknown) {
     alert('批量评分失败: ' + ((e as Error).message ?? String(e)))
   } finally {

@@ -27,6 +27,7 @@ public final class ApiContracts {
         defineRunsAndReplay();
         defineQuantAndStatus();
         defineChatAndSessions();
+        defineChatHistory();
         defineLedgerAndDiagnosis();
         defineMarketAndAccount();
     }
@@ -107,9 +108,31 @@ public final class ApiContracts {
             opt("date", str()), opt("error", str())));
         component("ObjectList", obj(req("results", arr(freeform("列表项")))));
 
+        component("StockScore", obj(
+            req("code", str()), req("name", str()), req("industry", str()),
+            req("techScore", number()), req("fundamentalScore", number()),
+            req("sentimentScore", number()), req("flowScore", number()),
+            req("valueScore", number()), req("momentumScore", number()),
+            req("garpScore", number()), req("aiguScore", number()),
+            req("valuationScore", number()), req("roadmapStage", number()),
+            req("bearStrike", number()), req("counterStrike", number()),
+            req("consolZone", number()), req("aiguBase", number()),
+            req("aiguBear", number()), req("aiguStrike", number()),
+            req("aiguPullback", number())));
+        component("BatchPick", obj(
+            req("code", str()), req("name", str()), req("industry", str()),
+            req("strategy", str()), req("score", number()), req("signal", str()),
+            req("reason", str()), req("rank", integer()),
+            req("techScore", number()), req("fundamentalScore", number())));
+        component("BatchStrategyPicks", obj(
+            req("strategy", str()), req("picks", arr(ref("BatchPick")))));
+        component("BatchRecommendations", obj(
+            req("date", date()), req("status", str()),
+            req("overall", arr(ref("BatchPick"))),
+            req("strategies", arr(ref("BatchStrategyPicks")))));
         component("BatchStatus", obj(
             req("date", date()), req("status", str()), req("totalScored", integer()),
-            req("topCount", integer()), req("topScores", arr(freeform("StockScore"))),
+            req("topCount", integer()), req("topScores", arr(ref("StockScore"))),
             req("running", bool())));
         component("PrecomputeStatus", obj(
             req("earliestDate", str()), req("latestDate", str()),
@@ -123,11 +146,15 @@ public final class ApiContracts {
 
         component("ChatRequest", obj(
             req("message", str()), opt("sessionId", str()), opt("hitl", bool())));
+        component("Citation", obj(
+            req("id", str()), req("url", str()), req("title", str()),
+            req("siteName", str()), req("publishedAt", str()), req("summary", str()),
+            req("startIndex", integer()), req("endIndex", integer())));
         component("ChatReply", obj(
             req("type", str()), req("sessionId", str()), req("turnId", str()),
             req("text", str()), req("awaitingUser", bool()), req("aborted", bool()),
             req("stop", str()), req("incomplete", bool()),
-            req("citations", arr(freeform("引用")))));
+            req("citations", arr(ref("Citation")))));
         component("ChatAccepted", obj(
             req("accepted", bool()), req("sessionId", str()), req("queued", bool()),
             req("retryable", bool()), opt("queuePosition", str()),
@@ -152,33 +179,82 @@ public final class ApiContracts {
             req("inflight", integer()), req("steerPending", integer()),
             req("queuePaused", bool()), req("queueFull", bool()), req("occupied", bool()),
             req("canAccept", bool()), req("admission", str())));
+        component("ApprovalCall", obj(
+            req("callId", str()), req("tool", str()), req("args", freeform("工具参数")),
+            req("decision", str())));
+        component("ApprovalBatch", obj(
+            req("approvalId", str()), req("sessionId", str()), req("assistantText", str()),
+            req("calls", arr(ref("ApprovalCall"))), req("decisions", freeform("按 callId 的决策")),
+            req("status", str()), req("createdAt", integer()), req("expiresAt", integer()),
+            req("allDecided", bool())));
         component("ApprovalPending", obj(
             req("sessionId", str()), req("pending", bool()),
-            opt("approval", freeform("待审批批次"))));
+            opt("approval", ref("ApprovalBatch"))));
+        component("Question", obj(
+            req("questionId", str()), req("sessionId", str()), opt("turnId", str()),
+            req("text", str()), req("options", arr(str())), req("status", str()),
+            opt("answer", str()), req("createdAt", integer()), opt("answeredAt", integer())));
         component("QuestionList", obj(
-            req("sessionId", str()), req("questions", arr(freeform("问题")))));
+            req("sessionId", str()), req("questions", arr(ref("Question")))));
+        component("ApprovalDecision", obj(
+            req("sessionId", str()), req("resumed", bool()), opt("turnId", str()),
+            opt("text", str()), opt("awaitingUser", bool()), opt("stop", str()),
+            opt("approval", ref("ApprovalBatch"))));
+        component("RewindResult", obj(
+            req("rewound", bool()), req("sessionId", str()), req("throughTurnId", str()),
+            req("cutSeq", integer()), req("hiddenTurns", integer()), req("note", str())));
+        component("QuestionAnswer", obj(
+            req("sessionId", str()), req("question", ref("Question")),
+            req("continued", bool()), opt("continuationError", str()),
+            opt("continuationQueued", str())));
+        component("QuestionWithdraw", obj(
+            req("sessionId", str()), req("question", ref("Question"))));
 
+        component("LedgerBucket", obj(
+            req("key", str()), req("samples", integer()),
+            req("directionHitRate", number()), req("excessHitRate", number()),
+            req("avgRet", number()), req("avgExcess", number()), req("avgMae", number()),
+            req("worstMae", number()), opt("avgConfidence", nullable(number())),
+            req("sufficient", bool())));
+        component("LedgerCalibration", obj(
+            req("band", str()), req("samples", integer()),
+            req("claimedAvgPercent", number()), req("actualHitRate", number()),
+            req("sufficient", bool())));
+        component("LedgerPendingRow", obj(
+            req("diagnosisId", str()), req("asOf", date()), req("market", str()),
+            req("ticker", str()), req("strategy", str()), req("decision", str()),
+            req("position", number()), opt("confidence", nullable(number())),
+            req("horizonDays", integer()), req("dueDate", date()),
+            req("daysUntilDue", integer()), req("maturity", str()),
+            req("quality", str()), opt("coverage", nullable(number()))));
+        component("LedgerRoleRow", obj(
+            req("role", str()), req("stance", str()), req("kind", str()),
+            req("samples", integer()), req("hits", integer()), req("hitRate", number()),
+            req("avgRet", number()), req("sufficient", bool())));
         component("LedgerStats", obj(
             req("totalRows", integer()), req("excludedRows", integer()),
             req("qualityCounts", freeform("质量计数")), req("unknownConfidenceRows", integer()),
             req("directionalTotal", integer()),
-            req("byStrategy", arr(freeform("策略桶"))),
-            req("byHorizon", arr(freeform("周期桶"))),
-            req("calibration", arr(freeform("置信度校准"))),
+            req("byStrategy", arr(ref("LedgerBucket"))),
+            req("byHorizon", arr(ref("LedgerBucket"))),
+            req("calibration", arr(ref("LedgerCalibration"))),
             req("notes", arr(str())), req("account", str()), req("source", str())));
         component("LedgerPending", obj(
             req("account", str()), req("today", date()), req("count", integer()),
-            req("pending", arr(freeform("到期决策")))));
+            req("pending", arr(ref("LedgerPendingRow")))));
         component("LedgerRoles", obj(
             req("account", str()), req("slice", str()),
-            req("roles", arr(freeform("角色命中率"))), req("notes", arr(str()))));
+            req("roles", arr(ref("LedgerRoleRow"))), req("notes", arr(str()))));
 
+        component("AnalystReport", obj(
+            req("role", str()), req("summary", str()), req("sentiment", str()),
+            req("confidence", integer())));
         component("DiagnosisView", obj(
             req("ticker", str()), req("tickerName", str()), req("date", str()),
             req("decision", str()), req("confidence", number()),
             req("calibratedConfidence", number()), req("calibrationApplied", bool()),
             req("calibrationSamples", integer()), req("reasoning", str()),
-            req("analystReports", arr(freeform("分析师报告"))),
+            req("analystReports", arr(ref("AnalystReport"))),
             req("debateSummary", str()), req("investmentPlan", str()),
             req("tradingPlan", str()), req("riskDebateSummary", str()),
             req("position", number()), req("risk", str()), req("exitPlan", str()),
@@ -190,9 +266,17 @@ public final class ApiContracts {
             req("calibratedConfidence", number()), req("calibrationApplied", bool()),
             req("calibrationSamples", integer()), req("position", number()),
             req("trend", str()), req("hasPrevious", bool())));
+        component("DiagnosisHistoryRow", obj(
+            req("code", str()), req("name", str()), req("date", str()),
+            req("decision", str()), opt("confidence", nullable(integer())),
+            opt("calibratedConfidence", nullable(integer())),
+            opt("calibrationApplied", bool()),
+            opt("calibrationSamples", nullable(integer())),
+            opt("position", nullable(integer())), opt("reasoning", nullable(str())),
+            opt("investStyle", str()), opt("timestamp", str())));
         component("DiagnosisHistory", obj(
             req("code", str()), req("style", str()), req("total", integer()),
-            req("history", arr(freeform("历史诊断")))));
+            req("history", arr(ref("DiagnosisHistoryRow")))));
         component("RerunResult", obj(
             req("rerun", str()), req("decision", str()), req("confidence", number()),
             req("calibratedConfidence", number()), req("calibrationApplied", bool()),
@@ -231,6 +315,13 @@ public final class ApiContracts {
             req("createdAt", str())));
         component("ReportList", obj(
             req("account", str()), req("reports", arr(ref("ReportSummary")))));
+        component("ReportSourceCard", obj(
+            req("id", str()), req("title", str()), req("url", str()),
+            req("siteName", str()), req("publishedAt", str()), req("summary", str())));
+        component("ReportDetail", obj(
+            req("reportId", str()), req("title", str()), req("indexed", bool()),
+            req("createdAt", str()), req("markdown", str()), req("sources", arr(str())),
+            req("cards", arr(ref("ReportSourceCard")))));
     }
 
     // ── 长任务 / 回测 / 重放 ────────────────────────────────
@@ -290,6 +381,8 @@ public final class ApiContracts {
 
         op("GET", "/api/batch/status", "批量评分状态", ps(), null,
             Map.of("200", ref("BatchStatus")));
+        op("GET", "/api/batch/recommendations", "最新荐股（综合 + 分策略）", ps(), null,
+            Map.of("200", ref("BatchRecommendations"), "404", ref("ErrorBody")));
         op("POST", "/api/batch/run", "触发全量批量评分", ps(), null,
             Map.of("200", ref("BatchStatus"), "409", ref("ErrorBody")));
         op("DELETE", "/api/batch", "取消批量评分", ps(), null,
@@ -337,9 +430,51 @@ public final class ApiContracts {
                ApiParameter.query("status", enumOf(List.of("pending", "answered", "withdrawn")),
                    false, "按状态过滤")),
             null, Map.of("200", ref("QuestionList"), "404", ref("ErrorBody")));
+        op("POST", "/api/sessions/{id}/questions/{questionId}/answer", "回答独立问题",
+            ps(ApiParameter.path("id", "会话 id"), ApiParameter.path("questionId", "问题 id")),
+            freeform("answer / continue"),
+            Map.of("200", ref("QuestionAnswer"), "404", ref("ErrorBody"), "409", ref("ErrorBody")));
+        op("POST", "/api/sessions/{id}/questions/{questionId}/withdraw", "撤回独立问题",
+            ps(ApiParameter.path("id", "会话 id"), ApiParameter.path("questionId", "问题 id")),
+            null, Map.of("200", ref("QuestionWithdraw"), "404", ref("ErrorBody"),
+                "409", ref("ErrorBody")));
+        op("POST", "/api/sessions/{id}/approvals/{approvalId}/decide",
+            "HITL 单调用决策（整批决策后 resume）",
+            ps(ApiParameter.path("id", "会话 id"),
+               ApiParameter.path("approvalId", "审批批次 id")),
+            freeform("callId / granted / hitl"),
+            Map.of("200", ref("ApprovalDecision"), "404", ref("ErrorBody"),
+                "409", ref("ErrorBody")));
+        op("POST", "/api/sessions/{id}/rewind", "消息级回退（只截断对话上下文）",
+            ps(ApiParameter.path("id", "会话 id")), freeform("throughTurnId / reason"),
+            Map.of("200", ref("RewindResult"), "404", ref("ErrorBody"),
+                "409", ref("ErrorBody")));
     }
 
     // ── 账本 / 诊断 ────────────────────────────────────────
+
+    /** 对话历史（事件流投影）：字段与 ChatHandlers.GetHistory 对齐。 */
+    private static void defineChatHistory() {
+        component("ChatHistoryMessage", obj(
+            req("role", str()), req("content", str()), req("at", dateTime()),
+            opt("citations", arr(ref("Citation"))), opt("stop", str()), opt("kind", str()),
+            opt("turnId", str()), opt("usable", bool())));
+        component("RewindInfo", obj(
+            req("throughTurnId", str()), req("cutSeq", integer()), req("hiddenTurns", integer()),
+            req("hiddenMessageCount", integer()), req("at", dateTime())));
+        component("ChatHistorySession", obj(
+            req("sessionId", str()), req("updatedAt", dateTime()), req("messageCount", integer()),
+            req("rawMessageCount", integer()), req("turnState", str()), req("visible", bool()),
+            req("messages", arr(ref("ChatHistoryMessage"))),
+            opt("rewoundThroughTurnId", str()), opt("rewoundAt", dateTime()),
+            opt("hiddenTurns", integer()), opt("hiddenMessageCount", integer()),
+            opt("rewind", ref("RewindInfo"))));
+        component("ChatHistory", obj(
+            req("userId", str()), req("sessions", arr(ref("ChatHistorySession")))));
+        op("GET", "/api/chat/history", "对话历史（事件流投影）",
+            ps(ApiParameter.query("includeArchived", bool(), false, "是否包含已归档会话")),
+            null, Map.of("200", ref("ChatHistory")));
+    }
 
     private static void defineLedgerAndDiagnosis() {
         op("GET", "/api/ledger/stats", "决策账本统计",
@@ -405,7 +540,7 @@ public final class ApiContracts {
             Map.of("200", ref("ReportList")));
         op("GET", "/api/reports/{id}", "报告详情",
             ps(ApiParameter.path("id", "报告 id")), null,
-            Map.of("200", freeform("报告 JSON"), "404", ref("ErrorBody")));
+            Map.of("200", ref("ReportDetail"), "404", ref("ErrorBody")));
     }
 
     // ── 构造辅助 ────────────────────────────────────────────

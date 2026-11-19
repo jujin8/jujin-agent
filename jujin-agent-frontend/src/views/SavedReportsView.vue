@@ -44,15 +44,12 @@
 <script setup lang="ts">
 import { renderMarkdown } from '../utils/markdown'
 import { api } from '../api/client'
+import type { ReportDetail, ReportList, ReportSummary } from '../api/generated'
 import { onMounted, ref } from 'vue'
 import { NCard, NButton, NSpace, NAlert } from 'naive-ui'
 
-interface ReportRow { reportId: string; title?: string; indexed?: boolean; createdAt?: string }
-interface SourceCard { id?: string; title?: string; url?: string; siteName?: string; publishedAt?: string; summary?: string }
-interface Detail extends ReportRow { markdown?: string; cards?: SourceCard[] }
-
-const reports = ref<ReportRow[]>([])
-const detail = ref<Detail | null>(null)
+const reports = ref<ReportSummary[]>([])
+const detail = ref<ReportDetail | null>(null)
 const selectedId = ref('')
 const account = ref('')
 const loading = ref(false)
@@ -61,7 +58,7 @@ const error = ref('')
 async function load() {
   loading.value = true; error.value = ''
   try {
-    const data = await api.get<any>('/api/reports')
+    const data = await api.get<ReportList>('/api/reports')
     account.value = data.account || ''
     reports.value = Array.isArray(data.reports) ? data.reports : []
     if (!selectedId.value && reports.value.length) await open(reports.value[0]!.reportId)
@@ -73,7 +70,7 @@ async function load() {
 async function open(id: string) {
   selectedId.value = id; error.value = ''
   try {
-    detail.value = await api.get<any>('/api/reports/' + encodeURIComponent(id))
+    detail.value = await api.get<ReportDetail>('/api/reports/' + encodeURIComponent(id))
   } catch (e: any) {
     error.value = '读取报告详情失败：' + (e?.message || e)
     detail.value = null

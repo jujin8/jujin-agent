@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, toQuery } from '../api/client'
+import type { KlineBar, MarketQuote, Watchlist } from '../api/generated'
 
 export type Market = 'CN' | 'US' | 'HK'
 
@@ -22,8 +23,8 @@ export interface StockInfo {
 }
 
 export const useMarketStore = defineStore('market', () => {
-  const quotes = ref<any[]>([])
-  const kline = ref<any[]>([])
+  const quotes = ref<MarketQuote[]>([])
+  const kline = ref<KlineBar[]>([])
   const signals = ref<any[]>([])
   const loading = ref(false)
   const activeMarket = ref<Market>('CN')
@@ -35,8 +36,8 @@ export const useMarketStore = defineStore('market', () => {
 
   async function loadWatchlist(market: Market): Promise<string[]> {
     try {
-      const data = await api.get<{ stocks?: string[] }>(`/api/watchlist/${market}`)
-      const stocks = (data?.stocks || []) as string[]
+      const data = await api.get<Watchlist>(`/api/watchlist/${market}`)
+      const stocks = data?.stocks || []
       watchlistCache.value[market] = stocks
       return stocks
     } catch {
@@ -52,8 +53,9 @@ export const useMarketStore = defineStore('market', () => {
     loading.value = true
     try {
       const path = m === 'US' ? '/us/quotes/batch' : m === 'HK' ? '/hk/quotes/batch' : '/quotes/batch'
-      const body = await api.get<any>(`${apiBase}${path}?codes=${codes.join(',')}`)
-      quotes.value = m === 'CN' ? Object.values(body) : body
+      const body = await api.get<MarketQuote[] | Record<string, MarketQuote>>(
+        `${apiBase}${path}?codes=${codes.join(',')}`)
+      quotes.value = Array.isArray(body) ? body : Object.values(body)
     } catch { quotes.value = [] } finally { loading.value = false }
   }
 
@@ -64,7 +66,7 @@ export const useMarketStore = defineStore('market', () => {
       const path = m === 'US' ? `/us/kline/${code}?bars=120`
         : m === 'HK' ? `/hk/kline/${code}?range=6mo`
         : `/quote/${code}/kline?bars=250`
-      kline.value = await api.get<any[]>(`${apiBase}${path}`)
+      kline.value = await api.get<KlineBar[]>(`${apiBase}${path}`)
     } catch { kline.value = [] }
   }
 
@@ -101,8 +103,9 @@ export const useMarketStore = defineStore('market', () => {
   async function searchStocks(query: string) {
     if (!query || query.length < 1) { searchResults.value = []; return }
     try {
-      const data = await api.get<{ results?: any[] }>(`/api/search` + toQuery({ q: query, limit: 8 }))
-      searchResults.value = (data?.results || []) as any[]
+      const data = await api.get<{ results?: StockIdentity[] }>(
+        `/api/search` + toQuery({ q: query, limit: 8 }))
+      searchResults.value = data?.results || []
     } catch { searchResults.value = [] }
   }
 

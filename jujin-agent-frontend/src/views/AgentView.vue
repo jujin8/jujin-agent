@@ -99,7 +99,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const data = await api.get<{ roles?: any[] }>('/api/roles')
+    const data = await api.get<{ roles?: RoleView[] }>('/api/roles')
     roles.value = Array.isArray(data.roles) ? data.roles : []
   } catch (e: any) {
     error.value = '角色目录加载失败：' + (e?.message || '未知错误')

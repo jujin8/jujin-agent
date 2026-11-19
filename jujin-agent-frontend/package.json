@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run check:styles && npm run check:api && npm run test && vue-tsc -b && vite build",
+    "build": "npm run check:styles && npm run check:api && npm run check:api-types && npm run test && vue-tsc -b && vite build",
     "preview": "vite preview",
     "check:styles": "node scripts/check-vue-styles.mjs",
+    "check:api-types": "node scripts/gen-api-types.mjs --check",
+    "gen:api": "node scripts/gen-api-types.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "check:api": "node scripts/check-api-fetch.mjs"

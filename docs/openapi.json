@@ -1054,16 +1054,24 @@
     "/api/batch/recommendations": {
       "get": {
         "operationId": "BatchRecommendations",
-        "summary": "未建模的路由",
+        "summary": "最新荐股（综合 + 分策略）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/BatchRecommendations"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -1078,8 +1086,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/batch/run": {
@@ -1298,16 +1305,25 @@
     "/api/chat/history": {
       "get": {
         "operationId": "GetHistory",
-        "summary": "未建模的路由",
+        "summary": "对话历史（事件流投影）",
+        "parameters": [
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "required": false,
+            "description": "是否包含已归档会话",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ChatHistory"
                 }
               }
             }
@@ -1322,8 +1338,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/chat/session": {
@@ -3907,9 +3922,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "报告 JSON"
+                  "$ref": "#/components/schemas/ReportDetail"
                 }
               }
             }
@@ -4781,13 +4794,13 @@
     "/api/sessions/{id}/approvals/{approvalId}/decide": {
       "post": {
         "operationId": "DecideApproval",
-        "summary": "未建模的路由",
+        "summary": "HITL 单调用决策（整批决策后 resume）",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "会话 id",
             "schema": {
               "type": "string"
             }
@@ -4796,21 +4809,51 @@
             "name": "approvalId",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "审批批次 id",
             "schema": {
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "callId / granted / hitl"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ApprovalDecision"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4825,8 +4868,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sessions/{id}/continue": {
@@ -5019,13 +5061,13 @@
     "/api/sessions/{id}/questions/{questionId}/answer": {
       "post": {
         "operationId": "AnswerQuestion",
-        "summary": "未建模的路由",
+        "summary": "回答独立问题",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "会话 id",
             "schema": {
               "type": "string"
             }
@@ -5034,21 +5076,51 @@
             "name": "questionId",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "问题 id",
             "schema": {
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "answer / continue"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/QuestionAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5063,20 +5135,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sessions/{id}/questions/{questionId}/withdraw": {
       "post": {
         "operationId": "WithdrawQuestion",
-        "summary": "未建模的路由",
+        "summary": "撤回独立问题",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "会话 id",
             "schema": {
               "type": "string"
             }
@@ -5085,7 +5156,7 @@
             "name": "questionId",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "问题 id",
             "schema": {
               "type": "string"
             }
@@ -5097,9 +5168,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/QuestionWithdraw"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5114,34 +5203,63 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sessions/{id}/rewind": {
       "post": {
         "operationId": "Rewind",
-        "summary": "未建模的路由",
+        "summary": "消息级回退（只截断对话上下文）",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "会话 id",
             "schema": {
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "throughTurnId / reason"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/RewindResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5156,8 +5274,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sessions/{id}/status": {
@@ -5929,6 +6046,132 @@
           "triggered"
         ]
       },
+      "AnalystReport": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "sentiment": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "role",
+          "summary",
+          "sentiment",
+          "confidence"
+        ]
+      },
+      "ApprovalBatch": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "assistantText": {
+            "type": "string"
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalCall"
+            }
+          },
+          "decisions": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "按 callId 的决策"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "integer"
+          },
+          "allDecided": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approvalId",
+          "sessionId",
+          "assistantText",
+          "calls",
+          "decisions",
+          "status",
+          "createdAt",
+          "expiresAt",
+          "allDecided"
+        ]
+      },
+      "ApprovalCall": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "工具参数"
+          },
+          "decision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "callId",
+          "tool",
+          "args",
+          "decision"
+        ]
+      },
+      "ApprovalDecision": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "resumed": {
+            "type": "boolean"
+          },
+          "turnId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "awaitingUser": {
+            "type": "boolean"
+          },
+          "stop": {
+            "type": "string"
+          },
+          "approval": {
+            "$ref": "#/components/schemas/ApprovalBatch"
+          }
+        },
+        "required": [
+          "sessionId",
+          "resumed"
+        ]
+      },
       "ApprovalPending": {
         "type": "object",
         "properties": {
@@ -5939,9 +6182,7 @@
             "type": "boolean"
           },
           "approval": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "待审批批次"
+            "$ref": "#/components/schemas/ApprovalBatch"
           }
         },
         "required": [
@@ -5990,6 +6231,83 @@
           "running"
         ]
       },
+      "BatchPick": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "strategy": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          },
+          "signal": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rank": {
+            "type": "integer"
+          },
+          "techScore": {
+            "type": "number"
+          },
+          "fundamentalScore": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "industry",
+          "strategy",
+          "score",
+          "signal",
+          "reason",
+          "rank",
+          "techScore",
+          "fundamentalScore"
+        ]
+      },
+      "BatchRecommendations": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "overall": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchPick"
+            }
+          },
+          "strategies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchStrategyPicks"
+            }
+          }
+        },
+        "required": [
+          "date",
+          "status",
+          "overall",
+          "strategies"
+        ]
+      },
       "BatchStatus": {
         "type": "object",
         "properties": {
@@ -6009,9 +6327,7 @@
           "topScores": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "StockScore"
+              "$ref": "#/components/schemas/StockScore"
             }
           },
           "running": {
@@ -6025,6 +6341,24 @@
           "topCount",
           "topScores",
           "running"
+        ]
+      },
+      "BatchStrategyPicks": {
+        "type": "object",
+        "properties": {
+          "strategy": {
+            "type": "string"
+          },
+          "picks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchPick"
+            }
+          }
+        },
+        "required": [
+          "strategy",
+          "picks"
         ]
       },
       "ChatAccepted": {
@@ -6074,6 +6408,117 @@
           "error",
           "reason",
           "retryable"
+        ]
+      },
+      "ChatHistory": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatHistorySession"
+            }
+          }
+        },
+        "required": [
+          "userId",
+          "sessions"
+        ]
+      },
+      "ChatHistoryMessage": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            }
+          },
+          "stop": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "turnId": {
+            "type": "string"
+          },
+          "usable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "role",
+          "content",
+          "at"
+        ]
+      },
+      "ChatHistorySession": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "messageCount": {
+            "type": "integer"
+          },
+          "rawMessageCount": {
+            "type": "integer"
+          },
+          "turnState": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatHistoryMessage"
+            }
+          },
+          "rewoundThroughTurnId": {
+            "type": "string"
+          },
+          "rewoundAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hiddenTurns": {
+            "type": "integer"
+          },
+          "hiddenMessageCount": {
+            "type": "integer"
+          },
+          "rewind": {
+            "$ref": "#/components/schemas/RewindInfo"
+          }
+        },
+        "required": [
+          "sessionId",
+          "updatedAt",
+          "messageCount",
+          "rawMessageCount",
+          "turnState",
+          "visible",
+          "messages"
         ]
       },
       "ChatRejected": {
@@ -6129,9 +6574,7 @@
           "citations": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "引用"
+              "$ref": "#/components/schemas/Citation"
             }
           }
         },
@@ -6164,6 +6607,45 @@
           "message"
         ]
       },
+      "Citation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "startIndex": {
+            "type": "integer"
+          },
+          "endIndex": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "title",
+          "siteName",
+          "publishedAt",
+          "summary",
+          "startIndex",
+          "endIndex"
+        ]
+      },
       "DiagnosisHistory": {
         "type": "object",
         "properties": {
@@ -6179,9 +6661,7 @@
           "history": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "历史诊断"
+              "$ref": "#/components/schemas/DiagnosisHistoryRow"
             }
           }
         },
@@ -6190,6 +6670,88 @@
           "style",
           "total",
           "history"
+        ]
+      },
+      "DiagnosisHistoryRow": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "calibratedConfidence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "calibrationApplied": {
+            "type": "boolean"
+          },
+          "calibrationSamples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "investStyle": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "date",
+          "decision"
         ]
       },
       "DiagnosisTrend": {
@@ -6268,9 +6830,7 @@
           "analystReports": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "分析师报告"
+              "$ref": "#/components/schemas/AnalystReport"
             }
           },
           "debateSummary": {
@@ -6448,6 +7008,86 @@
           "amount"
         ]
       },
+      "LedgerBucket": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "samples": {
+            "type": "integer"
+          },
+          "directionHitRate": {
+            "type": "number"
+          },
+          "excessHitRate": {
+            "type": "number"
+          },
+          "avgRet": {
+            "type": "number"
+          },
+          "avgExcess": {
+            "type": "number"
+          },
+          "avgMae": {
+            "type": "number"
+          },
+          "worstMae": {
+            "type": "number"
+          },
+          "avgConfidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sufficient": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "samples",
+          "directionHitRate",
+          "excessHitRate",
+          "avgRet",
+          "avgExcess",
+          "avgMae",
+          "worstMae",
+          "sufficient"
+        ]
+      },
+      "LedgerCalibration": {
+        "type": "object",
+        "properties": {
+          "band": {
+            "type": "string"
+          },
+          "samples": {
+            "type": "integer"
+          },
+          "claimedAvgPercent": {
+            "type": "number"
+          },
+          "actualHitRate": {
+            "type": "number"
+          },
+          "sufficient": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "band",
+          "samples",
+          "claimedAvgPercent",
+          "actualHitRate",
+          "sufficient"
+        ]
+      },
       "LedgerPending": {
         "type": "object",
         "properties": {
@@ -6464,9 +7104,7 @@
           "pending": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "到期决策"
+              "$ref": "#/components/schemas/LedgerPendingRow"
             }
           }
         },
@@ -6475,6 +7113,122 @@
           "today",
           "count",
           "pending"
+        ]
+      },
+      "LedgerPendingRow": {
+        "type": "object",
+        "properties": {
+          "diagnosisId": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "market": {
+            "type": "string"
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "strategy": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "position": {
+            "type": "number"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "horizonDays": {
+            "type": "integer"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "daysUntilDue": {
+            "type": "integer"
+          },
+          "maturity": {
+            "type": "string"
+          },
+          "quality": {
+            "type": "string"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "diagnosisId",
+          "asOf",
+          "market",
+          "ticker",
+          "strategy",
+          "decision",
+          "position",
+          "horizonDays",
+          "dueDate",
+          "daysUntilDue",
+          "maturity",
+          "quality"
+        ]
+      },
+      "LedgerRoleRow": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "stance": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "samples": {
+            "type": "integer"
+          },
+          "hits": {
+            "type": "integer"
+          },
+          "hitRate": {
+            "type": "number"
+          },
+          "avgRet": {
+            "type": "number"
+          },
+          "sufficient": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "role",
+          "stance",
+          "kind",
+          "samples",
+          "hits",
+          "hitRate",
+          "avgRet",
+          "sufficient"
         ]
       },
       "LedgerRoles": {
@@ -6489,9 +7243,7 @@
           "roles": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "角色命中率"
+              "$ref": "#/components/schemas/LedgerRoleRow"
             }
           },
           "notes": {
@@ -6531,25 +7283,19 @@
           "byStrategy": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "策略桶"
+              "$ref": "#/components/schemas/LedgerBucket"
             }
           },
           "byHorizon": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "周期桶"
+              "$ref": "#/components/schemas/LedgerBucket"
             }
           },
           "calibration": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "置信度校准"
+              "$ref": "#/components/schemas/LedgerCalibration"
             }
           },
           "notes": {
@@ -6827,6 +7573,74 @@
           "totalDays"
         ]
       },
+      "Question": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "turnId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "answeredAt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "questionId",
+          "sessionId",
+          "text",
+          "options",
+          "status",
+          "createdAt"
+        ]
+      },
+      "QuestionAnswer": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "question": {
+            "$ref": "#/components/schemas/Question"
+          },
+          "continued": {
+            "type": "boolean"
+          },
+          "continuationError": {
+            "type": "string"
+          },
+          "continuationQueued": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "question",
+          "continued"
+        ]
+      },
       "QuestionList": {
         "type": "object",
         "properties": {
@@ -6836,15 +7650,28 @@
           "questions": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "问题"
+              "$ref": "#/components/schemas/Question"
             }
           }
         },
         "required": [
           "sessionId",
           "questions"
+        ]
+      },
+      "QuestionWithdraw": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "question": {
+            "$ref": "#/components/schemas/Question"
+          }
+        },
+        "required": [
+          "sessionId",
+          "question"
         ]
       },
       "ReplayCsv": {
@@ -7092,6 +7919,47 @@
           "note"
         ]
       },
+      "ReportDetail": {
+        "type": "object",
+        "properties": {
+          "reportId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "indexed": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportSourceCard"
+            }
+          }
+        },
+        "required": [
+          "reportId",
+          "title",
+          "indexed",
+          "createdAt",
+          "markdown",
+          "sources",
+          "cards"
+        ]
+      },
       "ReportList": {
         "type": "object",
         "properties": {
@@ -7108,6 +7976,37 @@
         "required": [
           "account",
           "reports"
+        ]
+      },
+      "ReportSourceCard": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "url",
+          "siteName",
+          "publishedAt",
+          "summary"
         ]
       },
       "ReportSummary": {
@@ -7166,6 +8065,65 @@
           "calibrationApplied",
           "calibrationSamples",
           "position"
+        ]
+      },
+      "RewindInfo": {
+        "type": "object",
+        "properties": {
+          "throughTurnId": {
+            "type": "string"
+          },
+          "cutSeq": {
+            "type": "integer"
+          },
+          "hiddenTurns": {
+            "type": "integer"
+          },
+          "hiddenMessageCount": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "throughTurnId",
+          "cutSeq",
+          "hiddenTurns",
+          "hiddenMessageCount",
+          "at"
+        ]
+      },
+      "RewindResult": {
+        "type": "object",
+        "properties": {
+          "rewound": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "throughTurnId": {
+            "type": "string"
+          },
+          "cutSeq": {
+            "type": "integer"
+          },
+          "hiddenTurns": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rewound",
+          "sessionId",
+          "throughTurnId",
+          "cutSeq",
+          "hiddenTurns",
+          "note"
         ]
       },
       "RunCancel": {
@@ -7462,6 +8420,93 @@
           "results"
         ]
       },
+      "StockScore": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "techScore": {
+            "type": "number"
+          },
+          "fundamentalScore": {
+            "type": "number"
+          },
+          "sentimentScore": {
+            "type": "number"
+          },
+          "flowScore": {
+            "type": "number"
+          },
+          "valueScore": {
+            "type": "number"
+          },
+          "momentumScore": {
+            "type": "number"
+          },
+          "garpScore": {
+            "type": "number"
+          },
+          "aiguScore": {
+            "type": "number"
+          },
+          "valuationScore": {
+            "type": "number"
+          },
+          "roadmapStage": {
+            "type": "number"
+          },
+          "bearStrike": {
+            "type": "number"
+          },
+          "counterStrike": {
+            "type": "number"
+          },
+          "consolZone": {
+            "type": "number"
+          },
+          "aiguBase": {
+            "type": "number"
+          },
+          "aiguBear": {
+            "type": "number"
+          },
+          "aiguStrike": {
+            "type": "number"
+          },
+          "aiguPullback": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "industry",
+          "techScore",
+          "fundamentalScore",
+          "sentimentScore",
+          "flowScore",
+          "valueScore",
+          "momentumScore",
+          "garpScore",
+          "aiguScore",
+          "valuationScore",
+          "roadmapStage",
+          "bearStrike",
+          "counterStrike",
+          "consolZone",
+          "aiguBase",
+          "aiguBear",
+          "aiguStrike",
+          "aiguPullback"
+        ]
+      },
       "Watchlist": {
         "type": "object",
         "properties": {
@@ -7484,7 +8529,7 @@
   },
   "x-contract-coverage": {
     "total": 154,
-    "modeled": 48,
-    "unmodeled": 106
+    "modeled": 54,
+    "unmodeled": 100
   }
 }

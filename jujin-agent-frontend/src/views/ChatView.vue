@@ -87,11 +87,23 @@ import QuestionCards from '../components/chat/QuestionCards.vue'
 import SessionArchivesModal, { type ArchivedSession } from '../components/chat/SessionArchivesModal.vue'
 import { useSessionStream } from '../composables/useSessionStream'
 import { api } from '../api/client'
+import type {
+  ApprovalDecision,
+  ApprovalPending,
+  ChatHistory,
+  ChatReply,
+  QuestionAnswer,
+  QuestionList,
+  QuestionWithdraw,
+  RewindResult,
+} from '../api/generated'
 import { formatTime } from '../utils/chatFormat'
 import {
   normalizeApproval,
   normalizeHistoryMessages,
+  normalizeQuestion,
   upsertQuestion,
+  type ChatCitation,
   type ChatMsg,
   type PendingApproval,
   type PendingApprovalCall,
@@ -165,10 +177,10 @@ const diagProgress = stream.progress
 
 async function loadHistory() {
   try {
-    const data = await api.get<any>('/api/chat/history')
+    const data = await api.get<ChatHistory>('/api/chat/history')
     const sessions = Array.isArray(data.sessions) ? data.sessions : []
-    const chosen = sessions.find((x: any) => x.sessionId === (sessionId.value || 'main'))
-      || sessions.find((x: any) => x.sessionId === 'main') || sessions[0]
+    const chosen = sessions.find((x) => x.sessionId === (sessionId.value || 'main'))
+      || sessions.find((x) => x.sessionId === 'main') || sessions[0]
     if (!chosen) return
     sessionId.value = chosen.sessionId
     localStorage.setItem('chat_session', chosen.sessionId)
@@ -201,8 +213,12 @@ onMounted(async () => {
 async function loadPendingApproval() {
   const sid = sessionId.value || 'main'
   try {
-    const data = await api.get<any>(`/api/sessions/${encodeURIComponent(sid)}/approvals/pending`)
-    if (data.pending && data.approval) pendingApproval.value = data.approval
+    const data = await api.get<ApprovalPending>(
+      `/api/sessions/${encodeURIComponent(sid)}/approvals/pending`)
+    if (data.pending && data.approval) {
+      const approval = normalizeApproval(data.approval)
+      if (approval) pendingApproval.value = approval
+    }
   } catch (e) {
     console.warn('读取待审批失败', e)
   }
@@ -215,7 +231,7 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
   try {
     if (!diagProgress.active) startSessionProgress()
     const sid = sessionId.value || 'main'
-    const data = await api.post<any>(`/api/sessions/${encodeURIComponent(sid)}/approvals/`
+    const data = await api.post<ApprovalDecision>(`/api/sessions/${encodeURIComponent(sid)}/approvals/`
       + `${encodeURIComponent(approval.approvalId)}/decide`,
       { callId: call.callId, granted, hitl: true })
     if (data.resumed) {
@@ -253,7 +269,7 @@ async function rewindTo(target: ChatMsg, index: number) {
   rewindBusy.value = true
   try {
     const sid = sessionId.value || 'main'
-    const data = await api.post<any>(`/api/sessions/${encodeURIComponent(sid)}/rewind`,
+    const data = await api.post<RewindResult>(`/api/sessions/${encodeURIComponent(sid)}/rewind`,
       { throughTurnId: target.turnId, reason: '从消息处重问' })
     messages.value = messages.value.slice(0, index + 1)
     await loadHistory()
@@ -277,9 +293,12 @@ async function rewindTo(target: ChatMsg, index: number) {
 async function loadPendingQuestions() {
   const sid = sessionId.value || 'main'
   try {
-    const data = await api.get<any>(`/api/sessions/${encodeURIComponent(sid)}/questions?status=pending`)
+    const data = await api.get<QuestionList>(
+      `/api/sessions/${encodeURIComponent(sid)}/questions?status=pending`)
     if (Array.isArray(data.questions)) {
       pendingQuestions.value = data.questions
+        .map(normalizeQuestion)
+        .filter((q): q is PendingQuestion => q !== null)
     }
   } catch (e) {
     console.warn('读取待答问题失败', e)
@@ -294,7 +313,7 @@ async function answerQuestion(q: PendingQuestion, text: string, continueTurn: bo
   if (continueTurn) startSessionProgress()
   try {
     const sid = sessionId.value || 'main'
-    const data = await api.post<any>(`/api/sessions/${encodeURIComponent(sid)}/questions/`
+    const data = await api.post<QuestionAnswer>(`/api/sessions/${encodeURIComponent(sid)}/questions/`
       + `${encodeURIComponent(q.questionId)}/answer`,
       { answer, continue: continueTurn })
     if (data.question) pendingQuestions.value = upsertQuestion(pendingQuestions.value, data.question)
@@ -321,7 +340,7 @@ async function withdrawQuestion(q: PendingQuestion) {
   questionBusy[q.questionId] = true
   try {
     const sid = sessionId.value || 'main'
-    const data = await api.post<any>(`/api/sessions/${encodeURIComponent(sid)}/questions/`
+    const data = await api.post<QuestionWithdraw>(`/api/sessions/${encodeURIComponent(sid)}/questions/`
       + `${encodeURIComponent(q.questionId)}/withdraw`)
     if (data.question) pendingQuestions.value = upsertQuestion(pendingQuestions.value, data.question)
     else q.status = 'withdrawn'
@@ -359,7 +378,7 @@ async function sendMessage() {
     // 但先订阅能让"提交到首个事件"之间的间隔不计入等待感。
     startSessionProgress()
 
-    const data = await api.post<any>('/api/chat', {
+    const data = await api.post<ChatReply & { result?: string }>('/api/chat', {
       message: text,
       sessionId: sessionId.value || undefined,
       // 有审批卡 UI：让写操作走 HITL，而不是默认全放行。
@@ -372,7 +391,9 @@ async function sendMessage() {
     // 旧的 DIAGNOSIS_STREAMING / DIAGNOSIS / RECOMMENDATIONS / PROFILE_GUIDANCE 分支
     // 随 ChatResponse 一起退场 —— 诊断进度改由**会话事件流**提供（见 useSessionStream）
     assistantMsg.content = data.text ?? data.result ?? JSON.stringify(data)
-    assistantMsg.citations = Array.isArray(data.citations) ? data.citations : []
+    assistantMsg.citations = Array.isArray(data.citations)
+      ? data.citations as unknown as ChatCitation[]
+      : []
     assistantMsg.incomplete = data.incomplete === true
     if (data.turnId) {
       const turnId = String(data.turnId)
@@ -410,10 +431,10 @@ async function openArchives() {
   showArchives.value = true
   archivedLoading.value = true
   try {
-    const data = await api.get<any>('/api/chat/history?includeArchived=true')
+    const data = await api.get<ChatHistory>('/api/chat/history?includeArchived=true')
     archivedSessions.value = (data.sessions || [])
-      .filter((x: any) => x.visible === false)
-      .map((x: any) => ({
+      .filter((x) => x.visible === false)
+      .map((x) => ({
         sessionId: x.sessionId,
         messageCount: x.messageCount || 0,
         updatedAt: x.updatedAt,
@@ -464,7 +485,8 @@ async function clearHistory() {
   clearing.value = true
   try {
     const sid = sessionId.value || 'main'
-    const data = await api.del<any>(`/api/chat/session?sessionId=${encodeURIComponent(sid)}`)
+    const data = await api.del<{ nextSessionId?: string; alreadyArchived?: boolean }>(
+      `/api/chat/session?sessionId=${encodeURIComponent(sid)}`)
     stream.stop()
     stream.resetSeq()
     diagProgress.active = false

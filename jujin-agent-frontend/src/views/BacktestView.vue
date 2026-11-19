@@ -44,6 +44,7 @@ import { api } from '../api/client'
 import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import BacktestNavChart from '../components/BacktestNavChart.vue'
+import type { QuantBacktestProgress, QuantBacktestSubmit } from '../api/generated'
 
 const btStrategy = ref('momentum')
 const btStrategyOptions = [
@@ -140,14 +141,16 @@ async function runBacktest() {
   btResult.value = null
   try {
     // 后端为异步 202：立即返回 {status, runId, totalDays}，结果在 /api/backtest/results/{runId}
-    const start = await api.post<any>(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=${yearAgo()}`)
+    const start = await api.post<QuantBacktestSubmit>(
+      `/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=${yearAgo()}`)
     if (!start.runId) throw new Error('回测启动失败: 无 runId')
     // 轮询进度（每秒一次）直到 running=false
     let running = true
     let miss = 0
     while (running) {
       await new Promise(res => setTimeout(res, 1000))
-      const p = await api.get<any>(`/api/backtest/progress?runId=${start.runId}`).catch(() => null)
+      const p = await api.get<QuantBacktestProgress>(
+        `/api/backtest/progress?runId=${start.runId}`).catch(() => null)
       if (p) {
         running = !!p.running
         miss = 0
@@ -156,7 +159,8 @@ async function runBacktest() {
       }
     }
     // 取结果
-    const result = await api.get<any>(`/api/backtest/results/${start.runId}`)
+    const result = await api.get<BtResult & { error?: string }>(
+      `/api/backtest/results/${start.runId}`)
     if (result.error) throw new Error(result.error)
     btResult.value = result
   } catch (e: unknown) {

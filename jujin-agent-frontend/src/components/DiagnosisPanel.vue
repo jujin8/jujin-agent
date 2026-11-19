@@ -56,7 +56,7 @@
         </div>
       </NCard>
 
-      <NCard v-if="diagStore.diagnosis?.error" size="small" class="card-diagnosis">
+      <NCard v-if="diagError" size="small" class="card-diagnosis">
         <template #header>
           <div class="diag-header">
             <NTag :bordered="false" size="small" type="error">错误</NTag>
@@ -64,49 +64,49 @@
             <NButton text size="tiny" type="primary" @click="clearDiag">关闭</NButton>
           </div>
         </template>
-        <p style="margin:8px 0">{{ diagStore.diagnosis.error }}</p>
-        <p style="color:#888;font-size:13px">{{ diagStore.diagnosis.help }}</p>
+        <p style="margin:8px 0">{{ diagError.error }}</p>
+        <p style="color:#888;font-size:13px">{{ diagError.help }}</p>
       </NCard>
 
-      <NCard v-if="diagStore.diagnosis && !diagStore.diagnosis.error && !diagStore.diagLoading" size="small" class="card-diagnosis">
+      <NCard v-if="report && !diagStore.diagLoading" size="small" class="card-diagnosis">
         <template #header>
           <div class="diag-header">
             <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
-            <span class="diag-title">{{ diagStore.diagnosis.tickerName }}({{ diagStore.diagnosis.ticker }}) 诊股报告</span>
+            <span class="diag-title">{{ report.tickerName }}({{ report.ticker }}) 诊股报告</span>
             <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
             <NButton text size="tiny" type="primary" @click="downloadReport" class="no-print">下载报告</NButton>
             <NButton text size="tiny" type="warning" @click="clearDiag">关闭</NButton>
           </div>
         </template>
         <div class="diag-decision">
-          <div class="dbox" :class="diagStore.diagnosis.decision">
-            <div class="dl">{{ decisionLabel(diagStore.diagnosis.decision) }}</div>
-            <div class="dc">置信度 {{ diagStore.diagnosis.confidence }}%<span
-              v-if="diagStore.diagnosis.calibrationApplied" class="raw-confidence">
-              （原始 {{ diagStore.diagnosis.rawConfidence }}%）</span></div>
-            <div v-if="diagStore.diagnosis.position>0" class="dc" style="color:#a0e0a0">仓位 {{ diagStore.diagnosis.position }}%</div>
+          <div class="dbox" :class="report.decision">
+            <div class="dl">{{ decisionLabel(report.decision) }}</div>
+            <div class="dc">置信度 {{ report.confidence }}%<span
+              v-if="report.calibrationApplied" class="raw-confidence">
+              （原始 {{ report.rawConfidence }}%）</span></div>
+            <div v-if="report.position>0" class="dc" style="color:#a0e0a0">仓位 {{ report.position }}%</div>
           </div>
-          <p class="reason">{{ diagStore.diagnosis.reasoning }}</p>
+          <p class="reason">{{ report.reasoning }}</p>
         </div>
         <NCollapse>
-          <NCollapseItem title="投资计划与交易方案" name="plan" v-if="diagStore.diagnosis.investmentPlan || diagStore.diagnosis.tradingPlan">
-            <div v-if="diagStore.diagnosis.investmentPlan">
+          <NCollapseItem title="投资计划与交易方案" name="plan" v-if="report.investmentPlan || report.tradingPlan">
+            <div v-if="report.investmentPlan">
               <strong>投资计划</strong>
-              <pre class="debate">{{ diagStore.diagnosis.investmentPlan }}</pre>
+              <pre class="debate">{{ report.investmentPlan }}</pre>
             </div>
-            <div v-if="diagStore.diagnosis.tradingPlan" style="margin-top:12px">
+            <div v-if="report.tradingPlan" style="margin-top:12px">
               <strong>交易方案</strong>
-              <pre class="debate">{{ diagStore.diagnosis.tradingPlan }}</pre>
+              <pre class="debate">{{ report.tradingPlan }}</pre>
             </div>
           </NCollapseItem>
-          <NCollapseItem title="风险辩论" name="risk" v-if="diagStore.diagnosis.riskDebateSummary">
-            <div class="debate" v-html="formatDebateHtml(diagStore.diagnosis.riskDebateSummary)"></div>
+          <NCollapseItem title="风险辩论" name="risk" v-if="report.riskDebateSummary">
+            <div class="debate" v-html="formatDebateHtml(report.riskDebateSummary)"></div>
           </NCollapseItem>
           <NCollapseItem title="多轮辩论" name="d">
-            <div class="debate" v-html="formatDebateHtml(diagStore.diagnosis.debateSummary)"></div>
+            <div class="debate" v-html="formatDebateHtml(report.debateSummary)"></div>
           </NCollapseItem>
           <NCollapseItem title="分析师报告 (7份)" name="r">
-            <div v-for="r in diagStore.diagnosis.analystReports" :key="r.role" class="analyst-row">
+            <div v-for="r in report.analystReports" :key="r.role" class="analyst-row">
               <NTag size="small" :type="r.sentiment==='bullish'?'success':r.sentiment==='bearish'?'error':'warning'">
                 {{ roleLabel(r.role) }}</NTag>
               <span class="analyst-summary">{{ r.summary }}</span>
@@ -127,6 +127,16 @@ import { api } from '../api/client'
 
 const diagStore = useDiagnosisStore()
 const marketStore = useMarketStore()
+
+/** 错误与报告是互斥的两条分支；用 getter 收窄，模板里不再靠 truthy 猜字段。 */
+const diagError = computed(() => {
+  const d = diagStore.diagnosis
+  return d && 'error' in d ? d : null
+})
+const report = computed(() => {
+  const d = diagStore.diagnosis
+  return d && !('error' in d) ? d : null
+})
 
 const showDiag = ref(true)
 const expandedNodes = ref(new Set<string>())
@@ -221,7 +231,7 @@ function formatDebateHtml(text: string) {
   return s
 }
 async function downloadReport() {
-  const d = diagStore.diagnosis
+  const d = report.value
   if (!d) return
   if (marketStore.activeMarket === 'CN') {
     // CN：下载后端每次诊断落盘的独立 HTML（/report 直读文件，不再现算）。
@@ -242,7 +252,7 @@ async function downloadReport() {
 }
 
 function downloadMd() {
-  const d = diagStore.diagnosis
+  const d = report.value
   if (!d) return
   const lines: string[] = []
   lines.push(`# ${d.tickerName} (${d.ticker}) 诊股报告`)

@@ -1,0 +1,733 @@
+// 由 scripts/gen-api-types.mjs 从 docs/openapi.json 生成，请勿手改。
+// 修改契约请改 ApiContracts.java，再 npm run gen:api。
+
+/** Alert */
+export interface Alert {
+  code: string;
+  name: string;
+  targetPrice: number;
+  direction: string;
+  triggered: boolean;
+}
+
+/** AnalystReport */
+export interface AnalystReport {
+  role: string;
+  summary: string;
+  sentiment: string;
+  confidence: number;
+}
+
+/** ApprovalBatch */
+export interface ApprovalBatch {
+  approvalId: string;
+  sessionId: string;
+  assistantText: string;
+  calls: ApprovalCall[];
+  decisions: Record<string, unknown>;
+  status: string;
+  createdAt: number;
+  expiresAt: number;
+  allDecided: boolean;
+}
+
+/** ApprovalCall */
+export interface ApprovalCall {
+  callId: string;
+  tool: string;
+  args: Record<string, unknown>;
+  decision: string;
+}
+
+/** ApprovalDecision */
+export interface ApprovalDecision {
+  sessionId: string;
+  resumed: boolean;
+  turnId?: string;
+  text?: string;
+  awaitingUser?: boolean;
+  stop?: string;
+  approval?: ApprovalBatch;
+}
+
+/** ApprovalPending */
+export interface ApprovalPending {
+  sessionId: string;
+  pending: boolean;
+  approval?: ApprovalBatch;
+}
+
+/** BackfillStatus */
+export interface BackfillStatus {
+  status: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  phases: Record<string, unknown>;
+  running: boolean;
+}
+
+/** BatchPick */
+export interface BatchPick {
+  code: string;
+  name: string;
+  industry: string;
+  strategy: string;
+  score: number;
+  signal: string;
+  reason: string;
+  rank: number;
+  techScore: number;
+  fundamentalScore: number;
+}
+
+/** BatchRecommendations */
+export interface BatchRecommendations {
+  date: string;
+  status: string;
+  overall: BatchPick[];
+  strategies: BatchStrategyPicks[];
+}
+
+/** BatchStatus */
+export interface BatchStatus {
+  date: string;
+  status: string;
+  totalScored: number;
+  topCount: number;
+  topScores: StockScore[];
+  running: boolean;
+}
+
+/** BatchStrategyPicks */
+export interface BatchStrategyPicks {
+  strategy: string;
+  picks: BatchPick[];
+}
+
+/** ChatAccepted */
+export interface ChatAccepted {
+  accepted: boolean;
+  sessionId: string;
+  queued: boolean;
+  retryable: boolean;
+  queuePosition?: string;
+  eventsPath: string;
+}
+
+/** ChatBusy */
+export interface ChatBusy {
+  error: string;
+  reason: string;
+  retryable: boolean;
+}
+
+/** ChatHistory */
+export interface ChatHistory {
+  userId: string;
+  sessions: ChatHistorySession[];
+}
+
+/** ChatHistoryMessage */
+export interface ChatHistoryMessage {
+  role: string;
+  content: string;
+  at: string;
+  citations?: Citation[];
+  stop?: string;
+  kind?: string;
+  turnId?: string;
+  usable?: boolean;
+}
+
+/** ChatHistorySession */
+export interface ChatHistorySession {
+  sessionId: string;
+  updatedAt: string;
+  messageCount: number;
+  rawMessageCount: number;
+  turnState: string;
+  visible: boolean;
+  messages: ChatHistoryMessage[];
+  rewoundThroughTurnId?: string;
+  rewoundAt?: string;
+  hiddenTurns?: number;
+  hiddenMessageCount?: number;
+  rewind?: RewindInfo;
+}
+
+/** ChatRejected */
+export interface ChatRejected {
+  accepted: boolean;
+  reason: string;
+  sessionId: string;
+  retryable: boolean;
+}
+
+/** ChatReply */
+export interface ChatReply {
+  type: string;
+  sessionId: string;
+  turnId: string;
+  text: string;
+  awaitingUser: boolean;
+  aborted: boolean;
+  stop: string;
+  incomplete: boolean;
+  citations: Citation[];
+}
+
+/** ChatRequest */
+export interface ChatRequest {
+  message: string;
+  sessionId?: string;
+  hitl?: boolean;
+}
+
+/** Citation */
+export interface Citation {
+  id: string;
+  url: string;
+  title: string;
+  siteName: string;
+  publishedAt: string;
+  summary: string;
+  startIndex: number;
+  endIndex: number;
+}
+
+/** DiagnosisHistory */
+export interface DiagnosisHistory {
+  code: string;
+  style: string;
+  total: number;
+  history: DiagnosisHistoryRow[];
+}
+
+/** DiagnosisHistoryRow */
+export interface DiagnosisHistoryRow {
+  code: string;
+  name: string;
+  date: string;
+  decision: string;
+  confidence?: number | null;
+  calibratedConfidence?: number | null;
+  calibrationApplied?: boolean;
+  calibrationSamples?: number | null;
+  position?: number | null;
+  reasoning?: string | null;
+  investStyle?: string;
+  timestamp?: string;
+}
+
+/** DiagnosisTrend */
+export interface DiagnosisTrend {
+  code: string;
+  decision: string;
+  confidence: number;
+  calibratedConfidence: number;
+  calibrationApplied: boolean;
+  calibrationSamples: number;
+  position: number;
+  trend: string;
+  hasPrevious: boolean;
+}
+
+/** DiagnosisView */
+export interface DiagnosisView {
+  ticker: string;
+  tickerName: string;
+  date: string;
+  decision: string;
+  confidence: number;
+  calibratedConfidence: number;
+  calibrationApplied: boolean;
+  calibrationSamples: number;
+  reasoning: string;
+  analystReports: AnalystReport[];
+  debateSummary: string;
+  investmentPlan: string;
+  tradingPlan: string;
+  riskDebateSummary: string;
+  position: number;
+  risk: string;
+  exitPlan: string;
+  stockholdersPlan: string;
+  stockInfo?: Record<string, unknown>;
+  invalidation: string;
+  degraded: boolean;
+  degradedReason: string;
+}
+
+/** 统一错误体（框架 ErrorMapper 输出） */
+export interface ErrorBody {
+  error: string;
+  code: string;
+  details?: Record<string, unknown>;
+}
+
+/** InvestorProfile */
+export interface InvestorProfile {
+  userId: string;
+  riskTolerance: "CONSERVATIVE" | "BALANCED" | "AGGRESSIVE";
+  horizon: "SHORT_TERM" | "MEDIUM_TERM" | "LONG_TERM";
+  style: "VALUE" | "GROWTH" | "TREND";
+  totalCapital: number;
+  maxSinglePosition: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** KlineBar */
+export interface KlineBar {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  amount: number;
+}
+
+/** LedgerBucket */
+export interface LedgerBucket {
+  key: string;
+  samples: number;
+  directionHitRate: number;
+  excessHitRate: number;
+  avgRet: number;
+  avgExcess: number;
+  avgMae: number;
+  worstMae: number;
+  avgConfidence?: number | null;
+  sufficient: boolean;
+}
+
+/** LedgerCalibration */
+export interface LedgerCalibration {
+  band: string;
+  samples: number;
+  claimedAvgPercent: number;
+  actualHitRate: number;
+  sufficient: boolean;
+}
+
+/** LedgerPending */
+export interface LedgerPending {
+  account: string;
+  today: string;
+  count: number;
+  pending: LedgerPendingRow[];
+}
+
+/** LedgerPendingRow */
+export interface LedgerPendingRow {
+  diagnosisId: string;
+  asOf: string;
+  market: string;
+  ticker: string;
+  strategy: string;
+  decision: string;
+  position: number;
+  confidence?: number | null;
+  horizonDays: number;
+  dueDate: string;
+  daysUntilDue: number;
+  maturity: string;
+  quality: string;
+  coverage?: number | null;
+}
+
+/** LedgerRoleRow */
+export interface LedgerRoleRow {
+  role: string;
+  stance: string;
+  kind: string;
+  samples: number;
+  hits: number;
+  hitRate: number;
+  avgRet: number;
+  sufficient: boolean;
+}
+
+/** LedgerRoles */
+export interface LedgerRoles {
+  account: string;
+  slice: string;
+  roles: LedgerRoleRow[];
+  notes: string[];
+}
+
+/** LedgerStats */
+export interface LedgerStats {
+  totalRows: number;
+  excludedRows: number;
+  qualityCounts: Record<string, unknown>;
+  unknownConfidenceRows: number;
+  directionalTotal: number;
+  byStrategy: LedgerBucket[];
+  byHorizon: LedgerBucket[];
+  calibration: LedgerCalibration[];
+  notes: string[];
+  account: string;
+  source: string;
+}
+
+/** MarketQuote */
+export interface MarketQuote {
+  code: string;
+  name: string;
+  market: string;
+  curPrice?: number;
+  lastClose?: number;
+  open?: number;
+  high?: number;
+  low?: number;
+  volume?: number;
+  amount?: number;
+  pe?: number;
+  peTtm?: number;
+  pb?: number;
+  marketCap?: number;
+  eps?: number;
+  high52w?: number;
+  low52w?: number;
+  changePct?: number;
+  source?: string;
+}
+
+/** MemoryList */
+export interface MemoryList {
+  count: number;
+  entries: Record<string, unknown>[];
+}
+
+/** ObjectList */
+export interface ObjectList {
+  results: Record<string, unknown>[];
+}
+
+/** PlaybookList */
+export interface PlaybookList {
+  account: string;
+  entries: Record<string, unknown>[];
+  notes: string[];
+}
+
+/** PrecomputeStatus */
+export interface PrecomputeStatus {
+  earliestDate: string;
+  latestDate: string;
+  tradingDays: number;
+  totalFactorRows: number;
+  running: boolean;
+  phase: string;
+  totalStocks: number;
+  doneStocks: number;
+  progressPct: number;
+}
+
+/** QuantBacktestCancel */
+export interface QuantBacktestCancel {
+  runId: string;
+  cancelled: boolean;
+  state: string;
+  message: string;
+}
+
+/** QuantBacktestProgress */
+export interface QuantBacktestProgress {
+  running: boolean;
+  state?: string;
+  strategyId?: string;
+  currentDay?: number;
+  totalDays?: number;
+  date?: string;
+  error?: string;
+}
+
+/** QuantBacktestSubmit */
+export interface QuantBacktestSubmit {
+  status: string;
+  strategy: string;
+  runId: string;
+  totalDays: number;
+}
+
+/** Question */
+export interface Question {
+  questionId: string;
+  sessionId: string;
+  turnId?: string;
+  text: string;
+  options: string[];
+  status: string;
+  answer?: string;
+  createdAt: number;
+  answeredAt?: number;
+}
+
+/** QuestionAnswer */
+export interface QuestionAnswer {
+  sessionId: string;
+  question: Question;
+  continued: boolean;
+  continuationError?: string;
+  continuationQueued?: string;
+}
+
+/** QuestionList */
+export interface QuestionList {
+  sessionId: string;
+  questions: Question[];
+}
+
+/** QuestionWithdraw */
+export interface QuestionWithdraw {
+  sessionId: string;
+  question: Question;
+}
+
+/** ReplayCsv */
+export interface ReplayCsv {
+  csv: string;
+  count: number;
+}
+
+/** ReplayDay */
+export interface ReplayDay {
+  date: string;
+  decision: string;
+  confidence: number;
+  position: number;
+  entryPrice?: number;
+  exitPrice?: number;
+  returnPct?: number;
+  win: boolean;
+}
+
+/** ReplayResult */
+export interface ReplayResult {
+  runId: string;
+  market: string;
+  from: string;
+  to: string;
+  stocks: StockReplay[];
+  totalRuns: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+  avgReturn: number;
+  elapsedMs: number;
+}
+
+/** ReplayRun */
+export interface ReplayRun {
+  runId: string;
+  kind: string;
+  title: string;
+  status: string;
+  terminal: boolean;
+  currentStep?: string | null;
+  stepsDone: number;
+  elapsedMs: number;
+  summary?: string | null;
+  error?: string | null;
+  resultAvailable: boolean;
+  result?: ReplayResult;
+}
+
+/** ReplaySubmit */
+export interface ReplaySubmit {
+  runId: string;
+  kind: string;
+  status: string;
+  market: string;
+  from: string;
+  to: string;
+  stocks: number;
+  estimatedDiagnoses: number;
+  estimatedLlmCalls: number;
+  budgetDiagnoses: number;
+  statusUrl: string;
+  resultUrl: string;
+  cancelUrl: string;
+  note: string;
+}
+
+/** ReportDetail */
+export interface ReportDetail {
+  reportId: string;
+  title: string;
+  indexed: boolean;
+  createdAt: string;
+  markdown: string;
+  sources: string[];
+  cards: ReportSourceCard[];
+}
+
+/** ReportList */
+export interface ReportList {
+  account: string;
+  reports: ReportSummary[];
+}
+
+/** ReportSourceCard */
+export interface ReportSourceCard {
+  id: string;
+  title: string;
+  url: string;
+  siteName: string;
+  publishedAt: string;
+  summary: string;
+}
+
+/** ReportSummary */
+export interface ReportSummary {
+  reportId: string;
+  title: string;
+  indexed: boolean;
+  createdAt: string;
+}
+
+/** RerunResult */
+export interface RerunResult {
+  rerun: string;
+  decision: string;
+  confidence: number;
+  calibratedConfidence: number;
+  calibrationApplied: boolean;
+  calibrationSamples: number;
+  position: number;
+}
+
+/** RewindInfo */
+export interface RewindInfo {
+  throughTurnId: string;
+  cutSeq: number;
+  hiddenTurns: number;
+  hiddenMessageCount: number;
+  at: string;
+}
+
+/** RewindResult */
+export interface RewindResult {
+  rewound: boolean;
+  sessionId: string;
+  throughTurnId: string;
+  cutSeq: number;
+  hiddenTurns: number;
+  note: string;
+}
+
+/** RunCancel */
+export interface RunCancel {
+  runId: string;
+  status: string;
+  cancelled: boolean;
+  message: string;
+}
+
+/** RunView */
+export interface RunView {
+  runId: string;
+  kind: string;
+  title: string;
+  status: string;
+  terminal: boolean;
+  executed: boolean;
+  currentStep?: string | null;
+  stepsDone: number;
+  elapsedMs: number;
+  summary?: string | null;
+  error?: string | null;
+}
+
+/** SessionItem */
+export interface SessionItem {
+  id: string;
+  updatedAt: string;
+  eventCount: number;
+  turnState: string;
+  exists: boolean;
+  visible: boolean;
+  live: boolean;
+  idleMs: number;
+  awaitingMs: number;
+  stalled: boolean;
+  queued: number;
+  queuePaused: boolean;
+}
+
+/** SessionList */
+export interface SessionList {
+  sessions: SessionItem[];
+}
+
+/** SessionStatus */
+export interface SessionStatus {
+  sessionId: string;
+  lastSeq: number;
+  turnState: string;
+  live: boolean;
+  running: boolean;
+  awaitingApproval: boolean;
+  approvalId: string;
+  awaitingQuestion: boolean;
+  questionCount: number;
+  queued: number;
+  inflight: number;
+  steerPending: number;
+  queuePaused: boolean;
+  queueFull: boolean;
+  occupied: boolean;
+  canAccept: boolean;
+  admission: string;
+}
+
+/** SimpleStatus */
+export interface SimpleStatus {
+  status: string;
+}
+
+/** StockReplay */
+export interface StockReplay {
+  code: string;
+  totalRuns: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+  avgReturn: number;
+  avgWinReturn: number;
+  avgLossReturn: number;
+  results: ReplayDay[];
+}
+
+/** StockScore */
+export interface StockScore {
+  code: string;
+  name: string;
+  industry: string;
+  techScore: number;
+  fundamentalScore: number;
+  sentimentScore: number;
+  flowScore: number;
+  valueScore: number;
+  momentumScore: number;
+  garpScore: number;
+  aiguScore: number;
+  valuationScore: number;
+  roadmapStage: number;
+  bearStrike: number;
+  counterStrike: number;
+  consolZone: number;
+  aiguBase: number;
+  aiguBear: number;
+  aiguStrike: number;
+  aiguPullback: number;
+}
+
+/** Watchlist */
+export interface Watchlist {
+  market: string;
+  stocks: string[];
+}
