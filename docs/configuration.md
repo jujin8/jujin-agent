@@ -105,6 +105,19 @@ OpenAI 兼容地址。
 > 时抓取不能用 LLM key）。配置项都支持 env / `-D` / `config.json`，优先级
 > `-D` > 环境变量 > `FREEWAY_` 前缀 > `config.json`。改完需重启（值在构造期注入）。
 
+### 3.2 设置页录入
+
+应用「设置 → API 密钥」可以直接填写/清除 3.1 里的键（`LLM_API_KEY`、`WEBSEARCH_API_KEY`、
+`WEBFETCH_API_KEY`、`INFOWAY_API_KEY`、`TICKFLOW_API_KEY`、`NOTIFY_WEBHOOK_URL`）：
+
+- 读取接口**只回掩码**（前后各 4 位）与生效来源，完整密钥不出现在响应里；
+- 保存写入 `<私有根>/config.json`：白名单校验、原子写、保留其它配置（含嵌套对象）；
+- 值在构造期注入 → **保存后需重启后端生效**（页面会明确提示，不做假热更新）；
+- 来源优先级仍是 `-D` > 环境变量 > `FREEWAY_` > `config.json`：若某键的来源显示为
+  环境变量，页面写文件不会覆盖它；
+- 裸环境变量前缀已覆盖 `LLM_` / `INFOWAY_` / `AGENT_BILLING_` / `WEBSEARCH_` /
+  `WEBFETCH_` / `TICKFLOW_`，`NOTIFY_WEBHOOK_URL` 单独保留。
+
 ### 4. HTTP 服务(框架,可选)
 
 | 配置项 | 作用 | 默认 |

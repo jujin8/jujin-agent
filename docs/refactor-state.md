@@ -182,7 +182,7 @@
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
-  components/参数/请求体/响应/ErrorBody；154 条操作中 145 条已建模，其余 9 条全部是
+  components/参数/请求体/响应/ErrorBody；156 条操作中 147 条已建模，其余 9 条全部是
   非 JSON 路由（SSE/CSV/HTML/文本），按真实媒体类型输出；新增 OpenAPI 快照、覆盖率
   棘轮与 11 组真实响应一致性抽样；
   前端请求统一走 `src/api/client.ts`，响应类型由 `npm run gen:api` 从快照生成

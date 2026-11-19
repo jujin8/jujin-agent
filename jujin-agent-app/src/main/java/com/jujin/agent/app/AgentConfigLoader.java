@@ -79,6 +79,9 @@ public final class AgentConfigLoader implements AppConfig {
      * 所以没有暴露这个分叉。这里显式优先读 {@code JJ_HOME}（sysprop/env/FREEWAY_），
      * 没有配置时才回落到默认私有根。
      */
+    /** 设置页读写的同一个文件（跟随 JJ_HOME）。 */
+    public static Path configFilePath() { return configFile(); }
+
     private static Path configFile() {
         String raw = EnvCascade.resolve(StoragePaths.ENV_HOME);
         if (raw == null || raw.isBlank()) {
@@ -105,7 +108,7 @@ public final class AgentConfigLoader implements AppConfig {
      * 因为它在名单里）。按前缀收，同类键不会再漏。
      */
     private static final List<String> ENV_BACKED_PREFIXES =
-        List.of("LLM_", "INFOWAY_", "AGENT_BILLING_");
+        List.of("LLM_", "INFOWAY_", "AGENT_BILLING_", "WEBSEARCH_", "WEBFETCH_", "TICKFLOW_");
 
     /**
      * 前缀规则之外的遗留键 —— {@code NOTIFY_WEBHOOK_URL} 历史上就支持从环境变量给，

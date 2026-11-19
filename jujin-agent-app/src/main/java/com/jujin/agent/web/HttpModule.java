@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（154 条端点 / 146 个唯一路径）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（156 条端点 / 147 个唯一路径）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -62,6 +62,10 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.post("/api/alerts", MarketHandlers.AlertsAdd.class));
         r.add(Route.delete("/api/alerts", MarketHandlers.AlertsRemove.class));
         // 站点配方（web_fetch 的 siteId）—— 用户配置，界面维护
+        // 设置页：密钥录入（写 config.json，重启生效；响应只回掩码）
+        r.add(Route.get("/api/settings/keys", SettingsHandlers.ListKeys.class));
+        r.add(Route.put("/api/settings/keys", SettingsHandlers.SaveKeys.class));
+
         r.add(Route.get("/api/sites", SiteHandlers.ListSites.class));
         r.add(Route.put("/api/sites/{id}", SiteHandlers.SaveSite.class));
         r.add(Route.delete("/api/sites/{id}", SiteHandlers.DeleteSite.class));

@@ -24,7 +24,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 154, "modeled": 145, "unmodeled": 9 }
+{ "total": 156, "modeled": 147, "unmodeled": 9 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -36,7 +36,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
 `$ref` 悬空都会让构建失败。
 
-## 已建模域（145 条）
+## 已建模域（147 条）
 
 - 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
 - 状态面：批量评分（状态 + 荐股）、预计算、数据回填。
@@ -56,6 +56,8 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
    **回执**（同一外壳 + 稳定 `code`），不是错误体；
 - 配置：站点的列表/保存/删除/试抓（`web.dto.ConfigViews`）、`PUT /api/profile`；
 - 内容维护：`GET /api/content-index/repairs`（`web.dto.ContentViews`）；
+- 设置页：`GET/PUT /api/settings/keys` —— 密钥状态只回掩码与生效来源；保存写
+  config.json（白名单、原子写），`restartRequired` 恒为 true（`web.dto.SettingsViews`）；
 - 行情/账户读模型：单只/批量行情、K 线、自选、预警、画像、记忆、心法、报告列表/详情（含来源卡片）。
 - 调度：系统任务（`/api/scheduler` 状态/手动触发/进度）与用户定时任务（列表/创建/暂停/恢复/
   取消/手动运行/运行历史）—— 响应体是 `web.dto.ScheduleViews`；

@@ -61,6 +61,10 @@ public final class SharedAppModule implements ModuleEx {
         // ── WebHook 有界发送器（两处事件钩子共用，见 WebhookNotifier）──
         binder.bind(WebhookNotifier.class).to(WebhookNotifier.class);
 
+        // ── 设置页密钥读写（config.json 白名单写、掩码读）──
+        binder.bind(com.jujin.agent.app.settings.ApiKeyStore.class)
+            .to(com.jujin.agent.app.settings.ApiKeyStore.class);
+
         // Subscribe EventBus → broadcast (SSE + WebHook)
         binder.contribute(RuntimeHook.class).add(
             "app.events",

@@ -47,6 +47,9 @@
         <router-link to="/monitor">
           <NButton size="small" secondary>监控</NButton>
         </router-link>
+        <router-link to="/settings">
+          <NButton size="small" secondary>设置</NButton>
+        </router-link>
         <NButton @click="refresh" :loading="marketStore.loading" :disabled="diagStore.diagLoading" size="small">刷新</NButton>
         <NButton @click="collect" size="small" secondary :disabled="diagStore.diagLoading" v-if="marketStore.activeMarket==='CN'">采集</NButton>
         <router-link to="/batch">

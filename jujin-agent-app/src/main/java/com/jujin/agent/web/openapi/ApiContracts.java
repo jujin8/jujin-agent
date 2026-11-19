@@ -34,6 +34,7 @@ public final class ApiContracts {
         defineMonitorAndMarketDetail();
         defineAnalysisQuantAndPm();
         defineSessionProfileAndSites();
+        defineSettingsKeys();
         defineSearchIndicatorsAndMetrics();
         defineSchedulerAndDataOps();
     }
@@ -1277,6 +1278,36 @@ public final class ApiContracts {
                ApiParameter.query("offset", integer(), false, "偏移"),
                ApiParameter.query("code", str(), false, "按动作码过滤")), null,
             Map.of("200", ref("RepairList")));
+    }
+
+    // ── 设置页：密钥录入 ──────────────────────────────────
+
+    /**
+     * 设置页的密钥读写。响应**只回掩码与来源**，完整密钥只在 PUT 请求体里出现一次；
+     * 保存写 config.json，值在构造期注入，因此 `restartRequired` 恒为 true。
+     */
+    private static void defineSettingsKeys() {
+        component("SettingKey", obj(
+            "一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值",
+            req("key", str()), req("label", str()), req("usage", str()),
+            req("requiredFor", str()), req("hint", str()), req("configured", bool()),
+            req("source", str()), req("masked", str())));
+        component("SettingKeys", obj(
+            req("configPath", str()), req("restartRequired", bool()),
+            req("fields", arr(ref("SettingKey")))));
+        component("SettingKeysSaved", obj(
+            req("saved", bool()), req("restartRequired", bool()),
+            req("configPath", str()), req("fields", arr(ref("SettingKey")))));
+        component("SettingsKeysBody", obj(
+            "values 里的空串表示不改；删除必须显式放进 clear",
+            opt("values", mapOf(str())), opt("clear", arr(str()))));
+
+        op("GET", "/api/settings/keys", "密钥配置状态（掩码 + 生效来源）", ps(), null,
+            Map.of("200", ref("SettingKeys")));
+        op("PUT", "/api/settings/keys", "保存/清除密钥（写 config.json，重启生效）", ps(),
+            ref("SettingsKeysBody"),
+            Map.of("200", ref("SettingKeysSaved"), "400", ref("ErrorText"),
+                "500", ref("ErrorText")));
     }
 
     // ── 搜索 / 指标 / 系统指标 ─────────────────────────────

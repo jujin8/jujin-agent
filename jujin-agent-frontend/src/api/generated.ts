@@ -1817,6 +1817,39 @@ export interface SessionSteered {
   error?: string | null;
 }
 
+/** 一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值 */
+export interface SettingKey {
+  key: string;
+  label: string;
+  usage: string;
+  requiredFor: string;
+  hint: string;
+  configured: boolean;
+  source: string;
+  masked: string;
+}
+
+/** SettingKeys */
+export interface SettingKeys {
+  configPath: string;
+  restartRequired: boolean;
+  fields: SettingKey[];
+}
+
+/** SettingKeysSaved */
+export interface SettingKeysSaved {
+  saved: boolean;
+  restartRequired: boolean;
+  configPath: string;
+  fields: SettingKey[];
+}
+
+/** values 里的空串表示不改；删除必须显式放进 clear */
+export interface SettingsKeysBody {
+  values?: Record<string, string>;
+  clear?: string[];
+}
+
 /** SimDrift */
 export interface SimDrift {
   sim: number;

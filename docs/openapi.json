@@ -6511,6 +6511,90 @@
         }
       }
     },
+    "/api/settings/keys": {
+      "get": {
+        "operationId": "ListKeys",
+        "summary": "密钥配置状态（掩码 + 生效来源）",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingKeys"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "SaveKeys",
+        "summary": "保存/清除密钥（写 config.json，重启生效）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsKeysBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingKeysSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sites": {
       "get": {
         "operationId": "ListSites",
@@ -14257,6 +14341,112 @@
         ],
         "description": "mode：steered/queued/turn/unknown/rejected；rejected 用 retryable 区分改内容或稍后重试"
       },
+      "SettingKey": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "string"
+          },
+          "requiredFor": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "masked": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "usage",
+          "requiredFor",
+          "hint",
+          "configured",
+          "source",
+          "masked"
+        ],
+        "description": "一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值"
+      },
+      "SettingKeys": {
+        "type": "object",
+        "properties": {
+          "configPath": {
+            "type": "string"
+          },
+          "restartRequired": {
+            "type": "boolean"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingKey"
+            }
+          }
+        },
+        "required": [
+          "configPath",
+          "restartRequired",
+          "fields"
+        ]
+      },
+      "SettingKeysSaved": {
+        "type": "object",
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          },
+          "restartRequired": {
+            "type": "boolean"
+          },
+          "configPath": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingKey"
+            }
+          }
+        },
+        "required": [
+          "saved",
+          "restartRequired",
+          "configPath",
+          "fields"
+        ]
+      },
+      "SettingsKeysBody": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "clear": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "values 里的空串表示不改；删除必须显式放进 clear"
+      },
       "SimDrift": {
         "type": "object",
         "properties": {
@@ -15331,8 +15521,8 @@
     }
   },
   "x-contract-coverage": {
-    "total": 154,
-    "modeled": 145,
+    "total": 156,
+    "modeled": 147,
     "unmodeled": 9
   }
 }

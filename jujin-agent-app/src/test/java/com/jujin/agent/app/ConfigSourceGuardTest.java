@@ -51,7 +51,10 @@ class ConfigSourceGuardTest {
         // 启动期配置的唯一读取点
         "jujin-agent-app/src/main/java/com/jujin/agent/app/BootstrapConfig.java",
         // AGENT_SCHEDULER_* 别名 → 配置链的一层
-        "jujin-agent-app/src/main/java/com/jujin/agent/scheduler/SchedulerEnvAliases.java");
+        "jujin-agent-app/src/main/java/com/jujin/agent/scheduler/SchedulerEnvAliases.java",
+        // 设置页密钥存储：读写 config.json 本体（写回要保留其它键）并按层报告来源，
+        // 不是业务代码在偷读某个配置值；完整密钥从不回传
+        "jujin-agent-app/src/main/java/com/jujin/agent/app/settings/ApiKeyStore.java");
 
     @Test
     void directConfigReadsStayInsideDeclaredExceptions() throws Exception {
