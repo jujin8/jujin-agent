@@ -137,6 +137,12 @@ Corpus（语料）                        Retriever（检索算法）           
 > 实现纪律：字段名以上线后的官方文档为准，先用**桩服务**把三种失败（429/401/空结果）钉住，
 > 再接真 key 跑一次。仓库里没有 DeepSeek key（当前 `LLM_BASE_URL` 指向别家），
 > 因此真调用验证要等有 key 时再做。
+>
+> **按账户隔离（2026-11-19）**：`WEBSEARCH_API_KEY` / `WEBFETCH_API_KEY` 支持账户覆盖
+> （设置页「当前账户」行，保存立即生效），未配置回落 Global；`WEBSEARCH_PROVIDER`、
+> `WEBSEARCH_BASE_URL`、`WEBFETCH_PROVIDER`、`WEBFETCH_BASE_URL` 仍是全局。
+> `WebAbility` 把 `accountId` 放进 `EvidenceScope`，`EvidenceGateway` 按账户判就绪 ——
+> 账户自己配了 key 时，全局没 key 也能用搜索；不同 key 的 provider 各自缓存。
 
 ## 6. 谁能用、花多少（与现有原则一致）
 

@@ -1,6 +1,8 @@
 package com.jujin.agent.content.fetch;
 
 import com.jujin.agent.content.search.SiteSpec;
+import com.jujin.agent.storage.secret.AccountSecretKeys;
+import com.jujin.agent.storage.secret.AccountSecretLookup;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
 import org.slf4j.Logger;
@@ -9,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 抓取通道的选择器 —— {@code WEBFETCH_PROVIDER=deepseek|local}（默认 deepseek）。
@@ -20,32 +24,68 @@ import java.util.Map;
  * <p>配置了 {@code deepseek} 却没有 key 时：**回退到本地并 WARN**。理由与"未配置的搜索"
  * 不同 —— 抓取本来就有可用的本地实现，回退不会造成假阴性（不会把"抓不到"说成"不存在"），
  * 只是质量下降；而静默失败会让每次抓取都白跑一次。
+ *
+ * <p><b>密钥按账户隔离</b>：账户自己的 {@code WEBFETCH_API_KEY}（或"LLM 网关也是 DeepSeek
+ * 官方"时的账户 {@code LLM_API_KEY}）优先，未配置回落全局。provider 名与 base URL 仍全局。
  */
 public final class FetchChannel {
 
     private static final Logger LOG = LoggerFactory.getLogger(FetchChannel.class);
 
-    private final UrlFetcher active;
+    /** 不同 key 的 provider 缓存上限：防止设置页反复改 key 时泄漏 HttpClient。 */
+    private static final int MAX_PROVIDERS = 8;
+
+    private final WebFetcher local;
+    /** legacy 构造：通道固定，不按账户解析（单测/静态装配）。 */
+    private final UrlFetcher fixed;
+    /** 全局通道（按全局 key 装配）。 */
+    private final UrlFetcher global;
+    /** 归一化后的 provider 名；legacy 时为 null。 */
+    private final String providerName;
+    private final String ownKey;
+    private final String fetchBase;
+    private final String llmKey;
+    private final String llmBase;
+    private final String globalKey;
+    private final AccountSecretLookup secrets;
+    private final Map<String, UrlFetcher> byKey = new ConcurrentHashMap<>();
+    /** 已提示过"回退本地"的账户，避免每次抓取刷一条 WARN。 */
+    private final Set<String> warned = ConcurrentHashMap.newKeySet();
 
     @Inject
-    public FetchChannel(WebFetcher local, DeepSeekFetchProvider deepseek,
-                        @Symbol("${WEBFETCH_PROVIDER:deepseek}") String provider) {
-        String p = provider == null ? "" : provider.trim().toLowerCase(java.util.Locale.ROOT);
-        if (p.equals("deepseek")) {
-            if (deepseek.ready()) {
-                this.active = deepseek;
-            } else {
-                LOG.warn("[webfetch] WEBFETCH_PROVIDER=deepseek 但没有可用密钥"
-                    + "（WEBFETCH_API_KEY，或 LLM 也是 DeepSeek 时的 LLM_API_KEY）—— 回退到本地抓取");
-                this.active = local;
-            }
-        } else if (!p.isEmpty() && !p.equals("local") && !p.equals("none")) {
-            LOG.warn("[webfetch] 未知的 WEBFETCH_PROVIDER={}（可用 local|deepseek）—— 用本地抓取", provider);
-            this.active = local;
-        } else {
-            this.active = local;
-        }
-        LOG.info("[webfetch] channel={}", active.id());
+    public FetchChannel(WebFetcher local,
+                        @Symbol("${WEBFETCH_PROVIDER:deepseek}") String provider,
+                        @Symbol("${WEBFETCH_API_KEY:}") String ownKey,
+                        @Symbol("${WEBFETCH_BASE_URL:}") String fetchBase,
+                        @Symbol("${LLM_API_KEY:}") String llmKey,
+                        @Symbol("${LLM_BASE_URL:}") String llmBase,
+                        AccountSecretLookup secrets) {
+        this.local = local;
+        this.fixed = null;
+        this.providerName = normalize(provider);
+        this.ownKey = ownKey;
+        this.fetchBase = fetchBase;
+        this.llmKey = llmKey;
+        this.llmBase = llmBase;
+        this.secrets = secrets;
+        this.globalKey = com.jujin.agent.content.DeepSeekCredentials.key(ownKey, llmKey, llmBase);
+        this.global = build(globalKey, null);
+        LOG.info("[webfetch] channel={} account-aware={}", global.id(), secrets != null);
+    }
+
+    /** legacy：固定通道（测试或显式指定 provider 实例）。 */
+    public FetchChannel(WebFetcher local, DeepSeekFetchProvider deepseek, String provider) {
+        this.local = local;
+        this.fixed = pickFixed(local, deepseek, provider);
+        this.global = fixed;
+        this.providerName = null;
+        this.ownKey = null;
+        this.fetchBase = null;
+        this.llmKey = null;
+        this.llmBase = null;
+        this.globalKey = null;
+        this.secrets = null;
+        LOG.info("[webfetch] channel={}", global.id());
     }
 
     /** 测试/无配置场景：只用本地通道。 */
@@ -54,18 +94,114 @@ public final class FetchChannel {
             "local");
     }
 
-    public String id() { return active.id(); }
+    public String id() { return global.id(); }
 
-    public boolean ready() { return active.ready(); }
+    /** 这个账户实际生效的通道 id（观测/测试用；可能是 local 或 deepseek）。 */
+    public String id(String accountId) { return forAccount(accountId).id(); }
+
+    public boolean ready() { return global.ready(); }
+
+    public boolean ready(String accountId) { return forAccount(accountId).ready(); }
 
     public WebFetcher.Result fetch(String url, Duration timeout)
             throws IOException, InterruptedException {
-        return active.fetch(url, timeout);
+        return forAccount(null).fetch(url, timeout);
+    }
+
+    /** 按账户抓取：账户自己的 key 优先，未配置回落全局；无可用 key 时本地兜底。 */
+    public WebFetcher.Result fetch(String accountId, String url, Duration timeout)
+            throws IOException, InterruptedException {
+        return forAccount(accountId).fetch(url, timeout);
     }
 
     /** 配方 → URL → 同一个通道。配方只在本地实现里有（{@link SiteSpec#resolve(Map)}）。 */
     public WebFetcher.Result fetchSite(SiteSpec site, Map<String, String> params, Duration timeout)
             throws IOException, InterruptedException {
-        return fetch(site.resolve(params), timeout);
+        return fetch(null, site.resolve(params), timeout);
+    }
+
+    public WebFetcher.Result fetchSite(String accountId, SiteSpec site,
+                                       Map<String, String> params, Duration timeout)
+            throws IOException, InterruptedException {
+        return fetch(accountId, site.resolve(params), timeout);
+    }
+
+    /** 这个账户实际生效的通道。 */
+    private UrlFetcher forAccount(String accountId) {
+        if (fixed != null || secrets == null || accountId == null || accountId.isBlank()) {
+            return global;
+        }
+        if (!"deepseek".equals(providerName)) return local;   // local / none / 未知
+
+        String key = com.jujin.agent.content.DeepSeekCredentials.key(
+            lookupOr(accountId, AccountSecretKeys.WEBFETCH_API_KEY, ownKey),
+            lookupOr(accountId, AccountSecretKeys.LLM_API_KEY, llmKey),
+            llmBase);
+        if (key.isBlank()) {
+            if (warned.add(accountId)) {
+                LOG.warn("[webfetch] 账户 {} 没有可用密钥（WEBFETCH_API_KEY，或 LLM 也是 DeepSeek 时的"
+                    + " LLM_API_KEY）—— 回退到本地抓取", accountId);
+            }
+            return local;
+        }
+        if (key.equals(globalKey)) return global;
+
+        String cacheKey = key + "|" + com.jujin.agent.content.DeepSeekCredentials
+            .baseUrl(fetchBase, llmBase);
+        UrlFetcher f = byKey.get(cacheKey);
+        if (f != null) return f;
+        synchronized (byKey) {
+            f = byKey.get(cacheKey);
+            if (f == null) {
+                if (byKey.size() >= MAX_PROVIDERS) byKey.clear();
+                f = build(key, accountId);
+                byKey.put(cacheKey, f);
+            }
+        }
+        return f;
+    }
+
+    private UrlFetcher build(String key, String accountId) {
+        if (key == null || key.isBlank()) {
+            if (accountId == null) {
+                LOG.warn("[webfetch] WEBFETCH_PROVIDER=deepseek 但没有可用密钥"
+                    + "（WEBFETCH_API_KEY，或 LLM 也是 DeepSeek 时的 LLM_API_KEY）—— 回退到本地抓取");
+            }
+            return local;
+        }
+        return new DeepSeekFetchProvider(key,
+            com.jujin.agent.content.DeepSeekCredentials.baseUrl(fetchBase, llmBase),
+            Duration.ofSeconds(30));
+    }
+
+    private String lookupOr(String accountId, String key, String fallback) {
+        try {
+            String v = secrets.lookup(accountId, key);
+            return v == null || v.isBlank() ? fallback : v;
+        } catch (RuntimeException e) {
+            LOG.warn("[webfetch] 读取账户密钥失败 account={} key={}，回落全局：{}",
+                accountId, key, e.getMessage());
+            return fallback;
+        }
+    }
+
+    private static UrlFetcher pickFixed(WebFetcher local, DeepSeekFetchProvider deepseek,
+                                        String provider) {
+        String p = normalize(provider);
+        if (p.equals("deepseek")) {
+            if (deepseek.ready()) return deepseek;
+            LOG.warn("[webfetch] WEBFETCH_PROVIDER=deepseek 但没有可用密钥"
+                + "（WEBFETCH_API_KEY，或 LLM 也是 DeepSeek 时的 LLM_API_KEY）—— 回退到本地抓取");
+            return local;
+        }
+        if (!p.isEmpty() && !p.equals("local") && !p.equals("none")) {
+            LOG.warn("[webfetch] 未知的 WEBFETCH_PROVIDER={}（可用 local|deepseek）—— 用本地抓取",
+                provider);
+        }
+        return local;
+    }
+
+    private static String normalize(String provider) {
+        return provider == null ? "" : provider.trim().toLowerCase(java.util.Locale.ROOT);
     }
 }

@@ -1817,21 +1817,25 @@ export interface SessionSteered {
   error?: string | null;
 }
 
-/** 一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值 */
+/** 一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值。scope=global（共享配置，重启生效）或 account（当前账户覆盖，立即生效） */
 export interface SettingKey {
   key: string;
   label: string;
   usage: string;
   requiredFor: string;
   hint: string;
+  scope: string;
   configured: boolean;
   source: string;
   masked: string;
+  immediate: boolean;
 }
 
 /** SettingKeys */
 export interface SettingKeys {
   configPath: string;
+  accountId: string | null;
+  cloud: boolean;
   restartRequired: boolean;
   fields: SettingKey[];
 }
@@ -1841,11 +1845,14 @@ export interface SettingKeysSaved {
   saved: boolean;
   restartRequired: boolean;
   configPath: string;
+  accountId: string | null;
+  scope: string;
   fields: SettingKey[];
 }
 
-/** values 里的空串表示不改；删除必须显式放进 clear */
+/** scope 缺省 global；account 只接受 LLM_API_KEY / WEBSEARCH_API_KEY / WEBFETCH_API_KEY。values 里的空串表示不改；删除必须显式放进 clear */
 export interface SettingsKeysBody {
+  scope?: string;
   values?: Record<string, string>;
   clear?: string[];
 }

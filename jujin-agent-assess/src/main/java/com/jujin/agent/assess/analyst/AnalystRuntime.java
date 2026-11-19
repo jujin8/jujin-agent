@@ -1,6 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.core.KEY;
+import com.jujin.agent.runtime.identity.LlmAccountContext;
 import com.jujin.agent.assess.core.ModelVersion;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.llm.LlmClient;
@@ -48,6 +49,8 @@ final class AnalystRuntime {
     private static final ThreadLocal<SessionCtx> SESSION_CTX = new ThreadLocal<>();
     private static final ThreadLocal<OutputState> OUTPUT_CTX = new ThreadLocal<>();
     private static final ThreadLocal<String> REFUSAL_CTX = new ThreadLocal<>();
+    /** begin 打开、end 关闭的 LLM 账户作用域（本线程）。 */
+    private static final ThreadLocal<LlmAccountContext.Scope> LLM_SCOPE = new ThreadLocal<>();
 
     private final AnalystBase owner;
     private final LlmClient llm;
@@ -65,9 +68,16 @@ final class AnalystRuntime {
             ctx.<LocalDate>getAs(com.jujin.agent.assess.core.KEY.BACKTEST_DATE)));
         OUTPUT_CTX.set(new OutputState());
         REFUSAL_CTX.remove();
+        String account = ctx.getAs(KEY.ACCOUNT_ID);
+        LLM_SCOPE.set(LlmAccountContext.open(
+            com.jujin.agent.assess.engine.DiagnosisEngine.REPLAY_ACCOUNT.equals(account)
+                ? null : account));
     }
 
     void end() {
+        var llmScope = LLM_SCOPE.get();
+        LLM_SCOPE.remove();
+        if (llmScope != null) llmScope.close();
         SESSION_CTX.remove();
         OUTPUT_CTX.remove();
         REFUSAL_CTX.remove();
@@ -97,9 +107,10 @@ final class AnalystRuntime {
     AnalystBase.Budgeted callWithinBudget(java.util.function.Supplier<JsonObject> work) {
         SessionCtx session = SESSION_CTX.get();
         var refusal = new java.util.concurrent.atomic.AtomicReference<String>();
+        String llmAccount = LlmAccountContext.currentOrNull();   // 线程池不继承，必须显式带过去
         var future = LLM_WORKER.submit(() -> {
             SESSION_CTX.set(session);
-            try {
+            try (var llmScope = LlmAccountContext.open(llmAccount)) {
                 return work.get();
             } finally {
                 refusal.set(REFUSAL_CTX.get());

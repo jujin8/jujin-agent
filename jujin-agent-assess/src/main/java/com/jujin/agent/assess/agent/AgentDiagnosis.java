@@ -127,6 +127,10 @@ public final class AgentDiagnosis {
                                     java.util.function.BiConsumer<com.jujin.agent.runtime.tool.ToolRegistry,
                                         EvidenceLedger> extraTools) {
         long t0 = System.currentTimeMillis();
+        // PM 循环会在本线程直接调 LLM；回放不绑定账户 → 用全局 key。
+        String llmAccount = com.jujin.agent.assess.engine.DiagnosisEngine.REPLAY_ACCOUNT
+            .equals(accountId) ? null : accountId;
+        try (var llmScope = com.jujin.agent.runtime.identity.LlmAccountContext.open(llmAccount)) {
         String style = styleId == null || styleId.isBlank() ? "value" : styleId;
         var ctx = FlowContext.of();
         ctx.put(KEY.ACCOUNT_ID, accountId);
@@ -186,6 +190,7 @@ public final class AgentDiagnosis {
         LOG.info("[agent] 证据账本 {} 条：{}", evidence.size(), evidence.summary());
         result = resultAssembler.build(code, ctx, "agent");
         return result;
+        }
     }
 
     /**

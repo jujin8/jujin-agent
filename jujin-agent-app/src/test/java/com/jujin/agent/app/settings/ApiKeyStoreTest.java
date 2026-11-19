@@ -1,5 +1,8 @@
 package com.jujin.agent.app.settings;
 
+import com.jujin.agent.storage.db.AccountDatabases;
+import com.jujin.agent.storage.db.AccountSecretsStore;
+import com.jujin.agent.storage.secret.AccountSecretKeys;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,6 +26,19 @@ class ApiKeyStoreTest {
 
     private ApiKeyStore store(Map<String, String> sysprops, Map<String, String> env) {
         return new ApiKeyStore(config(), sysprops::get, env::get, k -> null);
+    }
+
+    private AccountSecretsStore secrets() {
+        return new AccountSecretsStore(new AccountDatabases(homeDir.resolve("data")));
+    }
+
+    private ApiKeyStore accountStore(AccountSecretsStore secrets, boolean cloud) {
+        return new ApiKeyStore(config(), k -> null, k -> null, k -> null, secrets, cloud);
+    }
+
+    private static ApiKeyStore.Field field(ApiKeyStore.Snapshot s, String scope, String key) {
+        return s.fields().stream().filter(f -> f.scope().equals(scope) && f.key().equals(key))
+            .findFirst().orElseThrow();
     }
 
     @Test
@@ -107,5 +123,97 @@ class ApiKeyStoreTest {
         assertEquals("", ApiKeyStore.mask(null));
         assertEquals("已设置", ApiKeyStore.mask("short"));
         assertEquals("abcd…wxyz", ApiKeyStore.mask("abcdefghijklmnopwxyz"));
+    }
+
+    // ── 双作用域 ────────────────────────────────────────────
+
+    @Test
+    void accountRowsAreOnlyTheThreeIsolatedKeysAndFallBackToGlobal() throws Exception {
+        Files.writeString(config(), """
+            {"LLM_API_KEY":"global-llm-123456","INFOWAY_API_KEY":"global-info-123456"}
+            """);
+        var store = accountStore(secrets(), false);
+
+        var globalLlm = field(store.status("alpha"), "global", "LLM_API_KEY");
+        var accountLlm = field(store.status("alpha"), "account", "LLM_API_KEY");
+
+        assertTrue(globalLlm.configured());
+        assertEquals("global", globalLlm.scope());
+        assertFalse(globalLlm.immediate(), "global 行保存后仍需重启");
+        assertFalse(accountLlm.configured());
+        assertEquals("未设置（使用全局）", accountLlm.source());
+        assertTrue(accountLlm.immediate(), "账户行保存后立即生效");
+        assertEquals(9, store.status("alpha").fields().size(),
+            "6 个 global + 3 个 account；其他数据 key 不出账户行");
+        assertTrue(store.status("alpha").fields().stream()
+            .noneMatch(f -> f.scope().equals("account") && f.key().equals("INFOWAY_API_KEY")));
+    }
+
+    @Test
+    void accountSaveIsIsolatedAndDoesNotTouchConfigFile() throws Exception {
+        Files.writeString(config(), """
+            {"LLM_API_KEY":"global-llm-123456"}
+            """);
+        String before = Files.readString(config());
+        var secrets = secrets();
+        var store = accountStore(secrets, false);
+
+        store.save("alpha", "account",
+            Map.of("LLM_API_KEY", "alpha-llm-123456"), List.of());
+
+        assertEquals("alpha-llm-123456",
+            secrets.find("alpha", AccountSecretKeys.LLM_API_KEY).orElseThrow());
+        assertTrue(secrets.find("beta", AccountSecretKeys.LLM_API_KEY).isEmpty());
+        assertEquals(before, Files.readString(config()), "账户保存不能改全局 config.json");
+
+        var alpha = field(store.status("alpha"), "account", "LLM_API_KEY");
+        assertTrue(alpha.configured());
+        assertEquals("当前账户", alpha.source());
+        assertEquals("alph…3456", alpha.masked());
+        assertFalse(field(store.status("beta"), "account", "LLM_API_KEY").configured(),
+            "另一个账户必须看不到 alpha 的 key");
+    }
+
+    @Test
+    void clearingAccountKeyRestoresGlobalFallback() {
+        var secrets = secrets();
+        var store = accountStore(secrets, false);
+        store.save("alpha", "account", Map.of("WEBSEARCH_API_KEY", "alpha-search-123456"),
+            List.of());
+
+        store.save("alpha", "account", Map.of(), List.of("WEBSEARCH_API_KEY"));
+
+        assertTrue(secrets.find("alpha", AccountSecretKeys.WEBSEARCH_API_KEY).isEmpty());
+        assertEquals("未设置（使用全局）",
+            field(store.status("alpha"), "account", "WEBSEARCH_API_KEY").source());
+    }
+
+    @Test
+    void accountScopeRejectsGlobalOnlyKeys() {
+        var store = accountStore(secrets(), false);
+        assertThrows(IllegalArgumentException.class,
+            () -> store.save("alpha", "account", Map.of("INFOWAY_API_KEY", "x"), List.of()));
+        assertThrows(IllegalArgumentException.class,
+            () -> store.save("alpha", "account", Map.of(), List.of("NOTIFY_WEBHOOK_URL")));
+    }
+
+    @Test
+    void cloudRejectsGlobalWritesButAllowsAccountWrites() {
+        var store = accountStore(secrets(), true);
+        assertTrue(store.isCloud());
+        assertThrows(ApiKeyStore.GlobalWriteRejectedException.class,
+            () -> store.save("alpha", "global", Map.of("LLM_API_KEY", "x"), List.of()));
+
+        assertDoesNotThrow(() -> store.save("alpha", "account",
+            Map.of("LLM_API_KEY", "alpha-llm-123456"), List.of()));
+    }
+
+    @Test
+    void missingAccountContextCannotWriteAccountKeys() {
+        var store = accountStore(secrets(), false);
+        assertThrows(IllegalArgumentException.class,
+            () -> store.save(null, "account", Map.of("LLM_API_KEY", "x"), List.of()));
+        assertThrows(IllegalArgumentException.class,
+            () -> store.save("  ", "account", Map.of("LLM_API_KEY", "x"), List.of()));
     }
 }

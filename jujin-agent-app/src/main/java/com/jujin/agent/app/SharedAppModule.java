@@ -61,9 +61,20 @@ public final class SharedAppModule implements ModuleEx {
         // ── WebHook 有界发送器（两处事件钩子共用，见 WebhookNotifier）──
         binder.bind(WebhookNotifier.class).to(WebhookNotifier.class);
 
-        // ── 设置页密钥读写（config.json 白名单写、掩码读）──
+        // ── 设置页密钥读写（全局 config.json + 账户级 account_secret）──
         binder.bind(com.jujin.agent.app.settings.ApiKeyStore.class)
             .to(com.jujin.agent.app.settings.ApiKeyStore.class);
+        binder.bind(com.jujin.agent.storage.db.AccountSecretsStore.class)
+            .to(com.jujin.agent.storage.db.AccountSecretsStore.class);
+        binder.bind(com.jujin.agent.storage.secret.AccountSecretRepository.class)
+            .to(com.jujin.agent.storage.db.AccountSecretsStore.class);
+        binder.bind(com.jujin.agent.app.settings.AccountSecretResolver.class)
+            .to(com.jujin.agent.app.settings.AccountSecretResolver.class);
+        // 两个端口指向同一个实例：账户密钥只有一份真相
+        binder.bind(com.jujin.agent.storage.secret.AccountSecretLookup.class)
+            .to(c -> c.get(com.jujin.agent.app.settings.AccountSecretResolver.class));
+        binder.bind(com.jujin.agent.assess.llm.LlmCredentialSource.class)
+            .to(c -> c.get(com.jujin.agent.app.settings.AccountSecretResolver.class));
 
         // Subscribe EventBus → broadcast (SSE + WebHook)
         binder.contribute(RuntimeHook.class).add(

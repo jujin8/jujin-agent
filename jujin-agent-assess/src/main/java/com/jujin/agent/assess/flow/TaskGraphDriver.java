@@ -1,5 +1,8 @@
 package com.jujin.agent.assess.flow;
 
+import com.jujin.agent.runtime.identity.LlmAccountContext;
+
+import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.LlmUsageTracker;
 
 import com.jujin.freeway.flow.ConditionDesc;
@@ -90,8 +93,12 @@ public final class TaskGraphDriver implements FlowDriver {
         // 否则只有全局总数，无法回答"该瘦身哪一步"。
         if (cancelled(evaluation.context())) return;      // 取消：不再调度后续节点
         String role = task.node() == null ? null : task.node().id();
+        String account = evaluation.context().getAs(KEY.ACCOUNT_ID);
+        if (com.jujin.agent.assess.engine.DiagnosisEngine.REPLAY_ACCOUNT.equals(account)) {
+            account = null;   // 回放不绑定账户 → 全局 key
+        }
         LlmUsageTracker.enterRole(role);
-        try {
+        try (var llmScope = LlmAccountContext.open(account)) {
             runTask(evaluation, task);
         } finally {
             LlmUsageTracker.exitRole();

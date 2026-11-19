@@ -2,6 +2,7 @@ package com.jujin.agent.harness.loop;
 
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.runtime.session.SessionKey;
+import com.jujin.agent.runtime.identity.LlmAccountContext;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.harness.session.SessionHub;
@@ -326,6 +327,8 @@ public final class TurnRunner implements AutoCloseable {
                           java.util.function.Consumer<com.jujin.agent.runtime.event.EventProtocol.Envelope> onEvent,
                           java.util.function.BooleanSupplier preCancelled,
                           String requestedTurnId) {
+        // LLM 密钥按账户解析：这一轮的所有调用（含 turn 前的 digest）都在此作用域内。
+        try (var llmAccount = LlmAccountContext.open(accountId)) {
         var key = SessionKey.of(accountId, sessionId);
         // **抢会话闸**：抢不到就直接返回，绝不碰会话状态（beginTurn 都不能写）
         long generation = runGeneration.incrementAndGet();
@@ -452,6 +455,7 @@ public final class TurnRunner implements AutoCloseable {
         int eventsAfter = recorder.visibleHistory().size();
         return new Result(null, awaiting, System.currentTimeMillis() - t0,
             Math.max(0, eventsAfter - eventsBefore), error, null, aborted, turnId);
+        }
     }
 
     /** 请求中止某会话当前这一轮（body 需轮询 {@link Context#cancelled()}）。 */

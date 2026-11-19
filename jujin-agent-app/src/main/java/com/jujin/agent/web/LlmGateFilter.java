@@ -1,10 +1,11 @@
 package com.jujin.agent.web;
 
+import com.jujin.agent.assess.llm.LlmCredentialSource;
+import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.symbol.SymbolSource;
 
 /**
  * LLM 门控过滤器 — LLM 未配置时对 {@link LlmGate} 白名单路径短路返回 503。
@@ -19,11 +20,11 @@ import com.jujin.freeway.ioc.symbol.SymbolSource;
  */
 public final class LlmGateFilter implements HttpFilter {
 
-    private final SymbolSource symbols;
+    private final LlmCredentialSource credentials;
 
     @Inject
-    public LlmGateFilter(SymbolSource symbols) {
-        this.symbols = symbols;
+    public LlmGateFilter(LlmCredentialSource credentials) {
+        this.credentials = credentials;
     }
 
     @Override
@@ -36,10 +37,18 @@ public final class LlmGateFilter implements HttpFilter {
         ctx.sendJson(503, LlmGate.HELP);
     }
 
-    /** 所有 profile 都要求 Agent 自己持有 provider key。 */
+    /**
+     * 所有 profile 都要求 Agent 自己持有 provider key。
+     *
+     * <p>按**当前请求账户**解析（账户 key 优先、未配置回落全局）：账户只配了自己的 key
+     * 时也必须放行，否则设置页刚保存就被门控挡住。
+     */
     private boolean isReady() {
         try {
-            String v = symbols.resolve("LLM_API_KEY", null);
+            String account = RequestContext.current()
+                .map(com.jujin.agent.runtime.identity.RequestAccount::accountId)
+                .orElse(null);
+            String v = credentials.resolve(account);
             return v != null && !v.isBlank();
         } catch (Exception e) {
             return false;

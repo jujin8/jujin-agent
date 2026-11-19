@@ -68,4 +68,34 @@ class WebSearchTest {
         assertTrue(WebSearch.pick("deepseek", "k").ready());
     }
 
+
+    /** 账户自己的搜索 key 也要算就绪；未配置回落全局。 */
+    @Test
+    void accountKeyMakesSearchReadyWithoutGlobalKey() {
+        var ws = new WebSearch("deepseek", "", "https://api.deepseek.com",
+            (account, key) -> "alpha".equals(account) ? "account-search-key-123456" : null);
+
+        assertFalse(ws.ready(), "全局没 key 且无账户上下文 → 未就绪");
+        assertFalse(ws.ready("beta"), "没配 key 的账户回落全局（仍为空）");
+        assertTrue(ws.ready("alpha"), "账户自己的 key 必须让它就绪");
+        assertEquals("deepseek", ws.providerId("alpha"));
+    }
+
+    /** provider=none 不会因为账户填了 key 就复活：开关仍然是全局的。 */
+    @Test
+    void accountKeyDoesNotOverrideDisabledProvider() {
+        var ws = new WebSearch("none", "", "https://api.deepseek.com",
+            (account, key) -> "account-search-key-123456");
+        assertFalse(ws.ready("alpha"), "WEBSEARCH_PROVIDER=none 时账户 key 不生效");
+        assertEquals("none", ws.providerId("alpha"));
+    }
+
+    /** 账户 key 与全局相同：复用全局 provider，不额外造连接池。 */
+    @Test
+    void accountKeyEqualToGlobalReusesGlobalProvider() {
+        var ws = new WebSearch("deepseek", "same-key-123456", "https://api.deepseek.com",
+            (account, key) -> "same-key-123456");
+        assertTrue(ws.ready("alpha"));
+        assertEquals("deepseek", ws.providerId("alpha"));
+    }
 }

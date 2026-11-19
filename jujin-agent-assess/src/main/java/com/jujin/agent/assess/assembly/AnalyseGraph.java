@@ -23,6 +23,7 @@ import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.storage.*;
+import com.jujin.agent.runtime.identity.LlmAccountContext;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -158,6 +159,10 @@ public final class AnalyseGraph implements DiagnosisEngine {
 
     private DiagnosisResult runGraph(String accountId, String code, Market market, String mode,
                                      DiagnosisEvent.Listener listener, String investStyleOverride) {
+        // 回放/回测用 _replay：不绑定账户 → 用全局 key，不花某个用户的额度。
+        String llmAccount = accountId == null || accountId.isBlank()
+            || DiagnosisEngine.REPLAY_ACCOUNT.equals(accountId) ? null : accountId;
+        try (var llmScope = LlmAccountContext.open(llmAccount)) {
         long t0 = System.currentTimeMillis();
         DiagnosticContext.set(code, market.name());
         try {
@@ -249,6 +254,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
             return result;
         } finally {
             DiagnosticContext.clear();
+        }
         }
     }
 }

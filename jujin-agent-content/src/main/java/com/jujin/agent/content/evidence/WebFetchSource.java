@@ -31,7 +31,8 @@ public final class WebFetchSource implements EvidenceSource {
             : query.structured().getOrDefault("url", query.text());
         if (url == null || url.isBlank()) return EvidenceResult.empty("缺少 url");
         try {
-            var r = channel.fetch(url, Duration.ofSeconds(30));
+            String account = scope == null ? null : scope.accountId();
+            var r = channel.fetch(account, url, Duration.ofSeconds(30));
             if (r.status() >= 400) {
                 return EvidenceResult.failed(EvidenceStatus.BAD_RESPONSE,
                     "抓取失败：HTTP " + r.status());

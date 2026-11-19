@@ -144,7 +144,7 @@ public final class MemoryExtractor {
             + (assistantText == null ? "" : "\n\n### 助手最后的回答\n" + clip(assistantText, 1_500))
             + (known.isBlank() ? "" : "\n\n### 已经记住的（不要重复，换个说法也不要）\n" + known);
 
-        try {
+        try (var llmScope = com.jujin.agent.runtime.identity.LlmAccountContext.open(accountId)) {
             JsonObject resp = llm.chatStructured(PROMPT, payload);
             if (resp == null) return 0;
             JsonArray arr = resp.getArray("memories");

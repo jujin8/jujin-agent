@@ -66,7 +66,16 @@ class DiagnosisPipelineAssemblyTest {
         assumeTrue(!sharesReal,
             "StoragePaths 已解析到真实私有根 " + StoragePaths.home() + "，跳过（防污染真实数据）");
         try (Container c = Freeway.create(
-                new DataModule(), new SessionModule(), new AnalysisModule(), new DbModule(), new FlowModule())) {
+                new DataModule(), new SessionModule(), new AnalysisModule(), new DbModule(),
+                new FlowModule(),
+                // 密钥解析在真实装配里由 SharedAppModule 提供；这里只验证管线图，
+                // 给一个"永远未配置"的桩即可。
+                binder -> {
+                    binder.bind(com.jujin.agent.storage.secret.AccountSecretLookup.class)
+                        .to(x -> (account, key) -> null);
+                    binder.bind(com.jujin.agent.assess.llm.LlmCredentialSource.class)
+                        .to(x -> account -> null);
+                })) {
             // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛
             var setup = c.get(PipelineAssembly.class);
             assertDoesNotThrow(setup::ensureReady);

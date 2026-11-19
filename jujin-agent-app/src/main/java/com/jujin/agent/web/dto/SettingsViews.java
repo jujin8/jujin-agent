@@ -8,22 +8,25 @@ import java.util.List;
  * <p>**没有 value 字段**：已经配置的密钥只给来源与掩码（前后各 4 位）。
  * 页面要修改就整条重填，读取接口永远拿不到完整密钥。
  *
- * <p>`restartRequired` 恒为 true：这些值都在构造期注入，保存只写 config.json，
- * 不假装热更新。`source` 说明当前**生效**的层（-D / 环境变量 / FREEWAY_ / config.json），
- * 页面据此提醒"你改了文件但被环境变量盖住"。
+ * <p>两类行用 `scope` 区分：`global`（共享配置，保存写 config.json，**重启生效**）
+ * 与 `account`（当前账户的覆盖值，保存**立即生效**，未配置时回落 global）。
+ * `source` 说明当前**生效**的层（-D / 环境变量 / FREEWAY_ / config.json / 当前账户 /
+ * 未设置（使用全局）），页面据此提醒"你改了文件但被环境变量盖住"。
  */
 public final class SettingsViews {
 
     private SettingsViews() {}
 
-    /** 一个密钥的当前状态（掩码 + 来源）。 */
+    /** 一个密钥的当前状态（掩码 + 来源 + 作用域）。 */
     public record KeyField(String key, String label, String usage, String requiredFor,
-                           String hint, boolean configured, String source, String masked) {}
+                           String hint, String scope, boolean configured, String source,
+                           String masked, boolean immediate) {}
 
     /** `GET /api/settings/keys`。 */
-    public record KeyStatus(String configPath, boolean restartRequired, List<KeyField> fields) {}
+    public record KeyStatus(String configPath, String accountId, boolean cloud,
+                            boolean restartRequired, List<KeyField> fields) {}
 
     /** `PUT /api/settings/keys`：写入结果 + 最新状态。 */
     public record KeysSaved(boolean saved, boolean restartRequired, String configPath,
-                            List<KeyField> fields) {}
+                            String accountId, String scope, List<KeyField> fields) {}
 }

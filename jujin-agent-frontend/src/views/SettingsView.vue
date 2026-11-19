@@ -18,32 +18,68 @@
 
   <NCard size="small" title="API 密钥" style="margin-top:16px" class="api-keys">
     <NAlert v-if="loadError" type="error" :bordered="false">{{ loadError }}</NAlert>
-    <NAlert v-else type="info" :bordered="false" class="keys-note">
-      保存写入 <code>{{ keyStatus?.configPath || 'config.json' }}</code>，<b>重启后端后生效</b>；
-      完整密钥不会回显，只显示掩码与生效来源。系统属性 / 环境变量优先于配置文件，
-      若来源不是 config.json，改文件不会覆盖它。
-    </NAlert>
+    <template v-else>
+      <NAlert type="info" :bordered="false" class="keys-note">
+        密钥分两层：<b>当前账户</b>的行保存后<b>立即生效</b>，只影响
+        <code>{{ keyStatus?.accountId || '当前账户' }}</code>；
+        <b>全局</b>的行写入 <code>{{ keyStatus?.configPath || 'config.json' }}</code>，
+        <b>重启后端后生效</b>。账户未配置时自动使用全局值。
+        完整密钥不会回显，只显示掩码与生效来源。
+      </NAlert>
 
-    <div v-for="f in keyStatus?.fields || []" :key="f.key" class="key-row">
-      <div class="key-head">
-        <span class="key-label">{{ f.label }}</span>
-        <NTag size="tiny" :bordered="false" :type="f.configured ? 'success' : 'default'">
-          {{ f.configured ? '已配置' : '未配置' }}
-        </NTag>
-        <span v-if="f.configured" class="key-source">{{ f.source }}</span>
-        <span v-if="f.configured" class="key-masked">{{ f.masked }}</span>
+      <div v-if="accountFields.length" class="key-group">
+        <div class="group-title">当前账户（{{ keyStatus?.accountId }}）</div>
+        <div v-for="f in accountFields" :key="draftId(f)" class="key-row">
+          <div class="key-head">
+            <span class="key-label">{{ f.label }}</span>
+            <NTag size="tiny" :bordered="false" :type="f.configured ? 'success' : 'default'">
+              {{ f.configured ? '本账户已配置' : '使用全局' }}
+            </NTag>
+            <span class="key-source">{{ f.source }}</span>
+            <span v-if="f.configured" class="key-masked">{{ f.masked }}</span>
+          </div>
+          <div class="key-usage">{{ f.usage }} · 影响：{{ f.requiredFor }}</div>
+          <div class="key-input-row">
+            <NInput v-model:value="drafts[draftId(f)]" type="password" show-password-on="click"
+              size="small" :placeholder="f.configured ? '输入新值（留空不修改）' : '粘贴本账户的密钥'" />
+            <NButton size="small" type="primary" :disabled="busy || !drafts[draftId(f)]"
+              :loading="saving === draftId(f)" @click="saveKey(f)">保存</NButton>
+            <NButton size="small" quaternary :disabled="busy || !f.configured"
+              :loading="clearing === draftId(f)" @click="clearKey(f)">恢复全局</NButton>
+          </div>
+          <div class="key-hint">{{ f.hint }}</div>
+        </div>
       </div>
-      <div class="key-usage">{{ f.usage }} · 影响：{{ f.requiredFor }}</div>
-      <div class="key-input-row">
-        <NInput v-model:value="drafts[f.key]" type="password" show-password-on="click"
-          size="small" :placeholder="f.configured ? '输入新值（留空不修改）' : '粘贴密钥'" />
-        <NButton size="small" type="primary" :disabled="busy || !drafts[f.key]"
-          :loading="saving === f.key" @click="saveKey(f.key)">保存</NButton>
-        <NButton size="small" quaternary :disabled="busy || !f.configured"
-          :loading="clearing === f.key" @click="clearKey(f.key)">清除</NButton>
+
+      <div class="key-group">
+        <div class="group-title">全局（所有账户共享{{ keyStatus?.cloud ? '，云部署由运维统一配置' : '' }}）</div>
+        <NAlert v-if="keyStatus?.cloud" type="warning" :bordered="false" class="keys-note">
+          云部署下不能从这里修改全局密钥；请为当前账户单独保存。
+        </NAlert>
+        <div v-for="f in globalFields" :key="draftId(f)" class="key-row">
+          <div class="key-head">
+            <span class="key-label">{{ f.label }}</span>
+            <NTag size="tiny" :bordered="false" :type="f.configured ? 'success' : 'default'">
+              {{ f.configured ? '已配置' : '未配置' }}
+            </NTag>
+            <span v-if="f.configured" class="key-source">{{ f.source }}</span>
+            <span v-if="f.configured" class="key-masked">{{ f.masked }}</span>
+          </div>
+          <div class="key-usage">{{ f.usage }} · 影响：{{ f.requiredFor }}</div>
+          <div class="key-input-row">
+            <NInput v-model:value="drafts[draftId(f)]" type="password" show-password-on="click"
+              size="small" :disabled="keyStatus?.cloud"
+              :placeholder="f.configured ? '输入新值（留空不修改）' : '粘贴密钥'" />
+            <NButton size="small" type="primary"
+              :disabled="busy || keyStatus?.cloud || !drafts[draftId(f)]"
+              :loading="saving === draftId(f)" @click="saveKey(f)">保存</NButton>
+            <NButton size="small" quaternary :disabled="busy || keyStatus?.cloud || !f.configured"
+              :loading="clearing === draftId(f)" @click="clearKey(f)">清除</NButton>
+          </div>
+          <div class="key-hint">{{ f.hint }}</div>
+        </div>
       </div>
-      <div class="key-hint">{{ f.hint }}</div>
-    </div>
+    </template>
   </NCard>
 
   <div style="margin-top:16px">
@@ -52,11 +88,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { NAlert, NButton, NCard, NInput, NSpace, NSelect, NTag, useMessage } from 'naive-ui'
 import { useUiStore } from '../stores/ui'
 import { api } from '../api/client'
-import type { SettingKeys, SettingKeysSaved } from '../api/generated'
+import type { SettingKey, SettingKeys, SettingKeysSaved } from '../api/generated'
 import SiteRecipes from '../components/SiteRecipes.vue'
 
 const uiStore = useUiStore()
@@ -85,9 +121,21 @@ const saving = ref('')
 const clearing = ref('')
 const busy = ref(false)
 
+const accountFields = computed(() =>
+  (keyStatus.value?.fields || []).filter((f) => f.scope === 'account'))
+const globalFields = computed(() =>
+  (keyStatus.value?.fields || []).filter((f) => f.scope !== 'account'))
+
+/** 同一个 key 在两层各有一行 → 草稿必须按作用域分开存。 */
+function draftId(f: SettingKey): string {
+  return `${f.scope}:${f.key}`
+}
+
 function apply(saved: SettingKeysSaved): void {
   keyStatus.value = {
     configPath: saved.configPath,
+    accountId: saved.accountId ?? keyStatus.value?.accountId ?? null,
+    cloud: keyStatus.value?.cloud ?? false,
     restartRequired: saved.restartRequired,
     fields: saved.fields,
   }
@@ -98,23 +146,28 @@ async function loadKeys(): Promise<void> {
     const data = await api.get<SettingKeys>('/api/settings/keys')
     keyStatus.value = data
     for (const f of data.fields || []) {
-      if (!(f.key in drafts)) drafts[f.key] = ''
+      const id = draftId(f)
+      if (!(id in drafts)) drafts[id] = ''
     }
   } catch (e: any) {
     loadError.value = '读取密钥配置失败：' + (e?.message || '网络错误')
   }
 }
 
-async function saveKey(key: string): Promise<void> {
-  const value = (drafts[key] || '').trim()
+async function saveKey(f: SettingKey): Promise<void> {
+  const id = draftId(f)
+  const value = (drafts[id] || '').trim()
   if (!value) return
-  saving.value = key
+  saving.value = id
   busy.value = true
   try {
-    const saved = await api.put<SettingKeysSaved>('/api/settings/keys', { values: { [key]: value } })
+    const saved = await api.put<SettingKeysSaved>('/api/settings/keys', {
+      scope: f.scope,
+      values: { [f.key]: value },
+    })
     apply(saved)
-    drafts[key] = ''
-    message.success('已保存，重启后端后生效')
+    drafts[id] = ''
+    message.success(f.scope === 'account' ? '已保存，立即生效' : '已保存，重启后端后生效')
   } catch (e: any) {
     message.error('保存失败：' + (e?.message || '网络错误'))
   } finally {
@@ -123,13 +176,19 @@ async function saveKey(key: string): Promise<void> {
   }
 }
 
-async function clearKey(key: string): Promise<void> {
-  clearing.value = key
+async function clearKey(f: SettingKey): Promise<void> {
+  const id = draftId(f)
+  clearing.value = id
   busy.value = true
   try {
-    const saved = await api.put<SettingKeysSaved>('/api/settings/keys', { clear: [key] })
+    const saved = await api.put<SettingKeysSaved>('/api/settings/keys', {
+      scope: f.scope,
+      clear: [f.key],
+    })
     apply(saved)
-    message.success('已清除；若环境变量仍提供该值，会继续生效')
+    message.success(f.scope === 'account'
+      ? '已清除，本账户将使用全局值'
+      : '已清除；若环境变量仍提供该值，会继续生效')
   } catch (e: any) {
     message.error('清除失败：' + (e?.message || '网络错误'))
   } finally {
@@ -147,6 +206,15 @@ onMounted(loadKeys)
 }
 .keys-note {
   margin-bottom: 12px;
+}
+.key-group + .key-group {
+  margin-top: 18px;
+}
+.group-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--n-text-color-2, #666);
+  margin-bottom: 4px;
 }
 .key-row {
   padding: 10px 0;

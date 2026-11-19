@@ -125,7 +125,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
                     return ToolResult.failed("抓取被拒绝：" + verdict.reason()
                         + "（只允许公网 http/https；内网、本机、云元数据地址一律拒绝）");
                 }
-                var r = evidence.retrieve(SRC_FETCH, EvidenceQuery.structured(Map.of("url", url)), scope(), ledger);
+                var r = evidence.retrieve(SRC_FETCH, EvidenceQuery.structured(Map.of("url", url)),
+                    scope(accountId), ledger);
                 return switch (r.status()) {
                     case OK -> ToolResult.ok(formatFetched(accountId, r.items().get(0)));
                     case BLOCKED -> ToolResult.failed("抓取被拒绝：" + r.note());
@@ -220,7 +221,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
                 putIfPresent(structured, "to", args.get("to"));
 
                 var r = evidence.retrieve(SRC_DOCS,
-                    new EvidenceQuery(query, structured, Math.max(1, limit)), scope(), ledger);
+                    new EvidenceQuery(query, structured, Math.max(1, limit)), scope(accountId), ledger);
                 if (r.status() == EvidenceStatus.BAD_RESPONSE) {
                     // 检索失败要明说，不能与"没命中"混同
                     return ToolResult.failed("检索失败：" + r.note() + "（这不代表没有相关资料）");
@@ -280,13 +281,13 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
                 if (site != null) structured.put("site", site);
 
                 var r = evidence.retrieve(SRC_SEARCH,
-                    new EvidenceQuery(term, structured, limit), scope(), ledger);
+                    new EvidenceQuery(term, structured, limit), scope(accountId), ledger);
                 if (r.status() == EvidenceStatus.NOT_CONFIGURED) {
                     // 没有可用的 DeepSeek 搜索密钥（默认 provider）：先落到**财经新闻源**
                     // （免费、带日期与来源、结构化），再落到抓 Bing 搜索页（零 key，但正文带噪声）。
                     // 有密钥但鉴权/限流失败时**不**兜底 —— 要说清，不在背后换更差的路。
                     var news = evidence.retrieve(SRC_NEWS,
-                        new EvidenceQuery(term, Map.of(), limit), scope(), ledger);
+                        new EvidenceQuery(term, Map.of(), limit), scope(accountId), ledger);
                     if (news.usable()) return ToolResult.ok(formatNews(news));
                     return siteSearchFallback(accountId, term, ledger);
                 }
@@ -352,7 +353,8 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
         } catch (IllegalArgumentException e) {
             return ToolResult.failed(head + "站点参数有误：" + e.getMessage());
         }
-        var r = evidence.retrieve(SRC_FETCH, EvidenceQuery.structured(Map.of("url", url)), scope(), ledger);
+        var r = evidence.retrieve(SRC_FETCH, EvidenceQuery.structured(Map.of("url", url)),
+                    scope(accountId), ledger);
         if (!r.usable()) {
             return switch (r.status()) {
                 case EMPTY -> ToolResult.failed(
@@ -388,9 +390,12 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
         return e.id() == null || e.id().isBlank() ? "E1" : e.id();
     }
 
-    /** 工具调用没有 run 上下文：asOf 为空（实时）。回测路径走节点，不经过工具。 */
-    private static EvidenceScope scope() {
-        return EvidenceScope.live(null, "tool:web");
+    /**
+     * 工具调用没有 run 上下文：asOf 为空（实时）。回测路径走节点，不经过工具。
+     * 账户必须带上 —— 搜索/抓取按账户用各自的 key。
+     */
+    private static EvidenceScope scope(String accountId) {
+        return EvidenceScope.forAccount(accountId, null, "tool:web");
     }
 
     private static void putIfPresent(Map<String, String> map, String key, Object raw) {

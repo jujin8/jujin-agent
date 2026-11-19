@@ -37,6 +37,8 @@ final class LlmHttpTransport {
     private final String baseUrl;
     private final String backupUrl;
     private final String model;
+    /** 账户密钥解析；null = 只用构造期全局 key（测试/离线）。 */
+    private final LlmCredentialSource credentials;
     private volatile HttpClient http;
 
     /** 单次调用总 deadline（秒）：覆盖「响应头到了、正文卡住」这种 request.timeout 管不到的形态。 */
@@ -52,10 +54,16 @@ final class LlmHttpTransport {
     private int acquireTimeoutSeconds = DEFAULT_ACQUIRE_TIMEOUT_SECONDS;
 
     LlmHttpTransport(String apiKey, String baseUrl, String backupUrl, String model) {
+        this(apiKey, baseUrl, backupUrl, model, null);
+    }
+
+    LlmHttpTransport(String apiKey, String baseUrl, String backupUrl, String model,
+                     LlmCredentialSource credentials) {
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
         this.backupUrl = backupUrl;
         this.model = model;
+        this.credentials = credentials;
         this.http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
             .build();
@@ -182,10 +190,21 @@ final class LlmHttpTransport {
         LOG.warn("LLM HttpClient rebuilt — dropped stale pooled connections");
     }
 
-    /** 所有 profile 都使用 Agent 自己配置的 provider key。 */
+    /**
+     * 本次调用的 Bearer —— 账户自己的 key 优先，否则用构造期全局 key。
+     *
+     * <p>这是**唯一**的 Bearer 产出点：非流式 `callAt`、流式请求、健康探测都走这里，
+     * 因此只要账户上下文正确，三条路径不会各用各的 key。
+     */
     String authorization() {
-        if (apiKey == null || apiKey.isBlank()) return "";
-        return "Bearer " + apiKey;
+        String key = apiKey;
+        String account = com.jujin.agent.runtime.identity.LlmAccountContext.currentOrNull();
+        if (credentials != null && account != null) {
+            String own = credentials.resolve(account);
+            if (own != null && !own.isBlank()) key = own;
+        }
+        if (key == null || key.isBlank()) return "";
+        return "Bearer " + key;
     }
 
     private LlmRawMessage callAt(String gatewayUrl, String body) throws IOException, InterruptedException {

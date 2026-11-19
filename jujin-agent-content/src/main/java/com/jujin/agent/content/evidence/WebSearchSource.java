@@ -33,8 +33,13 @@ public final class WebSearchSource implements EvidenceSource {
     @Override public CostTier cost() { return CostTier.FREE; }
 
     @Override
-    public Readiness readiness() {
-        return search.ready() ? Readiness.yes()
+    public Readiness readiness() { return readiness(null); }
+
+    /** 按账户判断：账户自己的搜索 key 也算就绪。 */
+    @Override
+    public Readiness readiness(EvidenceScope scope) {
+        String account = scope == null ? null : scope.accountId();
+        return search.ready(account) ? Readiness.yes()
             : Readiness.no("外部搜索未就绪：没有可用的搜索密钥（WEBSEARCH_API_KEY）");
     }
 
@@ -43,7 +48,8 @@ public final class WebSearchSource implements EvidenceSource {
         String text = query == null ? "" : query.text();
         if (text == null || text.isBlank()) return EvidenceResult.empty("查询词为空");
         int limit = query.limit() <= 0 ? SearchQuery.DEFAULT_COUNT : query.limit();
-        var r = search.search(SearchQuery.of(text, limit, query.structured().get("site")));
+        String account = scope == null ? null : scope.accountId();
+        var r = search.search(SearchQuery.of(text, limit, query.structured().get("site")), account);
         if (r.failed()) return EvidenceResult.failed(classify(r), r.note());
         Instant now = Instant.now();
         List<Evidence> items = r.hits().stream()

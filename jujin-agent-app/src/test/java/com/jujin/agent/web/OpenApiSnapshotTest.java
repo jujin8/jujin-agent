@@ -2,7 +2,6 @@ package com.jujin.agent.web;
 
 import com.jujin.agent.web.openapi.OpenApiDocument;
 import com.jujin.freeway.http.route.Route;
-import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -39,7 +38,7 @@ class OpenApiSnapshotTest {
     }
 
     private static List<Route> routes() {
-        try (var c = Freeway.create(new HttpModule())) {
+        try (var c = WebTestContainer.create()) {
             return c.extension(Route.class).all();
         }
     }

@@ -188,17 +188,26 @@ public class LlmClientDefault implements LlmClient {
         String apiKey, String baseUrl, String backupUrl,
         String model, int maxTokens, boolean thinking, int contextWindowTokens
     ) {
+        this(apiKey, baseUrl, backupUrl, model, maxTokens, thinking, contextWindowTokens, null);
+    }
+
+    LlmClientDefault(
+        String apiKey, String baseUrl, String backupUrl,
+        String model, int maxTokens, boolean thinking, int contextWindowTokens,
+        LlmCredentialSource credentials
+    ) {
         this.contextWindowTokens = contextWindowTokens;
         this.apiKey = apiKey;
         this.model = model;
         this.maxTokens = maxTokens;
         this.thinking = thinking;
         this.requests = new LlmRequestBuilder(model, maxTokens, thinking);
-        this.transport = new LlmHttpTransport(apiKey, baseUrl, backupUrl, model);
+        this.transport = new LlmHttpTransport(apiKey, baseUrl, backupUrl, model, credentials);
+        // 备份网关必须共享同一份凭据解析：否则主网关用账户 key、故障转移却退回全局 key。
         this.backupClient = backupUrl == null || backupUrl.isBlank()
             ? null
             : new LlmClientDefault(apiKey, backupUrl, null, model, maxTokens,
-                thinking, contextWindowTokens);
+                thinking, contextWindowTokens, credentials);
     }
 
     @Override
@@ -502,7 +511,8 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_BASE_URL:}") String baseUrl,
             @Symbol("${LLM_FAST_MODEL:}") String model,
             @Symbol("${LLM_BACKUP_URL:}") String backupUrl,
-            @Symbol("${LLM_FAST_CONTEXT_WINDOW:0}") int contextWindow
+            @Symbol("${LLM_FAST_CONTEXT_WINDOW:0}") int contextWindow,
+            LlmCredentialSource credentials
         ) {
             super(
                 apiKey,
@@ -514,7 +524,8 @@ public class LlmClientDefault implements LlmClient {
                 // JSON 解析随之失败。上限只为 reasoning 溢出留余量，计费按实际产出。
                 12288,
                 false,
-                contextWindow
+                contextWindow,
+                credentials
             );
         }
     }
@@ -527,7 +538,8 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_BASE_URL:}") String baseUrl,
             @Symbol("${LLM_DEEP_MODEL:}") String model,
             @Symbol("${LLM_BACKUP_URL:}") String backupUrl,
-            @Symbol("${LLM_DEEP_CONTEXT_WINDOW:0}") int contextWindow
+            @Symbol("${LLM_DEEP_CONTEXT_WINDOW:0}") int contextWindow,
+            LlmCredentialSource credentials
         ) {
             super(
                 apiKey,
@@ -536,7 +548,8 @@ public class LlmClientDefault implements LlmClient {
                 !model.isBlank() ? model : DEFAULT_DEEP_MODEL,
                 8192,
                 false,
-                contextWindow
+                contextWindow,
+                credentials
             );
         }
     }
@@ -549,7 +562,8 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_BASE_URL:}") String baseUrl,
             @Symbol("${LLM_DEEP_MODEL:}") String model,
             @Symbol("${LLM_BACKUP_URL:}") String backupUrl,
-            @Symbol("${LLM_DEEP_CONTEXT_WINDOW:0}") int contextWindow
+            @Symbol("${LLM_DEEP_CONTEXT_WINDOW:0}") int contextWindow,
+            LlmCredentialSource credentials
         ) {
             super(
                 apiKey,
@@ -563,7 +577,8 @@ public class LlmClientDefault implements LlmClient {
                 // 仍溢出时由截断感知重试（LlmRetryPolicy）逐次抬升预算兜底。
                 16384,
                 true,
-                contextWindow
+                contextWindow,
+                credentials
             );
         }
     }

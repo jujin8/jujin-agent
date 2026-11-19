@@ -31,7 +31,7 @@ class AccountSchemaMigrationTest {
 
         for (String table : List.of("node_attribution", "decision_ledger", "role_verdict",
                 "invalidation_kinds", "playbook_entry", "schedule", "schedule_run",
-                "command_audit")) {
+                "command_audit", "account_secret")) {
             assertTrue(tableExists(db, table), "账户库应有 " + table);
         }
         assertTrue(tableExists(db, PublicDatabases.MIGRATION_TABLE),
@@ -83,8 +83,8 @@ class AccountSchemaMigrationTest {
             "重跑迁移不得删除既有数据");
         assertEquals(1, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE
                 + " WHERE version = 'V601'").one(Integer.class).orElse(0), "旧库应补登 V601");
-        assertEquals(9, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE)
-            .one(Integer.class).orElse(0), "V600–V608 各一条");
+        assertEquals(10, db2.query("SELECT COUNT(*) FROM " + PublicDatabases.MIGRATION_TABLE)
+            .one(Integer.class).orElse(0), "V600–V609 各一条");
     }
 
     private static boolean tableExists(com.jujin.freeway.db.Database db, String name) {

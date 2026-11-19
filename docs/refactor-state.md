@@ -346,6 +346,35 @@
 P2-2/3/4/5 的契约/大文件/重复/前端测试。
 
 
+## 2.5 按账户隔离 API 密钥（2026-11-19，已完成）
+
+**目标**：多用户各自用自己的 key 与额度，不再所有人共用一份全局 secret。
+本轮只隔离**密钥**；网关/模型/provider 仍是全局配置。
+
+- 新表 `account_secret`：本地迁移 `db/schema/account/V609__account_secret.sql`，
+  cloud `db/schema/cloud-account/V8__account_secret.sql`；
+  `storage.db.AccountSecretsStore` 实现端口 `storage.secret.AccountSecretRepository`
+  （app 不直连 `storage.db`，端口化守卫仍是零债务）。
+- 仅 `LLM_API_KEY` / `WEBSEARCH_API_KEY` / `WEBFETCH_API_KEY` 允许账户覆盖
+  （`AccountSecretKeys.PER_ACCOUNT`），其余键始终 Global。
+- 解析规则 `app.settings.AccountSecretResolver`：账户值优先，未配置回落
+  `SymbolSource`（`-D` > env > `FREEWAY_` > `config.json`）；账户库读失败 WARN + 回落全局。
+- LLM：`runtime.identity.LlmAccountContext`（ThreadLocal，有界）在 7 个执行边界显式绑定 ——
+  `TurnRunner` / `AnalyseGraph` / `TaskGraphDriver` / `AgentDiagnosis` /
+  `ReflectionEngine` / `AnalystRuntime.begin/end` + `callWithinBudget` 重新绑定 /
+  `MemoryExtractor`；`LlmHttpTransport.authorization()` 仍是唯一 Bearer 产出点，
+  流式与健康探测自动生效。`_replay` 不绑定 → 用全局 key。
+- 搜索/抓取：`WebSearch.search/ready(accountId)`、`FetchChannel.fetch/id(accountId)`；
+  `WebAbility` 把账户放进 `EvidenceScope`，`EvidenceGateway` 用 `readiness(scope)` 判就绪；
+  不同 key 的 provider 各自缓存（最多 8 个），避免连接池泄漏。
+- 设置页：Global（6 键，写 config.json，重启生效；cloud 拒写 409）+
+  当前账户（3 键，写账户库，立即生效）。HTTP 契约新增 `scope` / `accountId` /
+  `cloud` / `immediate` 字段，OpenAPI 与前端类型已重生成。
+- 测试：`AccountSecretsStoreTest`、`AccountSecretResolverTest`、`LlmAccountContextTest`、
+  `LlmHttpTransportAccountTest`、`LlmHealthProbeAccountTest`、`WebSearchTest` /
+  `FetchChannelAccountTest` 账户用例、`EvidenceGatewayTest` 作用域就绪、
+  `ApiKeyStoreTest` / `SettingsHandlersTest` 双层隔离与 cloud 409、迁移账本 V609。
+
 ## 3. 剩余
 
 无必须项，也无"待做但排期"的项。

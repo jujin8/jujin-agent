@@ -6514,7 +6514,7 @@
     "/api/settings/keys": {
       "get": {
         "operationId": "ListKeys",
-        "summary": "密钥配置状态（掩码 + 生效来源）",
+        "summary": "密钥配置状态（global + 当前账户，掩码 + 生效来源）",
         "responses": {
           "200": {
             "description": "OK",
@@ -6540,7 +6540,7 @@
       },
       "put": {
         "operationId": "SaveKeys",
-        "summary": "保存/清除密钥（写 config.json，重启生效）",
+        "summary": "保存/清除密钥（global 写 config.json 重启生效；account 立即生效）",
         "requestBody": {
           "required": true,
           "content": {
@@ -6564,6 +6564,16 @@
           },
           "400": {
             "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
             "content": {
               "application/json": {
                 "schema": {
@@ -14359,6 +14369,9 @@
           "hint": {
             "type": "string"
           },
+          "scope": {
+            "type": "string"
+          },
           "configured": {
             "type": "boolean"
           },
@@ -14367,6 +14380,9 @@
           },
           "masked": {
             "type": "string"
+          },
+          "immediate": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -14375,17 +14391,32 @@
           "usage",
           "requiredFor",
           "hint",
+          "scope",
           "configured",
           "source",
-          "masked"
+          "masked",
+          "immediate"
         ],
-        "description": "一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值"
+        "description": "一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值。scope=global（共享配置，重启生效）或 account（当前账户覆盖，立即生效）"
       },
       "SettingKeys": {
         "type": "object",
         "properties": {
           "configPath": {
             "type": "string"
+          },
+          "accountId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cloud": {
+            "type": "boolean"
           },
           "restartRequired": {
             "type": "boolean"
@@ -14399,6 +14430,8 @@
         },
         "required": [
           "configPath",
+          "accountId",
+          "cloud",
           "restartRequired",
           "fields"
         ]
@@ -14415,6 +14448,19 @@
           "configPath": {
             "type": "string"
           },
+          "accountId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "type": "string"
+          },
           "fields": {
             "type": "array",
             "items": {
@@ -14426,12 +14472,17 @@
           "saved",
           "restartRequired",
           "configPath",
+          "accountId",
+          "scope",
           "fields"
         ]
       },
       "SettingsKeysBody": {
         "type": "object",
         "properties": {
+          "scope": {
+            "type": "string"
+          },
           "values": {
             "type": "object",
             "additionalProperties": {
@@ -14445,7 +14496,7 @@
             }
           }
         },
-        "description": "values 里的空串表示不改；删除必须显式放进 clear"
+        "description": "scope 缺省 global；account 只接受 LLM_API_KEY / WEBSEARCH_API_KEY / WEBFETCH_API_KEY。values 里的空串表示不改；删除必须显式放进 clear"
       },
       "SimDrift": {
         "type": "object",

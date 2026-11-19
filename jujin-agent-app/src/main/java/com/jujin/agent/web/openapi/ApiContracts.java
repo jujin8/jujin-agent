@@ -1288,26 +1288,30 @@ public final class ApiContracts {
      */
     private static void defineSettingsKeys() {
         component("SettingKey", obj(
-            "一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值",
+            "一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值。"
+                + "scope=global（共享配置，重启生效）或 account（当前账户覆盖，立即生效）",
             req("key", str()), req("label", str()), req("usage", str()),
-            req("requiredFor", str()), req("hint", str()), req("configured", bool()),
-            req("source", str()), req("masked", str())));
+            req("requiredFor", str()), req("hint", str()), req("scope", str()),
+            req("configured", bool()), req("source", str()), req("masked", str()),
+            req("immediate", bool())));
         component("SettingKeys", obj(
-            req("configPath", str()), req("restartRequired", bool()),
-            req("fields", arr(ref("SettingKey")))));
+            req("configPath", str()), req("accountId", nullable(str())), req("cloud", bool()),
+            req("restartRequired", bool()), req("fields", arr(ref("SettingKey")))));
         component("SettingKeysSaved", obj(
             req("saved", bool()), req("restartRequired", bool()),
-            req("configPath", str()), req("fields", arr(ref("SettingKey")))));
+            req("configPath", str()), req("accountId", nullable(str())),
+            req("scope", str()), req("fields", arr(ref("SettingKey")))));
         component("SettingsKeysBody", obj(
-            "values 里的空串表示不改；删除必须显式放进 clear",
-            opt("values", mapOf(str())), opt("clear", arr(str()))));
+            "scope 缺省 global；account 只接受 LLM_API_KEY / WEBSEARCH_API_KEY / WEBFETCH_API_KEY。"
+                + "values 里的空串表示不改；删除必须显式放进 clear",
+            opt("scope", str()), opt("values", mapOf(str())), opt("clear", arr(str()))));
 
-        op("GET", "/api/settings/keys", "密钥配置状态（掩码 + 生效来源）", ps(), null,
+        op("GET", "/api/settings/keys", "密钥配置状态（global + 当前账户，掩码 + 生效来源）", ps(), null,
             Map.of("200", ref("SettingKeys")));
-        op("PUT", "/api/settings/keys", "保存/清除密钥（写 config.json，重启生效）", ps(),
-            ref("SettingsKeysBody"),
+        op("PUT", "/api/settings/keys", "保存/清除密钥（global 写 config.json 重启生效；"
+                + "account 立即生效）", ps(), ref("SettingsKeysBody"),
             Map.of("200", ref("SettingKeysSaved"), "400", ref("ErrorText"),
-                "500", ref("ErrorText")));
+                "409", ref("ErrorText"), "500", ref("ErrorText")));
     }
 
     // ── 搜索 / 指标 / 系统指标 ─────────────────────────────

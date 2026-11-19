@@ -20,7 +20,11 @@ class LlmGateTest {
     static void installFromRealModule() {
         var module = new HttpModule();
         java.util.List<com.jujin.freeway.http.route.Route> routes;
-        try (var c = com.jujin.freeway.ioc.Freeway.create(module)) {
+        try (var c = com.jujin.freeway.ioc.Freeway.create(binder -> {
+            binder.bind(com.jujin.agent.assess.llm.LlmCredentialSource.class)
+                .to(x -> account -> null);
+            module.bind(binder);
+        })) {
             routes = c.extension(com.jujin.freeway.http.route.Route.class).all();
         }
         LlmGate.install(module.llmRoutePaths(),

@@ -26,6 +26,14 @@ public interface EvidenceSource {
     /** 可用性：不可用时必须给原因，不许静默。 */
     Readiness readiness();
 
+    /**
+     * 按调用者账户判断可用性（默认等同无账户判断）。
+     *
+     * <p>为什么需要：搜索/抓取密钥可以按账户配置 —— 账户 A 没配而全局配了、或反过来，
+     * 全局 readiness 会给出错误答案。网关改用本方法，各源按需覆写。
+     */
+    default Readiness readiness(EvidenceScope scope) { return readiness(); }
+
     EvidenceResult retrieve(EvidenceQuery query, EvidenceScope scope);
 
     /** 可用性 + 不可用的原因。 */

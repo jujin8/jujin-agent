@@ -3,7 +3,6 @@ package com.jujin.agent.web;
 import com.jujin.agent.web.openapi.ApiContracts;
 import com.jujin.agent.web.openapi.OpenApiDocument;
 import com.jujin.freeway.http.route.Route;
-import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -26,7 +25,7 @@ class ApiContractCoverageTest {
     private static final Pattern REF = Pattern.compile("#/components/schemas/([A-Za-z0-9_]+)");
 
     private static List<Route> routes() {
-        try (var c = Freeway.create(new HttpModule())) {
+        try (var c = WebTestContainer.create()) {
             return c.extension(Route.class).all();
         }
     }

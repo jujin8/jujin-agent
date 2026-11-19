@@ -73,8 +73,13 @@ public final class ReflectionEngine {
         String style = investStyle != null ? investStyle : pending.investStyle();
         try {
             var mem = accountId == null ? null : memories.forAccount(accountId);
-            String reflection = generateReflection(pending, rawReturn, alphaReturn, holdingDays,
-                mem != null ? mem.getLastReflection(code, style) : null, style);
+            String reflection;
+            String llmAccount = com.jujin.agent.assess.engine.DiagnosisEngine.REPLAY_ACCOUNT
+                .equals(accountId) ? null : accountId;
+            try (var llmScope = com.jujin.agent.runtime.identity.LlmAccountContext.open(llmAccount)) {
+                reflection = generateReflection(pending, rawReturn, alphaReturn, holdingDays,
+                    mem != null ? mem.getLastReflection(code, style) : null, style);
+            }
             if (mem != null) {
                 mem.resolve(code, style,
                     new DiagnosisMemory.Outcome(rawReturn, alphaReturn, holdingDays, reflection));

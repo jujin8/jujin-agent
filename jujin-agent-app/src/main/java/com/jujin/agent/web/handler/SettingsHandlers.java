@@ -16,8 +16,11 @@ import java.util.Map;
 /**
  * 设置页的密钥录入接口。
  *
- * <p>只做三件事：读状态（掩码 + 来源）、写 config.json（白名单）、说清"要重启"。
+ * <p>只做三件事：读状态（掩码 + 来源）、写密钥（白名单）、说清"何时生效"。
  * **明文只在请求体里出现一次**：响应、日志、异常信息都不回传。
+ *
+ * <p>两种作用域：`global` 写 config.json（重启生效，cloud 下 409）；`account` 写当前账户
+ * 的密钥（仅 LLM / 搜索 / 抓取三个键，保存立即生效，未配置回落 global）。
  */
 public final class SettingsHandlers {
 
@@ -31,7 +34,11 @@ public final class SettingsHandlers {
         public ListKeys(ApiKeyStore store) { this.store = store; }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
-            ctx.sendJson(200, view(store.status()));
+            String account = currentAccount();
+            var snapshot = store.status(account);
+            ctx.sendJson(200, new SettingsViews.KeyStatus(
+                snapshot.configPath(), account, store.isCloud(),
+                snapshot.restartRequired(), fields(snapshot)));
         }
     }
 
@@ -51,6 +58,17 @@ public final class SettingsHandlers {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
                 ctx.sendJson(400, Map.of("error", "需要 JSON 请求体"));
+                return;
+            }
+            Object rawScope = body.get("scope");
+            String scope = rawScope == null ? "global" : String.valueOf(rawScope).trim();
+            if (!scope.equals("global") && !scope.equals("account")) {
+                ctx.sendJson(400, Map.of("error", "scope 只能是 global 或 account"));
+                return;
+            }
+            String account = currentAccount();
+            if (scope.equals("account") && (account == null || account.isBlank())) {
+                ctx.sendJson(400, Map.of("error", "缺少账户上下文，无法保存账户密钥"));
                 return;
             }
             var values = new LinkedHashMap<String, String>();
@@ -99,9 +117,12 @@ public final class SettingsHandlers {
             }
 
             try {
-                var snapshot = store.save(values, clear);
+                var snapshot = store.save(account, scope, values, clear);
                 ctx.sendJson(200, new SettingsViews.KeysSaved(true,
-                    snapshot.restartRequired(), snapshot.configPath(), fields(snapshot)));
+                    !scope.equals("account") && snapshot.restartRequired(),
+                    snapshot.configPath(), account, scope, fields(snapshot)));
+            } catch (ApiKeyStore.GlobalWriteRejectedException e) {
+                ctx.sendJson(409, Map.of("error", e.getMessage()));
             } catch (IllegalArgumentException e) {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
             } catch (IllegalStateException e) {
@@ -110,14 +131,17 @@ public final class SettingsHandlers {
         }
     }
 
-    private static SettingsViews.KeyStatus view(ApiKeyStore.Snapshot s) {
-        return new SettingsViews.KeyStatus(s.configPath(), s.restartRequired(), fields(s));
+    /** 当前请求账户；没有作用域（后台/测试直接调）返回 null。 */
+    private static String currentAccount() {
+        return com.jujin.agent.runtime.identity.RequestContext.current()
+            .map(com.jujin.agent.runtime.identity.RequestAccount::accountId)
+            .orElse(null);
     }
 
     private static List<SettingsViews.KeyField> fields(ApiKeyStore.Snapshot s) {
         return s.fields().stream()
             .map(f -> new SettingsViews.KeyField(f.key(), f.label(), f.usage(), f.requiredFor(),
-                f.hint(), f.configured(), f.source(), f.masked()))
+                f.hint(), f.scope(), f.configured(), f.source(), f.masked(), f.immediate()))
             .toList();
     }
 }

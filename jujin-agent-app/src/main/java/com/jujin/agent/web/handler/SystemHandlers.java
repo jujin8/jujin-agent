@@ -150,7 +150,12 @@ public final class SystemHandlers {
             this.probe = probe;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var health = probe.check();
+            // 账户可能有自己的 key：健康检查必须按**当前账户**探测，
+            // 否则只有账户 key 的部署会被前端预检误判为未配置。
+            String account = com.jujin.agent.runtime.identity.RequestContext.current()
+                .map(com.jujin.agent.runtime.identity.RequestAccount::accountId)
+                .orElse(null);
+            var health = probe.check(account);
             boolean configured = health.status() != com.jujin.agent.assess.llm.LlmHealth.Status.MISSING_KEY;
             ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.AnalysisHealth(
                 configured ? "ready" : "disabled",

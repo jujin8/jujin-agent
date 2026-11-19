@@ -165,4 +165,34 @@ class EvidenceGatewayTest {
         assertEquals(1, ledger.size());
     }
 
+
+    /** 就绪态按账户判：全局没 key 但当前账户有，网关就必须放行。 */
+    @Test
+    void scopedReadinessLetsAnAccountKeyThrough() {
+        var src = new EvidenceSource() {
+            @Override public String id() { return "web:search"; }
+            @Override public SourceKind kind() { return SourceKind.WEB; }
+            @Override public RetrievalMode mode() { return RetrievalMode.KEYWORD; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.NETWORK;
+            }
+            @Override public com.jujin.agent.runtime.core.CostTier cost() {
+                return com.jujin.agent.runtime.core.CostTier.FREE;
+            }
+            @Override public Readiness readiness() { return Readiness.no("全局没配 key"); }
+            @Override public Readiness readiness(EvidenceScope scope) {
+                return scope != null && "alpha".equals(scope.accountId())
+                    ? Readiness.yes() : readiness();
+            }
+            @Override public EvidenceResult retrieve(EvidenceQuery q, EvidenceScope s) {
+                return EvidenceResult.ok(List.of(ev(null, "hit")));
+            }
+        };
+        var gw = new EvidenceGateway(List.of(src));
+
+        assertEquals(EvidenceStatus.NOT_CONFIGURED, gw.retrieve("web:search",
+            EvidenceQuery.keywords("x", 1), EvidenceScope.live(null, "t")).status());
+        assertEquals(EvidenceStatus.OK, gw.retrieve("web:search",
+            EvidenceQuery.keywords("x", 1), EvidenceScope.forAccount("alpha", null, "t")).status());
+    }
 }

@@ -27,7 +27,8 @@ public final class LlmGate {
     /** 统一帮助文案 — 未配置 LLM 时的 503 响应体。 */
     public static final Map<String, Object> HELP = Map.of(
         "error", "LLM not configured",
-        "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL, LLM_BACKUP_URL");
+        "help", "请在「设置 → API 密钥」为当前账户填写 LLM_API_KEY（未填写时使用全局配置），"
+            + "或设置环境变量 LLM_API_KEY / LLM_BASE_URL / LLM_FAST_MODEL / LLM_DEEP_MODEL / LLM_BACKUP_URL");
 
     /** 依赖模型的路径模板（由 addLlm 注册时收集）。 */
     private static volatile List<String> llmPaths = List.of();

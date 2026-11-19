@@ -1,6 +1,11 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.app.settings.ApiKeyStore;
+import com.jujin.agent.runtime.identity.RequestAccount;
+import com.jujin.agent.runtime.identity.RequestContext;
+import com.jujin.agent.storage.db.AccountDatabases;
+import com.jujin.agent.storage.db.AccountSecretsStore;
+import com.jujin.agent.storage.secret.AccountSecretKeys;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
 import org.junit.jupiter.api.Test;
@@ -51,6 +56,26 @@ class SettingsHandlersTest {
         return new ApiKeyStore(config, k -> null, k -> null, k -> null);
     }
 
+    private ApiKeyStore accountStore(Path config, AccountSecretsStore secrets) {
+        return new ApiKeyStore(config, k -> null, k -> null, k -> null, secrets, false);
+    }
+
+    private static void runAs(String account, SettingsHandlers.SaveKeys handler, FakeCtx ctx) {
+        try {
+            RequestContext.run(RequestAccount.local(account), () -> {
+                try {
+                    handler.handle(ctx.proxy());
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     @Test
     void savesValuesNestedAsJsonObject() throws Exception {
         Path config = homeDir.resolve("config.json");
@@ -77,5 +102,50 @@ class SettingsHandlersTest {
 
         assertEquals(400, ctx.status, ctx.json);
         assertFalse(Files.exists(config), "校验失败不落盘");
+    }
+
+    @Test
+    void accountScopeWritesOnlyThatAccountsStoreAndStaysMasked() {
+        Path config = homeDir.resolve("config.json");
+        var secrets = new AccountSecretsStore(new AccountDatabases(homeDir.resolve("data")));
+        var ctx = new FakeCtx();
+        ctx.body = Map.of("scope", "account",
+            "values", Map.of("LLM_API_KEY", "alpha-secret-123456"));
+
+        runAs("alpha", new SettingsHandlers.SaveKeys(accountStore(config, secrets)), ctx);
+
+        assertEquals(200, ctx.status, ctx.json);
+        assertEquals("alpha-secret-123456",
+            secrets.find("alpha", AccountSecretKeys.LLM_API_KEY).orElseThrow());
+        assertTrue(secrets.find("beta", AccountSecretKeys.LLM_API_KEY).isEmpty());
+        assertFalse(Files.exists(config), "account 作用域不写 config.json");
+        assertFalse(ctx.json.contains("alpha-secret-123456"), "响应不能回传明文：" + ctx.json);
+        assertTrue(ctx.json.contains("\"scope\":\"account\""), ctx.json);
+        assertTrue(ctx.json.contains("\"accountId\":\"alpha\""), ctx.json);
+    }
+
+    @Test
+    void accountScopeWithoutRequestContextIsRejected() throws Exception {
+        var ctx = new FakeCtx();
+        ctx.body = Map.of("scope", "account", "values", Map.of("LLM_API_KEY", "x"));
+
+        new SettingsHandlers.SaveKeys(store(homeDir.resolve("config.json"))).handle(ctx.proxy());
+
+        assertEquals(400, ctx.status, ctx.json);
+        assertTrue(ctx.json.contains("账户"), ctx.json);
+    }
+
+    @Test
+    void globalScopeInCloudReturns409() throws Exception {
+        var ctx = new FakeCtx();
+        ctx.body = Map.of("scope", "global", "values", Map.of("LLM_API_KEY", "x"));
+        var secrets = new AccountSecretsStore(new AccountDatabases(homeDir.resolve("data")));
+        var cloud = new ApiKeyStore(homeDir.resolve("config.json"), k -> null, k -> null, k -> null,
+            secrets, true);
+
+        new SettingsHandlers.SaveKeys(cloud).handle(ctx.proxy());
+
+        assertEquals(409, ctx.status, ctx.json);
+        assertTrue(ctx.json.contains("云部署"), ctx.json);
     }
 }

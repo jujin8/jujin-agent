@@ -15,4 +15,10 @@ public record EvidenceScope(String accountId, Market market, LocalDate asOf, Str
     public static EvidenceScope live(Market market, String purpose) {
         return new EvidenceScope(null, market, null, purpose);
     }
+
+    /** 带账户的实时取用（工具路径）。accountId 可为 null/blank，等同于无账户。 */
+    public static EvidenceScope forAccount(String accountId, Market market, String purpose) {
+        String id = accountId == null || accountId.isBlank() ? null : accountId;
+        return new EvidenceScope(id, market, null, purpose);
+    }
 }

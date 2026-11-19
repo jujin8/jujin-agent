@@ -105,18 +105,29 @@ OpenAI 兼容地址。
 > 时抓取不能用 LLM key）。配置项都支持 env / `-D` / `config.json`，优先级
 > `-D` > 环境变量 > `FREEWAY_` 前缀 > `config.json`。改完需重启（值在构造期注入）。
 
-### 3.2 设置页录入
+### 3.2 设置页录入（Global 与当前账户两层）
 
-应用「设置 → API 密钥」可以直接填写/清除 3.1 里的键（`LLM_API_KEY`、`WEBSEARCH_API_KEY`、
-`WEBFETCH_API_KEY`、`INFOWAY_API_KEY`、`TICKFLOW_API_KEY`、`NOTIFY_WEBHOOK_URL`）：
+应用「设置 → API 密钥」有两层作用域：
 
-- 读取接口**只回掩码**（前后各 4 位）与生效来源，完整密钥不出现在响应里；
-- 保存写入 `<私有根>/config.json`：白名单校验、原子写、保留其它配置（含嵌套对象）；
-- 值在构造期注入 → **保存后需重启后端生效**（页面会明确提示，不做假热更新）；
-- 来源优先级仍是 `-D` > 环境变量 > `FREEWAY_` > `config.json`：若某键的来源显示为
-  环境变量，页面写文件不会覆盖它；
-- 裸环境变量前缀已覆盖 `LLM_` / `INFOWAY_` / `AGENT_BILLING_` / `WEBSEARCH_` /
-  `WEBFETCH_` / `TICKFLOW_`，`NOTIFY_WEBHOOK_URL` 单独保留。
+- **Global（唯一一份，所有账户共享）**：`LLM_API_KEY`、`WEBSEARCH_API_KEY`、
+  `WEBFETCH_API_KEY`、`INFOWAY_API_KEY`、`TICKFLOW_API_KEY`、`NOTIFY_WEBHOOK_URL`
+  六个键都写 `<私有根>/config.json`（白名单、原子写、保留其它配置），
+  **保存后需重启后端生效**。cloud profile 下拒绝写 Global（409）：单副本改文件
+  不会同步到其他副本，全局配置由运维统一下发。
+- **当前账户（仅 3 个键）**：`LLM_API_KEY` / `WEBSEARCH_API_KEY` / `WEBFETCH_API_KEY`
+  可保存到账户自己的 `account_secret` 表（本地 `<私有根>/accounts/<id>/account.db`，
+  cloud 为共享 Postgres），**保存立即生效**，只花该账户的额度。
+  未配置时**自动回落到 Global**；清除账户值即恢复回落。
+  `INFOWAY_API_KEY` / `TICKFLOW_API_KEY` / `NOTIFY_WEBHOOK_URL` 没有账户行，始终走 Global。
+
+> **本轮只隔离密钥**：`LLM_BASE_URL`、三档模型、`WEBSEARCH_PROVIDER`/`WEBSEARCH_BASE_URL`、
+> `WEBFETCH_PROVIDER`/`WEBFETCH_BASE_URL` 仍是全局。账户的 key 必须对当前进程指向的网关有效；
+> 换网关不在账户作用域内。
+>
+> 回放/回测使用 `_replay` 账户，**不绑定任何账户 key** → 用 Global key，不消耗用户额度。
+>
+> 读取接口只回掩码（前后各 4 位）与生效来源；账户库读取失败时回落 Global 并 WARN，
+> 不会让诊断整条链路不可用。密钥明文落盘（与 `config.json` 同级），加密/keyring 为后续项。
 
 ### 4. HTTP 服务(框架,可选)
 

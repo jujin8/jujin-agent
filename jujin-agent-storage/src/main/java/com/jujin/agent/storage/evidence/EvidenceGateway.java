@@ -60,7 +60,7 @@ public final class EvidenceGateway {
             return EvidenceResult.notConfigured("没有这个证据源：" + sourceId
                 + "（可用：" + String.join(", ", sources.stream().map(EvidenceSource::id).toList()) + "）");
         }
-        var ready = src.readiness();
+        var ready = src.readiness(scope);
         if (ready != null && !ready.ready()) {
             return EvidenceResult.notConfigured(ready.note() == null ? "证据源未就绪：" + sourceId : ready.note());
         }

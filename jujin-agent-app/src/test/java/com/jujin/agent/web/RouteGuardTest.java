@@ -1,7 +1,6 @@
 package com.jujin.agent.web;
 
 import com.jujin.freeway.http.route.Route;
-import com.jujin.freeway.ioc.Freeway;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -17,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 看得见这张表。改路由的后果（重复注册、白名单陈条、handler 类型写错）只能在运行时
  * 或线上暴露。这里把表取出来做三条断言。
  *
- * <p>取表方式：{@code Freeway.create(new HttpModule())} 只做装配不启服务，
+ * <p>取表方式：{@code WebTestContainer.create()} 只做装配不启服务，
  * 然后从 {@code Extension<Route>} 把所有贡献读出来 —— 断言的是**容器里真实的那张表**，
  * 不是源码里的字面量。
  */
@@ -25,7 +24,7 @@ class RouteGuardTest {
 
     /** 装配（不 start，不占端口）。 */
     private static List<Route> routes() {
-        try (var c = Freeway.create(new com.jujin.agent.web.HttpModule())) {
+        try (var c = WebTestContainer.create()) {
             return c.extension(Route.class).all();
         }
     }
