@@ -2,7 +2,9 @@ package com.jujin.agent.app.settings;
 
 import com.jujin.agent.storage.db.AccountDatabases;
 import com.jujin.agent.storage.db.AccountSecretsStore;
+import com.jujin.agent.storage.db.AccountSettingsStore;
 import com.jujin.agent.storage.secret.AccountSecretKeys;
+import com.jujin.agent.storage.setting.AccountSettingKeys;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,8 +34,12 @@ class ApiKeyStoreTest {
         return new AccountSecretsStore(new AccountDatabases(homeDir.resolve("data")));
     }
 
+    private AccountSettingsStore settings() {
+        return new AccountSettingsStore(new AccountDatabases(homeDir.resolve("data")));
+    }
+
     private ApiKeyStore accountStore(AccountSecretsStore secrets, boolean cloud) {
-        return new ApiKeyStore(config(), k -> null, k -> null, k -> null, secrets, cloud);
+        return new ApiKeyStore(config(), k -> null, k -> null, k -> null, secrets, settings(), cloud);
     }
 
     private static ApiKeyStore.Field field(ApiKeyStore.Snapshot s, String scope, String key) {
@@ -128,7 +134,7 @@ class ApiKeyStoreTest {
     // ── 双作用域 ────────────────────────────────────────────
 
     @Test
-    void accountRowsAreOnlyTheThreeIsolatedKeysAndFallBackToGlobal() throws Exception {
+    void accountRowsAreTheThreeSecretsPlusFourLlmSettingsAndFallBackToGlobal() throws Exception {
         Files.writeString(config(), """
             {"LLM_API_KEY":"global-llm-123456","INFOWAY_API_KEY":"global-info-123456"}
             """);
@@ -143,10 +149,21 @@ class ApiKeyStoreTest {
         assertFalse(accountLlm.configured());
         assertEquals("未设置（使用全局）", accountLlm.source());
         assertTrue(accountLlm.immediate(), "账户行保存后立即生效");
-        assertEquals(9, store.status("alpha").fields().size(),
-            "6 个 global + 3 个 account；其他数据 key 不出账户行");
+        assertEquals(17, store.status("alpha").fields().size(),
+            "10 个 global + 7 个 account（3 密钥 + 4 LLM 配置）");
         assertTrue(store.status("alpha").fields().stream()
             .noneMatch(f -> f.scope().equals("account") && f.key().equals("INFOWAY_API_KEY")));
+
+        var globalBase = field(store.status("alpha"), "global", "LLM_BASE_URL");
+        assertFalse(globalBase.secret());
+        assertFalse(globalBase.configured());
+        assertEquals("", globalBase.value(), "未配置的非密钥字段 value 为空");
+        assertEquals("", globalBase.masked(), "非密钥字段不做掩码");
+
+        var secret = field(store.status("alpha"), "global", "LLM_API_KEY");
+        assertTrue(secret.secret());
+        assertEquals("", secret.value(), "密钥 value 永远为空");
+        assertFalse(secret.masked().isEmpty());
     }
 
     @Test
@@ -215,5 +232,47 @@ class ApiKeyStoreTest {
             () -> store.save(null, "account", Map.of("LLM_API_KEY", "x"), List.of()));
         assertThrows(IllegalArgumentException.class,
             () -> store.save("  ", "account", Map.of("LLM_API_KEY", "x"), List.of()));
+    }
+
+    @Test
+    void accountLlmSettingsAreIsolatedAndReturnedInPlaintext() throws Exception {
+        Files.writeString(config(), """
+            {"LLM_FAST_MODEL":"global-fast"}
+            """);
+        String before = Files.readString(config());
+        var store = accountStore(secrets(), false);
+
+        store.save("alpha", "account", Map.of(
+            "LLM_FAST_MODEL", "alpha-fast",
+            "LLM_BASE_URL", "https://alpha.example/v1/"), List.of());
+
+        var fast = field(store.status("alpha"), "account", "LLM_FAST_MODEL");
+        assertTrue(fast.configured());
+        assertFalse(fast.secret());
+        assertEquals("alpha-fast", fast.value());
+        assertEquals("", fast.masked());
+        assertEquals("当前账户", fast.source());
+
+        var base = field(store.status("alpha"), "account", "LLM_BASE_URL");
+        assertEquals("https://alpha.example/v1", base.value(), "保存时去掉尾部斜杠");
+        assertFalse(field(store.status("beta"), "account", "LLM_FAST_MODEL").configured());
+        assertEquals(before, Files.readString(config()), "账户配置不能改全局 config.json");
+
+        store.save("alpha", "account", Map.of(), List.of("LLM_FAST_MODEL"));
+        assertEquals("未设置（使用全局）",
+            field(store.status("alpha"), "account", "LLM_FAST_MODEL").source());
+    }
+
+    @Test
+    void badGatewayIsRejectedBeforeAnyWrite() {
+        var store = accountStore(secrets(), false);
+        assertThrows(IllegalArgumentException.class,
+            () -> store.save("alpha", "account",
+                Map.of("LLM_BASE_URL", "ftp://gw.example/v1"), List.of()));
+        assertThrows(IllegalArgumentException.class,
+            () -> store.save("alpha", "account",
+                Map.of("LLM_BASE_URL", "https://user:pass@gw.example/v1"), List.of()));
+        assertThrows(IllegalArgumentException.class,
+            () -> store.save(Map.of("LLM_BASE_URL", "not-a-url"), List.of()));
     }
 }

@@ -60,8 +60,9 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data \
 
 - LLM key 只认 `LLM_API_KEY`；未配置时白名单外路径由 `LlmGateFilter` 返回 503。
   不再接受厂商 key 别名。LLM / 搜索 / 抓取三个 key 支持**按账户覆盖**
-  （`account_secret`，保存立即生效，未配置回落 Global `config.json`）；其余 key
-  与网关/模型/provider 仍是全局。
+  （`account_secret`），LLM 的模型/主备网关也支持账户覆盖（`account_setting`）；
+  保存立即生效，未配置回落 Global `config.json`。搜索/抓取的 provider/base URL、
+  数据 key 与 context window/计价等仍全局。
 - 唯一配置来源 `app/AgentConfigLoader.java`：`$JJ_HOME/config.json` + 框架级联 +
   API key 补齐 + 内嵌默认值。业务层通过注入消费，不 import 配置类。
 - 模型响应统一 `AgentReply`（工具调用 + 内容块 + 停因 + usage），不要恢复

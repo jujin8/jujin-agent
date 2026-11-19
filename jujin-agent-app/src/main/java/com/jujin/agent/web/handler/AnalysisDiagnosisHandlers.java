@@ -96,7 +96,7 @@ public final class AnalysisDiagnosisHandlers {
             Market market = Market.detect(code);
             var result = "light".equals(mode) ? graph.diagnoseLight(requestAccounts.id(), code, market, null, investStyle)
                 : graph.diagnose(requestAccounts.id(), code, market, null, investStyle);
-            Optional<String> fp = freshness.fingerprint(code, market,
+            Optional<String> fp = freshness.fingerprint(requestAccounts.id(), code, market,
                 InvestStyle.of(investStyle), assembly.getDagJson(),
                 assembly.debateRounds(), assembly.riskRounds(), mode);
             store.save(requestAccounts.id(), result, market, investStyle, fp.orElse(null));

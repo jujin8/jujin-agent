@@ -1288,12 +1288,13 @@ public final class ApiContracts {
      */
     private static void defineSettingsKeys() {
         component("SettingKey", obj(
-            "一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值。"
+            "一个配置项的当前状态。secret=true 时只有 masked（前后各 4 位），value 为空；"
+                + "secret=false 时 value 是明文（模型/网关）。"
                 + "scope=global（共享配置，重启生效）或 account（当前账户覆盖，立即生效）",
             req("key", str()), req("label", str()), req("usage", str()),
             req("requiredFor", str()), req("hint", str()), req("scope", str()),
-            req("configured", bool()), req("source", str()), req("masked", str()),
-            req("immediate", bool())));
+            req("secret", bool()), req("configured", bool()), req("source", str()),
+            req("value", str()), req("masked", str()), req("immediate", bool())));
         component("SettingKeys", obj(
             req("configPath", str()), req("accountId", nullable(str())), req("cloud", bool()),
             req("restartRequired", bool()), req("fields", arr(ref("SettingKey")))));
@@ -1302,14 +1303,14 @@ public final class ApiContracts {
             req("configPath", str()), req("accountId", nullable(str())),
             req("scope", str()), req("fields", arr(ref("SettingKey")))));
         component("SettingsKeysBody", obj(
-            "scope 缺省 global；account 只接受 LLM_API_KEY / WEBSEARCH_API_KEY / WEBFETCH_API_KEY。"
-                + "values 里的空串表示不改；删除必须显式放进 clear",
+            "scope 缺省 global；account 接受 3 个密钥 + LLM_BASE_URL / LLM_BACKUP_URL / "
+                + "LLM_FAST_MODEL / LLM_DEEP_MODEL。values 里的空串表示不改；删除必须显式放进 clear",
             opt("scope", str()), opt("values", mapOf(str())), opt("clear", arr(str()))));
 
         op("GET", "/api/settings/keys", "密钥配置状态（global + 当前账户，掩码 + 生效来源）", ps(), null,
             Map.of("200", ref("SettingKeys")));
-        op("PUT", "/api/settings/keys", "保存/清除密钥（global 写 config.json 重启生效；"
-                + "account 立即生效）", ps(), ref("SettingsKeysBody"),
+        op("PUT", "/api/settings/keys", "保存/清除密钥与 LLM 模型/网关"
+                + "（global 写 config.json 重启生效；account 立即生效）", ps(), ref("SettingsKeysBody"),
             Map.of("200", ref("SettingKeysSaved"), "400", ref("ErrorText"),
                 "409", ref("ErrorText"), "500", ref("ErrorText")));
     }

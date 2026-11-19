@@ -3,6 +3,7 @@ package com.jujin.agent.content.fetch;
 import com.jujin.agent.content.search.SiteSpec;
 import com.jujin.agent.storage.secret.AccountSecretKeys;
 import com.jujin.agent.storage.secret.AccountSecretLookup;
+import com.jujin.agent.storage.setting.LlmGatewayLookup;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
 import org.slf4j.Logger;
@@ -48,6 +49,8 @@ public final class FetchChannel {
     private final String llmBase;
     private final String globalKey;
     private final AccountSecretLookup secrets;
+    /** 账户生效的 LLM 网关：判断"LLM 也是 DeepSeek 官方"时按账户，不按全局。 */
+    private final LlmGatewayLookup llmGateways;
     private final Map<String, UrlFetcher> byKey = new ConcurrentHashMap<>();
     /** 已提示过"回退本地"的账户，避免每次抓取刷一条 WARN。 */
     private final Set<String> warned = ConcurrentHashMap.newKeySet();
@@ -59,7 +62,8 @@ public final class FetchChannel {
                         @Symbol("${WEBFETCH_BASE_URL:}") String fetchBase,
                         @Symbol("${LLM_API_KEY:}") String llmKey,
                         @Symbol("${LLM_BASE_URL:}") String llmBase,
-                        AccountSecretLookup secrets) {
+                        AccountSecretLookup secrets,
+                        LlmGatewayLookup llmGateways) {
         this.local = local;
         this.fixed = null;
         this.providerName = normalize(provider);
@@ -68,9 +72,16 @@ public final class FetchChannel {
         this.llmKey = llmKey;
         this.llmBase = llmBase;
         this.secrets = secrets;
+        this.llmGateways = llmGateways;
         this.globalKey = com.jujin.agent.content.DeepSeekCredentials.key(ownKey, llmKey, llmBase);
-        this.global = build(globalKey, null);
+        this.global = build(globalKey, base(globalKey), null);
         LOG.info("[webfetch] channel={} account-aware={}", global.id(), secrets != null);
+    }
+
+    /** 测试/legacy：不按账户网关判定，只按全局 LLM base 复用。 */
+    public FetchChannel(WebFetcher local, String provider, String ownKey, String fetchBase,
+                        String llmKey, String llmBase, AccountSecretLookup secrets) {
+        this(local, provider, ownKey, fetchBase, llmKey, llmBase, secrets, null);
     }
 
     /** legacy：固定通道（测试或显式指定 provider 实例）。 */
@@ -85,6 +96,7 @@ public final class FetchChannel {
         this.llmBase = null;
         this.globalKey = null;
         this.secrets = null;
+        this.llmGateways = null;
         LOG.info("[webfetch] channel={}", global.id());
     }
 
@@ -133,10 +145,21 @@ public final class FetchChannel {
         }
         if (!"deepseek".equals(providerName)) return local;   // local / none / 未知
 
-        String key = com.jujin.agent.content.DeepSeekCredentials.key(
-            lookupOr(accountId, AccountSecretKeys.WEBFETCH_API_KEY, ownKey),
-            lookupOr(accountId, AccountSecretKeys.LLM_API_KEY, llmKey),
-            llmBase);
+        String ownFetch = lookupOr(accountId, AccountSecretKeys.WEBFETCH_API_KEY, ownKey);
+        String key;
+        String providerBase;
+        if (ownFetch != null && !ownFetch.isBlank()) {
+            // 自己的抓取 key 优先：base 仍按全局抓取/LLM 配置，不跟着账户 LLM 网关走。
+            key = ownFetch;
+            providerBase = com.jujin.agent.content.DeepSeekCredentials.baseUrl(fetchBase, llmBase);
+        } else {
+            // 没有抓取 key，才考虑复用账户 LLM key；必须按**账户生效网关**判断是否官方。
+            String accountLlmBase = llmBaseFor(accountId);
+            key = com.jujin.agent.content.DeepSeekCredentials.key(
+                null, lookupOr(accountId, AccountSecretKeys.LLM_API_KEY, llmKey), accountLlmBase);
+            providerBase = com.jujin.agent.content.DeepSeekCredentials
+                .baseUrl(fetchBase, accountLlmBase);
+        }
         if (key.isBlank()) {
             if (warned.add(accountId)) {
                 LOG.warn("[webfetch] 账户 {} 没有可用密钥（WEBFETCH_API_KEY，或 LLM 也是 DeepSeek 时的"
@@ -146,22 +169,21 @@ public final class FetchChannel {
         }
         if (key.equals(globalKey)) return global;
 
-        String cacheKey = key + "|" + com.jujin.agent.content.DeepSeekCredentials
-            .baseUrl(fetchBase, llmBase);
+        String cacheKey = key + "|" + providerBase;
         UrlFetcher f = byKey.get(cacheKey);
         if (f != null) return f;
         synchronized (byKey) {
             f = byKey.get(cacheKey);
             if (f == null) {
                 if (byKey.size() >= MAX_PROVIDERS) byKey.clear();
-                f = build(key, accountId);
+                f = build(key, providerBase, accountId);
                 byKey.put(cacheKey, f);
             }
         }
         return f;
     }
 
-    private UrlFetcher build(String key, String accountId) {
+    private UrlFetcher build(String key, String baseUrl, String accountId) {
         if (key == null || key.isBlank()) {
             if (accountId == null) {
                 LOG.warn("[webfetch] WEBFETCH_PROVIDER=deepseek 但没有可用密钥"
@@ -169,9 +191,25 @@ public final class FetchChannel {
             }
             return local;
         }
-        return new DeepSeekFetchProvider(key,
-            com.jujin.agent.content.DeepSeekCredentials.baseUrl(fetchBase, llmBase),
-            Duration.ofSeconds(30));
+        return new DeepSeekFetchProvider(key, baseUrl, Duration.ofSeconds(30));
+    }
+
+    /** 账户生效的 LLM 网关；没有 lookup / 读失败回落全局。 */
+    private String llmBaseFor(String accountId) {
+        if (llmGateways == null) return llmBase;
+        try {
+            String v = llmGateways.effectiveBaseUrl(accountId);
+            return v == null || v.isBlank() ? llmBase : v;
+        } catch (RuntimeException e) {
+            LOG.warn("[webfetch] 读取账户 LLM 网关失败 account={}，回落全局：{}",
+                accountId, e.getMessage());
+            return llmBase;
+        }
+    }
+
+    /** 全局通道的 base（与旧逻辑一致）。 */
+    private String base(String key) {
+        return com.jujin.agent.content.DeepSeekCredentials.baseUrl(fetchBase, llmBase);
     }
 
     private String lookupOr(String accountId, String key, String fallback) {

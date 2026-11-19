@@ -375,6 +375,28 @@ P2-2/3/4/5 的契约/大文件/重复/前端测试。
   `FetchChannelAccountTest` 账户用例、`EvidenceGatewayTest` 作用域就绪、
   `ApiKeyStoreTest` / `SettingsHandlersTest` 双层隔离与 cloud 409、迁移账本 V609。
 
+## 2.6 按账户配置 LLM 模型与网关（2026-11-20，已完成）
+
+**目标**：每个账户可以各自选择 LLM 模型、provider/网关与备用网关；Web 搜索/抓取的
+provider 与 base URL 仍全局。
+
+- 新表 `account_setting`：本地 `V610__account_setting.sql`，cloud `V9__account_setting.sql`；
+  端口 `storage.setting.AccountSettingRepository`，实现 `storage.db.AccountSettingsStore`。
+- 账户可覆盖 `LLM_BASE_URL` / `LLM_BACKUP_URL` / `LLM_FAST_MODEL` / `LLM_DEEP_MODEL`；
+  thinking 档沿用 deep。
+- `assess.llm.LlmClientRouter`：无覆盖完全走 baseline；有覆盖按 endpoint 复用 sibling
+  `LlmClientDefault`（保留 maxTokens/thinking/contextWindow/credentials）。HTTP/重试/流式/
+  故障转移/并发信号量不变。缓存每档上限 8，仅关闭空闲 >10 分钟的条目。
+- `app.settings.AccountLlmSettingsResolver` 实现 `LlmSettingsSource`、`LlmModelKeySource`、
+  `LlmGatewayLookup`：账户值优先，Global 构造期快照；网关成对语义（改主网关不继承全局备用网关）。
+- `DiagnosisFreshness` 按账户生效模型键重算指纹；`AnalystCache` 文件名加 modelKey 短哈希；
+  `LlmHealthProbe` 缓存槽带 endpoint。
+- `FetchChannel` 复用 LLM key 时按账户生效 LLM 网关判断，防止账户 key 发到无关网关。
+- 设置 API/UI 双层：Global 10 行（密钥掩码、模型/网关明文）、账户 7 行；账户保存立即生效。
+- 测试：`AccountSettingsStoreTest`、`AccountLlmSettingsResolverTest`、`LlmClientRouterTest`、
+  `DiagnosisFreshnessAccountTest`、health/cache/fetch 账户用例、ApiKeyStore/SettingsHandlers
+  17 字段与明文断言、迁移 V610。
+
 ## 3. 剩余
 
 无必须项，也无"待做但排期"的项。

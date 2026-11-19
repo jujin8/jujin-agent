@@ -16,15 +16,15 @@
     </NSpace>
   </NCard>
 
-  <NCard size="small" title="API 密钥" style="margin-top:16px" class="api-keys">
+  <NCard size="small" title="API 密钥与 LLM 配置" style="margin-top:16px" class="api-keys">
     <NAlert v-if="loadError" type="error" :bordered="false">{{ loadError }}</NAlert>
     <template v-else>
       <NAlert type="info" :bordered="false" class="keys-note">
-        密钥分两层：<b>当前账户</b>的行保存后<b>立即生效</b>，只影响
+        配置分两层：<b>当前账户</b>的行保存后<b>立即生效</b>，只影响
         <code>{{ keyStatus?.accountId || '当前账户' }}</code>；
         <b>全局</b>的行写入 <code>{{ keyStatus?.configPath || 'config.json' }}</code>，
         <b>重启后端后生效</b>。账户未配置时自动使用全局值。
-        完整密钥不会回显，只显示掩码与生效来源。
+        密钥只显示掩码；模型与网关显示明文，方便直接编辑。
       </NAlert>
 
       <div v-if="accountFields.length" class="key-group">
@@ -36,12 +36,17 @@
               {{ f.configured ? '本账户已配置' : '使用全局' }}
             </NTag>
             <span class="key-source">{{ f.source }}</span>
-            <span v-if="f.configured" class="key-masked">{{ f.masked }}</span>
+            <span v-if="f.secret && f.configured" class="key-masked">{{ f.masked }}</span>
           </div>
           <div class="key-usage">{{ f.usage }} · 影响：{{ f.requiredFor }}</div>
           <div class="key-input-row">
-            <NInput v-model:value="drafts[draftId(f)]" type="password" show-password-on="click"
-              size="small" :placeholder="f.configured ? '输入新值（留空不修改）' : '粘贴本账户的密钥'" />
+            <NInput v-model:value="drafts[draftId(f)]"
+              :type="f.secret ? 'password' : 'text'"
+              :show-password-on="f.secret ? 'click' : undefined"
+              size="small"
+              :placeholder="f.secret
+                ? (f.configured ? '输入新值（留空不修改）' : '粘贴本账户的密钥')
+                : '留空使用全局；填写后立即生效'" />
             <NButton size="small" type="primary" :disabled="busy || !drafts[draftId(f)]"
               :loading="saving === draftId(f)" @click="saveKey(f)">保存</NButton>
             <NButton size="small" quaternary :disabled="busy || !f.configured"
@@ -54,7 +59,7 @@
       <div class="key-group">
         <div class="group-title">全局（所有账户共享{{ keyStatus?.cloud ? '，云部署由运维统一配置' : '' }}）</div>
         <NAlert v-if="keyStatus?.cloud" type="warning" :bordered="false" class="keys-note">
-          云部署下不能从这里修改全局密钥；请为当前账户单独保存。
+          云部署下不能从这里修改全局配置；请为当前账户单独保存。
         </NAlert>
         <div v-for="f in globalFields" :key="draftId(f)" class="key-row">
           <div class="key-head">
@@ -139,6 +144,10 @@ function apply(saved: SettingKeysSaved): void {
     restartRequired: saved.restartRequired,
     fields: saved.fields,
   }
+  for (const f of saved.fields) {
+    const id = draftId(f)
+    if (!f.secret) drafts[id] = f.configured ? f.value : ''
+  }
 }
 
 async function loadKeys(): Promise<void> {
@@ -147,7 +156,9 @@ async function loadKeys(): Promise<void> {
     keyStatus.value = data
     for (const f of data.fields || []) {
       const id = draftId(f)
-      if (!(id in drafts)) drafts[id] = ''
+      if (!(id in drafts)) {
+        drafts[id] = !f.secret && f.configured ? f.value : ''
+      }
     }
   } catch (e: any) {
     loadError.value = '读取密钥配置失败：' + (e?.message || '网络错误')

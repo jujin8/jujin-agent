@@ -179,7 +179,7 @@ public final class AnalysisCnDiagnosisHandlers {
             assembly.ensureReady();
             String dagJson = assembly.getDagJson();
             if (dagJson != null) {
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
+                Optional<String> fp = freshness.fingerprint(requestAccounts.id(), code, Market.CN, style, dagJson,
                     assembly.debateRounds(), assembly.riskRounds(), mode);
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(requestAccounts.id(), code, Market.CN, investStyle, fp.get());
@@ -192,7 +192,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
             var result = "light".equals(mode) ? graph.diagnoseLight(requestAccounts.id(), code, Market.CN, null, investStyle)
                 : graph.diagnose(requestAccounts.id(), code, Market.CN, null, investStyle);
-            Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
+            Optional<String> fp = freshness.fingerprint(requestAccounts.id(), code, Market.CN, style,
                 assembly.getDagJson(), assembly.debateRounds(), assembly.riskRounds(), mode);
             store.save(requestAccounts.id(), result, Market.CN, investStyle, fp.orElse(null));
             persistReport(result, code, Market.CN, investStyle);
@@ -276,7 +276,7 @@ public final class AnalysisCnDiagnosisHandlers {
             InvestStyle style = InvestStyle.of(investStyle);
             String dagJson = assembly.getDagJson();
             if (dagJson != null) {
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
+                Optional<String> fp = freshness.fingerprint(requestAccounts.id(), code, Market.CN, style, dagJson,
                     assembly.debateRounds(), assembly.riskRounds(), mode);
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(requestAccounts.id(),
@@ -333,7 +333,7 @@ public final class AnalysisCnDiagnosisHandlers {
                     throw e;
                 }
                 // Save with fingerprint for future cache hits
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
+                Optional<String> fp = freshness.fingerprint(requestAccounts.id(), code, Market.CN, style,
                     assembly.getDagJson(), assembly.debateRounds(), assembly.riskRounds(), mode);
                 store.save(requestAccounts.id(), result, Market.CN, investStyle, fp.orElse(null));
                 persistReport(result, code, Market.CN, investStyle);

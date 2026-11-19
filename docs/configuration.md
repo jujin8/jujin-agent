@@ -109,25 +109,38 @@ OpenAI 兼容地址。
 
 应用「设置 → API 密钥」有两层作用域：
 
-- **Global（唯一一份，所有账户共享）**：`LLM_API_KEY`、`WEBSEARCH_API_KEY`、
-  `WEBFETCH_API_KEY`、`INFOWAY_API_KEY`、`TICKFLOW_API_KEY`、`NOTIFY_WEBHOOK_URL`
-  六个键都写 `<私有根>/config.json`（白名单、原子写、保留其它配置），
-  **保存后需重启后端生效**。cloud profile 下拒绝写 Global（409）：单副本改文件
-  不会同步到其他副本，全局配置由运维统一下发。
-- **当前账户（仅 3 个键）**：`LLM_API_KEY` / `WEBSEARCH_API_KEY` / `WEBFETCH_API_KEY`
-  可保存到账户自己的 `account_secret` 表（本地 `<私有根>/accounts/<id>/account.db`，
-  cloud 为共享 Postgres），**保存立即生效**，只花该账户的额度。
-  未配置时**自动回落到 Global**；清除账户值即恢复回落。
-  `INFOWAY_API_KEY` / `TICKFLOW_API_KEY` / `NOTIFY_WEBHOOK_URL` 没有账户行，始终走 Global。
+- **Global（唯一一份，所有账户共享）**：十个配置项都写
+  `<私有根>/config.json`（白名单、原子写、保留其它配置），**保存后需重启后端生效**。
+  cloud profile 下拒绝写 Global（409）：单副本改文件不会同步到其他副本，全局配置由运维统一下发。
+- **当前账户（7 项）**：
+  - 密钥（落 `account_secret`）：`LLM_API_KEY` / `WEBSEARCH_API_KEY` / `WEBFETCH_API_KEY`；
+  - LLM 模型与网关（落 `account_setting`）：`LLM_BASE_URL` / `LLM_BACKUP_URL` /
+    `LLM_FAST_MODEL` / `LLM_DEEP_MODEL`。
+  两项存储都在账户自己的库（本地 `<私有根>/accounts/<id>/account.db`，cloud 为共享 Postgres），
+  **保存立即生效**；未配置时**自动回落到 Global**，清除账户值即恢复回落。
+  `INFOWAY_API_KEY` / `TICKFLOW_API_KEY` / `NOTIFY_WEBHOOK_URL` 没有账户行，始终走 Global；
+  `WEBSEARCH_PROVIDER` / `WEBSEARCH_BASE_URL` / `WEBFETCH_PROVIDER` / `WEBFETCH_BASE_URL`
+  也仍全局。
 
-> **本轮只隔离密钥**：`LLM_BASE_URL`、三档模型、`WEBSEARCH_PROVIDER`/`WEBSEARCH_BASE_URL`、
-> `WEBFETCH_PROVIDER`/`WEBFETCH_BASE_URL` 仍是全局。账户的 key 必须对当前进程指向的网关有效；
-> 换网关不在账户作用域内。
+> **账户可以各自选模型和网关**：`LLM_FAST_MODEL` 用于分析师/摘要/记忆抽取，
+> `LLM_DEEP_MODEL` 用于 manager/plan/PM；thinking 档沿用 deep（`LLM_THINKING_MODEL`
+> 目前不被客户端读取，仅保留在旧诊断指纹里）。
 >
-> 回放/回测使用 `_replay` 账户，**不绑定任何账户 key** → 用 Global key，不消耗用户额度。
+> **换主网关时备用网关要显式填**：账户覆盖了 `LLM_BASE_URL` 但没有覆盖 `LLM_BACKUP_URL`
+> 时，生效 backup 为空 —— 不沿用全局备用网关，避免把账户 key 发到无关网关。
+> 只覆盖 backup 时仍使用全局主网关。
 >
-> 读取接口只回掩码（前后各 4 位）与生效来源；账户库读取失败时回落 Global 并 WARN，
-> 不会让诊断整条链路不可用。密钥明文落盘（与 `config.json` 同级），加密/keyring 为后续项。
+> **仍全局的口径**：三档 max tokens 与 `LLM_*_CONTEXT_WINDOW`、`LlmUsageTracker` 用量聚合、
+> `AGENT_BILLING_MODEL` 计价模型、`ModelVersion` 观测文件；一次长跑中途改账户模型会从下一次
+> 调用起生效（这是“立即生效”的代价）。
+>
+> 回放/回测使用 `_replay` 账户，**不绑定任何账户配置** → 用 Global key 与 Global 模型/网关，
+> 不消耗用户额度。
+>
+> 读取接口对密钥只回掩码（前后各 4 位），对模型/网关回明文供编辑；账户库读取失败时回落 Global
+> 并 WARN，不会让诊断整条链路不可用。密钥明文落盘（与 `config.json` 同级），加密/keyring 为后续项。
+> cloud 下账户自定义网关会过 SSRF 校验（拒绝 loopback/私网/链路本地/元数据地址）；
+> 自建内网网关请走 Global 配置或由运维放行。
 
 ### 4. HTTP 服务(框架,可选)
 

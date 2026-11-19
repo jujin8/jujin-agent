@@ -40,6 +40,8 @@ public final class DiagnosisFreshness {
      * 而"这台机器用的是哪个模型、打到哪个网关"本身就是配置。
      */
     private final String modelKey;
+    /** 账户覆盖后的生效模型键；无覆盖返回 null（沿用全局键）。 */
+    private final LlmModelKeySource accountModelKeys;
 
     @Inject
     public DiagnosisFreshness(KlineReadPort klineStore, NewsPort newsCache,
@@ -47,14 +49,14 @@ public final class DiagnosisFreshness {
                               @Symbol("${LLM_FAST_MODEL:}") String fastModel,
                               @Symbol("${LLM_DEEP_MODEL:}") String deepModel,
                               @Symbol("${LLM_THINKING_MODEL:}") String thinkingModel,
-                              @Symbol("${LLM_BASE_URL:}") String baseUrl) {
+                              @Symbol("${LLM_BASE_URL:}") String baseUrl,
+                              LlmModelKeySource accountModelKeys) {
         this.klineStore = klineStore;
         this.newsCache = newsCache;
         this.announcementsCache = announcementsCache;
         this.sectorCache = sectorCache;
-        this.modelKey = nz(fastModel) + ":" + nz(deepModel) + ":" + nz(thinkingModel)
-            + "@" + nz(baseUrl)
-            + fpOf(fastModel, baseUrl) + fpOf(deepModel, baseUrl) + fpOf(thinkingModel, baseUrl);
+        this.modelKey = LlmModelKeys.compose(fastModel, deepModel, thinkingModel, baseUrl);
+        this.accountModelKeys = accountModelKeys;
     }
 
     /**
@@ -63,7 +65,17 @@ public final class DiagnosisFreshness {
      */
     public Optional<String> fingerprint(String code, Market market, InvestStyle style,
                                          String dagJson, int debateRounds, int riskRounds, String mode) {
-        String logic = logicHash(style, dagJson, debateRounds, riskRounds, mode);
+        return fingerprint(null, code, market, style, dagJson, debateRounds, riskRounds, mode);
+    }
+
+    /**
+     * 带账户的指纹：账户覆盖了模型/网关时，模型键必须变，否则换模型后会命中旧结果。
+     * 无账户或没有覆盖时与旧指纹逐字节一致。
+     */
+    public Optional<String> fingerprint(String accountId, String code, Market market,
+                                         InvestStyle style, String dagJson, int debateRounds,
+                                         int riskRounds, String mode) {
+        String logic = logicHash(style, dagJson, debateRounds, riskRounds, mode, accountId);
         if (logic == null) return Optional.empty();
         String data = dataFingerprint(code, market);
         return Optional.of(sha256(logic + "|" + data));
@@ -84,6 +96,11 @@ public final class DiagnosisFreshness {
      * 返回浅度结果。
      */
     String logicHash(InvestStyle style, String dagJson, int debateRounds, int riskRounds, String mode) {
+        return logicHash(style, dagJson, debateRounds, riskRounds, mode, null);
+    }
+
+    String logicHash(InvestStyle style, String dagJson, int debateRounds, int riskRounds,
+                     String mode, String accountId) {
         if (dagJson == null) return null;
         String input = LOGIC_VERSION + "|" + dagJson
             + "|" + style.id()
@@ -94,7 +111,7 @@ public final class DiagnosisFreshness {
             + "|" + (mode != null ? mode : "")
             // **模型也进指纹**：换模型/供应商后，同一天同一只票的旧结果不再等价。
             // 与分析师缓存键同一理由（2026-11-11 的桩污染事故）。
-            + "|models=" + modelKey;
+            + "|models=" + modelKeyFor(accountId);
         return sha256(input);
     }
 
@@ -123,14 +140,11 @@ public final class DiagnosisFreshness {
         return c.isPresent() ? c : i;
     }
 
-    /** 供应商给过指纹才有内容；没有就空串（不改变旧键的行为）。 */
-    private static String fpOf(String model, String baseUrl) {
-        String t = ModelVersion.tokenFor(model, baseUrl);
-        return t != null && t.startsWith("fp:") ? "#" + t.substring(3) : "";
-    }
-
-    private static String nz(String s) {
-        return s == null || s.isBlank() ? "unknown" : s.trim();
+    /** 账户覆盖时用生效键；没有覆盖沿用构造期全局键。 */
+    private String modelKeyFor(String accountId) {
+        if (accountModelKeys == null || accountId == null || accountId.isBlank()) return modelKey;
+        String effective = accountModelKeys.modelKey(accountId);
+        return effective == null || effective.isBlank() ? modelKey : effective;
     }
 
     static String sha256(String input) {

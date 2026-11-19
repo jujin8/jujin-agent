@@ -141,6 +141,8 @@ Corpus（语料）                        Retriever（检索算法）           
 > **按账户隔离（2026-11-19）**：`WEBSEARCH_API_KEY` / `WEBFETCH_API_KEY` 支持账户覆盖
 > （设置页「当前账户」行，保存立即生效），未配置回落 Global；`WEBSEARCH_PROVIDER`、
 > `WEBSEARCH_BASE_URL`、`WEBFETCH_PROVIDER`、`WEBFETCH_BASE_URL` 仍是全局。
+> 抓取复用 LLM key 时按**账户生效的 LLM 网关**判断是否 DeepSeek 官方（账户可覆盖
+> `LLM_BASE_URL`），非官方一律回退本地，不把账户 key 外发。
 > `WebAbility` 把 `accountId` 放进 `EvidenceScope`，`EvidenceGateway` 按账户判就绪 ——
 > 账户自己配了 key 时，全局没 key 也能用搜索；不同 key 的 provider 各自缓存。
 

@@ -38,9 +38,9 @@ public class LlmClientDefault implements LlmClient {
     private static final Logger LOG = LoggerFactory.getLogger(LlmClientDefault.class);
 
     /** LLM 默认值常量 — @Value 与构造体 fallback 共用，避免双份漂移。 */
-    static final String DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
-    static final String DEFAULT_FAST_MODEL = "deepseek-v4-flash";
-    static final String DEFAULT_DEEP_MODEL = "deepseek-v4-pro";
+    public static final String DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
+    public static final String DEFAULT_FAST_MODEL = "deepseek-v4-flash";
+    public static final String DEFAULT_DEEP_MODEL = "deepseek-v4-pro";
 
     /** chatWithTools 终态返回散文（非 JSON）时的回退包装键 — ManagerOutput 据此取回真实综合内容。 */
     public static final String REPLY_KEY = "reply";
@@ -115,6 +115,50 @@ public class LlmClientDefault implements LlmClient {
         return contextWindowTokens;
     }
 
+    /** 当前生效的模型（router 用来比较账户配置）。 */
+    String configuredModel() { return model; }
+
+    /** 当前生效的主网关（router 用来比较账户配置）。 */
+    String configuredBaseUrl() { return transport.baseUrl(); }
+
+    /** 当前生效的备用网关；没有返回空串。 */
+    String configuredBackupUrl() { return transport.backupUrl() == null ? "" : transport.backupUrl(); }
+
+    /**
+     * 同档、同 key 解析规则，只换网关与模型 —— router 建账户生效客户端用。
+     *
+     * <p>必须保留 credentials：否则主网关用账户 key、备用网关却退回全局 key。
+     */
+    LlmClientDefault withConfig(String baseUrl, String backupUrl, String model) {
+        return new LlmClientDefault(apiKey, baseUrl, backupUrl, model, maxTokens, thinking,
+            contextWindowTokens, credentials);
+    }
+
+    /** 账户生效 endpoint 是否与当前配置一致（一致就不必建新客户端）。 */
+    boolean matches(LlmEndpoint endpoint) {
+        if (endpoint == null) return false;
+        return eq(transport.baseUrl(), endpoint.baseUrl())
+            && eq(configuredBackupUrl(), nz(endpoint.backupUrl()))
+            && eq(model, endpoint.model());
+    }
+
+    /** 关闭底层连接池（router 淘汰空闲客户端用）。 */
+    void close() {
+        try {
+            transport.close();
+        } finally {
+            if (backupClient != null) backupClient.close();
+        }
+    }
+
+    private static boolean eq(String a, String b) {
+        return (a == null ? "" : a).equals(b == null ? "" : b);
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
+    }
+
     @Override
     public LlmHealth health() {
         return transport.health();
@@ -135,6 +179,8 @@ public class LlmClientDefault implements LlmClient {
     private final int contextWindowTokens;
     private final int maxTokens;
     private final boolean thinking;
+    /** 账户密钥解析；与 transport/backup client 共用（withConfig 必须保留）。 */
+    private final LlmCredentialSource credentials;
     /** 请求体组装（tools/json_object、thinking、max_tokens 形状都在里面）。 */
     private final LlmRequestBuilder requests;
 
@@ -201,6 +247,7 @@ public class LlmClientDefault implements LlmClient {
         this.model = model;
         this.maxTokens = maxTokens;
         this.thinking = thinking;
+        this.credentials = credentials;
         this.requests = new LlmRequestBuilder(model, maxTokens, thinking);
         this.transport = new LlmHttpTransport(apiKey, baseUrl, backupUrl, model, credentials);
         // 备份网关必须共享同一份凭据解析：否则主网关用账户 key、故障转移却退回全局 key。

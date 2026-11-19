@@ -17,10 +17,15 @@ public final class SettingsViews {
 
     private SettingsViews() {}
 
-    /** 一个密钥的当前状态（掩码 + 来源 + 作用域）。 */
+    /**
+     * 一个配置项的当前状态。
+     *
+     * @param secret 是否敏感；true 时只有 masked，value 为空
+     * @param value  非密钥字段的当前明文；密钥恒为空
+     */
     public record KeyField(String key, String label, String usage, String requiredFor,
-                           String hint, String scope, boolean configured, String source,
-                           String masked, boolean immediate) {}
+                           String hint, String scope, boolean secret, boolean configured,
+                           String source, String value, String masked, boolean immediate) {}
 
     /** `GET /api/settings/keys`。 */
     public record KeyStatus(String configPath, String accountId, boolean cloud,

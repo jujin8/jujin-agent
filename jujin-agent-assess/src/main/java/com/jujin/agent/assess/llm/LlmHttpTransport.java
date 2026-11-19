@@ -83,6 +83,15 @@ final class LlmHttpTransport {
 
     void acquireTimeoutSeconds(int seconds) { this.acquireTimeoutSeconds = Math.max(1, seconds); }
 
+    /** 关闭连接池（客户端被淘汰时用；在途请求不保证完成）。 */
+    void close() {
+        try {
+            http.shutdownNow();
+        } catch (RuntimeException e) {
+            LOG.debug("[llm] 关闭 HttpClient 失败: {}", e.getMessage());
+        }
+    }
+
     int acquireTimeoutSeconds() { return acquireTimeoutSeconds; }
 
     LlmHealth health() {

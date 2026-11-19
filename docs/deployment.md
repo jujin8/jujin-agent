@@ -129,9 +129,11 @@ bin/jujin-agent.sh log        # 实时日志 (stdout.log)
 
 - **Global**：上面这份 `config.json` / 环境变量，所有账户共享；修改后需重启。
 - **账户覆盖**：设置页「当前账户」可单独保存 `LLM_API_KEY` / `WEBSEARCH_API_KEY` /
-  `WEBFETCH_API_KEY`，落 `accounts/<id>/account.db` 的 `account_secret` 表（cloud 为共享
-  Postgres 同表），保存立即生效、只花该账户额度；未配置自动回落 Global。
-  cloud profile 下设置接口**拒绝写 Global**（409），全局密钥应由部署配置统一提供。
+  `WEBFETCH_API_KEY`（`account_secret`），以及 `LLM_BASE_URL` / `LLM_BACKUP_URL` /
+  `LLM_FAST_MODEL` / `LLM_DEEP_MODEL`（`account_setting`）；都落
+  `accounts/<id>/account.db`（cloud 为共享 Postgres 同表），保存立即生效、只花该账户额度；
+  未配置自动回落 Global。账户改主网关时不会沿用全局备用网关，需要时显式配置。
+  cloud profile 下设置接口**拒绝写 Global**（409），全局配置应由部署配置统一提供。
 
 ### 方式 A：环境变量
 

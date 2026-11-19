@@ -26,7 +26,7 @@ public final class SettingsHandlers {
 
     private SettingsHandlers() {}
 
-    /** `GET /api/settings/keys` —— 所有密钥的配置状态（不含明文）。 */
+    /** `GET /api/settings/keys` —— 密钥 + LLM 模型/网关的配置状态（密钥不含明文）。 */
     public static final class ListKeys implements RouteHandler {
         private final ApiKeyStore store;
 
@@ -43,7 +43,7 @@ public final class SettingsHandlers {
     }
 
     /**
-     * `PUT /api/settings/keys` —— 保存/清除密钥。
+     * `PUT /api/settings/keys` —— 保存/清除密钥与 LLM 模型/网关。
      *
      * <p>body：{@code {"values":{"LLM_API_KEY":"..."},"clear":["WEBFETCH_API_KEY"]}}；
      * `values` 里的空串表示"不改"，删除必须显式放在 `clear`。
@@ -68,7 +68,7 @@ public final class SettingsHandlers {
             }
             String account = currentAccount();
             if (scope.equals("account") && (account == null || account.isBlank())) {
-                ctx.sendJson(400, Map.of("error", "缺少账户上下文，无法保存账户密钥"));
+                ctx.sendJson(400, Map.of("error", "缺少账户上下文，无法保存账户配置"));
                 return;
             }
             var values = new LinkedHashMap<String, String>();
@@ -141,7 +141,8 @@ public final class SettingsHandlers {
     private static List<SettingsViews.KeyField> fields(ApiKeyStore.Snapshot s) {
         return s.fields().stream()
             .map(f -> new SettingsViews.KeyField(f.key(), f.label(), f.usage(), f.requiredFor(),
-                f.hint(), f.scope(), f.configured(), f.source(), f.masked(), f.immediate()))
+                f.hint(), f.scope(), f.secret(), f.configured(), f.source(), f.value(),
+                f.masked(), f.immediate()))
             .toList();
     }
 }

@@ -68,6 +68,10 @@ public final class SharedAppModule implements ModuleEx {
             .to(com.jujin.agent.storage.db.AccountSecretsStore.class);
         binder.bind(com.jujin.agent.storage.secret.AccountSecretRepository.class)
             .to(com.jujin.agent.storage.db.AccountSecretsStore.class);
+        binder.bind(com.jujin.agent.storage.db.AccountSettingsStore.class)
+            .to(com.jujin.agent.storage.db.AccountSettingsStore.class);
+        binder.bind(com.jujin.agent.storage.setting.AccountSettingRepository.class)
+            .to(com.jujin.agent.storage.db.AccountSettingsStore.class);
         binder.bind(com.jujin.agent.app.settings.AccountSecretResolver.class)
             .to(com.jujin.agent.app.settings.AccountSecretResolver.class);
         // 两个端口指向同一个实例：账户密钥只有一份真相
@@ -75,6 +79,15 @@ public final class SharedAppModule implements ModuleEx {
             .to(c -> c.get(com.jujin.agent.app.settings.AccountSecretResolver.class));
         binder.bind(com.jujin.agent.assess.llm.LlmCredentialSource.class)
             .to(c -> c.get(com.jujin.agent.app.settings.AccountSecretResolver.class));
+        // 账户生效的模型/网关：LLM 路由、诊断指纹、抓取复用判定共用同一实例
+        binder.bind(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class)
+            .to(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class);
+        binder.bind(com.jujin.agent.assess.llm.LlmSettingsSource.class)
+            .to(c -> c.get(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class));
+        binder.bind(com.jujin.agent.assess.core.LlmModelKeySource.class)
+            .to(c -> c.get(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class));
+        binder.bind(com.jujin.agent.storage.setting.LlmGatewayLookup.class)
+            .to(c -> c.get(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class));
 
         // Subscribe EventBus → broadcast (SSE + WebHook)
         binder.contribute(RuntimeHook.class).add(

@@ -57,10 +57,11 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 - 配置：站点的列表/保存/删除/试抓（`web.dto.ConfigViews`）、`PUT /api/profile`；
 - 内容维护：`GET /api/content-index/repairs`（`web.dto.ContentViews`）；
 - 设置页：`GET/PUT /api/settings/keys` —— 密钥状态只回掩码与生效来源。
-  `GET` 返回 Global 行 + 当前账户行（`scope=global|account`，行级 `immediate`）；
+  `GET` 返回 Global 行 + 当前账户行（`scope=global|account`，行级 `immediate`、
+  `secret`；密钥只有 `masked`，模型/网关用 `value` 回明文）；
   `PUT` 的 `scope` 缺省 `global`：global 写 config.json（重启生效，cloud 下 409），
-  account 只接受 `LLM_API_KEY`/`WEBSEARCH_API_KEY`/`WEBFETCH_API_KEY`（立即生效，
-  未配置回落 global）（`web.dto.SettingsViews`）；
+  account 接受 3 个密钥 + `LLM_BASE_URL`/`LLM_BACKUP_URL`/`LLM_FAST_MODEL`/`LLM_DEEP_MODEL`
+  （立即生效，未配置回落 global）（`web.dto.SettingsViews`）；
 - 行情/账户读模型：单只/批量行情、K 线、自选、预警、画像、记忆、心法、报告列表/详情（含来源卡片）。
 - 调度：系统任务（`/api/scheduler` 状态/手动触发/进度）与用户定时任务（列表/创建/暂停/恢复/
   取消/手动运行/运行历史）—— 响应体是 `web.dto.ScheduleViews`；

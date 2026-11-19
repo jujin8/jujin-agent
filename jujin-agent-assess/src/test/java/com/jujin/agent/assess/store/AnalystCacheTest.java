@@ -87,4 +87,17 @@ class AnalystCacheTest {
             "value", "legacy-model"), "旧失败缓存必须在读取时被丢弃");
     }
 
+
+    @Test
+    void punctuationIsPartOfTheKeyNotJustACleaningStep() {
+        AnalystCache.save("local", CODE, Market.CN, "analyst_policy", DAY,
+            "gpt-4o 的结论", "neutral", 60, "value", "gpt-4o@https://a.example/v1");
+        assertNotNull(AnalystCache.load("local", CODE, Market.CN, "analyst_policy", DAY,
+            "value", "gpt-4o@https://a.example/v1"));
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "analyst_policy", DAY,
+            "value", "gpt4o@https://a.example/v1"),
+            "清洗后会碰撞的 modelKey 必须由短哈希区分");
+        assertNull(AnalystCache.load("local", CODE, Market.CN, "analyst_policy", DAY,
+            "value", "gpt-4o@https://b.example/v1"));
+    }
 }

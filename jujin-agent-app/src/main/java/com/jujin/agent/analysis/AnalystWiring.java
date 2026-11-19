@@ -106,9 +106,27 @@ final class AnalystWiring {
         // 异步重放编排只依赖端口（测试可替换），实现仍是同一个逐日重放服务。
         b.bind(DiagnosisReplayPort.class).to(DiagnosisReplayService.class);
         // LLM client bindings (fast / deep / thinking)
-        b.bind(LlmClient.class).id("fast").to(LlmClientDefault.FastLlmClient.class).primary();
-        b.bind(LlmClient.class).id("deep").to(LlmClientDefault.DeepLlmClient.class);
-        b.bind(LlmClient.class).id("thinking").to(LlmClientDefault.ThinkingLlmClient.class);
+        // 具体客户端保留为 baseline（全局配置）；对外暴露 router：账户覆盖模型/网关时
+        // 按 endpoint 复用 sibling client，无覆盖时完全走 baseline。
+        b.bind(LlmClientDefault.FastLlmClient.class).to(LlmClientDefault.FastLlmClient.class);
+        b.bind(LlmClientDefault.DeepLlmClient.class).to(LlmClientDefault.DeepLlmClient.class);
+        b.bind(LlmClientDefault.ThinkingLlmClient.class)
+            .to(LlmClientDefault.ThinkingLlmClient.class);
+        b.bind(LlmClient.class).id("fast").to(c ->
+            new com.jujin.agent.assess.llm.LlmClientRouter(
+                com.jujin.agent.assess.llm.LlmTier.FAST,
+                c.get(LlmClientDefault.FastLlmClient.class),
+                c.get(com.jujin.agent.assess.llm.LlmSettingsSource.class))).primary();
+        b.bind(LlmClient.class).id("deep").to(c ->
+            new com.jujin.agent.assess.llm.LlmClientRouter(
+                com.jujin.agent.assess.llm.LlmTier.DEEP,
+                c.get(LlmClientDefault.DeepLlmClient.class),
+                c.get(com.jujin.agent.assess.llm.LlmSettingsSource.class)));
+        b.bind(LlmClient.class).id("thinking").to(c ->
+            new com.jujin.agent.assess.llm.LlmClientRouter(
+                com.jujin.agent.assess.llm.LlmTier.THINKING,
+                c.get(LlmClientDefault.ThinkingLlmClient.class),
+                c.get(com.jujin.agent.assess.llm.LlmSettingsSource.class)));
 
         // ── LLM health check (aggregated at /health) ─────────
         // 就绪态每次探测从容器级联现算（含运行时补 key，无需重启；旧实现 bind 期快照）

@@ -50,4 +50,22 @@ class LlmHealthProbeAccountTest {
         assertEquals(java.util.Arrays.asList("alpha", "beta", null), probedAccounts,
             "无账户 = 全局 key，缓存槽不能与账户混用");
     }
+
+    @Test
+    void endpointChangeBustsTheHealthSlot() {
+        var endpoint = new java.util.concurrent.atomic.AtomicReference<>(
+            new LlmEndpoint("https://gw-a.example/v1", null, "model-a"));
+        LlmSettingsSource settings = (account, tier) -> "alpha".equals(account)
+            ? endpoint.get() : new LlmEndpoint("https://gw.example/v1", null, "global");
+        var probe = new LlmHealthProbe(client(), settings);
+
+        probe.check("alpha");
+        probe.check("alpha");
+        assertEquals(List.of("alpha"), probedAccounts, "同 endpoint 应命中缓存");
+
+        endpoint.set(new LlmEndpoint("https://gw-b.example/v1", null, "model-b"));
+        probe.check("alpha");
+        assertEquals(List.of("alpha", "alpha"), probedAccounts,
+            "换网关/模型必须换缓存槽，不能继续显示旧探测结果");
+    }
 }

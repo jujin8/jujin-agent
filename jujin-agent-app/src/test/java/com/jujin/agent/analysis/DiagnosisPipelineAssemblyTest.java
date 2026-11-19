@@ -75,6 +75,12 @@ class DiagnosisPipelineAssemblyTest {
                         .to(x -> (account, key) -> null);
                     binder.bind(com.jujin.agent.assess.llm.LlmCredentialSource.class)
                         .to(x -> account -> null);
+                    binder.bind(com.jujin.agent.assess.llm.LlmSettingsSource.class)
+                        .to(x -> (account, tier) -> null);
+                    binder.bind(com.jujin.agent.assess.core.LlmModelKeySource.class)
+                        .to(x -> account -> null);
+                    binder.bind(com.jujin.agent.storage.setting.LlmGatewayLookup.class)
+                        .to(x -> account -> null);
                 })) {
             // 装配：handler 表注册 + 图校验 + 契约校验，任一 mismatch 即抛
             var setup = c.get(PipelineAssembly.class);

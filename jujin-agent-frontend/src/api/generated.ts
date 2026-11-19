@@ -1817,7 +1817,7 @@ export interface SessionSteered {
   error?: string | null;
 }
 
-/** 一个密钥的当前状态；masked 只露前后各 4 位，绝不回传完整值。scope=global（共享配置，重启生效）或 account（当前账户覆盖，立即生效） */
+/** 一个配置项的当前状态。secret=true 时只有 masked（前后各 4 位），value 为空；secret=false 时 value 是明文（模型/网关）。scope=global（共享配置，重启生效）或 account（当前账户覆盖，立即生效） */
 export interface SettingKey {
   key: string;
   label: string;
@@ -1825,8 +1825,10 @@ export interface SettingKey {
   requiredFor: string;
   hint: string;
   scope: string;
+  secret: boolean;
   configured: boolean;
   source: string;
+  value: string;
   masked: string;
   immediate: boolean;
 }
@@ -1850,7 +1852,7 @@ export interface SettingKeysSaved {
   fields: SettingKey[];
 }
 
-/** scope 缺省 global；account 只接受 LLM_API_KEY / WEBSEARCH_API_KEY / WEBFETCH_API_KEY。values 里的空串表示不改；删除必须显式放进 clear */
+/** scope 缺省 global；account 接受 3 个密钥 + LLM_BASE_URL / LLM_BACKUP_URL / LLM_FAST_MODEL / LLM_DEEP_MODEL。values 里的空串表示不改；删除必须显式放进 clear */
 export interface SettingsKeysBody {
   scope?: string;
   values?: Record<string, string>;

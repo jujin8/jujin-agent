@@ -5,7 +5,9 @@ import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.db.AccountDatabases;
 import com.jujin.agent.storage.db.AccountSecretsStore;
+import com.jujin.agent.storage.db.AccountSettingsStore;
 import com.jujin.agent.storage.secret.AccountSecretKeys;
+import com.jujin.agent.storage.setting.AccountSettingKeys;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
 import org.junit.jupiter.api.Test;
@@ -57,7 +59,8 @@ class SettingsHandlersTest {
     }
 
     private ApiKeyStore accountStore(Path config, AccountSecretsStore secrets) {
-        return new ApiKeyStore(config, k -> null, k -> null, k -> null, secrets, false);
+        return new ApiKeyStore(config, k -> null, k -> null, k -> null, secrets,
+            new AccountSettingsStore(new AccountDatabases(homeDir.resolve("data"))), false);
     }
 
     private static void runAs(String account, SettingsHandlers.SaveKeys handler, FakeCtx ctx) {
@@ -147,5 +150,29 @@ class SettingsHandlersTest {
 
         assertEquals(409, ctx.status, ctx.json);
         assertTrue(ctx.json.contains("云部署"), ctx.json);
+    }
+
+    @Test
+    void accountScopeCanSaveLlmModelAndReturnsPlaintextValue() {
+        Path config = homeDir.resolve("config.json");
+        var settings = new AccountSettingsStore(new AccountDatabases(homeDir.resolve("data")));
+        var ctx = new FakeCtx();
+        ctx.body = Map.of("scope", "account",
+            "values", Map.of("LLM_FAST_MODEL", "alpha-fast",
+                "LLM_BASE_URL", "https://alpha.example/v1"));
+
+        runAs("alpha", new SettingsHandlers.SaveKeys(
+            new ApiKeyStore(config, k -> null, k -> null, k -> null,
+                new AccountSecretsStore(new AccountDatabases(homeDir.resolve("data"))),
+                settings, false)), ctx);
+
+        assertEquals(200, ctx.status, ctx.json);
+        assertEquals("alpha-fast",
+            settings.find("alpha", AccountSettingKeys.LLM_FAST_MODEL).orElseThrow());
+        assertEquals("https://alpha.example/v1",
+            settings.find("alpha", AccountSettingKeys.LLM_BASE_URL).orElseThrow());
+        assertFalse(Files.exists(config), "account 作用域不写 config.json");
+        assertTrue(ctx.json.contains("\"value\":\"alpha-fast\""), ctx.json);
+        assertTrue(ctx.json.contains("\"secret\":false"), ctx.json);
     }
 }

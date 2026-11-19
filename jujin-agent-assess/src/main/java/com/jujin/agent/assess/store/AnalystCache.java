@@ -124,8 +124,21 @@ public final class AnalystCache {
             : style.toLowerCase().replaceAll("[^a-z0-9]", "");
         // **模型也在键里**：换模型/换供应商/用桩做注入测试，旧输出都不再等价。
         // 空模型（测试替身）统一落成 "model" 段 —— 保持可读，也避免文件名里出现空段。
-        String m = model == null || model.isBlank() ? "unknown"
-            : model.toLowerCase().replaceAll("[^a-z0-9]", "");
+        String raw = model == null ? "" : model;
+        String cleaned = raw.toLowerCase().replaceAll("[^a-z0-9]", "");
+        // 清洗会删标点：gpt-4o 与 gpt4o、不同网关可能落到同一个文件名。
+        // 附上原始 modelKey 的短哈希，保证“换模型/换网关”一定换文件。
+        String m = (cleaned.isEmpty() ? "unknown" : cleaned) + "-" + shortHash(raw);
         return market.name() + "_" + code + "_" + date + "_" + s + "_" + m + "_" + role + ".json";
+    }
+
+    private static String shortHash(String input) {
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = md.digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(hash).substring(0, 8);
+        } catch (Exception e) {
+            return Integer.toHexString(input.hashCode());
+        }
     }
 }
