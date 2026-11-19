@@ -24,7 +24,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 154, "modeled": 79, "unmodeled": 75 }
+{ "total": 154, "modeled": 91, "unmodeled": 63 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -36,7 +36,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
 `$ref` 悬空都会让构建失败。
 
-## 已建模域（79 条）
+## 已建模域（91 条）
 
 - 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
 - 状态面：批量评分（状态 + 荐股）、预计算、数据回填。
@@ -49,6 +49,21 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 - 数据运维：采集（五种分支同一 record）、覆盖统计、新鲜度、就绪度、回填（启动/进度/停止）
   —— `web.dto.DataOpsViews`；就绪度的覆盖率与缺口截断口径与旧 JSON 逐字段一致（有单测钉住）；
 - 记忆：`/api/memory` 的 `entries` 建模为 `web.dto.MemoryViews.Entry`（此前是 freeform）；
+  单条与复盘（`/api/memory/{code}`、`/api/memory/{code}/reflect`、`DELETE`）建模为
+  `MemoryDetail` / `MemoryReflect` —— 复盘响应改回传**复盘后的当前条目**（`entry`），
+  不再用两种不同形状分别表示"已复盘"和"刚复盘"；
+- 心法：`GET /api/playbook` 的 `entries` 由 freeform 改为具名 `PlaybookEntry`
+  （`avgRet` / `holdoutSamples` / `holdoutHitRate` 用 null 表示"没有这个数"，不再用 0 / -1 哨兵），
+  生成/验证/生效/撤回四条动作各自建模（`web.dto.PlaybookViews`）；
+- 命令：目录/执行/审计建模为 `CommandDescriptor` / `CommandResult` / `CommandAudit`
+  （`web.dto.CommandViews`）；`NEEDS_APPROVAL`/`DENIED` 的 HTTP 映射（409/403）写进响应表，
+  409 的确认体是 `CommandNeedsApproval`；
+- 维护：`ledger-import` / `ledger-backfill` 建模为 `LedgerImportResult` / `LedgerBackfillResult`
+  （`web.dto.MaintenanceViews`）。**顺带修掉一个真 bug**：backfill 此前把 `JsonUtils.toJson`
+  的字符串交给 `sendJson`，响应体是被二次编码的 JSON 字符串；
+- 字典：`Schemas.mapOf(valueSchema)` 生成 `additionalProperties: <schema>`；
+  `LedgerStats.qualityCounts` 由 freeform 改为 `mapOf(integer())`（键随数据出现，值恒为行数）。
+  其余 `byModel`/`byRole`/`byType` 等"值形状不一"的自由对象保持 freeform；
 - 搜索 / 指标 / 系统指标：`/api/search`、CN/US/HK 三条技术指标、`/api/metrics` 与五条子指标
   （llm / debate / invalidation / channels / tool-freshness）。这些端点的响应体已从
   `Map<String,Object>` 换成 DTO（`web.dto.SearchViews` / `web.dto.MetricsViews` /
@@ -89,13 +104,14 @@ mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.u
 
 ## 仍未做的（P2-2 剩余）
 
-- 还有一批 handler 用 `Map<String,Object>` 拼响应（监控、命令、维护、行情细节等）；
-  已收口的是 **搜索 / 指标 / metrics / 调度 / 数据运维 / 记忆列表** 六组，其余按同一模式推进。
-  已对 run/chat-accepted/batch-status 做反向一致性抽样，新收口的几组由 DTO 保证构造唯一性。
+- 还有一批 handler 用 `Map<String,Object>` 拼响应（监控、行情细节等）；已收口的是
+  **搜索 / 指标 / metrics / 调度 / 数据运维 / 记忆（列表 + 单条 + 复盘）/ 心法 / 命令 / 维护**
+  九组，其余按同一模式推进。已对 run/chat-accepted/batch-status/命令目录/心法列表/单条记忆
+  做反向一致性抽样，新收口的几组由 DTO 保证构造唯一性。
 - 错误体沿用框架的 `{error, code, details?}`（2026-11-19 定案：不改 envelope 形状，只统一消费端）。
   前端已收敛到 `src/api/client.ts`，错误解析成 `ApiError(status, code, message, details)`；
   `scripts/check-api-fetch.mjs` 禁止其他文件裸 fetch（绑在 `npm run build`）。
-- `qualityCounts`、`PlaybookList.entries` 等仍是 freeform；前端对这些端点保留窄视图类型。
-  `/api/metrics/*` 已建模，前端改用生成类型（`MetricsView.vue` 不再自带一份接口）。
-  `/api/memory/{code}`（单条记忆）仍未建模 —— 它以 `notFound` 表达缺失，形状与列表条目相近。
+- 仍保留 freeform 的是**值形状本身不固定**的对象（`byModel`/`byRole`/`byType`、
+  `parametersSchema`、命令 `data`）；`qualityCounts`、`PlaybookList.entries` 已收口。
+  `/api/metrics/*` 与命令/记忆端点前端已改用生成类型。
 - cloud 的 `/internal/v1/*` 别名（19 条）是 BFF 入口，不在本快照内（复用同一批 handler）。

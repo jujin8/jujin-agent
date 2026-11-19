@@ -1,16 +1,15 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.judgment.PlaybookGenerator;
+import com.jujin.agent.web.dto.PlaybookViews;
 import com.jujin.agent.web.support.RequestAccounts;
 import com.jujin.agent.storage.port.PlaybookLifecyclePort;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import com.jujin.agent.storage.model.PlaybookEntry;
 
 /**
  * 心法库接口 —— 「反省 → 心法」这条链的对外面。
@@ -35,29 +34,15 @@ public final class PlaybookHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
             String status = ctx.queryParam("status").orElse(null);
-            var rows = new ArrayList<Map<String, Object>>();
-            for (var e : playbook.list(accountId, status)) {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("id", e.id());
-                m.put("role", e.role());
-                m.put("slice", e.sliceKey());
-                m.put("stance", e.stance());
-                m.put("status", e.status());
-                m.put("version", e.version());
-                m.put("finding", e.finding());
-                m.put("rule", e.rule());
-                m.put("samples", e.evidenceSamples());
-                m.put("hits", e.evidenceHits());
-                m.put("avgRet", e.evidenceAvgRet());
-                m.put("holdoutSamples", e.holdoutSamples());
-                m.put("holdoutHitRate", e.holdoutHitRate());
-                m.put("verifyNote", e.verifyNote());
-                rows.add(m);
-            }
-            ctx.sendJson(200, Map.of("account", accountId, "entries", rows,
-                "notes", java.util.List.of(
-                    "只有 status=active 的条目会进分析师 prompt",
-                    "candidate → verify（时间外检验）→ activate；rejected 保留以不重复提同一假设")));
+            var rows = playbook.list(accountId, status).stream()
+                .map(e -> new PlaybookViews.Entry(e.id(), e.role(), e.sliceKey(), e.stance(),
+                    e.status(), e.version(), e.finding(), e.rule(),
+                    e.evidenceSamples(), e.evidenceHits(), e.evidenceAvgRet(),
+                    e.holdoutSamples(), e.holdoutHitRate(), e.verifyNote()))
+                .toList();
+            ctx.sendJson(200, new PlaybookViews.ListResult(accountId, rows, List.of(
+                "只有 status=active 的条目会进分析师 prompt",
+                "candidate → verify（时间外检验）→ activate；rejected 保留以不重复提同一假设")));
         }
     }
 
@@ -70,8 +55,8 @@ public final class PlaybookHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
             var g = generator.generate(accountId);
-            ctx.sendJson(200, Map.of("account", accountId, "scanned", g.scanned(),
-                "created", g.created(), "skipped", g.skipped()));
+            ctx.sendJson(200, new PlaybookViews.Generated(accountId,
+                g.scanned(), g.created(), g.skipped()));
         }
     }
 
@@ -98,9 +83,8 @@ public final class PlaybookHandlers {
             var v = generator.verify(accountId, e);
             playbook.recordVerification(accountId, id, v.pass(), v.note(),
                 v.holdoutSamples(), v.holdoutHitRate());
-            ctx.sendJson(200, Map.of("id", id, "pass", v.pass(), "note", v.note(),
-                "holdoutSamples", v.holdoutSamples() == null ? 0 : v.holdoutSamples(),
-                "holdoutHitRate", v.holdoutHitRate() == null ? -1 : v.holdoutHitRate()));
+            ctx.sendJson(200, new PlaybookViews.Verified(id, v.pass(), v.note(),
+                v.holdoutSamples(), v.holdoutHitRate()));
         }
     }
 
@@ -114,8 +98,8 @@ public final class PlaybookHandlers {
             String accountId = requestAccounts.id();
             String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             boolean ok = playbook.activate(accountId, id);
-            ctx.sendJson(ok ? 200 : 409, Map.of("id", id, "activated", ok,
-                "note", ok ? "已生效（下一轮诊断起进 prompt）" : "只有 verified 可以生效"));
+            ctx.sendJson(ok ? 200 : 409, new PlaybookViews.Activated(id, ok,
+                ok ? "已生效（下一轮诊断起进 prompt）" : "只有 verified 可以生效"));
         }
     }
 
@@ -130,7 +114,7 @@ public final class PlaybookHandlers {
             String id = com.jujin.agent.web.support.ApiSupport.pathVar(ctx, "id");
             String why = ctx.queryParam("reason").orElse("手动撤回");
             boolean ok = playbook.retire(accountId, id, why);
-            ctx.sendJson(ok ? 200 : 409, Map.of("id", id, "retired", ok));
+            ctx.sendJson(ok ? 200 : 409, new PlaybookViews.Retired(id, ok));
         }
     }
 }

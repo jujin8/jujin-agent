@@ -182,8 +182,8 @@
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
-  components/参数/请求体/响应/ErrorBody；154 条操作中 79 条已建模，其余 75 条带
-  `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 3 组真实响应一致性抽样；
+  components/参数/请求体/响应/ErrorBody；154 条操作中 91 条已建模，其余 63 条带
+  `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 6 组真实响应一致性抽样；
   前端请求统一走 `src/api/client.ts`，响应类型由 `npm run gen:api` 从快照生成
   `src/api/generated.ts`（108 个 schema），`check:api-types` 绑进构建；store 与视图
   不再手写重复 DTO；handler DTO 化见下条（搜索/指标/metrics 三组已收口）；
@@ -202,6 +202,17 @@
   unmodeled 90→75），顺带修正 backfill 契约：启动响应没有 `running` 字段（旧契约写成了必填）。
   新增 `DataOpsViewsTest` 钉住覆盖率四舍五入、缺口 20 条截断与"零股票没有 coverage"；
   前端 `gen:api` 重生成（108 schema），`npm run build` 绿；真实端点逐个 curl 核对；
+- P2-2 handler DTO 化（2026-11-19，第四批）：**记忆单条 + 心法 + 命令 + 维护**。
+  `web.dto.MemoryViews` 补 `Detail`/`ReflectResult`（复盘响应回传复盘后的当前条目，不再是
+  两种形状）；新增 `web.dto.PlaybookViews`（列表/生成/验证/生效/撤回，null 取代 0/-1 哨兵）、
+  `web.dto.CommandViews`（目录/执行/审计）、`web.dto.MaintenanceViews`；
+  顺带修掉 `ledger-backfill` 把 `JsonUtils.toJson` 结果交给 `sendJson` 的二次编码 bug；
+  `Schemas` 增加 `mapOf`（`additionalProperties` 带值 schema），`LedgerStats.qualityCounts`
+  与 `PlaybookList.entries` 不再 freeform；`ApiContracts` 补 17 个 component + 12 条操作
+  （coverage 79→91，unmodeled 75→63），棘轮下限从 54 抬到 91；
+  `ApiSchemaConformanceTest` 增加命令目录/心法列表/单条记忆三组真实响应抽样，
+  `SchemasTest` 钉住字典渲染与 `$ref` 收集；前端 `gen:api` 重生成（125 schema），
+  `HomeView`/`ReportsView` 改用生成类型，`npm run build` 绿；
 - P2-3 首批拆分：`SessionHandlers`（832 行）按生命周期/队列/审批/问题拆成
   `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
   `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到

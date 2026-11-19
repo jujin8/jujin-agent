@@ -26,6 +26,15 @@ public sealed interface Schema {
     record ObjectOf(Map<String, Schema> properties, List<String> required, String description)
         implements Schema {}
 
+    /**
+     * 字典：键是任意字符串，值是同一形状 —— {"type":"object","additionalProperties":<值 schema>}。
+     *
+     * <p>与 {@link Freeform} 的区别就是"值有没有类型"：`qualityCounts` 是
+     * `Map<String,Integer>`，写成自由对象等于把计数器的类型也丢了，前端只能 `Number(...)`
+     * 兜底；键集合本身仍然不固定（新质量档位会出现），所以不能写成固定属性。
+     */
+    record MapOf(Schema values, String description) implements Schema {}
+
     /** 自由对象：{"type":"object","additionalProperties":true}。用于尚未建模的嵌套 payload。 */
     record Freeform(String description) implements Schema {}
 

@@ -1494,16 +1494,14 @@
     "/api/commands": {
       "get": {
         "operationId": "ListCommands",
-        "summary": "未建模的路由",
+        "summary": "命令目录（Web/TUI/Agent 共用）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/CommandList"
                 }
               }
             }
@@ -1518,51 +1516,60 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/commands/audit": {
       "get": {
         "operationId": "Audit",
-        "summary": "未建模的路由",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
-      }
-    },
-    "/api/commands/{id}": {
-      "post": {
-        "operationId": "RunCommand",
-        "summary": "未建模的路由",
+        "summary": "命令审计（当前账户）",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "路径参数",
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "条数，默认 50，上限 200",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "偏移",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "description": "来源",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web",
+                "tui",
+                "agent"
+              ]
+            }
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": false,
+            "description": "按命令 id 过滤",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "RUNNING/OK/PARTIAL/FAILED/NEEDS_APPROVAL/DENIED",
             "schema": {
               "type": "string"
             }
@@ -1574,9 +1581,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/CommandAudit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -1591,8 +1606,108 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/commands/{id}": {
+      "post": {
+        "operationId": "RunCommand",
+        "summary": "执行一条命令（写命令需 confirm:true）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "命令 id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "命令参数（含 confirm）"
+              }
+            }
+          }
         },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandNeedsApproval"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/compare": {
@@ -2814,16 +2929,45 @@
     "/api/maintenance/ledger-backfill": {
       "post": {
         "operationId": "LedgerBackfillRun",
-        "summary": "未建模的路由",
+        "summary": "按真实日线回填到期账本行",
+        "parameters": [
+          {
+            "name": "today",
+            "in": "query",
+            "required": false,
+            "description": "覆盖“今天”（验证用）",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "description": "只允许当前账户",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/LedgerBackfillResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -2838,23 +2982,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/maintenance/ledger-import": {
       "post": {
         "operationId": "LedgerImportRun",
-        "summary": "未建模的路由",
+        "summary": "把旧记忆文件里的历史决策导入账本",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/LedgerImportResult"
                 }
               }
             }
@@ -2869,8 +3010,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/memory": {
@@ -2904,13 +3044,22 @@
     "/api/memory/{code}": {
       "delete": {
         "operationId": "MemoryDelete",
-        "summary": "未建模的路由",
+        "summary": "删除记忆条目",
         "parameters": [
           {
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "investStyle",
+            "in": "query",
+            "required": false,
+            "description": "投资风格",
             "schema": {
               "type": "string"
             }
@@ -2922,9 +3071,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/MessageBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -2939,18 +3096,26 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       },
       "get": {
         "operationId": "MemoryGet",
-        "summary": "未建模的路由",
+        "summary": "单条记忆（含当时推理）",
         "parameters": [
           {
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "investStyle",
+            "in": "query",
+            "required": false,
+            "description": "投资风格",
             "schema": {
               "type": "string"
             }
@@ -2962,9 +3127,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/MemoryDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -2979,20 +3152,42 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/memory/{code}/reflect": {
       "post": {
         "operationId": "MemoryReflect",
-        "summary": "未建模的路由",
+        "summary": "手动触发一次复盘",
         "parameters": [
           {
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "market",
+            "in": "query",
+            "required": false,
+            "description": "市场",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CN",
+                "US",
+                "HK"
+              ]
+            }
+          },
+          {
+            "name": "investStyle",
+            "in": "query",
+            "required": false,
+            "description": "投资风格",
             "schema": {
               "type": "string"
             }
@@ -3004,9 +3199,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/MemoryReflect"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -3021,8 +3224,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/metrics": {
@@ -3235,16 +3437,14 @@
     "/api/playbook/generate": {
       "post": {
         "operationId": "Generate",
-        "summary": "未建模的路由",
+        "summary": "从判责生成心法候选",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/PlaybookGenerate"
                 }
               }
             }
@@ -3259,20 +3459,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/playbook/{id}/activate": {
       "post": {
         "operationId": "Activate",
-        "summary": "未建模的路由",
+        "summary": "心法生效（下一轮诊断进 prompt）",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "心法 id",
             "schema": {
               "type": "string"
             }
@@ -3284,9 +3483,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/PlaybookActivate"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookActivate"
                 }
               }
             }
@@ -3301,20 +3508,28 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/playbook/{id}/retire": {
       "post": {
         "operationId": "Retire",
-        "summary": "未建模的路由",
+        "summary": "撤回心法",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "心法 id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "description": "撤回原因",
             "schema": {
               "type": "string"
             }
@@ -3326,9 +3541,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/PlaybookRetire"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookRetire"
                 }
               }
             }
@@ -3343,20 +3566,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/playbook/{id}/verify": {
       "post": {
         "operationId": "Verify",
-        "summary": "未建模的路由",
+        "summary": "心法时间外检验",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "心法 id",
             "schema": {
               "type": "string"
             }
@@ -3368,9 +3590,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/PlaybookVerify"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -3385,8 +3625,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/pm/{style}": {
@@ -6910,6 +7149,257 @@
           "endIndex"
         ]
       },
+      "CommandAudit": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "nextOffset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "audit": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandAuditRow"
+            }
+          }
+        },
+        "required": [
+          "account",
+          "total",
+          "limit",
+          "offset",
+          "count",
+          "hasMore",
+          "nextOffset",
+          "audit"
+        ]
+      },
+      "CommandAuditRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "命令自定载荷"
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "command",
+          "origin",
+          "status",
+          "message",
+          "data"
+        ]
+      },
+      "CommandDescriptor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "whenToUse": {
+            "type": "string"
+          },
+          "parametersSchema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "参数 JSON Schema"
+          },
+          "sensitivity": {
+            "type": "string",
+            "enum": [
+              "READ",
+              "NETWORK",
+              "WRITE"
+            ]
+          },
+          "costTier": {
+            "type": "string",
+            "enum": [
+              "FREE",
+              "CHEAP",
+              "HEAVY"
+            ]
+          },
+          "idempotent": {
+            "type": "boolean"
+          },
+          "mayNeedApproval": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "description",
+          "parametersSchema",
+          "sensitivity",
+          "costTier",
+          "idempotent",
+          "mayNeedApproval"
+        ],
+        "description": "命令声明：parametersSchema 是给调用方的 JSON Schema，data 不属于声明"
+      },
+      "CommandList": {
+        "type": "object",
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandDescriptor"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "commands",
+          "count"
+        ]
+      },
+      "CommandNeedsApproval": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "sensitivity": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "status",
+          "error",
+          "sensitivity"
+        ]
+      },
+      "CommandResult": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "PARTIAL",
+              "FAILED",
+              "NEEDS_APPROVAL",
+              "DENIED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "命令自定载荷"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "origin",
+          "status",
+          "message",
+          "data"
+        ],
+        "description": "执行结果；status 是 ToolStatus 名，NEEDS_APPROVAL/DENIED 表示没有执行"
+      },
       "DataCollectResult": {
         "type": "object",
         "properties": {
@@ -7398,6 +7888,17 @@
         ],
         "description": "统一错误体（框架 ErrorMapper 输出）"
       },
+      "ErrorText": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
       "FreshnessSummary": {
         "type": "object",
         "properties": {
@@ -7687,6 +8188,39 @@
           "amount"
         ]
       },
+      "LedgerBackfillResult": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "scanned": {
+            "type": "integer"
+          },
+          "filled": {
+            "type": "integer"
+          },
+          "skippedNotMature": {
+            "type": "integer"
+          },
+          "skippedNoData": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "today",
+          "scanned",
+          "filled",
+          "skippedNotMature",
+          "skippedNoData"
+        ],
+        "description": "回填：skippedNotMature（没到期，正常）与 skippedNoData（拿不到行情，故障）分开计数"
+      },
       "LedgerBucket": {
         "type": "object",
         "properties": {
@@ -7765,6 +8299,33 @@
           "claimedAvgPercent",
           "actualHitRate",
           "sufficient"
+        ]
+      },
+      "LedgerImportResult": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "scanned": {
+            "type": "integer"
+          },
+          "imported": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "dir",
+          "scanned",
+          "imported",
+          "skipped"
         ]
       },
       "LedgerPending": {
@@ -7950,8 +8511,10 @@
           },
           "qualityCounts": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "质量计数"
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "质量档 → 行数"
           },
           "unknownConfidenceRows": {
             "type": "integer"
@@ -8150,6 +8713,66 @@
           "market"
         ]
       },
+      "MemoryDetail": {
+        "type": "object",
+        "properties": {
+          "ticker": {
+            "type": "string"
+          },
+          "investStyle": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "integer"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "reasoning": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "rawReturn": {
+            "type": "string"
+          },
+          "alphaReturn": {
+            "type": "string"
+          },
+          "holdingDays": {
+            "type": "string"
+          },
+          "reflection": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "investStyle",
+          "market",
+          "date",
+          "decision",
+          "confidence",
+          "position",
+          "reasoning",
+          "pending",
+          "rawReturn",
+          "alphaReturn",
+          "holdingDays",
+          "reflection"
+        ],
+        "description": "单条记忆：比列表条目多 position（当时建议仓位）与 reasoning（当时推理）"
+      },
       "MemoryEntry": {
         "type": "object",
         "properties": {
@@ -8219,6 +8842,37 @@
           "entries"
         ]
       },
+      "MemoryReflect": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "reflected": {
+            "type": "boolean"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/MemoryDetail"
+          }
+        },
+        "required": [
+          "message",
+          "reflected",
+          "entry"
+        ],
+        "description": "复盘结果：reflected=false 表示早已复盘过、本次没有跑模型；两种结局都带当前条目"
+      },
+      "MessageBody": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
       "ObjectList": {
         "type": "object",
         "properties": {
@@ -8235,6 +8889,130 @@
           "results"
         ]
       },
+      "PlaybookActivate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "activated": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "activated",
+          "note"
+        ]
+      },
+      "PlaybookEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "slice": {
+            "type": "string"
+          },
+          "stance": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "finding": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "samples": {
+            "type": "integer"
+          },
+          "hits": {
+            "type": "integer"
+          },
+          "avgRet": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holdoutSamples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holdoutHitRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verifyNote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "slice",
+          "stance",
+          "status",
+          "version",
+          "finding",
+          "rule",
+          "samples",
+          "hits",
+          "verifyNote"
+        ],
+        "description": "一条心法；avgRet/holdoutSamples/holdoutHitRate 为 null 表示没有这个数（不是 0）"
+      },
+      "PlaybookGenerate": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "scanned": {
+            "type": "integer"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "scanned",
+          "created",
+          "skipped"
+        ]
+      },
       "PlaybookList": {
         "type": "object",
         "properties": {
@@ -8244,9 +9022,7 @@
           "entries": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "心法条目"
+              "$ref": "#/components/schemas/PlaybookEntry"
             }
           },
           "notes": {
@@ -8261,6 +9037,61 @@
           "entries",
           "notes"
         ]
+      },
+      "PlaybookRetire": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "retired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "retired"
+        ]
+      },
+      "PlaybookVerify": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          },
+          "holdoutSamples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holdoutHitRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "pass",
+          "note"
+        ],
+        "description": "时间外检验；pass=false 时 holdout 两项为 null（样本不够，没有命中率可言）"
       },
       "PrecomputeStatus": {
         "type": "object",
@@ -10360,7 +11191,7 @@
   },
   "x-contract-coverage": {
     "total": 154,
-    "modeled": 79,
-    "unmodeled": 75
+    "modeled": 91,
+    "unmodeled": 63
   }
 }

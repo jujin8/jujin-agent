@@ -30,6 +30,7 @@ public final class ApiContracts {
         defineChatHistory();
         defineLedgerAndDiagnosis();
         defineMarketAndAccount();
+        defineMemoryPlaybookCommandsAndMaintenance();
         defineSearchIndicatorsAndMetrics();
         defineSchedulerAndDataOps();
     }
@@ -231,7 +232,9 @@ public final class ApiContracts {
             req("avgRet", number()), req("sufficient", bool())));
         component("LedgerStats", obj(
             req("totalRows", integer()), req("excludedRows", integer()),
-            req("qualityCounts", freeform("质量计数")), req("unknownConfidenceRows", integer()),
+            // 字典而不是自由对象：档位名会随数据出现新值，但每条的值恒为行数
+            req("qualityCounts", mapOf(integer(), "质量档 → 行数")),
+            req("unknownConfidenceRows", integer()),
             req("directionalTotal", integer()),
             req("byStrategy", arr(ref("LedgerBucket"))),
             req("byHorizon", arr(ref("LedgerBucket"))),
@@ -310,9 +313,82 @@ public final class ApiContracts {
             req("holdingDays", str()), req("reflection", str())));
         component("MemoryList", obj(
             req("count", integer()), req("entries", arr(ref("MemoryEntry")))));
+        component("MemoryDetail", obj(
+            "单条记忆：比列表条目多 position（当时建议仓位）与 reasoning（当时推理）",
+            req("ticker", str()), req("investStyle", str()), req("market", str()),
+            req("date", str()), req("decision", str()), req("confidence", integer()),
+            req("position", integer()), req("reasoning", str()), req("pending", bool()),
+            req("rawReturn", str()), req("alphaReturn", str()),
+            req("holdingDays", str()), req("reflection", str())));
+        component("MemoryReflect", obj(
+            "复盘结果：reflected=false 表示早已复盘过、本次没有跑模型；两种结局都带当前条目",
+            req("message", str()), req("reflected", bool()), req("entry", ref("MemoryDetail"))));
+
+        component("PlaybookEntry", obj(
+            "一条心法；avgRet/holdoutSamples/holdoutHitRate 为 null 表示没有这个数（不是 0）",
+            req("id", str()), req("role", str()), req("slice", str()), req("stance", str()),
+            req("status", str()), req("version", integer()), req("finding", str()),
+            req("rule", str()), req("samples", integer()), req("hits", integer()),
+            opt("avgRet", nullable(number())),
+            opt("holdoutSamples", nullable(integer())),
+            opt("holdoutHitRate", nullable(number())), req("verifyNote", str())));
         component("PlaybookList", obj(
-            req("account", str()), req("entries", arr(freeform("心法条目"))),
+            req("account", str()), req("entries", arr(ref("PlaybookEntry"))),
             req("notes", arr(str()))));
+        component("PlaybookGenerate", obj(
+            req("account", str()), req("scanned", integer()),
+            req("created", integer()), req("skipped", integer())));
+        component("PlaybookVerify", obj(
+            "时间外检验；pass=false 时 holdout 两项为 null（样本不够，没有命中率可言）",
+            req("id", str()), req("pass", bool()), req("note", str()),
+            opt("holdoutSamples", nullable(integer())),
+            opt("holdoutHitRate", nullable(number()))));
+        component("PlaybookActivate", obj(
+            req("id", str()), req("activated", bool()), req("note", str())));
+        component("PlaybookRetire", obj(
+            req("id", str()), req("retired", bool())));
+
+        component("CommandDescriptor", obj(
+            "命令声明：parametersSchema 是给调用方的 JSON Schema，data 不属于声明",
+            req("id", str()), req("label", str()), req("description", str()),
+            opt("whenToUse", str()),
+            req("parametersSchema", freeform("参数 JSON Schema")),
+            req("sensitivity", enumOf(List.of("READ", "NETWORK", "WRITE"))),
+            req("costTier", enumOf(List.of("FREE", "CHEAP", "HEAVY"))),
+            req("idempotent", bool()), req("mayNeedApproval", bool())));
+        component("CommandList", obj(
+            req("commands", arr(ref("CommandDescriptor"))), req("count", integer())));
+        component("CommandResult", obj(
+            "执行结果；status 是 ToolStatus 名，NEEDS_APPROVAL/DENIED 表示没有执行",
+            req("command", str()), req("origin", str()),
+            req("status", enumOf(List.of("OK", "PARTIAL", "FAILED", "NEEDS_APPROVAL", "DENIED"))),
+            req("message", str()), req("data", freeform("命令自定载荷")),
+            opt("detail", nullable(str()))));
+        component("CommandNeedsApproval", obj(
+            req("command", str()), req("status", str()), req("error", str()),
+            req("sensitivity", str())));
+        component("CommandAuditRow", obj(
+            req("id", str()), req("command", str()), req("origin", str()),
+            opt("idempotencyKey", nullable(str())), req("status", str()),
+            req("message", str()), opt("detail", nullable(str())),
+            req("data", freeform("命令自定载荷")), opt("createdAt", nullable(dateTime()))));
+        component("CommandAudit", obj(
+            req("account", str()), req("total", integer("int64")),
+            req("limit", integer()), req("offset", integer()), req("count", integer()),
+            req("hasMore", bool()), req("nextOffset", integer("int64")),
+            req("audit", arr(ref("CommandAuditRow")))));
+
+        component("LedgerImportResult", obj(
+            req("account", str()), req("dir", str()), req("scanned", integer()),
+            req("imported", integer()), req("skipped", integer())));
+        component("LedgerBackfillResult", obj(
+            "回填：skippedNotMature（没到期，正常）与 skippedNoData（拿不到行情，故障）分开计数",
+            req("account", str()), req("today", date()), req("scanned", integer()),
+            req("filled", integer()), req("skippedNotMature", integer()),
+            req("skippedNoData", integer())));
+
+        component("MessageBody", obj(req("message", str())));
+        component("ErrorText", obj(req("error", str())));
         component("ReportSummary", obj(
             req("reportId", str()), req("title", str()), req("indexed", bool()),
             req("createdAt", str())));
@@ -547,6 +623,65 @@ public final class ApiContracts {
         op("GET", "/api/reports/{id}", "报告详情",
             ps(ApiParameter.path("id", "报告 id")), null,
             Map.of("200", ref("ReportDetail"), "404", ref("ErrorBody")));
+    }
+
+    // ── 记忆单条 / 心法 / 命令 / 维护 ──────────────────────
+
+    /**
+     * 这四组共用"一步一条"的写法：都是显式动作端点，请求体为空，参数全在 path/query。
+     * 放到一个方法里是因为它们回答的是同一类问题 —— "运维/复盘时能手动做什么"。
+     */
+    private static void defineMemoryPlaybookCommandsAndMaintenance() {
+        op("GET", "/api/memory/{code}", "单条记忆（含当时推理）",
+            ps(ApiParameter.path("code", "股票代码"),
+               ApiParameter.query("investStyle", str(), false, "投资风格")), null,
+            Map.of("200", ref("MemoryDetail"), "404", ref("ErrorText")));
+        op("POST", "/api/memory/{code}/reflect", "手动触发一次复盘",
+            ps(ApiParameter.path("code", "股票代码"),
+               ApiParameter.query("market", enumOf(List.of("CN", "US", "HK")), false, "市场"),
+               ApiParameter.query("investStyle", str(), false, "投资风格")), null,
+            Map.of("200", ref("MemoryReflect"), "404", ref("ErrorText")));
+        op("DELETE", "/api/memory/{code}", "删除记忆条目",
+            ps(ApiParameter.path("code", "股票代码"),
+               ApiParameter.query("investStyle", str(), false, "投资风格")), null,
+            Map.of("200", ref("MessageBody"), "404", ref("ErrorText")));
+
+        op("POST", "/api/playbook/generate", "从判责生成心法候选", ps(), null,
+            Map.of("200", ref("PlaybookGenerate")));
+        op("POST", "/api/playbook/{id}/verify", "心法时间外检验",
+            ps(ApiParameter.path("id", "心法 id")), null,
+            Map.of("200", ref("PlaybookVerify"), "404", ref("ErrorText"),
+                "409", ref("ErrorText")));
+        op("POST", "/api/playbook/{id}/activate", "心法生效（下一轮诊断进 prompt）",
+            ps(ApiParameter.path("id", "心法 id")), null,
+            Map.of("200", ref("PlaybookActivate"), "409", ref("PlaybookActivate")));
+        op("POST", "/api/playbook/{id}/retire", "撤回心法",
+            ps(ApiParameter.path("id", "心法 id"),
+               ApiParameter.query("reason", str(), false, "撤回原因")), null,
+            Map.of("200", ref("PlaybookRetire"), "409", ref("PlaybookRetire")));
+
+        op("GET", "/api/commands", "命令目录（Web/TUI/Agent 共用）", ps(), null,
+            Map.of("200", ref("CommandList")));
+        op("POST", "/api/commands/{id}", "执行一条命令（写命令需 confirm:true）",
+            ps(ApiParameter.path("id", "命令 id")), freeform("命令参数（含 confirm）"),
+            Map.of("200", ref("CommandResult"), "400", ref("ErrorText"),
+                "403", ref("CommandResult"), "404", ref("ErrorText"),
+                "409", ref("CommandNeedsApproval"), "500", ref("CommandResult")));
+        op("GET", "/api/commands/audit", "命令审计（当前账户）",
+            ps(ApiParameter.query("limit", integer(), false, "条数，默认 50，上限 200"),
+               ApiParameter.query("offset", integer(), false, "偏移"),
+               ApiParameter.query("origin", enumOf(List.of("web", "tui", "agent")), false, "来源"),
+               ApiParameter.query("command", str(), false, "按命令 id 过滤"),
+               ApiParameter.query("status", str(), false,
+                   "RUNNING/OK/PARTIAL/FAILED/NEEDS_APPROVAL/DENIED")), null,
+            Map.of("200", ref("CommandAudit"), "400", ref("ErrorText")));
+
+        op("POST", "/api/maintenance/ledger-import", "把旧记忆文件里的历史决策导入账本", ps(),
+            null, Map.of("200", ref("LedgerImportResult")));
+        op("POST", "/api/maintenance/ledger-backfill", "按真实日线回填到期账本行",
+            ps(ApiParameter.query("today", date(), false, "覆盖“今天”（验证用）"),
+               ApiParameter.query("account", str(), false, "只允许当前账户")), null,
+            Map.of("200", ref("LedgerBackfillResult"), "400", ref("ErrorBody")));
     }
 
     // ── 搜索 / 指标 / 系统指标 ─────────────────────────────

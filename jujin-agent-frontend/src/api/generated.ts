@@ -218,6 +218,68 @@ export interface Citation {
   endIndex: number;
 }
 
+/** CommandAudit */
+export interface CommandAudit {
+  account: string;
+  total: number;
+  limit: number;
+  offset: number;
+  count: number;
+  hasMore: boolean;
+  nextOffset: number;
+  audit: CommandAuditRow[];
+}
+
+/** CommandAuditRow */
+export interface CommandAuditRow {
+  id: string;
+  command: string;
+  origin: string;
+  idempotencyKey?: string | null;
+  status: string;
+  message: string;
+  detail?: string | null;
+  data: Record<string, unknown>;
+  createdAt?: string | null;
+}
+
+/** 命令声明：parametersSchema 是给调用方的 JSON Schema，data 不属于声明 */
+export interface CommandDescriptor {
+  id: string;
+  label: string;
+  description: string;
+  whenToUse?: string;
+  parametersSchema: Record<string, unknown>;
+  sensitivity: "READ" | "NETWORK" | "WRITE";
+  costTier: "FREE" | "CHEAP" | "HEAVY";
+  idempotent: boolean;
+  mayNeedApproval: boolean;
+}
+
+/** CommandList */
+export interface CommandList {
+  commands: CommandDescriptor[];
+  count: number;
+}
+
+/** CommandNeedsApproval */
+export interface CommandNeedsApproval {
+  command: string;
+  status: string;
+  error: string;
+  sensitivity: string;
+}
+
+/** 执行结果；status 是 ToolStatus 名，NEEDS_APPROVAL/DENIED 表示没有执行 */
+export interface CommandResult {
+  command: string;
+  origin: string;
+  status: "OK" | "PARTIAL" | "FAILED" | "NEEDS_APPROVAL" | "DENIED";
+  message: string;
+  data: Record<string, unknown>;
+  detail?: string | null;
+}
+
 /** 按分支填字段：单只(code)/全市场(all)/财报(fundamentals)/指数(index)/自选(默认) */
 export interface DataCollectResult {
   collected?: number | null;
@@ -339,6 +401,11 @@ export interface ErrorBody {
   details?: Record<string, unknown>;
 }
 
+/** ErrorText */
+export interface ErrorText {
+  error: string;
+}
+
 /** FreshnessSummary */
 export interface FreshnessSummary {
   sessions: number;
@@ -418,6 +485,16 @@ export interface KlineBar {
   amount: number;
 }
 
+/** 回填：skippedNotMature（没到期，正常）与 skippedNoData（拿不到行情，故障）分开计数 */
+export interface LedgerBackfillResult {
+  account: string;
+  today: string;
+  scanned: number;
+  filled: number;
+  skippedNotMature: number;
+  skippedNoData: number;
+}
+
 /** LedgerBucket */
 export interface LedgerBucket {
   key: string;
@@ -439,6 +516,15 @@ export interface LedgerCalibration {
   claimedAvgPercent: number;
   actualHitRate: number;
   sufficient: boolean;
+}
+
+/** LedgerImportResult */
+export interface LedgerImportResult {
+  account: string;
+  dir: string;
+  scanned: number;
+  imported: number;
+  skipped: number;
 }
 
 /** LedgerPending */
@@ -543,6 +629,23 @@ export interface MarketQuote {
   source?: string;
 }
 
+/** 单条记忆：比列表条目多 position（当时建议仓位）与 reasoning（当时推理） */
+export interface MemoryDetail {
+  ticker: string;
+  investStyle: string;
+  market: string;
+  date: string;
+  decision: string;
+  confidence: number;
+  position: number;
+  reasoning: string;
+  pending: boolean;
+  rawReturn: string;
+  alphaReturn: string;
+  holdingDays: string;
+  reflection: string;
+}
+
 /** MemoryEntry */
 export interface MemoryEntry {
   ticker: string;
@@ -564,16 +667,76 @@ export interface MemoryList {
   entries: MemoryEntry[];
 }
 
+/** 复盘结果：reflected=false 表示早已复盘过、本次没有跑模型；两种结局都带当前条目 */
+export interface MemoryReflect {
+  message: string;
+  reflected: boolean;
+  entry: MemoryDetail;
+}
+
+/** MessageBody */
+export interface MessageBody {
+  message: string;
+}
+
 /** ObjectList */
 export interface ObjectList {
   results: Record<string, unknown>[];
 }
 
+/** PlaybookActivate */
+export interface PlaybookActivate {
+  id: string;
+  activated: boolean;
+  note: string;
+}
+
+/** 一条心法；avgRet/holdoutSamples/holdoutHitRate 为 null 表示没有这个数（不是 0） */
+export interface PlaybookEntry {
+  id: string;
+  role: string;
+  slice: string;
+  stance: string;
+  status: string;
+  version: number;
+  finding: string;
+  rule: string;
+  samples: number;
+  hits: number;
+  avgRet?: number | null;
+  holdoutSamples?: number | null;
+  holdoutHitRate?: number | null;
+  verifyNote: string;
+}
+
+/** PlaybookGenerate */
+export interface PlaybookGenerate {
+  account: string;
+  scanned: number;
+  created: number;
+  skipped: number;
+}
+
 /** PlaybookList */
 export interface PlaybookList {
   account: string;
-  entries: Record<string, unknown>[];
+  entries: PlaybookEntry[];
   notes: string[];
+}
+
+/** PlaybookRetire */
+export interface PlaybookRetire {
+  id: string;
+  retired: boolean;
+}
+
+/** 时间外检验；pass=false 时 holdout 两项为 null（样本不够，没有命中率可言） */
+export interface PlaybookVerify {
+  id: string;
+  pass: boolean;
+  note: string;
+  holdoutSamples?: number | null;
+  holdoutHitRate?: number | null;
 }
 
 /** PrecomputeStatus */

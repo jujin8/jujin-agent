@@ -4,6 +4,7 @@ import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.db.FileRunStore;
+import com.jujin.agent.storage.model.PlaybookEntry;
 import com.jujin.agent.web.openapi.ApiContracts;
 import com.jujin.agent.web.openapi.Schema;
 import com.jujin.agent.web.support.RequestAccounts;
@@ -88,6 +89,83 @@ class ApiSchemaConformanceTest {
         validate("BatchStatus", JsonUtils.parseObject(ctx.json).toMap());
     }
 
+    @Test
+    void commandListMatchesActualResponse() throws Exception {
+        var descriptor = new com.jujin.agent.runtime.command.CommandDescriptor(
+            "ledger_backfill", "回填", "测试命令", "",
+            java.util.Map.of("type", "object"),
+            com.jujin.agent.runtime.core.Sensitivity.WRITE,
+            com.jujin.agent.runtime.core.CostTier.FREE, true);
+        var bus = new com.jujin.agent.command.SimpleCommandBus().register(descriptor,
+            (c, a) -> com.jujin.agent.runtime.command.CommandResult.ok(java.util.Map.of(), "ok"));
+        var ctx = new FakeCtx(null);
+        new CommandHandlers.ListCommands(bus).handle(ctx.proxy());
+
+        assertEquals(200, ctx.status);
+        validate("CommandList", JsonUtils.parseObject(ctx.json).toMap());
+    }
+
+    @Test
+    void playbookListMatchesActualResponse(@TempDir Path home) throws Exception {
+        var ctx = new FakeCtx(null);
+        RequestContext.run(RequestAccount.local("acc-a"), () -> {
+            try {
+                new PlaybookHandlers.ListEntries(new FakePlaybook(), new RequestAccounts(null))
+                    .handle(ctx.proxy());
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+
+        assertEquals(200, ctx.status);
+        var body = JsonUtils.parseObject(ctx.json).toMap();
+        validate("PlaybookList", body);
+        // null 就是"没有这个数"，不能被 0 / -1 之类的哨兵替代
+        var first = (java.util.Map<?, ?>) ((java.util.List<?>) body.get("entries")).get(0);
+        assertTrue(first.containsKey("avgRet"), first.toString());
+        assertNull(first.get("avgRet"), first.toString());
+    }
+
+    @Test
+    void memoryDetailMatchesActualResponse(@TempDir Path home) throws Exception {
+        var dir = home.resolve(com.jujin.agent.storage.StoragePaths.accountDiagnosisMemory("acc-a"));
+        java.nio.file.Files.createDirectories(dir);
+        java.nio.file.Files.writeString(dir.resolve("600519_value.json"), """
+            {"v":1,"ticker":"600519","investStyle":"value","market":"CN",
+             "date":"2026-01-05","decision":"BUY","confidence":80,"position":30,
+             "reasoning":"估值低","pending":false,"rawReturn":"+1.0%","alphaReturn":"-2.0%",
+             "holdingDays":"40d","reflection":"对","importance":9,"expiresAt":""}
+            """);
+        var memories = new com.jujin.agent.assess.store.DiagnosisMemories(
+            home, 50, java.time.Clock.systemUTC());
+        var ctx = new FakeCtx("600519");
+
+        RequestContext.run(RequestAccount.local("acc-a"), () -> {
+            try {
+                new AnalysisMemoryHandlers.MemoryGet(memories, new RequestAccounts(null))
+                    .handle(ctx.proxy());
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+
+        assertEquals(200, ctx.status);
+        validate("MemoryDetail", JsonUtils.parseObject(ctx.json).toMap());
+    }
+
+    /** 心法读端口的最小假件：只有列表需要的那两条记录。 */
+    private static final class FakePlaybook
+            implements com.jujin.agent.storage.port.PlaybookLifecyclePort {
+        private final PlaybookEntry entry = new PlaybookEntry("pb-1", "technical", "CN",
+            "BULLISH", "RSI 低位反转", "RSI<30 且放量 → 次日买入",
+            12, 8, null, "", "candidate", 1, "", null, null,
+            java.time.LocalDateTime.now(), null, null);
+
+        @Override public boolean createCandidate(String a, PlaybookEntry e) { return true; }
+        @Override public void recordVerification(String a, String id, boolean pass, String note,
+                                                 Integer s, Double r) { }
+        @Override public boolean activate(String a, String id) { return false; }
+        @Override public boolean retire(String a, String id, String reason) { return false; }
+        @Override public PlaybookEntry get(String a, String id) { return entry; }
+        @Override public List<PlaybookEntry> list(String a, String status) { return List.of(entry); }
+    }
+
     // ── 最小 JSON Schema 校验器 ─────────────────────────────
 
     private static void validate(String component, Object value) {
@@ -139,6 +217,12 @@ class ApiSchemaConformanceTest {
                     if (map.containsKey(e.getKey())) {
                         validate(e.getValue(), map.get(e.getKey()), path + "." + e.getKey());
                     }
+                }
+            }
+            case Schema.MapOf d -> {
+                assertTrue(value instanceof Map, path + " 必须是对象，实际 " + typeOf(value));
+                for (var e : ((Map<?, ?>) value).entrySet()) {
+                    validate(d.values(), e.getValue(), path + "." + e.getKey());
                 }
             }
             case Schema.Freeform ignored -> { }

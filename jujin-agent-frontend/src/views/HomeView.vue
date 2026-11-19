@@ -116,7 +116,7 @@
 
 import { computed, h, ref } from 'vue'
 import { api } from '../api/client'
-import type { IndicatorRow, IndicatorSeries } from '../api/generated'
+import type { IndicatorRow, IndicatorSeries, MemoryDetail, MemoryReflect } from '../api/generated'
 import { NCard, NDataTable, NButton, NSpace, NTag, NEmpty, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from '../components/KLineChart.vue'
@@ -138,7 +138,9 @@ const indicatorData = ref<IndicatorRow[]>([])
 const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
 const chartIndicators = ref<any>(null)
-const memoryEntry = ref<any>(null)
+// 记忆卡片的本地展开状态跟着条目走；`_expand` 是视图自己的，不属于 API
+type MemoryRow = MemoryDetail & { _expand?: boolean }
+const memoryEntry = ref<MemoryRow | null>(null)
 const reflectLoading = ref(false)
 
 // ── Search ──
@@ -352,13 +354,8 @@ async function fetchIndicator(name: string) {
 async function fetchMemory(code: string) {
   try {
     const styleParam = uiStore.defaultInvestStyle ? `?investStyle=${uiStore.defaultInvestStyle}` : ''
-    const entry = await api.get<any>(`/api/memory/${code}${styleParam}`).catch(() => null)
-    if (entry) {
-      memoryEntry.value = entry
-      memoryEntry.value._expand = false
-    } else {
-      memoryEntry.value = null
-    }
+    const entry = await api.get<MemoryDetail>(`/api/memory/${code}${styleParam}`).catch(() => null)
+    memoryEntry.value = entry ? { ...entry, _expand: false } : null
   } catch { memoryEntry.value = null }
 }
 
@@ -366,11 +363,10 @@ async function triggerReflect(code: string) {
   reflectLoading.value = true
   try {
     const styleParam = uiStore.defaultInvestStyle ? `?investStyle=${uiStore.defaultInvestStyle}` : ''
-    const entry = await api.post<any>(`/api/memory/${code}/reflect${styleParam}`).catch(() => null)
-    if (entry) {
-      memoryEntry.value = entry
-      memoryEntry.value._expand = true
-    }
+    // 复盘结果外壳里带的是**复盘后的当前条目**，不是另一份记忆
+    const res = await api.post<MemoryReflect>(`/api/memory/${code}/reflect${styleParam}`)
+      .catch(() => null)
+    if (res?.entry) memoryEntry.value = { ...res.entry, _expand: true }
   } catch (e) { console.error(e) }
   reflectLoading.value = false
 }

@@ -6,13 +6,11 @@ import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 
 import com.jujin.agent.storage.*;
+import com.jujin.agent.web.dto.MemoryViews;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 import static com.jujin.agent.web.support.ApiSupport.notFound;
 import static com.jujin.agent.web.support.ApiSupport.marketParam;
@@ -35,7 +33,7 @@ public final class AnalysisMemoryHandlers {
         public MemoryList(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) { this.memories = memories; this.requestAccounts = requestAccounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             var list = memories.forAccount(requestAccounts.id()).listEntries().stream()
-                .map(e -> new com.jujin.agent.web.dto.MemoryViews.Entry(
+                .map(e -> new MemoryViews.Entry(
                     e.ticker(), e.investStyle(), e.market(), e.date(), e.decision(),
                     e.confidence(), e.pending(),
                     e.rawReturn() != null ? e.rawReturn() : "",
@@ -43,7 +41,7 @@ public final class AnalysisMemoryHandlers {
                     e.holdingDays() != null ? e.holdingDays() : "",
                     e.reflection() != null ? e.reflection() : ""))
                 .toList();
-            ctx.sendJson(200, new com.jujin.agent.web.dto.MemoryViews.ListResult(list.size(), list));
+            ctx.sendJson(200, new MemoryViews.ListResult(list.size(), list));
         }
     }
 
@@ -59,17 +57,7 @@ public final class AnalysisMemoryHandlers {
             if (entry == null) {
                 throw notFound("无记忆条目: " + code);
             }
-            var m = new LinkedHashMap<String, Object>();
-            m.put("ticker", entry.ticker()); m.put("investStyle", entry.investStyle());
-            m.put("date", entry.date());
-            m.put("decision", entry.decision()); m.put("confidence", entry.confidence());
-            m.put("position", entry.position()); m.put("reasoning", entry.reasoning());
-            m.put("pending", entry.pending());
-            m.put("rawReturn", entry.rawReturn() != null ? entry.rawReturn() : "");
-            m.put("alphaReturn", entry.alphaReturn() != null ? entry.alphaReturn() : "");
-            m.put("holdingDays", entry.holdingDays() != null ? entry.holdingDays() : "");
-            m.put("reflection", entry.reflection() != null ? entry.reflection() : "");
-            ctx.sendJson(200, m);
+            ctx.sendJson(200, detail(entry));
         }
     }
 
@@ -94,18 +82,28 @@ public final class AnalysisMemoryHandlers {
                 throw notFound("无记忆条目: " + code);
             }
             if (!pending.pending()) {
-                ctx.sendJson(200, Map.of("message", "Already resolved", "entry", Map.of(
-                    "ticker", pending.ticker(), "rawReturn", pending.rawReturn(),
-                    "reflection", pending.reflection())));
+                ctx.sendJson(200, new MemoryViews.ReflectResult("Already resolved", false, detail(pending)));
                 return;
             }
             graph.resolvePending(requestAccounts.id(), code, market, pending, pending.investStyle());
             var resolved = memories.forAccount(requestAccounts.id()).getEntry(code, pending.investStyle());
-            ctx.sendJson(200, Map.of("message", "Reflection complete",
-                "rawReturn", resolved != null ? resolved.rawReturn() : "N/A",
-                "alphaReturn", resolved != null ? resolved.alphaReturn() : "N/A",
-                "reflection", resolved != null ? resolved.reflection() : "N/A"));
+            // 复盘后重读可能拿不到（并发删除）—— 退回触发前的那条，至少别回一个空的 200
+            ctx.sendJson(200, new MemoryViews.ReflectResult("Reflection complete", true,
+                detail(resolved != null ? resolved : pending)));
         }
+    }
+
+    /** 记忆条目的唯一构造点（列表与单条共用同一空串口径）。 */
+    private static MemoryViews.Detail detail(DiagnosisMemory.PastEntry e) {
+        return new MemoryViews.Detail(
+            e.ticker(), e.investStyle(), e.market(), e.date(), e.decision(),
+            e.confidence(), e.position(),
+            e.reasoning() != null ? e.reasoning() : "",
+            e.pending(),
+            e.rawReturn() != null ? e.rawReturn() : "",
+            e.alphaReturn() != null ? e.alphaReturn() : "",
+            e.holdingDays() != null ? e.holdingDays() : "",
+            e.reflection() != null ? e.reflection() : "");
     }
 
     /** DELETE /api/memory/{code} — remove a memories entry. */
@@ -117,7 +115,7 @@ public final class AnalysisMemoryHandlers {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
             boolean existed = memories.forAccount(requestAccounts.id()).deleteEntry(code, investStyle);
-            if (existed) ctx.sendJson(200, Map.of("message", "Deleted memories for " + code));
+            if (existed) ctx.sendJson(200, new MemoryViews.Message("Deleted memories for " + code));
             else throw notFound("无记忆条目: " + code);
         }
     }

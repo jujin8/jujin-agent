@@ -166,28 +166,10 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
 import { api } from '../api/client'
-import type { LedgerBucket, LedgerCalibration, LedgerPending, LedgerPendingRow, LedgerStats }
-  from '../api/generated'
+import type { CommandDescriptor, CommandList, CommandResult, LedgerBucket, LedgerCalibration,
+  LedgerPending, LedgerPendingRow, LedgerStats } from '../api/generated'
 import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NPopconfirm, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
-
-interface CommandDescriptor {
-  id: string
-  label: string
-  description: string
-  mayNeedApproval?: boolean
-}
-
-interface CommandsResponse {
-  commands?: CommandDescriptor[]
-}
-
-interface CommandResponse {
-  status?: string
-  message?: string
-  error?: string
-  data?: Record<string, unknown>
-}
 
 type TagType = 'default' | 'error' | 'info' | 'success' | 'warning'
 
@@ -356,7 +338,7 @@ async function load() {
     pending.value = null
   }
   try {
-    const data = await api.get<CommandsResponse>('/api/commands')
+    const data = await api.get<CommandList>('/api/commands')
     commands.value = Array.isArray(data.commands) ? data.commands : []
   } catch (e: any) {
     commands.value = []
@@ -371,14 +353,14 @@ function idempotencyKey(): string {
 }
 
 async function postCommand(id: string, args: Record<string, unknown> = {})
-  : Promise<CommandResponse> {
-  return await api.post<CommandResponse>(`/api/commands/${encodeURIComponent(id)}`,
+  : Promise<CommandResult> {
+  return await api.post<CommandResult>(`/api/commands/${encodeURIComponent(id)}`,
     { ...args, confirm: true },
     { headers: { 'X-JJ-Command-Origin': 'web', 'Idempotency-Key': idempotencyKey() } })
 }
 
 async function runCommand(id: string, failurePrefix: string,
-                          after?: (data: CommandResponse) => Promise<void>,
+                          after?: (data: CommandResult) => Promise<void>,
                           args: Record<string, unknown> = {}) {
   if (runningCommand.value) return
   runningCommand.value = id

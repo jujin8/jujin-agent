@@ -23,6 +23,11 @@ public final class Schemas {
     }
     public static Schema arr(Schema items) { return new Schema.ArrayOf(items, null); }
     public static Schema freeform(String description) { return new Schema.Freeform(description); }
+    /** 字典：键任意、值同型。 */
+    public static Schema mapOf(Schema values) { return new Schema.MapOf(values, null); }
+    public static Schema mapOf(Schema values, String description) {
+        return new Schema.MapOf(values, description);
+    }
     public static Schema ref(String name) { return new Schema.Ref(name); }
     public static Schema nullable(Schema inner) { return new Schema.Nullable(inner); }
 
@@ -86,6 +91,13 @@ public final class Schemas {
                     m.put("description", f.description());
                 }
             }
+            case Schema.MapOf d -> {
+                m.put("type", "object");
+                m.put("additionalProperties", toJson(d.values()));
+                if (d.description() != null && !d.description().isBlank()) {
+                    m.put("description", d.description());
+                }
+            }
             case Schema.Nullable n -> {
                 m.put("anyOf", List.of(toJson(n.inner()), Map.of("type", "null")));
             }
@@ -99,6 +111,7 @@ public final class Schemas {
             case Schema.Ref r -> out.add(r.name());
             case Schema.ArrayOf a -> collectRefs(a.items(), out);
             case Schema.ObjectOf o -> o.properties().values().forEach(v -> collectRefs(v, out));
+            case Schema.MapOf d -> collectRefs(d.values(), out);
             case Schema.Value ignored -> { }
             case Schema.Freeform ignored -> { }
             case Schema.Nullable n -> collectRefs(n.inner(), out);

@@ -1,14 +1,12 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.judgment.LedgerBackfill;
-import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.agent.web.dto.MaintenanceViews;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * 维护入口 —— 把"本该由 cron 干的事"变成**可手动触发、可观察**。
@@ -45,8 +43,8 @@ public final class MaintenanceHandlers {
             var dir = com.jujin.agent.storage.StoragePaths.home()
                 .resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY);
             var s = importer.importFromMemory(accountId, dir);
-            ctx.sendJson(200, Map.of("account", accountId, "dir", dir.toString(),
-                "scanned", s.scanned(), "imported", s.imported(), "skipped", s.skipped()));
+            ctx.sendJson(200, new MaintenanceViews.LedgerImport(accountId, dir.toString(),
+                s.scanned(), s.imported(), s.skipped()));
         }
     }
 
@@ -80,14 +78,9 @@ public final class MaintenanceHandlers {
             requestAccounts.requireSame(com.jujin.agent.web.support.ApiSupport.queryParam(ctx, "account"), "account");
             String accountId = requestAccounts.id();
             var s = backfill.run(accountId, today);
-            var m = new LinkedHashMap<String, Object>();
-            m.put("account", accountId);
-            m.put("today", today.toString());
-            m.put("scanned", s.scanned());
-            m.put("filled", s.filled());
-            m.put("skippedNotMature", s.skippedNotMature());
-            m.put("skippedNoData", s.skippedNoData());
-            ctx.sendJson(200, JsonUtils.toJson(m));
+            // 注意别再手工 JsonUtils.toJson：sendJson 会再编码一次，响应体变成一段 JSON 字符串
+            ctx.sendJson(200, new MaintenanceViews.LedgerBackfill(accountId, today.toString(),
+                s.scanned(), s.filled(), s.skippedNotMature(), s.skippedNoData()));
         }
     }
 }
