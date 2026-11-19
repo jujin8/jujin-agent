@@ -45,8 +45,8 @@ class ApiContractCoverageTest {
     @Test
     void modeledCoverageDoesNotRegress() {
         int modeled = ApiContracts.modeled().size();
-        // 随每批 DTO 化抬高：2026-11-19 监控/行情细节/目录收口后为 119
-        assertTrue(modeled >= 119, "已建模路由数量下降（当前 " + modeled + "）—— schema 只能补、不能退");
+        // 随每批 DTO 化抬高：2026-11-19 分析读模型/量化筛选/PM 履历收口后为 132
+        assertTrue(modeled >= 132, "已建模路由数量下降（当前 " + modeled + "）—— schema 只能补、不能退");
     }
 
     @Test

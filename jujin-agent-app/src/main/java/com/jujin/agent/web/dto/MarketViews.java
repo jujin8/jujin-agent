@@ -59,16 +59,6 @@ public final class MarketViews {
     public record Sentiment(String market, int total, int bullish, int bearish, int neutral,
                             String temperature, String bullRatio) {}
 
-    // ── 对比 ────────────────────────────────────────────────
-
-    /** `GET /api/compare`：多只票的同一口径判断。 */
-    public record Compare(List<CompareRow> stocks) {}
-
-    /** 对比行；`error` 非空表示这只票诊断失败（其余数值为 null）。 */
-    public record CompareRow(String code, String name, String decision,
-                             BigDecimal confidence, BigDecimal calibratedConfidence,
-                             Boolean calibrationApplied, BigDecimal position, String error) {}
-
     // ── 组合 ────────────────────────────────────────────────
 
     /**

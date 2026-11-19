@@ -55,7 +55,11 @@ public final class MarketDataHandlers {
             var quotes = svc.snapshotBatch(new ArrayList<>(
                 wl.load(requestAccounts.id(), Market.CN)));
             var screener = new MaGoldenCrossScreener(kline);
-            ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
+            ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())).stream()
+                .map(s -> new com.jujin.agent.web.dto.QuantViews.ScreenSignal(
+                    s.code(), s.screenerName(), s.score(), s.reason(),
+                    s.signalDate() == null ? null : s.signalDate().toString()))
+                .toList());
         }
     }
 
@@ -213,25 +217,19 @@ public final class MarketDataHandlers {
             var latest = cache.latestDate(actualSource, type).orElse(null);
             var fresh = SectorFreshness.of(latest, LocalDate.now());
             var hot = com.jujin.agent.market.derive.SectorHeat.findHottest(data, topN);
-            var result = new LinkedHashMap<String, Object>();
-            result.put("source", actualSource);
-            result.put("requestedSource", source);
-            result.put("type", type);
-            result.put("asOf", latest == null ? null : latest.toString());
-            result.put("stale", fresh.stale() || data.isEmpty());
-            result.put("staleDays", fresh.staleDays());
-            result.put("days", data.stream().map(d -> Map.of(
-                "date", d.date().toString(),
-                "sectors", d.sectors().stream().limit(topN)
-                    .map(s -> Map.of("name", s.name(), "changePct", s.changePct(),
-                        "stockCount", s.stockCount(), "leader", s.leader() != null ? s.leader() : ""))
-                    .toList()
-            )).toList());
-            result.put("hottest", hot.stream()
-                .map(h -> Map.of("name", h.name(), "heat", h.heat(),
-                    "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
-                .toList());
-            ctx.sendJson(200, result);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.QuantViews.SectorTrend(
+                actualSource, source, type,
+                latest == null ? null : latest.toString(),
+                fresh.stale() || data.isEmpty(), fresh.staleDays(),
+                data.stream().map(d -> new com.jujin.agent.web.dto.QuantViews.SectorDay(
+                    d.date().toString(),
+                    d.sectors().stream().limit(topN)
+                        .map(s -> new com.jujin.agent.web.dto.QuantViews.SectorEntry(
+                            s.name(), s.changePct(), s.stockCount(),
+                            s.leader() != null ? s.leader() : ""))
+                        .toList())).toList(),
+                hot.stream().map(h -> new com.jujin.agent.web.dto.QuantViews.HottestSector(
+                    h.name(), h.heat(), h.appearanceDays(), h.avgChangePct())).toList()));
         }
     }
 
@@ -261,16 +259,13 @@ public final class MarketDataHandlers {
             }
             var latest = cache.latestDate(actualSource, type).orElse(null);
             var fresh = SectorFreshness.of(latest, LocalDate.now());
-            var result = new LinkedHashMap<String, Object>();
-            result.put("source", actualSource);
-            result.put("requestedSource", source);
-            result.put("type", type);
-            result.put("days", days);
-            result.put("asOf", latest == null ? null : latest.toString());
-            result.put("stale", fresh.stale() || data.isEmpty());
-            result.put("staleDays", fresh.staleDays());
-            result.put("entries", data);
-            ctx.sendJson(200, result);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.QuantViews.SectorAcceleration(
+                actualSource, source, type, days,
+                latest == null ? null : latest.toString(),
+                fresh.stale() || data.isEmpty(), fresh.staleDays(),
+                data.stream().map(e -> new com.jujin.agent.web.dto.QuantViews.AccelEntry(
+                    e.name(), e.heat(), e.delta(), e.trend(), e.avgChange(),
+                    e.consecutiveDays())).toList()));
         }
     }
 

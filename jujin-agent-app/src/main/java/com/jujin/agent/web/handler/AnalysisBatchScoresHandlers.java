@@ -62,20 +62,12 @@ public final class AnalysisBatchScoresHandlers {
             var date = dateParam(dateStr, LocalDate.now(), "date");
             var scores = service.queryScores(date, topN, strategy);
             var gate = selection.gateFor(date);
-            var result = new LinkedHashMap<String, Object>();
-            result.put("date", dateStr);
-            result.put("count", scores.size());
-            result.put("strategy", strategy != null ? strategy : "all");
-            result.put("aiguGate", gate.gate());
-            result.put("aiguWeakZone", gate.weakZone());
-            result.put("scores", scores.stream().map(s -> {
-                var m = (Map<String, Object>) s.toJson();
-                var failed = AiguPattern.failures(s, gate.gate());
-                m.put("aiguPattern", failed.isEmpty());
-                m.put("aiguFail", failed);
-                return m;
-            }).toList());
-            ctx.sendJson(200, result);
+            var rows = scores.stream()
+                .map(s -> scoreView(s, AiguPattern.failures(s, gate.gate())))
+                .toList();
+            ctx.sendJson(200, new com.jujin.agent.web.dto.QuantViews.BatchScores(
+                dateStr, rows.size(), strategy != null ? strategy : "all",
+                gate.gate(), gate.weakZone(), rows));
         }
     }
 
@@ -97,7 +89,15 @@ public final class AnalysisBatchScoresHandlers {
                 throw new ApiException(400, "门控模式已移除: " + mode + "（只保留现行门控）");
             }
             var date = dateParam(dateStr, LocalDate.now(), "date");
-            ctx.sendJson(200, selection.select(date, limit).toJson());
+            var sel = selection.select(date, limit);
+            var gate = sel.gate();
+            ctx.sendJson(200, new com.jujin.agent.web.dto.QuantViews.AiguSelection(
+                sel.date().toString(), gate.gate(), gate.weakZone(),
+                gate.contextDate() == null ? null : gate.contextDate().toString(),
+                gate.timingScore(), gate.drawdown60d(),
+                sel.considered(), sel.passed(),
+                sel.selected().stream().map(e -> scoreView(e.score(), e.failed())).toList(),
+                sel.rejected().stream().map(e -> scoreView(e.score(), e.failed())).toList()));
         }
     }
 
@@ -146,63 +146,61 @@ public final class AnalysisBatchScoresHandlers {
 
             // 获取因子明细
             var factors = factorEngine.compute(identity, java.time.LocalDate.now());
-            var result = new LinkedHashMap<String, Object>();
-            result.put("code", score.code());
-            result.put("name", score.name());
-            result.put("industry", score.industry());
 
             // 四策略综合分
-            var scores = new LinkedHashMap<String, Object>();
-            scores.put("aigu", Math.round(score.aiguScore() * 10) / 10.0);
-            scores.put("value", Math.round(score.valueScore() * 10) / 10.0);
-            scores.put("momentum", Math.round(score.momentumScore() * 10) / 10.0);
-            scores.put("garp", Math.round(score.garpScore() * 10) / 10.0);
-            result.put("scores", scores);
+            var scores = new com.jujin.agent.web.dto.QuantViews.StrategyScores(
+                Math.round(score.aiguScore() * 10) / 10.0,
+                Math.round(score.valueScore() * 10) / 10.0,
+                Math.round(score.momentumScore() * 10) / 10.0,
+                Math.round(score.garpScore() * 10) / 10.0);
 
             // 因子明细 — 按 canonical strategy 过滤或全量；未知 id 直接 400，不静默换策略。
+            String strategyId = null;
+            String strategyLabel = null;
+            com.jujin.agent.web.dto.QuantViews.FactorList factorList = null;
+            Map<String, List<Double>> factorGroups = null;
             if (!strategy.isBlank()) {
                 var plugin = StrategyLookup.resolve(strategyPlugins, strategy);
                 if (plugin == null) {
                     throw new ApiException(400, "未知策略: " + strategy + "（可选: "
                         + StrategyLookup.ids(strategyPlugins) + "）");
                 }
-                result.put("strategy", plugin.id());
-                result.put("strategyLabel", plugin.label());
-                result.put("factors", factorsForStrategy(factors, plugin));
+                strategyId = plugin.id();
+                strategyLabel = plugin.label();
+                factorList = factorsForStrategy(factors, plugin);
             } else {
                 // 默认：返回所有 AIGU + 技术 + 动量核心因子
-                result.put("factors", factorsSummary(factors));
+                factorGroups = factorsSummary(factors);
             }
-            result.put("roadmapStage", Math.round(score.roadmapStage()));
 
-            ctx.sendJson(200, result);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.QuantViews.StrategyScore(
+                score.code(), score.name(), score.industry(), scores,
+                strategyId, strategyLabel, factorList, factorGroups,
+                Math.round(score.roadmapStage())));
         }
 
         /** 返回指定策略有权重的全部因子（包含权重和强度）。 */
-        private static Map<String, Object> factorsForStrategy(StockFactors factors, StrategyPlugin plugin) {
-            var weights = plugin.factorWeights();
-            var list = new java.util.ArrayList<Map<String, Object>>();
+        private static com.jujin.agent.web.dto.QuantViews.FactorList factorsForStrategy(
+                StockFactors factors, StrategyPlugin plugin) {
+            var list = new java.util.ArrayList<com.jujin.agent.web.dto.QuantViews.FactorItem>();
             // 按权重绝对值降序排列
-            weights.entrySet().stream()
+            plugin.factorWeights().entrySet().stream()
                 .filter(e -> e.getValue() != 0)
                 .sorted((a, b) -> Double.compare(Math.abs(b.getValue()), Math.abs(a.getValue())))
                 .forEach(e -> {
-                    var m = new LinkedHashMap<String, Object>();
                     Factor f = e.getKey();
                     double w = Math.round(e.getValue() * 1000) / 1000.0;
-                    m.put("factor", f.name());
-                    m.put("category", f.category().name());
-                    m.put("weight", w);
-                    m.put("intensity", factors.has(f) ? Math.round(factors.get(f) * 10) / 10.0 : null);
-                    m.put("direction", w > 0 ? "正向" : w < 0 ? "负向" : "中性");
-                    list.add(m);
+                    list.add(new com.jujin.agent.web.dto.QuantViews.FactorItem(
+                        f.name(), f.category().name(), w,
+                        factors.has(f) ? Math.round(factors.get(f) * 10) / 10.0 : null,
+                        w > 0 ? "正向" : w < 0 ? "负向" : "中性"));
                 });
-            return Map.of("count", list.size(), "items", list);
+            return new com.jujin.agent.web.dto.QuantViews.FactorList(list.size(), list);
         }
 
-        /** 返回核心里程碑因子摘要（AIGU + 技术 + 动量 + 资金）。 */
-        private static Map<String, Object> factorsSummary(StockFactors factors) {
-            var groups = new LinkedHashMap<String, Object>();
+        /** 返回核心里程碑因子摘要（AIGU + 技术 + 动量 + 质量底线）。 */
+        private static Map<String, List<Double>> factorsSummary(StockFactors factors) {
+            var groups = new LinkedHashMap<String, List<Double>>();
             for (var g : List.of(
                 Map.entry("AIGU", List.of(Factor.ROADMAP, Factor.ACCUMULATION, Factor.REVERSAL,
                     Factor.PATTERN_123, Factor.COUNTER_STRIKE, Factor.VOL_PRICE_DIR)),
@@ -210,13 +208,26 @@ public final class AnalysisBatchScoresHandlers {
                 Map.entry("动量", List.of(Factor.MOMENTUM, Factor.PRICE52W, Factor.VOLUME)),
                 Map.entry("质量底线", List.of(Factor.TRUE_PROFIT, Factor.STABILITY, Factor.DEBT))
             )) {
-                var items = new LinkedHashMap<String, Double>();
+                var items = new java.util.ArrayList<Double>();
                 g.getValue().forEach(f -> {
-                    if (factors.has(f)) items.put(f.name(), Math.round(factors.get(f) * 10) / 10.0);
+                    if (factors.has(f)) items.add(Math.round(factors.get(f) * 10) / 10.0);
                 });
                 if (!items.isEmpty()) groups.put(g.getKey(), items);
             }
             return groups;
         }
+    }
+
+    /** 评分 + 艾古形态判定 → DTO（批量评分与艾古选股共用）。 */
+    static com.jujin.agent.web.dto.QuantViews.ScoredStock scoreView(
+            com.jujin.agent.quant.contract.StockScore s, List<String> failed) {
+        return new com.jujin.agent.web.dto.QuantViews.ScoredStock(
+            s.code(), s.name(), s.industry(),
+            s.techScore(), s.fundamentalScore(), s.sentimentScore(), s.flowScore(),
+            s.valueScore(), s.momentumScore(), s.garpScore(), s.aiguScore(),
+            s.valuationScore(), s.roadmapStage(),
+            s.bearStrike(), s.counterStrike(), s.consolZone(),
+            s.aiguBase(), s.aiguBear(), s.aiguStrike(), s.aiguPullback(),
+            failed.isEmpty(), failed);
     }
 }

@@ -37,7 +37,8 @@ public final class AnalysisHistoryHandlers {
             String from = queryParam(ctx, "from"); String to = queryParam(ctx, "to");
             LocalDate f = dateParam(from, LocalDate.now().minusDays(7), "from");
             LocalDate t = dateParam(to, LocalDate.now(), "to");
-            ctx.sendJson(200, store.queryRange(requestAccounts.id(), f, t, 50));
+            ctx.sendJson(200, store.queryRange(requestAccounts.id(), f, t, 50).stream()
+                .map(com.jujin.agent.web.dto.AnalysisViews::historyRow).toList());
         }
     }
 
@@ -59,21 +60,21 @@ public final class AnalysisHistoryHandlers {
             // 与批量诊断共用同一条上限（曾经两处各写 10，必然漂移）
             com.jujin.agent.web.AnalysisLimits.requireDiagnosisBatch(codes.length, "跨股对比");
             Market mkt = Market.detect(codes[0].trim());
-            var results = new ArrayList<com.jujin.agent.web.dto.MarketViews.CompareRow>();
+            var results = new ArrayList<com.jujin.agent.web.dto.AnalysisViews.ResultRow>();
             for (String code : codes) {
                 try {
                     var r = graph.diagnose(requestAccounts.id(), code.trim(), mkt, null, null);
-                    results.add(new com.jujin.agent.web.dto.MarketViews.CompareRow(
+                    results.add(new com.jujin.agent.web.dto.AnalysisViews.ResultRow(
                         r.ticker(), r.tickerName(), r.decision().name(),
                         r.confidence(), r.calibratedConfidence(), r.calibrationApplied(),
                         r.position(), null));
                 } catch (Exception e) {
                     LOG.warn("Compare failed for {}: {}", code, e.getMessage());
-                    results.add(new com.jujin.agent.web.dto.MarketViews.CompareRow(
+                    results.add(new com.jujin.agent.web.dto.AnalysisViews.ResultRow(
                         code, null, null, null, null, null, null, "诊断失败"));
                 }
             }
-            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.Compare(results));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.AnalysisViews.Compare(results));
         }
     }
 }

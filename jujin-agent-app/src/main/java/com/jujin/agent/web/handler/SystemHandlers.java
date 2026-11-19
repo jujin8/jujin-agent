@@ -49,16 +49,14 @@ public final class SystemHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String date = queryParam(ctx, "date");
             LocalDate d = ApiSupport.dateParam(date, LocalDate.now(), "date");
-            var results = store.queryRange(requestAccounts.id(), d.minusDays(1), d, 50);
-            var summary = new LinkedHashMap<String, Object>();
-            long buys = results.stream().filter(r ->
+            var rows = store.queryRange(requestAccounts.id(), d.minusDays(1), d, 50);
+            int buys = (int) rows.stream().filter(r ->
                 "BUY".equals(r.get("decision")) || "OVERWEIGHT".equals(r.get("decision"))).count();
-            long sells = results.stream().filter(r ->
+            int sells = (int) rows.stream().filter(r ->
                 "SELL".equals(r.get("decision")) || "UNDERWEIGHT".equals(r.get("decision"))).count();
-            summary.put("total", results.size()); summary.put("buys", buys);
-            summary.put("holds", results.size() - buys - sells); summary.put("sells", sells);
-            summary.put("results", results);
-            ctx.sendJson(200, summary);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.AnalysisViews.LatestResult(
+                rows.size(), buys, rows.size() - buys - sells, sells,
+                rows.stream().map(com.jujin.agent.web.dto.AnalysisViews::historyRow).toList()));
         }
     }
 

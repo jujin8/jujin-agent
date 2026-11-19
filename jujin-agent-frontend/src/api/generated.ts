@@ -44,6 +44,30 @@ export interface AbilityToolDetail {
   schema: Record<string, unknown>;
 }
 
+/** AccelEntry */
+export interface AccelEntry {
+  name: string;
+  heat: number;
+  delta: number;
+  trend: string;
+  avgChange: number;
+  consecutiveDays: number;
+}
+
+/** gate=生效门槛；contextDate/timingScore/drawdown60d 为 null 表示当日无市场上下文 */
+export interface AiguSelection {
+  date: string;
+  gate: number;
+  weakZone: boolean;
+  contextDate?: string | null;
+  timingScore?: number | null;
+  drawdown60d?: number | null;
+  considered: number;
+  passed: number;
+  selected: ScoredStock[];
+  rejected: ScoredStock[];
+}
+
 /** Alert */
 export interface Alert {
   code: string;
@@ -64,6 +88,24 @@ export interface AlertRemoved {
   removed: string;
 }
 
+/** AnalysisBatch */
+export interface AnalysisBatch {
+  market: string;
+  count: number;
+  results: AnalysisResultRow[];
+}
+
+/** AnalysisBatchStatus */
+export interface AnalysisBatchStatus {
+  style: string;
+  status: Record<string, boolean>;
+}
+
+/** AnalysisCompare */
+export interface AnalysisCompare {
+  stocks: AnalysisResultRow[];
+}
+
 /** AnalysisHealth */
 export interface AnalysisHealth {
   analysis: string;
@@ -73,6 +115,27 @@ export interface AnalysisHealth {
   latencyMs: number;
   httpStatus: number;
   markets: string;
+}
+
+/** AnalysisLatest */
+export interface AnalysisLatest {
+  total: number;
+  buys: number;
+  holds: number;
+  sells: number;
+  results: DiagnosisHistoryRow[];
+}
+
+/** 一票一条的结论摘要（对比/批量共用）；error 非空表示该票诊断失败 */
+export interface AnalysisResultRow {
+  code: string;
+  name?: string | null;
+  decision?: string | null;
+  confidence?: number | null;
+  calibratedConfidence?: number | null;
+  calibrationApplied?: boolean | null;
+  position?: number | null;
+  error?: string | null;
 }
 
 /** AnalystReport */
@@ -150,6 +213,31 @@ export interface BackfillStop {
   status: string;
 }
 
+/** BacktestLogList */
+export interface BacktestLogList {
+  results: BacktestLogRow[];
+}
+
+/** log.jsonl 的一行（BacktestSerializer 写入的运行摘要） */
+export interface BacktestLogRow {
+  runId: string;
+  strategy: string;
+  start: string;
+  end: string;
+  totalReturn: number;
+  annReturn: number;
+  sharpe: number;
+  maxDrawdown: number;
+  sortino: number;
+  calmar: number;
+  winRate: number;
+  trades: number;
+  periods: number;
+  timestamp: string;
+  realtimeSupplementedStocks: number;
+  realtimeSupplementedDays: number;
+}
+
 /** BatchPick */
 export interface BatchPick {
   code: string;
@@ -180,6 +268,12 @@ export interface BatchStatus {
   topCount: number;
   topScores: StockScore[];
   running: boolean;
+}
+
+/** BatchStatusBody */
+export interface BatchStatusBody {
+  codes: string[];
+  style?: string;
 }
 
 /** BatchStrategyPicks */
@@ -375,23 +469,6 @@ export interface CommandResult {
   detail?: string | null;
 }
 
-/** Compare */
-export interface Compare {
-  stocks: CompareRow[];
-}
-
-/** 对比行；error 非空表示该票诊断失败（数值为 null） */
-export interface CompareRow {
-  code: string;
-  name?: string | null;
-  decision?: string | null;
-  confidence?: number | null;
-  calibratedConfidence?: number | null;
-  calibrationApplied?: boolean | null;
-  position?: number | null;
-  error?: string | null;
-}
-
 /** 按分支填字段：单只(code)/全市场(all)/财报(fundamentals)/指数(index)/自选(默认) */
 export interface DataCollectResult {
   collected?: number | null;
@@ -542,6 +619,21 @@ export interface ErrorText {
   error: string;
 }
 
+/** FactorItem */
+export interface FactorItem {
+  factor: string;
+  category: string;
+  weight: number;
+  intensity?: number | null;
+  direction: string;
+}
+
+/** FactorList */
+export interface FactorList {
+  count: number;
+  items: FactorItem[];
+}
+
 /** FreshnessSummary */
 export interface FreshnessSummary {
   sessions: number;
@@ -559,6 +651,14 @@ export interface HealthAll {
   server: string;
   kline_store: string;
   news_cn: string;
+}
+
+/** HottestSector */
+export interface HottestSector {
+  name: string;
+  heat: number;
+  appearanceDays: number;
+  avgChangePct: number;
 }
 
 /** 指标行：date 恒有，其余按指标而定（macd / rsi / kdj / boll / ma） */
@@ -849,11 +949,6 @@ export interface MonitorStats {
   markets: string;
 }
 
-/** ObjectList */
-export interface ObjectList {
-  results: Record<string, unknown>[];
-}
-
 /** PlaybookActivate */
 export interface PlaybookActivate {
   id: string;
@@ -907,6 +1002,96 @@ export interface PlaybookVerify {
   note: string;
   holdoutSamples?: number | null;
   holdoutHitRate?: number | null;
+}
+
+/** PmBucket */
+export interface PmBucket {
+  range: string;
+  samples: number;
+  hits: number;
+  hitRate: number;
+}
+
+/** PmCalibration */
+export interface PmCalibration {
+  applicable: boolean;
+  samples: number;
+  verdict: string;
+  reliability: PmBucket[];
+}
+
+/** PmDossier */
+export interface PmDossier {
+  account: string;
+  source: string;
+  profile: PmProfile;
+  timeline: PmTimelineRow[];
+  calibration: PmCalibration;
+  calibrationOutOfSample: PmSelectionComparison;
+  calibrationEffect: PmSelectionComparison;
+  summary: PmSummary;
+  notes: string[];
+}
+
+/** PmProfile */
+export interface PmProfile {
+  id: string;
+  label: string;
+  patron: string;
+  coreBelief: string;
+  decisionFrame: string;
+  adviceStyle: string;
+  risk: PmRisk;
+  horizon: string;
+}
+
+/** PmRisk */
+export interface PmRisk {
+  maxPositionPct: number;
+  maxDrawdownPct: number;
+  stopLossTolerancePct: number;
+}
+
+/** PmSelectionComparison */
+export interface PmSelectionComparison {
+  threshold: number;
+  rawSelected: number;
+  rawHitRate: number | null;
+  calibratedSelected: number;
+  calibratedHitRate: number | null;
+  verdict: string;
+}
+
+/** PmSummary */
+export interface PmSummary {
+  total: number;
+  backfilled: number;
+  excluded: number;
+  qualityCounts: Record<string, number>;
+  unknownConfidence: number;
+  byAction: Record<string, number>;
+  avgReturn: number | null;
+  hitRate: number | null;
+  verdict: string;
+}
+
+/** confidence 是当时的事实；calibratedConfidence 是读取时的视图（无自评置信度时为 null） */
+export interface PmTimelineRow {
+  asOf: string | null;
+  ticker: string;
+  market: string;
+  decision: string;
+  position: number;
+  confidence: number | null;
+  calibratedConfidence: number | null;
+  strategy: string;
+  quality: string;
+  coverage?: number | null;
+  horizonDays?: number | null;
+  retAtHorizon?: number | null;
+  excessAtHorizon?: number | null;
+  mae?: number | null;
+  backfilled: boolean;
 }
 
 /** PortfolioExecute */
@@ -966,7 +1151,7 @@ export interface Pulse {
   code: string;
   market: string;
   quote?: string | null;
-  lastDiagnosis?: Record<string, unknown> | null;
+  lastDiagnosis?: DiagnosisHistoryRow | null;
 }
 
 /** QuantBacktestCancel */
@@ -994,6 +1179,16 @@ export interface QuantBacktestSubmit {
   strategy: string;
   runId: string;
   totalDays: number;
+}
+
+/** QuantBatchScores */
+export interface QuantBatchScores {
+  date: string;
+  count: number;
+  strategy: string;
+  aiguGate: number;
+  aiguWeakZone: boolean;
+  scores: ScoredStock[];
 }
 
 /** Question */
@@ -1375,6 +1570,41 @@ export interface SchedulerTask {
   lastOk?: boolean | null;
 }
 
+/** 评分 + 艾古形态判定；aiguFail 为空表示五条件全部满足 */
+export interface ScoredStock {
+  code: string;
+  name: string;
+  industry: string;
+  techScore: number;
+  fundamentalScore: number;
+  sentimentScore: number;
+  flowScore: number;
+  valueScore: number;
+  momentumScore: number;
+  garpScore: number;
+  aiguScore: number;
+  valuationScore: number;
+  roadmapStage: number;
+  bearStrike: number;
+  counterStrike: number;
+  consolZone: number;
+  aiguBase: number;
+  aiguBear: number;
+  aiguStrike: number;
+  aiguPullback: number;
+  aiguPattern: boolean;
+  aiguFail: string[];
+}
+
+/** ScreenSignal */
+export interface ScreenSignal {
+  code: string;
+  screenerName: string;
+  score: number;
+  reason: string;
+  signalDate?: string | null;
+}
+
 /** SearchHit */
 export interface SearchHit {
   code: string;
@@ -1390,6 +1620,44 @@ export interface SearchResponse {
   query: string;
   count: number;
   results: SearchHit[];
+}
+
+/** SectorAcceleration */
+export interface SectorAcceleration {
+  source: string;
+  requestedSource: string;
+  type: string;
+  days: number;
+  asOf?: string | null;
+  stale: boolean;
+  staleDays?: number | null;
+  entries: AccelEntry[];
+}
+
+/** SectorDay */
+export interface SectorDay {
+  date: string;
+  sectors: SectorEntry[];
+}
+
+/** SectorEntry */
+export interface SectorEntry {
+  name: string;
+  changePct: number;
+  stockCount: number;
+  leader: string;
+}
+
+/** staleDays 为 null 表示从未采集（不是 0 天） */
+export interface SectorTrend {
+  source: string;
+  requestedSource: string;
+  type: string;
+  asOf?: string | null;
+  stale: boolean;
+  staleDays?: number | null;
+  days: SectorDay[];
+  hottest: HottestSector[];
 }
 
 /** Sentiment */
@@ -1548,6 +1816,27 @@ export interface StrategyHealth {
   strategies: Record<string, StrategyCheck>;
 }
 
+/** factors 与 factorGroups 互斥：带 strategy 时给该策略有权重的因子，否则给核心因子分组摘要 */
+export interface StrategyScore {
+  code: string;
+  name: string;
+  industry: string;
+  scores: StrategyScores;
+  strategy?: string | null;
+  strategyLabel?: string | null;
+  factors?: FactorList | null;
+  factorGroups?: Record<string, number[]> | null;
+  roadmapStage: number;
+}
+
+/** StrategyScores */
+export interface StrategyScores {
+  aigu: number;
+  value: number;
+  momentum: number;
+  garp: number;
+}
+
 /** SystemReport */
 export interface SystemReport {
   uptime: string;
@@ -1612,8 +1901,33 @@ export interface Watch {
   reviewsToday: number;
   maxReviewsPerDay: number;
   lastReviewAt: string;
-  events: Record<string, unknown>[];
-  reviews: Record<string, unknown>[];
+  events: WatchEvent[];
+  reviews: WatchReview[];
+}
+
+/** WatchEvent */
+export interface WatchEvent {
+  eventId: string;
+  kind: string;
+  code: string;
+  name: string;
+  market: string;
+  source: string;
+  observedAt: string;
+  summary: string;
+  facts: Record<string, unknown>;
+}
+
+/** WatchReview */
+export interface WatchReview {
+  eventIds: string[];
+  ok: boolean;
+  text: string;
+  error?: string | null;
+  turnId?: string | null;
+  startedAt: number;
+  finishedAt: number;
+  reviewedAt: string;
 }
 
 /** Watchlist */

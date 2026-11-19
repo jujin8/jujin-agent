@@ -54,22 +54,23 @@ public final class AnalysisDiagnosisHandlers {
             // 上限统一在 AnalysisLimits（批量诊断与跨股对比共用一个真相）
             com.jujin.agent.web.AnalysisLimits.requireDiagnosisBatch(stocks.size(), "自选股批量诊断");
             String mode = queryParam(ctx, "mode");
-            var results = new ArrayList<Map<String, Object>>();
+            var results = new ArrayList<com.jujin.agent.web.dto.AnalysisViews.ResultRow>();
             for (String code : stocks) {
                 try {
                     var r = "light".equals(mode) ? graph.diagnoseLight(requestAccounts.id(), code, m, null, null)
                         : graph.diagnose(requestAccounts.id(), code, m, null, null);
-                    results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
-                        "decision", r.decision().name(), "confidence", r.confidence(),
-                        "calibratedConfidence", r.calibratedConfidence(),
-                        "calibrationApplied", r.calibrationApplied(),
-                        "position", r.position()));
+                    results.add(new com.jujin.agent.web.dto.AnalysisViews.ResultRow(
+                        r.ticker(), r.tickerName(), r.decision().name(),
+                        r.confidence(), r.calibratedConfidence(), r.calibrationApplied(),
+                        r.position(), null));
                 } catch (Exception e) {
                     LOG.warn("Batch diagnose failed for {}: {}", code, e.getMessage());
-                    results.add(Map.of("code", code, "error", "诊断失败"));
+                    results.add(new com.jujin.agent.web.dto.AnalysisViews.ResultRow(
+                        code, null, null, null, null, null, null, "诊断失败"));
                 }
             }
-            ctx.sendJson(200, Map.of("market", m.name(), "count", results.size(), "results", results));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.AnalysisViews.BatchResult(
+                m.name(), results.size(), results));
         }
     }
 

@@ -38,6 +38,15 @@ public sealed interface Schema {
     /** 自由对象：{"type":"object","additionalProperties":true}。用于尚未建模的嵌套 payload。 */
     record Freeform(String description) implements Schema {}
 
+    /**
+     * 任意 JSON：OpenAPI 3.1 的**空 schema** `{}`（允许任何值）。
+     *
+     * <p>与 {@link Freeform} 的区别是"是不是待办"：`Freeform` 表示"还没建模"，
+     * 而 Any 是**明确声明**——这个值的形状由外部定义或运行时决定（工具参数、
+     * 参数 JSON Schema 本身、回测结果文件），再包一层 schema 只会编造。
+     */
+    record Any(String description) implements Schema {}
+
     /** 可空：OpenAPI 3.1 用 anyOf + type:null 表达（type 单值不再隐含可空）。 */
     record Nullable(Schema inner) implements Schema {}
 }

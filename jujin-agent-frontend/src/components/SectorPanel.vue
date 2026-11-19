@@ -40,15 +40,7 @@
 import { ref, onMounted } from 'vue'
 import { NSelect, NButton } from 'naive-ui'
 import { api } from '../api/client'
-
-interface AccelEntry {
-  name: string
-  heat: number
-  delta: number
-  trend: string
-  avgChange: number
-  consecutiveDays: number
-}
+import type { AccelEntry, SectorAcceleration } from '../api/generated'
 
 const entries = ref<AccelEntry[]>([])
 const loading = ref(false)
@@ -63,7 +55,7 @@ onMounted(() => fetchData())
 async function fetchData() {
   loading.value = true
   try {
-    const j = await api.get<{ entries?: any[] }>(`/api/sectors/acceleration?days=${days.value}&topN=30`)
+    const j = await api.get<SectorAcceleration>(`/api/sectors/acceleration?days=${days.value}&topN=30`)
     entries.value = j?.entries || []
   } catch (e) { /* noop */ }
   finally { loading.value = false }

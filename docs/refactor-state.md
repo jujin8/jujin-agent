@@ -182,7 +182,7 @@
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
-  components/参数/请求体/响应/ErrorBody；154 条操作中 119 条已建模，其余 35 条带
+  components/参数/请求体/响应/ErrorBody；154 条操作中 132 条已建模，其余 22 条带
   `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 10 组真实响应一致性抽样；
   前端请求统一走 `src/api/client.ts`，响应类型由 `npm run gen:api` 从快照生成
   `src/api/generated.ts`（108 个 schema），`check:api-types` 绑进构建；store 与视图
@@ -227,6 +227,20 @@
   棘轮下限 91→119；`gen-api-types.mjs` 支持 `additionalProperties` 值 schema
   （生成 `Record<string, T>`）；`ApiSchemaConformanceTest` 增加行情/K线/数据源/角色四组抽样；
   前端 `gen:api` 重生成（165 schema），`AppHeader`/`AgentView` 改用生成类型，构建绿；
+- P2-2 handler DTO 化（2026-11-19，第六批）：**分析读模型 + 量化筛选 + PM 履历**，
+  同时**清零 freeform**。
+  `web.dto.AnalysisViews`（latest/history/batch/batch-status/compare/history-detail，
+  历史行统一 `historyRow` 映射，`_fingerprint` 等内部字段不再出现在列表读模型）、
+  `web.dto.QuantViews`（batch scores/selection aigu/strategy score/screen/sector trend
+  + acceleration）、`web.dto.PmViews`（PM 履历：身份/时间线/校准/样本内外/统计/口径）；
+  评分行保留 `aiguPattern`/`aiguFail`（分数排名 ≠ 实际可买）；
+  `strategy/score` 的两种因子视角改为互斥字段（`factors` / `factorGroups`），另一侧为 null；
+  `ApiContracts` 补 30 个 component + 13 条操作（coverage 119→132，unmodeled 35→22），
+  棘轮 119→132；`Schemas` 增加 `anyJson`（OpenAPI 空 schema），
+  freeform 从 13 处清零：开放载荷改为 `mapOf(anyJson(...))`，盯盘事件/复核、
+  `pulse.lastDiagnosis`、回测结果列表改具名 schema；`AnalysisViewsTest`/`QuantViewsTest`
+  钉住索引行映射与 aigu 判定；前端 `gen:api` 重生成（194 schema），
+  板块面板与选股信号改用生成类型，构建绿；
 - P2-3 首批拆分：`SessionHandlers`（832 行）按生命周期/队列/审批/问题拆成
   `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
   `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到

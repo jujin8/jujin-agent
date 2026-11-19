@@ -392,12 +392,9 @@ public final class AnalysisCnDiagnosisHandlers {
             List<Map<String, Object>> history =
                 diagnosisStore.loadRecent(requestAccounts.id(), code, Market.CN, style, limit);
 
-            ctx.sendJson(200, Map.of(
-                "code", code,
-                "style", style,
-                "total", history.size(),
-                "history", history
-            ));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.AnalysisViews.HistoryDetail(
+                code, style, history.size(),
+                history.stream().map(com.jujin.agent.web.dto.AnalysisViews::historyRow).toList()));
         }
     }
 
@@ -435,10 +432,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 status.put(code, exists);
             }
 
-            ctx.sendJson(200, Map.of(
-                "style", style,
-                "status", status
-            ));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.AnalysisViews.BatchStatus(style, status));
         }
     }
 

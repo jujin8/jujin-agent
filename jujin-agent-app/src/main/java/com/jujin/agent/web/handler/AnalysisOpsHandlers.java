@@ -81,7 +81,8 @@ public final class AnalysisOpsHandlers {
             var history = store.query(requestAccounts.id(), code, 1);
             ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.Pulse(
                 code, market.name(), quote,
-                history.isEmpty() ? null : history.get(0)));
+                history.isEmpty() ? null
+                    : com.jujin.agent.web.dto.AnalysisViews.historyRow(history.get(0))));
         }
     }
 

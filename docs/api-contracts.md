@@ -24,7 +24,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 154, "modeled": 119, "unmodeled": 35 }
+{ "total": 154, "modeled": 132, "unmodeled": 22 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -36,13 +36,21 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
 `$ref` 悬空都会让构建失败。
 
-## 已建模域（119 条）
+## 已建模域（132 条）
 
 - 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
 - 状态面：批量评分（状态 + 荐股）、预计算、数据回填。
 - 对话/会话：同步/异步对话、会话列表/状态、审批（待办/决策）、问题（列表/回答/撤回）、消息级回退、对话历史。
 - 账本：统计（策略/周期桶 + 置信度校准）、待回填、角色命中率。
 - 诊断：完整诊断/最新/历史/趋势/重跑；历史行与分析师报告都有命名 schema。
+- 分析读模型：`/api/analysis/latest|history|batch/{market}|batch/status`、US/HK 完整诊断、
+   `/api/pm/{style}` —— `web.dto.AnalysisViews` 与 `web.dto.PmViews`。历史行统一走
+   `AnalysisViews.historyRow`（索引行里的 `_fingerprint` 与完整结果字段不进列表读模型，
+   完整内容走单票诊断）；
+- 量化筛选：`/api/batch/scores`、`/api/selection/aigu`、`/api/strategy/score/{code}`、
+   `/api/screen`、`/api/sectors/trend|acceleration` —— `web.dto.QuantViews`。
+   评分行同时带综合分与 `aiguPattern`/`aiguFail`（分数排名 ≠ 实际可买）；
+   `strategy/score` 的 `factors` 与 `factorGroups` 两种视角互斥、另一侧为 null；
 - 行情/账户读模型：单只/批量行情、K 线、自选、预警、画像、记忆、心法、报告列表/详情（含来源卡片）。
 - 调度：系统任务（`/api/scheduler` 状态/手动触发/进度）与用户定时任务（列表/创建/暂停/恢复/
   取消/手动运行/运行历史）—— 响应体是 `web.dto.ScheduleViews`；
@@ -117,19 +125,21 @@ mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.u
 
 ## 仍未做的（P2-2 剩余）
 
-- 剩余 35 条未建模主要是**非 JSON 路由**（SSE 5 条、导出 3 条，按媒体类型输出）、
-  分析读模型（latest/history/batch/US/HK 诊断）、量化筛选（screen/sectors/selection/
-  batch-scores/strategy-score/pm dossier）与会话控制（approvals/continue/interrupt/steer/
-  restore）。已收口的是 **搜索 / 指标 / metrics / 调度 / 数据运维 / 记忆 / 心法 / 命令 /
-  维护 / 监控 / 行情细节 / 目录** 十二组。已对 run/chat-accepted/batch-status/命令目录/
-  心法列表/单条记忆/命令目录/行情/数据源/角色/心法列表做反向一致性抽样。
+- 剩余 22 条未建模：**非 JSON 路由**（SSE 5 条、导出 3 条、HTML 报告 1 条、DAG 文本 1 条，
+  按媒体类型输出）、会话控制（approvals/continue/interrupt/steer/restore/清空会话）、
+  站点配置（sites CRUD/verify）与画像写入（PUT /api/profile）。已收口的是
+  **搜索 / 指标 / metrics / 调度 / 数据运维 / 记忆 / 心法 / 命令 / 维护 / 监控 /
+  行情细节 / 目录 / 分析读模型 / 量化筛选 / PM 履历** 十五组。
+  已对 run/chat-accepted/batch-status/命令目录/心法列表/单条记忆/行情/数据源/角色
+  做反向一致性抽样。
 - 错误体沿用框架的 `{error, code, details?}`（2026-11-19 定案：不改 envelope 形状，只统一消费端）。
   前端已收敛到 `src/api/client.ts`，错误解析成 `ApiError(status, code, message, details)`；
   `scripts/check-api-fetch.mjs` 禁止其他文件裸 fetch（绑在 `npm run build`）。
-- 剩余 freeform 只剩**开放载荷**（13 处）：统一错误体的 `details`、工具参数
-  （`ApprovalCall.args`）、命令参数与 `data`、`parametersSchema`/工具参数 schema 本身、
-  回测结果文件（`BacktestResult JSON`）、盯盘事件原始载荷、`pulse.lastDiagnosis`
-  账本行、`ObjectList.results`。它们没有稳定形状，建模等于编造。
-  其余"键任意、值同型"的读模型已全部改 `mapOf(...)`，前端生成类型是
-  `Record<string, T>` 而不是 `Record<string, unknown>`。
+- **freeform 已清零**。最后一批开放载荷改为**明确声明**而不是"待办"：
+  - 工具参数（`ApprovalCall.args`）、命令参数与 `data`、`parametersSchema`/工具 schema、
+    回测结果文件、错误体 `details` → `mapOf(anyJson(...))`：键由调用方/外部格式决定，
+    值可以是任意 JSON（前端仍是 `Record<string, unknown>`）；
+  - 盯盘事件/复核 → `WatchEvent`/`WatchReview`；`pulse.lastDiagnosis` → `DiagnosisHistoryRow`；
+    回测结果列表 → `BacktestLogRow`（log.jsonl 的 16 个字段）。
+  "键任意、值同型"的读模型继续用 `mapOf(...)`，前端生成 `Record<string, T>`。
 - cloud 的 `/internal/v1/*` 别名（19 条）是 BFF 入口，不在本快照内（复用同一批 handler）。

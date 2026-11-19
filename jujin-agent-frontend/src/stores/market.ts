@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, toQuery } from '../api/client'
-import type { KlineBar, MarketQuote, SearchResponse, Watchlist } from '../api/generated'
+import type { KlineBar, MarketQuote, ScreenSignal, SearchResponse, Watchlist } from '../api/generated'
 
 export type Market = 'CN' | 'US' | 'HK'
 
@@ -25,7 +25,7 @@ export interface StockInfo {
 export const useMarketStore = defineStore('market', () => {
   const quotes = ref<MarketQuote[]>([])
   const kline = ref<KlineBar[]>([])
-  const signals = ref<any[]>([])
+  const signals = ref<ScreenSignal[]>([])
   const loading = ref(false)
   const activeMarket = ref<Market>('CN')
   const selectedCode = ref('')     // 当前选中的股票代码,HomeView/AppHeader 共享
@@ -72,7 +72,7 @@ export const useMarketStore = defineStore('market', () => {
 
   // ── Screener ──────────────────────────────────────────
   async function runScreener() {
-    signals.value = await api.get<any[]>(`${apiBase}/screen`)
+    signals.value = await api.get<ScreenSignal[]>(`${apiBase}/screen`)
   }
 
   // ── Data collection ───────────────────────────────────

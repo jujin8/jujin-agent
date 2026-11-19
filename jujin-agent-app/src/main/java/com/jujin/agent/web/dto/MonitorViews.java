@@ -81,21 +81,27 @@ public final class MonitorViews {
     // ── 盯盘 ────────────────────────────────────────────────
 
     /**
-     * `GET /api/watch`：事件盯盘状态。
-     *
-     * <p>`events`/`reviews` 是会话事件的原始数据（由盯盘服务写入），字段随事件类型变，
-     * 这里不强行定死；数量已由服务端截断（20 / 5）。
+     * `GET /api/watch`：事件盯盘状态（最近事件 20 条 + 最近复核 5 条）。
      */
     public record Watch(String sessionId, int pending, boolean running, int reviewsToday,
                         int maxReviewsPerDay, String lastReviewAt,
-                        List<Map<String, Object>> events, List<Map<String, Object>> reviews) {}
+                        List<WatchEvent> events, List<WatchReview> reviews) {}
+
+    /** 一条盯盘事件；`facts` 是事件携带的标量集合（键随事件种类变）。 */
+    public record WatchEvent(String eventId, String kind, String code, String name,
+                             String market, String source, String observedAt,
+                             String summary, Map<String, Object> facts) {}
+
+    /** 一次盯盘复核；`turnId` 为空表示没有起 agent 回合。 */
+    public record WatchReview(List<String> eventIds, boolean ok, String text, String error,
+                              String turnId, long startedAt, long finishedAt, String reviewedAt) {}
 
     /**
      * `GET /api/pulse/{code}`：行情原文 + 最近一次诊断。
      *
      * <p>`quote` 是数据源给出的**格式化文本**（DataItem.content），不是结构化行情；
-     * `lastDiagnosis` 是账本行，字段随账本演进，保持自由对象。
+     * `lastDiagnosis` 是账本索引行（与诊断历史同一形状）。
      */
     public record Pulse(String code, String market, String quote,
-                        Map<String, Object> lastDiagnosis) {}
+                        AnalysisViews.HistoryRow lastDiagnosis) {}
 }

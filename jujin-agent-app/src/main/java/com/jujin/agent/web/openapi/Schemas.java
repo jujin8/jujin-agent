@@ -23,6 +23,9 @@ public final class Schemas {
     }
     public static Schema arr(Schema items) { return new Schema.ArrayOf(items, null); }
     public static Schema freeform(String description) { return new Schema.Freeform(description); }
+    /** 任意 JSON（空 schema）：用于形状由外部定义/运行时决定的值。 */
+    public static Schema anyJson() { return new Schema.Any(null); }
+    public static Schema anyJson(String description) { return new Schema.Any(description); }
     /** 字典：键任意、值同型。 */
     public static Schema mapOf(Schema values) { return new Schema.MapOf(values, null); }
     public static Schema mapOf(Schema values, String description) {
@@ -98,6 +101,12 @@ public final class Schemas {
                     m.put("description", d.description());
                 }
             }
+            case Schema.Any a -> {
+                // OpenAPI 3.1 空 schema = 任意 JSON；description 只作说明
+                if (a.description() != null && !a.description().isBlank()) {
+                    m.put("description", a.description());
+                }
+            }
             case Schema.Nullable n -> {
                 m.put("anyOf", List.of(toJson(n.inner()), Map.of("type", "null")));
             }
@@ -114,6 +123,7 @@ public final class Schemas {
             case Schema.MapOf d -> collectRefs(d.values(), out);
             case Schema.Value ignored -> { }
             case Schema.Freeform ignored -> { }
+            case Schema.Any ignored -> { }
             case Schema.Nullable n -> collectRefs(n.inner(), out);
         }
     }

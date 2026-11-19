@@ -284,6 +284,7 @@ class ApiSchemaConformanceTest {
                 }
             }
             case Schema.Freeform ignored -> { }
+            case Schema.Any ignored -> { }
         }
     }
 

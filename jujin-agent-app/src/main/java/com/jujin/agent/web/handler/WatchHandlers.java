@@ -44,8 +44,34 @@ public final class WatchHandlers {
             num(s.get("reviewsToday")),
             num(s.get("maxReviewsPerDay")),
             str(s.get("lastReviewAt")),
-            rows(s.get("events")),
-            rows(s.get("reviews")));
+            rows(s.get("events")).stream().map(WatchHandlers::event).toList(),
+            rows(s.get("reviews")).stream().map(WatchHandlers::review).toList());
+    }
+
+    private static MonitorViews.WatchEvent event(Map<String, Object> m) {
+        return new MonitorViews.WatchEvent(
+            str(m.get("eventId")), str(m.get("kind")), str(m.get("code")),
+            str(m.get("name")), str(m.get("market")), str(m.get("source")),
+            str(m.get("observedAt")), str(m.get("summary")), facts(m.get("facts")));
+    }
+
+    private static MonitorViews.WatchReview review(Map<String, Object> m) {
+        return new MonitorViews.WatchReview(
+            stringList(m.get("eventIds")),
+            Boolean.TRUE.equals(m.get("ok")),
+            str(m.get("text")),
+            m.get("error") == null ? null : String.valueOf(m.get("error")),
+            m.get("turnId") == null ? null : String.valueOf(m.get("turnId")),
+            longNum(m.get("startedAt")), longNum(m.get("finishedAt")), str(m.get("reviewedAt")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> facts(Object v) {
+        return v instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+    }
+
+    private static List<String> stringList(Object v) {
+        return v instanceof List<?> list ? list.stream().map(String::valueOf).toList() : List.of();
     }
 
     private static String str(Object v) {
@@ -54,6 +80,10 @@ public final class WatchHandlers {
 
     private static int num(Object v) {
         return v instanceof Number n ? n.intValue() : 0;
+    }
+
+    private static long longNum(Object v) {
+        return v instanceof Number n ? n.longValue() : 0L;
     }
 
     @SuppressWarnings("unchecked")
