@@ -75,7 +75,7 @@
   `AgentMemoryStore`（1029 → 736）抽出 `MemoryText`（清洗/种类归一/近义判定/
   数字修正视图/切词匹配，`clean`/`normalizeKind`/`kindLabel` 与 `KIND_*` 保留同名委托）；
   剩余大文件：`FactorMath`（按审计暂缓）；其余 P2-3 目标均已拆到编排层尺寸
-  （`TurnExecution` 518、`TurnFactory` 354、`TuiMain` 745、`TurnRunner` 538）；
+  （`TurnExecution` 518、`TurnFactory` 354、`TuiMain` 616、`TurnRunner` 538）；
 - P2-3 第四批：`LlmClientDefault`（1092 → 569）按审计方向拆成 facade + 四个协作类：
   `LlmRequestBuilder`（请求体形状）、`LlmHttpTransport`（连接池/鉴权/并发槽位/主备网关
   故障转移/响应外壳解析）、`LlmRetryPolicy`（空正文、finish=length 抬预算、400 退回，
@@ -123,6 +123,8 @@
   `TurnOutcomeAssembler`（接地/记忆/引用/事件/账单 → Result）；body 只剩准备、跑循环、组装；
 - P2-3 第十六批：`TuiMain`（880 → 745）抽出 `TuiRepl`（读行循环 + 命令分发表 + 历史文件），
   Ctrl+C 清行 / Ctrl+D 退出、每条命令后重画状态栏两条契约集中在一处；
+- P2-3 第十七批：`TuiMain`（745 → 616）抽出 `TuiCommands`（状态栏/数据面板/启动提示 +
+  /run、/run-cancel、/watch、/rewind），查看类命令不再与会话状态机挤在一起；
 - P2-4 重复代码收敛：PM 输出规范化统一到 `PmDecisionNormalizer`；因子均值/便宜度统一到
   `FactorScoreUtil`；组合 JSON codec 统一到 `PortfolioCodec`；记忆 decode 统一到
   `EntryCodec`；Duration 解析统一到 `DurationParser`；EastMoney 请求样板统一到

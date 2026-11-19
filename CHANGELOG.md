@@ -8824,6 +8824,7 @@ aigu +108.4%（超额+65.4pp）| momentum +34.5% | garp +18.5% | value +13.5%—
 - P2-3 第十四批：`TuiMain`（919 → 880）抽出 `TuiHttp`，P2-3 大文件清单收口；
 - P2-3 第十五批：`TurnExecution`（632 → 518）把 body 闭包拆成 TurnSetup / TurnFreshnessAlerts / TurnOutcomeAssembler；
 - P2-3 第十六批：`TuiMain`（880 → 745）抽出 `TuiRepl`（循环 + 命令分发）；
+- P2-3 第十七批：`TuiMain`（745 → 616）抽出 `TuiCommands`（面板与查看类命令）；
 - citation scheme 白名单、DataFeed asOf、审批授权 TTL、analyst JSON 去重；
 - 自选/组合/记忆/画像版本 CAS，记忆缓存 5s TTL；
 - 架构守卫升级为 SCC + FQN 扫描；文档/模块表/前端样式修正；测试 2214 → 2317。
