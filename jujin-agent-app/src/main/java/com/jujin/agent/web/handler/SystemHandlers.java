@@ -67,10 +67,8 @@ public final class SystemHandlers {
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public Stats(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) { this.memories = memories; this.requestAccounts = requestAccounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("memoryEntries", memories.forAccount(requestAccounts.id()).listEntries().size());
-            m.put("markets", "CN,US,HK");
-            ctx.sendJson(200, m);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.Stats(
+                memories.forAccount(requestAccounts.id()).listEntries().size(), "CN,US,HK"));
         }
     }
 
@@ -84,16 +82,17 @@ public final class SystemHandlers {
             this.store = store; this.newsCache = newsCache; this.requestAccounts = requestAccounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var h = new LinkedHashMap<String, Object>();
-            h.put("server", "running");
-            try { store.query(requestAccounts.id(), "600519", 1); h.put("kline_store", "ok"); }
-            catch (Exception e) { h.put("kline_store", "unavailable"); }
+            String klineStore;
+            try { store.query(requestAccounts.id(), "600519", 1); klineStore = "ok"; }
+            catch (Exception e) { klineStore = "unavailable"; }
             // 修复：旧实现每次健康检查真实抓取一次新闻（打东财、慢端点）；改为本地 NewsCache 探测
+            String newsCn;
             try {
-                newsCache.latestDate("600519").ifPresentOrElse(
-                    d -> h.put("news_cn", "ok@" + d), () -> h.put("news_cn", "no-cache"));
-            } catch (Exception e) { h.put("news_cn", "unavailable"); }
-            ctx.sendJson(200, h);
+                newsCn = newsCache.latestDate("600519")
+                    .map(d -> "ok@" + d).orElse("no-cache");
+            } catch (Exception e) { newsCn = "unavailable"; }
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.HealthAll(
+                "running", klineStore, newsCn));
         }
     }
 
@@ -108,20 +107,41 @@ public final class SystemHandlers {
         }
     }
 
+    /**
+     * `GET /api/datafeed` —— 数据源健康。
+     *
+     * <p>此前 `?detail=adapters` 会把**整个响应换成另一种形状**（纯适配器 map）；
+     * 同一路由两种形状让契约无法表达。现在主题与适配器一起返回，参数保留但不再改形状。
+     */
     public static final class DataFeedInfo implements RouteHandler {
         private final DataFeed dataFeed;
         public DataFeedInfo(@Inject DataFeed dataFeed) { this.dataFeed = dataFeed; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if ("adapters".equals(queryParam(ctx, "detail"))) {
-                ctx.sendJson(200, dataFeed.adapterHealth());
-                return;
+            var topics = new LinkedHashMap<String, com.jujin.agent.web.dto.MonitorViews.TopicHealth>();
+            for (var e : dataFeed.healthCheck().entrySet()) {
+                var v = e.getValue() instanceof Map<?, ?> m ? m : Map.of();
+                topics.put(e.getKey(), new com.jujin.agent.web.dto.MonitorViews.TopicHealth(
+                    v.get("registered") instanceof Boolean b ? b : null,
+                    v.get("available") instanceof Boolean b ? b : null,
+                    v.get("error") instanceof String s ? s : null));
             }
-            var health = dataFeed.healthCheck();
-            var info = new LinkedHashMap<String, Object>();
-            info.put("markets", List.of("CN","US","HK"));
-            info.put("adapterCount", health.size());
-            info.put("topics", health);
-            ctx.sendJson(200, info);
+            var adapters = new LinkedHashMap<String, com.jujin.agent.web.dto.MonitorViews.AdapterHealth>();
+            for (var e : dataFeed.adapterHealth().entrySet()) {
+                var v = e.getValue() instanceof Map<?, ?> m ? m : Map.of();
+                adapters.put(e.getKey(), new com.jujin.agent.web.dto.MonitorViews.AdapterHealth(
+                    v.get("enabled") instanceof Boolean b ? b : null,
+                    stringList(v.get("topics")),
+                    stringList(v.get("markets")),
+                    v.get("failures") instanceof Number n ? n.intValue() : 0,
+                    v.get("lastFailure") instanceof String s ? s : null));
+            }
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.DataFeedInfo(
+                List.of("CN", "US", "HK"), adapters.size(), topics, adapters));
+        }
+
+        private static List<String> stringList(Object raw) {
+            return raw instanceof List<?> list
+                ? list.stream().map(String::valueOf).toList() : List.of();
         }
     }
 
@@ -134,15 +154,12 @@ public final class SystemHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             var health = probe.check();
             boolean configured = health.status() != com.jujin.agent.assess.llm.LlmHealth.Status.MISSING_KEY;
-            var result = new java.util.LinkedHashMap<String, Object>();
-            result.put("analysis", configured ? "ready" : "disabled");
-            result.put("llm", configured ? "configured" : "missing");
-            result.put("llmStatus", health.status().name().toLowerCase(java.util.Locale.ROOT));
-            result.put("checkedAt", java.time.Instant.now().toString());
-            result.put("latencyMs", health.latencyMs());
-            result.put("httpStatus", health.httpStatus());
-            result.put("markets", "CN,US,HK");
-            ctx.sendJson(200, result);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.AnalysisHealth(
+                configured ? "ready" : "disabled",
+                configured ? "configured" : "missing",
+                health.status().name().toLowerCase(java.util.Locale.ROOT),
+                java.time.Instant.now().toString(),
+                health.latencyMs(), health.httpStatus(), "CN,US,HK"));
         }
     }
 
@@ -456,21 +473,16 @@ public final class SystemHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             boolean full = "full".equals(queryParam(ctx, "mode"));
             var results = full ? health.fullChecks() : health.quickChecks();
-            var out = new LinkedHashMap<String, Object>();
-            out.put("mode", full ? "full" : "quick");
-            out.put("disabled", health.disabledIds());
-            var strategies = new LinkedHashMap<String, Object>();
+            var strategies = new LinkedHashMap<String, com.jujin.agent.web.dto.MonitorViews.StrategyCheck>();
             for (var e : results.entrySet()) {
                 var r = e.getValue();
-                var m = new LinkedHashMap<String, Object>();
-                m.put("ok", r.ok());
-                m.put("status", r.ok() ? (r.warnings().isEmpty() ? "ok" : "warning") : "disabled");
-                m.put("warnings", r.warnings());
-                m.put("errors", r.errors());
-                strategies.put(e.getKey(), m);
+                strategies.put(e.getKey(), new com.jujin.agent.web.dto.MonitorViews.StrategyCheck(
+                    r.ok(),
+                    r.ok() ? (r.warnings().isEmpty() ? "ok" : "warning") : "disabled",
+                    r.warnings(), r.errors()));
             }
-            out.put("strategies", strategies);
-            ctx.sendJson(200, out);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.StrategyHealthView(
+                full ? "full" : "quick", health.disabledIds(), strategies));
         }
     }
 }

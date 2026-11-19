@@ -15,7 +15,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static com.jujin.agent.web.support.ApiSupport.dateParam;
@@ -45,12 +44,9 @@ public final class AnalysisPrecomputeHandlers {
             String fromStr = queryParam(ctx, "from", today.minusYears(1).toString());
             String toStr = queryParam(ctx, "to", today.toString());
             var report = service.checkReadiness(dateParam(fromStr, null, "from"), dateParam(toStr, null, "to"));
-            var m = new LinkedHashMap<String, Object>();
-            m.put("ready", report.ready());
-            m.put("issues", report.issues());
-            m.put("readyFactors", report.readyFactors());
-            m.put("skippedFactors", report.skippedFactors());
-            ctx.sendJson(200, m);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.PrecomputeReadiness(
+                report.ready(), report.issues(),
+                report.readyFactors(), report.skippedFactors()));
         }
     }
 
@@ -63,17 +59,11 @@ public final class AnalysisPrecomputeHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             var s = factorService.getStatus();
             var p = factorService.getProgress();
-            var m = new LinkedHashMap<String, Object>();
-            m.put("earliestDate", s.earliestDate() != null ? s.earliestDate().toString() : "无");
-            m.put("latestDate", s.latestDate() != null ? s.latestDate().toString() : "无");
-            m.put("tradingDays", s.tradingDays());
-            m.put("totalFactorRows", s.totalFactorRows());
-            m.put("running", p.running());
-            m.put("phase", p.phase());
-            m.put("totalStocks", p.totalStocks());
-            m.put("doneStocks", p.doneStocks());
-            m.put("progressPct", p.pct());
-            ctx.sendJson(200, m);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.PrecomputeStatus(
+                s.earliestDate() != null ? s.earliestDate().toString() : "无",
+                s.latestDate() != null ? s.latestDate().toString() : "无",
+                s.tradingDays(), s.totalFactorRows(),
+                p.running(), p.phase(), p.totalStocks(), p.doneStocks(), p.pct()));
         }
     }
 
@@ -182,13 +172,11 @@ public final class AnalysisPrecomputeHandlers {
     public static final class PrecomputeTechStatus implements RouteHandler {
         @Inject public PrecomputeTechStatus() {}
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var m = new LinkedHashMap<String, Object>();
             var tech = PrecomputeGlobals.step("tech");
-            m.put("running", tech.running);
-            m.put("progressPct", tech.total > 0 ? tech.done * 100 / tech.total : 0);
-            m.put("totalStocks", tech.total);
-            m.put("doneStocks", tech.done);
-            ctx.sendJson(200, m);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.PrecomputeTechStatus(
+                tech.running,
+                tech.total > 0 ? tech.done * 100 / tech.total : 0,
+                tech.total, tech.done));
         }
     }
 }

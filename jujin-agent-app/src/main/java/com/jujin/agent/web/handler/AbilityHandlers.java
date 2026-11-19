@@ -4,15 +4,12 @@ import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolSpec;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 能力清单路由 —— 让客户端看见"这个 agent 会什么"。
@@ -40,40 +37,27 @@ public final class AbilityHandlers {
         public void handle(HttpExchange ctx) throws Exception {
             // 用本地上下文探测结构（工具数量与作用域无关，只是闭包参数不同）
             var probe = AbilityContext.local("CN");
-            var abilities = new ArrayList<Map<String, Object>>();
+            var abilities = new ArrayList<com.jujin.agent.web.dto.CatalogViews.Ability>();
 
             for (var a : catalog.all()) {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("id", a.id());
-                m.put("name", a.name());
-                m.put("description", a.description());
-                if (a.whenToUse() != null) m.put("whenToUse", a.whenToUse());
-
                 List<ToolSpec> tools = a.toolsFor(probe).stream().map(t -> t.spec()).toList();
-                var toolList = new ArrayList<Map<String, Object>>();
+                var toolList = new ArrayList<com.jujin.agent.web.dto.CatalogViews.Tool>();
                 for (var t : tools) {
-                    var tm = new LinkedHashMap<String, Object>();
-                    tm.put("name", t.name());
-                    tm.put("description", t.description());
-                    if (t.whenToUse() != null) tm.put("whenToUse", t.whenToUse());
                     // 副作用与成本是两个维度，都给出来 —— 前端据此标"会改东西/会花钱"
-                    tm.put("sensitivity", t.sensitivity().name());
-                    tm.put("mayNeedApproval", t.mayNeedApproval());
-                    toolList.add(tm);
+                    toolList.add(new com.jujin.agent.web.dto.CatalogViews.Tool(
+                        t.name(), t.description(), t.whenToUse(),
+                        t.sensitivity().name(), t.mayNeedApproval()));
                 }
-                m.put("tools", toolList);
-                m.put("toolCount", toolList.size());
-                abilities.add(m);
+                abilities.add(new com.jujin.agent.web.dto.CatalogViews.Ability(
+                    a.id(), a.name(), a.description(), a.whenToUse(), toolList, toolList.size()));
             }
 
-            var out = new LinkedHashMap<String, Object>();
-            out.put("abilities", abilities);
-            out.put("abilityCount", abilities.size());
-            out.put("toolCount", abilities.stream()
-                .mapToInt(x -> ((Number) x.get("toolCount")).intValue()).sum());
-            // 需要审批的工具总表（HITL 页直接用，不必自己遍历）
-            out.put("approvalRequired", catalog.registryFor(probe).sideEffectingNames());
-            ctx.sendJson(200, out);
+            int toolCount = abilities.stream()
+                .mapToInt(com.jujin.agent.web.dto.CatalogViews.Ability::toolCount).sum();
+            ctx.sendJson(200, new com.jujin.agent.web.dto.CatalogViews.AbilityList(
+                abilities, abilities.size(), toolCount,
+                // 需要审批的工具总表（HITL 页直接用，不必自己遍历）
+                catalog.registryFor(probe).sideEffectingNames()));
         }
     }
 
@@ -98,20 +82,15 @@ public final class AbilityHandlers {
                     + "（可用：" + catalog.all().stream().map(a -> a.id()).toList() + "）");
             }
             var a = ability.get();
-            var tools = new ArrayList<Map<String, Object>>();
+            var tools = new ArrayList<com.jujin.agent.web.dto.CatalogViews.ToolDetail>();
             for (var t : a.toolsFor(AbilityContext.local("CN"))) {
                 var spec = t.spec();
-                var m = new LinkedHashMap<String, Object>();
-                m.put("name", spec.name());
-                m.put("description", spec.description());
-                m.put("sensitivity", spec.sensitivity().name());
-                m.put("schema", spec.parametersSchema());
-                tools.add(m);
+                tools.add(new com.jujin.agent.web.dto.CatalogViews.ToolDetail(
+                    spec.name(), spec.description(), spec.sensitivity().name(),
+                    spec.parametersSchema()));
             }
-            ctx.sendJson(200, Map.of(
-                "id", a.id(), "name", a.name(),
-                "description", a.description(),
-                "tools", tools));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.CatalogViews.AbilityDetail(
+                a.id(), a.name(), a.description(), tools));
         }
     }
 }

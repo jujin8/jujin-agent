@@ -39,19 +39,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api } from '../api/client'
+import type { Role, RoleList } from '../api/generated'
 import { NAlert, NButton, NCard, NSpin, NSpace, NTag } from 'naive-ui'
 
-interface RoleView {
-  id: string
-  label: string
-  responsibility: string
-  identity: string
-  markets: string[]
-  agentAccess: string
-  kind: string
-}
-
-const roles = ref<RoleView[]>([])
+const roles = ref<Role[]>([])
 const loading = ref(false)
 const error = ref('')
 
@@ -99,7 +90,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const data = await api.get<{ roles?: RoleView[] }>('/api/roles')
+    const data = await api.get<RoleList>('/api/roles')
     roles.value = Array.isArray(data.roles) ? data.roles : []
   } catch (e: any) {
     error.value = '角色目录加载失败：' + (e?.message || '未知错误')

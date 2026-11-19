@@ -31,6 +31,7 @@ public final class ApiContracts {
         defineLedgerAndDiagnosis();
         defineMarketAndAccount();
         defineMemoryPlaybookCommandsAndMaintenance();
+        defineMonitorAndMarketDetail();
         defineSearchIndicatorsAndMetrics();
         defineSchedulerAndDataOps();
     }
@@ -183,7 +184,7 @@ public final class ApiContracts {
             req("decision", str())));
         component("ApprovalBatch", obj(
             req("approvalId", str()), req("sessionId", str()), req("assistantText", str()),
-            req("calls", arr(ref("ApprovalCall"))), req("decisions", freeform("按 callId 的决策")),
+            req("calls", arr(ref("ApprovalCall"))), req("decisions", mapOf(bool())),
             req("status", str()), req("createdAt", integer()), req("expiresAt", integer()),
             req("allDecided", bool())));
         component("ApprovalPending", obj(
@@ -259,9 +260,22 @@ public final class ApiContracts {
             req("debateSummary", str()), req("investmentPlan", str()),
             req("tradingPlan", str()), req("riskDebateSummary", str()),
             req("position", number()), req("risk", str()), req("exitPlan", str()),
-            req("stockholdersPlan", str()), opt("stockInfo", freeform("股票元数据")),
+            req("stockholdersPlan", str()), opt("stockInfo", nullable(ref("StockInfoView"))),
             req("invalidation", str()), req("degraded", bool()),
             req("degradedReason", str())));
+        component("StockIdentityView", obj(
+            req("code", str()), req("name", str()), req("market", str())));
+        component("StockInfoView", obj(
+            "诊断附带的股票分类元数据（交易所/板块/地区/行业/概念）",
+            req("identity", ref("StockIdentityView")),
+            req("exchange", str()), req("board", str()), req("area", str()),
+            req("industry", str()), req("conceptTags", arr(str()))));
+        component("QuestionAnswerBody", obj(
+            req("answer", str()), opt("continue", bool())));
+        component("ApprovalDecisionBody", obj(
+            req("callId", str()), req("granted", bool())));
+        component("RewindBody", obj(
+            req("throughTurnId", str()), opt("reason", str())));
         component("DiagnosisTrend", obj(
             req("code", str()), req("decision", str()), req("confidence", number()),
             req("calibratedConfidence", number()), req("calibrationApplied", bool()),
@@ -284,13 +298,16 @@ public final class ApiContracts {
             req("calibrationSamples", integer()), req("position", number())));
 
         component("MarketQuote", obj(
+            "行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null",
             req("code", str()), req("name", str()), req("market", str()),
-            opt("curPrice", number()), opt("lastClose", number()), opt("open", number()),
-            opt("high", number()), opt("low", number()), opt("volume", number()),
-            opt("amount", number()), opt("pe", number()), opt("peTtm", number()),
-            opt("pb", number()), opt("marketCap", number()), opt("eps", number()),
-            opt("high52w", number()), opt("low52w", number()), opt("changePct", number()),
-            opt("source", str())));
+            opt("curPrice", nullable(number())), opt("lastClose", nullable(number())),
+            opt("open", nullable(number())), opt("high", nullable(number())),
+            opt("low", nullable(number())), opt("volume", nullable(integer("int64"))),
+            opt("amount", nullable(number())), opt("pe", nullable(number())),
+            opt("peTtm", nullable(number())), opt("pb", nullable(number())),
+            opt("marketCap", nullable(number())), opt("eps", nullable(number())),
+            opt("high52w", nullable(number())), opt("low52w", nullable(number())),
+            opt("changePct", nullable(number())), opt("source", nullable(str()))));
         component("KlineBar", obj(
             req("date", str()), req("open", number()), req("high", number()),
             req("low", number()), req("close", number()), req("volume", number()),
@@ -514,7 +531,7 @@ public final class ApiContracts {
             null, Map.of("200", ref("QuestionList"), "404", ref("ErrorBody")));
         op("POST", "/api/sessions/{id}/questions/{questionId}/answer", "回答独立问题",
             ps(ApiParameter.path("id", "会话 id"), ApiParameter.path("questionId", "问题 id")),
-            freeform("answer / continue"),
+            ref("QuestionAnswerBody"),
             Map.of("200", ref("QuestionAnswer"), "404", ref("ErrorBody"), "409", ref("ErrorBody")));
         op("POST", "/api/sessions/{id}/questions/{questionId}/withdraw", "撤回独立问题",
             ps(ApiParameter.path("id", "会话 id"), ApiParameter.path("questionId", "问题 id")),
@@ -524,11 +541,11 @@ public final class ApiContracts {
             "HITL 单调用决策（整批决策后 resume）",
             ps(ApiParameter.path("id", "会话 id"),
                ApiParameter.path("approvalId", "审批批次 id")),
-            freeform("callId / granted / hitl"),
+            ref("ApprovalDecisionBody"),
             Map.of("200", ref("ApprovalDecision"), "404", ref("ErrorBody"),
                 "409", ref("ErrorBody")));
         op("POST", "/api/sessions/{id}/rewind", "消息级回退（只截断对话上下文）",
-            ps(ApiParameter.path("id", "会话 id")), freeform("throughTurnId / reason"),
+            ps(ApiParameter.path("id", "会话 id")), ref("RewindBody"),
             Map.of("200", ref("RewindResult"), "404", ref("ErrorBody"),
                 "409", ref("ErrorBody")));
     }
@@ -684,6 +701,214 @@ public final class ApiContracts {
             Map.of("200", ref("LedgerBackfillResult"), "400", ref("ErrorBody")));
     }
 
+    // ── 监控 / 行情细节 / 目录 ────────────────────────────
+
+    /**
+     * 监控（系统能不能用）与行情细节（US/HK 行情、自选概览、对比、组合、情绪、预警）
+     * 以及角色/能力目录。共同点：都是**读模型**，没有请求体，参数全在 path/query。
+     */
+    private static void defineMonitorAndMarketDetail() {
+        // ── 监控 ──
+        component("AnalysisHealth", obj(
+            req("analysis", str()), req("llm", str()), req("llmStatus", str()),
+            req("checkedAt", dateTime()), req("latencyMs", integer("int64")),
+            req("httpStatus", integer()), req("markets", str())));
+        component("HealthAll", obj(
+            "总健康：键名保留 kline_store/news_cn 的历史下划线形状",
+            req("server", str()), req("kline_store", str()), req("news_cn", str())));
+        component("MonitorStats", obj(
+            req("memoryEntries", integer()), req("markets", str())));
+
+        component("DataFeedTopic", obj(
+            opt("registered", nullable(bool())), opt("available", nullable(bool())),
+            opt("error", nullable(str()))));
+        component("DataFeedAdapter", obj(
+            opt("enabled", nullable(bool())), req("topics", arr(str())),
+            req("markets", arr(str())), req("failures", integer()),
+            opt("lastFailure", nullable(str()))));
+        component("DataFeedInfo", obj(
+            "markets + 每个数据主题的可用性 + 每个适配器的注册情况（同一形状，不再按 detail 分叉）",
+            req("markets", arr(str())), req("adapterCount", integer()),
+            req("topics", mapOf(ref("DataFeedTopic"))),
+            req("adapters", mapOf(ref("DataFeedAdapter")))));
+
+        component("StrategyCheck", obj(
+            "ok=false 即被禁用；ok=true 仍可能有 warning",
+            req("ok", bool()), req("status", str()),
+            req("warnings", arr(str())), req("errors", arr(str()))));
+        component("StrategyHealth", obj(
+            req("mode", str()), req("disabled", arr(str())),
+            req("strategies", mapOf(ref("StrategyCheck")))));
+
+        component("PrecomputeReadiness", obj(
+            req("ready", bool()), req("issues", arr(str())),
+            req("readyFactors", mapOf(bool())), req("skippedFactors", mapOf(bool()))));
+        component("PrecomputeTechStatus", obj(
+            req("running", bool()), req("progressPct", integer()),
+            req("totalStocks", integer()), req("doneStocks", integer())));
+
+        component("Watch", obj(
+            "盯盘：events/reviews 是会话事件原始载荷，数量已截断（20 / 5）",
+            req("sessionId", str()), req("pending", integer()), req("running", bool()),
+            req("reviewsToday", integer()), req("maxReviewsPerDay", integer()),
+            req("lastReviewAt", str()),
+            req("events", arr(freeform("盯盘事件载荷"))),
+            req("reviews", arr(freeform("盯盘复核载荷")))));
+        component("Pulse", obj(
+            req("code", str()), req("market", str()),
+            opt("quote", nullable(str())),
+            opt("lastDiagnosis", nullable(freeform("账本行")))));
+
+        // ── 行情细节 ──
+        component("MarketOverviewRow", obj(
+            "自选概览行；error 非空时行情与判断字段为 null（单只失败不拖垮整页）",
+            req("code", str()), opt("name", nullable(str())),
+            opt("price", nullable(number())), opt("changePct", nullable(number())),
+            opt("pe", nullable(number())), opt("peTtm", nullable(number())),
+            opt("lastDecision", nullable(str())), opt("lastDate", nullable(str())),
+            opt("error", nullable(str()))));
+        component("WatchlistOverview", obj(
+            req("market", str()), req("count", integer()),
+            req("stocks", arr(ref("MarketOverviewRow")))));
+        component("Sentiment", obj(
+            req("market", str()), req("total", integer()), req("bullish", integer()),
+            req("bearish", integer()), req("neutral", integer()),
+            req("temperature", str()), req("bullRatio", str())));
+        component("CompareRow", obj(
+            "对比行；error 非空表示该票诊断失败（数值为 null）",
+            req("code", str()), opt("name", nullable(str())),
+            opt("decision", nullable(str())),
+            opt("confidence", nullable(number())),
+            opt("calibratedConfidence", nullable(number())),
+            opt("calibrationApplied", nullable(bool())),
+            opt("position", nullable(number())),
+            opt("error", nullable(str()))));
+        component("Compare", obj(req("stocks", arr(ref("CompareRow")))));
+        component("PortfolioHolding", obj(
+            req("code", str()), req("name", str()), req("shares", integer()),
+            req("costBasis", str())));
+        component("PortfolioState", obj(
+            "组合状态；金额是展示口径字符串（两位小数/带正号），不是再计算用数值",
+            req("cash", str()), req("holdings", arr(ref("PortfolioHolding"))),
+            req("trades", integer()), req("pnl", str()), req("pnlPct", str())));
+        component("PortfolioExecute", obj(req("trade", str()), req("cash", str())));
+        component("AlertAdded", obj(req("added", str()), req("target", str())));
+        component("AlertRemoved", obj(req("removed", str())));
+        component("WatchlistSaved", obj(req("saved", integer())));
+
+        // ── 目录 ──
+        component("Role", obj(
+            req("id", str()), req("label", str()), req("responsibility", str()),
+            req("identity", str()), req("markets", arr(str())),
+            req("agentAccess", str()), req("kind", str())));
+        component("RoleList", obj(
+            req("roles", arr(ref("Role"))), req("count", integer())));
+        component("AbilityTool", obj(
+            req("name", str()), req("description", str()),
+            opt("whenToUse", nullable(str())), req("sensitivity", str()),
+            req("mayNeedApproval", bool())));
+        component("Ability", obj(
+            req("id", str()), req("name", str()), req("description", str()),
+            opt("whenToUse", nullable(str())),
+            req("tools", arr(ref("AbilityTool"))), req("toolCount", integer())));
+        component("AbilityList", obj(
+            req("abilities", arr(ref("Ability"))), req("abilityCount", integer()),
+            req("toolCount", integer()), req("approvalRequired", arr(str()))));
+        component("AbilityToolDetail", obj(
+            req("name", str()), req("description", str()), req("sensitivity", str()),
+            req("schema", freeform("参数 JSON Schema"))));
+        component("AbilityDetail", obj(
+            req("id", str()), req("name", str()), req("description", str()),
+            req("tools", arr(ref("AbilityToolDetail")))));
+
+        // ── 监控操作 ──
+        op("GET", "/api/watch", "事件盯盘状态（待复核/今日复核/最近事件）", ps(), null,
+            Map.of("200", ref("Watch")));
+        op("GET", "/api/analysis/health", "模型可用性探测", ps(), null,
+            Map.of("200", ref("AnalysisHealth")));
+        op("GET", "/api/health/all", "进程/本地存储/新闻缓存健康", ps(), null,
+            Map.of("200", ref("HealthAll")));
+        op("GET", "/api/datafeed", "数据源健康（主题 + 适配器）",
+            ps(ApiParameter.query("detail", str(), false, "兼容参数：响应形状不再变化")), null,
+            Map.of("200", ref("DataFeedInfo")));
+        op("GET", "/api/analysis/stats", "分析小统计（记忆条数/市场）", ps(), null,
+            Map.of("200", ref("MonitorStats")));
+        op("GET", "/api/strategy/health", "策略插件自检",
+            ps(ApiParameter.query("mode", enumOf(List.of("quick", "full")), false, "检查深度")),
+            null, Map.of("200", ref("StrategyHealth")));
+        op("GET", "/api/precompute/readiness", "预计算前置数据就绪度",
+            ps(ApiParameter.query("from", date(), false, "起始日期"),
+               ApiParameter.query("to", date(), false, "结束日期")), null,
+            Map.of("200", ref("PrecomputeReadiness"), "400", ref("ErrorBody")));
+        op("GET", "/api/precompute/tech-status", "技术指标预计算进度", ps(), null,
+            Map.of("200", ref("PrecomputeTechStatus")));
+        op("GET", "/api/pulse/{code}", "单只票：行情原文 + 最近一次诊断",
+            ps(ApiParameter.path("code", "股票代码")), null,
+            Map.of("200", ref("Pulse")));
+
+        // ── 行情细节操作 ──
+        marketQuoteOps("us", "美股", "ticker");
+        marketQuoteOps("hk", "港股", "code");
+        op("GET", "/api/watchlist/overview/{market}", "自选概览（价格 + 最近判断）",
+            ps(ApiParameter.path("market", "CN/US/HK")), null,
+            Map.of("200", ref("WatchlistOverview"), "400", ref("ErrorText")));
+        op("POST", "/api/watchlist/{market}", "保存自选代码",
+            ps(ApiParameter.path("market", "CN/US/HK"),
+               ApiParameter.query("stocks", str(), true, "逗号分隔的代码")), null,
+            Map.of("200", ref("WatchlistSaved"), "400", ref("ErrorText")));
+        op("POST", "/api/alerts", "新建价格预警",
+            ps(ApiParameter.query("code", str(), true, "股票代码"),
+               ApiParameter.query("target", number(), true, "目标价"),
+               ApiParameter.query("direction", enumOf(List.of("above", "below")), false,
+                   "触发方向，默认 above")), null,
+            Map.of("200", ref("AlertAdded"), "400", ref("ErrorText")));
+        op("DELETE", "/api/alerts", "删除预警（省略 code = 清空）",
+            ps(ApiParameter.query("code", str(), false, "股票代码")), null,
+            Map.of("200", ref("AlertRemoved")));
+        op("GET", "/api/compare", "多只票同口径对比",
+            ps(ApiParameter.query("codes", str(), true, "逗号分隔的代码")), null,
+            Map.of("200", ref("Compare"), "400", ref("ErrorText")));
+        op("GET", "/api/portfolio", "虚拟组合状态", ps(), null,
+            Map.of("200", ref("PortfolioState")));
+        op("POST", "/api/portfolio/execute", "按诊断结论执行一次组合操作",
+            ps(ApiParameter.query("code", str(), true, "股票代码")), null,
+            Map.of("200", ref("PortfolioExecute"), "400", ref("ErrorText")));
+        op("GET", "/api/sentiment/{market}", "自选股多空温度",
+            ps(ApiParameter.path("market", "CN/US/HK")), null,
+            Map.of("200", ref("Sentiment")));
+
+        // ── 目录操作 ──
+        op("GET", "/api/roles", "分析师角色目录", ps(), null,
+            Map.of("200", ref("RoleList")));
+        op("GET", "/api/abilities", "能力与工具清单", ps(), null,
+            Map.of("200", ref("AbilityList")));
+        op("GET", "/api/abilities/{id}/tools", "单个能力的工具明细（含参数 schema）",
+            ps(ApiParameter.path("id", "能力 id")), null,
+            Map.of("200", ref("AbilityDetail"), "400", ref("ErrorText")));
+    }
+
+    /** US/HK 四条行情路由形状相同（quote / batch / kline / watchlist），只有取数不同。 */
+    private static void marketQuoteOps(String prefix, String marketLabel, String codeParam) {
+        op("GET", "/api/" + prefix + "/quote/{" + codeParam + "}",
+            marketLabel + "单只行情快照",
+            ps(ApiParameter.path(codeParam, "股票代码")), null,
+            Map.of("200", ref("MarketQuote"), "404", ref("ErrorText")));
+        op("GET", "/api/" + prefix + "/quotes/batch",
+            marketLabel + "批量行情快照",
+            ps(ApiParameter.query("codes", str(), true, "逗号分隔的代码")), null,
+            Map.of("200", arr(ref("MarketQuote")), "400", ref("ErrorText")));
+        op("GET", "/api/" + prefix + "/kline/{" + codeParam + "}",
+            marketLabel + " K 线序列",
+            ps(ApiParameter.path(codeParam, "股票代码"),
+               ApiParameter.query("bars", integer(), false, "返回根数"),
+               ApiParameter.query("range", str(), false,
+                   prefix.equals("hk") ? "Yahoo 档位：1mo/3mo/6mo/1y/max（bars 优先）" : "周期档位")),
+            null, Map.of("200", arr(ref("KlineBar"))));
+        op("GET", "/api/" + prefix + "/watchlist",
+            marketLabel + "自选行情", ps(), null,
+            Map.of("200", arr(ref("MarketQuote"))));
+    }
+
     // ── 搜索 / 指标 / 系统指标 ─────────────────────────────
 
     private static void defineSearchIndicatorMetricComponents() {
@@ -720,8 +945,8 @@ public final class ApiContracts {
             req("uptime", str()), req("startTime", str()),
             req("cache", obj(req("hitRate", number()), req("totalHits", integer("int64")),
                 req("totalMisses", integer("int64")),
-                req("byType", freeform("缓存类型 → {hits,misses,hitRate}")))),
-            req("adapters", freeform("适配器名 → Latency{count,avgMs,minMs,maxMs}")),
+                req("byType", mapOf(ref("CacheStats"))))),
+            req("adapters", mapOf(ref("Latency"))),
             req("diagnosis", obj(req("total", integer("int64")), req("success", integer("int64")),
                 req("failed", integer("int64")), req("successRate", number()),
                 req("lastDurationMs", integer("int64")))),
@@ -740,8 +965,8 @@ public final class ApiContracts {
             req("serverToolCalls", integer("int64")),
             req("cacheHitRate", number()), req("firstTokenSamples", integer("int64")),
             req("avgFirstTokenMs", number()), req("maxFirstTokenMs", integer("int64")),
-            req("byModel", freeform("模型 → token 数")),
-            req("byRole", freeform("节点角色 → RoleUsage")),
+            req("byModel", mapOf(integer("int64"))),
+            req("byRole", mapOf(ref("RoleUsage"))),
             req("note", arr(str()))));
 
         component("SimDrift", obj(req("sim", number()), req("drift", number())));
@@ -771,7 +996,7 @@ public final class ApiContracts {
             req("status403", integer("int64")), req("errors", integer("int64")),
             req("avgMillis", integer("int64"))));
         component("ChannelsReport", obj(
-            req("policies", freeform("host → ChannelPolicy")),
+            req("policies", mapOf(ref("ChannelPolicy"))),
             req("observed", arr(ref("ChannelObserved"))), req("blocked", bool())));
 
         component("StaleEntry", obj(
@@ -861,7 +1086,7 @@ public final class ApiContracts {
             req("startedAt", nullable(str())), req("lastOk", bool()),
             req("lastDurationMs", integer("int64")), req("lastError", nullable(str())),
             req("describe", str())));
-        component("TaskProgressAll", obj(req("tasks", freeform("任务 id → TaskProgress"))));
+        component("TaskProgressAll", obj(req("tasks", mapOf(ref("TaskProgress")))));
         component("ScheduleItem", obj(
             req("id", str()), req("name", str()), req("cron", str()), req("paused", bool()),
             req("prompt", str()), req("nextFireAt", nullable(str())),
@@ -901,7 +1126,7 @@ public final class ApiContracts {
         component("BackfillProgress", obj(
             req("status", str()), opt("startedAt", nullable(str())),
             opt("completedAt", nullable(str())),
-            req("phases", freeform("阶段名 → BackfillPhase")),
+            req("phases", mapOf(ref("BackfillPhase"))),
             opt("running", nullable(bool()))));
         component("BackfillStop", obj(req("status", str())));
         component("ReadinessCoverage", obj(
@@ -917,13 +1142,13 @@ public final class ApiContracts {
             req("flowHasData", integer()), req("flowFresh", integer()),
             req("sectorHeatReady", integer()), req("allFiveReady", integer()),
             req("allFiveFresh", integer()),
-            req("sectorSnapshots", freeform("板块 → 快照数")),
+            req("sectorSnapshots", mapOf(integer())),
             opt("coverage", nullable(ref("ReadinessCoverage")))));
         component("ReadinessGaps", obj(
             req("noKline", arr(str())), req("insufficientBars", arr(str())),
             req("noFundamentals", arr(str())), req("noNews", arr(str())),
             req("noFundFlow", arr(str())),
-            req("gapCounts", freeform("类别 → 缺口数"))));
+            req("gapCounts", mapOf(integer()))));
         component("ReadinessReport", obj(
             req("checkDate", date()), req("summary", ref("ReadinessSummary")),
             req("gaps", ref("ReadinessGaps"))));

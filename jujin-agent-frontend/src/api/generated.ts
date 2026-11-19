@@ -1,6 +1,49 @@
 // 由 scripts/gen-api-types.mjs 从 docs/openapi.json 生成，请勿手改。
 // 修改契约请改 ApiContracts.java，再 npm run gen:api。
 
+/** Ability */
+export interface Ability {
+  id: string;
+  name: string;
+  description: string;
+  whenToUse?: string | null;
+  tools: AbilityTool[];
+  toolCount: number;
+}
+
+/** AbilityDetail */
+export interface AbilityDetail {
+  id: string;
+  name: string;
+  description: string;
+  tools: AbilityToolDetail[];
+}
+
+/** AbilityList */
+export interface AbilityList {
+  abilities: Ability[];
+  abilityCount: number;
+  toolCount: number;
+  approvalRequired: string[];
+}
+
+/** AbilityTool */
+export interface AbilityTool {
+  name: string;
+  description: string;
+  whenToUse?: string | null;
+  sensitivity: string;
+  mayNeedApproval: boolean;
+}
+
+/** AbilityToolDetail */
+export interface AbilityToolDetail {
+  name: string;
+  description: string;
+  sensitivity: string;
+  schema: Record<string, unknown>;
+}
+
 /** Alert */
 export interface Alert {
   code: string;
@@ -8,6 +51,28 @@ export interface Alert {
   targetPrice: number;
   direction: string;
   triggered: boolean;
+}
+
+/** AlertAdded */
+export interface AlertAdded {
+  added: string;
+  target: string;
+}
+
+/** AlertRemoved */
+export interface AlertRemoved {
+  removed: string;
+}
+
+/** AnalysisHealth */
+export interface AnalysisHealth {
+  analysis: string;
+  llm: string;
+  llmStatus: string;
+  checkedAt: string;
+  latencyMs: number;
+  httpStatus: number;
+  markets: string;
 }
 
 /** AnalystReport */
@@ -24,7 +89,7 @@ export interface ApprovalBatch {
   sessionId: string;
   assistantText: string;
   calls: ApprovalCall[];
-  decisions: Record<string, unknown>;
+  decisions: Record<string, boolean>;
   status: string;
   createdAt: number;
   expiresAt: number;
@@ -50,6 +115,12 @@ export interface ApprovalDecision {
   approval?: ApprovalBatch;
 }
 
+/** ApprovalDecisionBody */
+export interface ApprovalDecisionBody {
+  callId: string;
+  granted: boolean;
+}
+
 /** ApprovalPending */
 export interface ApprovalPending {
   sessionId: string;
@@ -57,12 +128,20 @@ export interface ApprovalPending {
   approval?: ApprovalBatch;
 }
 
+/** BackfillPhase */
+export interface BackfillPhase {
+  status: string;
+  completed: number;
+  total: number;
+  errors: string[];
+}
+
 /** BackfillProgress */
 export interface BackfillProgress {
   status: string;
   startedAt?: string | null;
   completedAt?: string | null;
-  phases: Record<string, unknown>;
+  phases: Record<string, BackfillPhase>;
   running?: boolean | null;
 }
 
@@ -109,6 +188,13 @@ export interface BatchStrategyPicks {
   picks: BatchPick[];
 }
 
+/** CacheStats */
+export interface CacheStats {
+  hits: number;
+  misses: number;
+  hitRate: number;
+}
+
 /** ChannelObserved */
 export interface ChannelObserved {
   host: string;
@@ -120,9 +206,18 @@ export interface ChannelObserved {
   avgMillis: number;
 }
 
+/** ChannelPolicy */
+export interface ChannelPolicy {
+  channel: string;
+  ratePerSecond: number;
+  timeoutSeconds: number;
+  maxAttempts: number;
+  backoffMs: number;
+}
+
 /** ChannelsReport */
 export interface ChannelsReport {
-  policies: Record<string, unknown>;
+  policies: Record<string, ChannelPolicy>;
   observed: ChannelObserved[];
   blocked: boolean;
 }
@@ -280,6 +375,23 @@ export interface CommandResult {
   detail?: string | null;
 }
 
+/** Compare */
+export interface Compare {
+  stocks: CompareRow[];
+}
+
+/** 对比行；error 非空表示该票诊断失败（数值为 null） */
+export interface CompareRow {
+  code: string;
+  name?: string | null;
+  decision?: string | null;
+  confidence?: number | null;
+  calibratedConfidence?: number | null;
+  calibrationApplied?: boolean | null;
+  position?: number | null;
+  error?: string | null;
+}
+
 /** 按分支填字段：单只(code)/全市场(all)/财报(fundamentals)/指数(index)/自选(默认) */
 export interface DataCollectResult {
   collected?: number | null;
@@ -290,6 +402,30 @@ export interface DataCollectResult {
   codes?: number | null;
   async?: boolean | null;
   note?: string | null;
+}
+
+/** DataFeedAdapter */
+export interface DataFeedAdapter {
+  enabled?: boolean | null;
+  topics: string[];
+  markets: string[];
+  failures: number;
+  lastFailure?: string | null;
+}
+
+/** markets + 每个数据主题的可用性 + 每个适配器的注册情况（同一形状，不再按 detail 分叉） */
+export interface DataFeedInfo {
+  markets: string[];
+  adapterCount: number;
+  topics: Record<string, DataFeedTopic>;
+  adapters: Record<string, DataFeedAdapter>;
+}
+
+/** DataFeedTopic */
+export interface DataFeedTopic {
+  registered?: boolean | null;
+  available?: boolean | null;
+  error?: string | null;
 }
 
 /** DataFreshness */
@@ -388,7 +524,7 @@ export interface DiagnosisView {
   risk: string;
   exitPlan: string;
   stockholdersPlan: string;
-  stockInfo?: Record<string, unknown>;
+  stockInfo?: StockInfoView | null;
   invalidation: string;
   degraded: boolean;
   degradedReason: string;
@@ -416,6 +552,13 @@ export interface FreshnessSummary {
   staleRealtime: number;
   alerts: number;
   lastAlertAt?: number | null;
+}
+
+/** 总健康：键名保留 kline_store/news_cn 的历史下划线形状 */
+export interface HealthAll {
+  server: string;
+  kline_store: string;
+  news_cn: string;
 }
 
 /** 指标行：date 恒有，其余按指标而定（macd / rsi / kdj / boll / ma） */
@@ -483,6 +626,14 @@ export interface KlineBar {
   close: number;
   volume: number;
   amount: number;
+}
+
+/** Latency */
+export interface Latency {
+  count: number;
+  avgMs: number;
+  minMs: number;
+  maxMs: number;
 }
 
 /** 回填：skippedNotMature（没到期，正常）与 skippedNoData（拿不到行情，故障）分开计数 */
@@ -577,7 +728,7 @@ export interface LedgerRoles {
 export interface LedgerStats {
   totalRows: number;
   excludedRows: number;
-  qualityCounts: Record<string, unknown>;
+  qualityCounts: Record<string, number>;
   unknownConfidenceRows: number;
   directionalTotal: number;
   byStrategy: LedgerBucket[];
@@ -601,32 +752,45 @@ export interface LlmReport {
   firstTokenSamples: number;
   avgFirstTokenMs: number;
   maxFirstTokenMs: number;
-  byModel: Record<string, unknown>;
-  byRole: Record<string, unknown>;
+  byModel: Record<string, number>;
+  byRole: Record<string, RoleUsage>;
   note: string[];
 }
 
-/** MarketQuote */
+/** 自选概览行；error 非空时行情与判断字段为 null（单只失败不拖垮整页） */
+export interface MarketOverviewRow {
+  code: string;
+  name?: string | null;
+  price?: number | null;
+  changePct?: number | null;
+  pe?: number | null;
+  peTtm?: number | null;
+  lastDecision?: string | null;
+  lastDate?: string | null;
+  error?: string | null;
+}
+
+/** 行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null */
 export interface MarketQuote {
   code: string;
   name: string;
   market: string;
-  curPrice?: number;
-  lastClose?: number;
-  open?: number;
-  high?: number;
-  low?: number;
-  volume?: number;
-  amount?: number;
-  pe?: number;
-  peTtm?: number;
-  pb?: number;
-  marketCap?: number;
-  eps?: number;
-  high52w?: number;
-  low52w?: number;
-  changePct?: number;
-  source?: string;
+  curPrice?: number | null;
+  lastClose?: number | null;
+  open?: number | null;
+  high?: number | null;
+  low?: number | null;
+  volume?: number | null;
+  amount?: number | null;
+  pe?: number | null;
+  peTtm?: number | null;
+  pb?: number | null;
+  marketCap?: number | null;
+  eps?: number | null;
+  high52w?: number | null;
+  low52w?: number | null;
+  changePct?: number | null;
+  source?: string | null;
 }
 
 /** 单条记忆：比列表条目多 position（当时建议仓位）与 reasoning（当时推理） */
@@ -677,6 +841,12 @@ export interface MemoryReflect {
 /** MessageBody */
 export interface MessageBody {
   message: string;
+}
+
+/** MonitorStats */
+export interface MonitorStats {
+  memoryEntries: number;
+  markets: string;
 }
 
 /** ObjectList */
@@ -739,6 +909,37 @@ export interface PlaybookVerify {
   holdoutHitRate?: number | null;
 }
 
+/** PortfolioExecute */
+export interface PortfolioExecute {
+  trade: string;
+  cash: string;
+}
+
+/** PortfolioHolding */
+export interface PortfolioHolding {
+  code: string;
+  name: string;
+  shares: number;
+  costBasis: string;
+}
+
+/** 组合状态；金额是展示口径字符串（两位小数/带正号），不是再计算用数值 */
+export interface PortfolioState {
+  cash: string;
+  holdings: PortfolioHolding[];
+  trades: number;
+  pnl: string;
+  pnlPct: string;
+}
+
+/** PrecomputeReadiness */
+export interface PrecomputeReadiness {
+  ready: boolean;
+  issues: string[];
+  readyFactors: Record<string, boolean>;
+  skippedFactors: Record<string, boolean>;
+}
+
 /** PrecomputeStatus */
 export interface PrecomputeStatus {
   earliestDate: string;
@@ -750,6 +951,22 @@ export interface PrecomputeStatus {
   totalStocks: number;
   doneStocks: number;
   progressPct: number;
+}
+
+/** PrecomputeTechStatus */
+export interface PrecomputeTechStatus {
+  running: boolean;
+  progressPct: number;
+  totalStocks: number;
+  doneStocks: number;
+}
+
+/** Pulse */
+export interface Pulse {
+  code: string;
+  market: string;
+  quote?: string | null;
+  lastDiagnosis?: Record<string, unknown> | null;
 }
 
 /** QuantBacktestCancel */
@@ -801,6 +1018,12 @@ export interface QuestionAnswer {
   continuationQueued?: string;
 }
 
+/** QuestionAnswerBody */
+export interface QuestionAnswerBody {
+  answer: string;
+  continue?: boolean;
+}
+
 /** QuestionList */
 export interface QuestionList {
   sessionId: string;
@@ -829,7 +1052,7 @@ export interface ReadinessGaps {
   noFundamentals: string[];
   noNews: string[];
   noFundFlow: string[];
-  gapCounts: Record<string, unknown>;
+  gapCounts: Record<string, number>;
 }
 
 /** ReadinessReport */
@@ -856,7 +1079,7 @@ export interface ReadinessSummary {
   sectorHeatReady: number;
   allFiveReady: number;
   allFiveFresh: number;
-  sectorSnapshots: Record<string, unknown>;
+  sectorSnapshots: Record<string, number>;
   coverage?: ReadinessCoverage | null;
 }
 
@@ -973,6 +1196,12 @@ export interface RerunResult {
   position: number;
 }
 
+/** RewindBody */
+export interface RewindBody {
+  throughTurnId: string;
+  reason?: string;
+}
+
 /** RewindInfo */
 export interface RewindInfo {
   throughTurnId: string;
@@ -990,6 +1219,31 @@ export interface RewindResult {
   cutSeq: number;
   hiddenTurns: number;
   note: string;
+}
+
+/** Role */
+export interface Role {
+  id: string;
+  label: string;
+  responsibility: string;
+  identity: string;
+  markets: string[];
+  agentAccess: string;
+  kind: string;
+}
+
+/** RoleList */
+export interface RoleList {
+  roles: Role[];
+  count: number;
+}
+
+/** RoleUsage */
+export interface RoleUsage {
+  requests: number;
+  promptTokens: number;
+  cacheHitRate: number;
+  avgFirstTokenMs: number;
 }
 
 /** RunCancel */
@@ -1138,6 +1392,17 @@ export interface SearchResponse {
   results: SearchHit[];
 }
 
+/** Sentiment */
+export interface Sentiment {
+  market: string;
+  total: number;
+  bullish: number;
+  bearish: number;
+  neutral: number;
+  temperature: string;
+  bullRatio: string;
+}
+
 /** SessionFreshness */
 export interface SessionFreshness {
   sessionId: string;
@@ -1214,6 +1479,23 @@ export interface StaleEntry {
   state: string;
 }
 
+/** StockIdentityView */
+export interface StockIdentityView {
+  code: string;
+  name: string;
+  market: string;
+}
+
+/** 诊断附带的股票分类元数据（交易所/板块/地区/行业/概念） */
+export interface StockInfoView {
+  identity: StockIdentityView;
+  exchange: string;
+  board: string;
+  area: string;
+  industry: string;
+  conceptTags: string[];
+}
+
 /** StockReplay */
 export interface StockReplay {
   code: string;
@@ -1251,6 +1533,21 @@ export interface StockScore {
   aiguPullback: number;
 }
 
+/** ok=false 即被禁用；ok=true 仍可能有 warning */
+export interface StrategyCheck {
+  ok: boolean;
+  status: string;
+  warnings: string[];
+  errors: string[];
+}
+
+/** StrategyHealth */
+export interface StrategyHealth {
+  mode: string;
+  disabled: string[];
+  strategies: Record<string, StrategyCheck>;
+}
+
 /** SystemReport */
 export interface SystemReport {
   uptime: string;
@@ -1259,9 +1556,9 @@ export interface SystemReport {
   hitRate: number;
   totalHits: number;
   totalMisses: number;
-  byType: Record<string, unknown>;
+  byType: Record<string, CacheStats>;
 };
-  adapters: Record<string, unknown>;
+  adapters: Record<string, Latency>;
   diagnosis: {
   total: number;
   success: number;
@@ -1296,7 +1593,7 @@ export interface TaskProgress {
 
 /** TaskProgressAll */
 export interface TaskProgressAll {
-  tasks: Record<string, unknown>;
+  tasks: Record<string, TaskProgress>;
 }
 
 /** ToolFreshnessReport */
@@ -1307,8 +1604,32 @@ export interface ToolFreshnessReport {
   sessions: SessionFreshness[];
 }
 
+/** 盯盘：events/reviews 是会话事件原始载荷，数量已截断（20 / 5） */
+export interface Watch {
+  sessionId: string;
+  pending: number;
+  running: boolean;
+  reviewsToday: number;
+  maxReviewsPerDay: number;
+  lastReviewAt: string;
+  events: Record<string, unknown>[];
+  reviews: Record<string, unknown>[];
+}
+
 /** Watchlist */
 export interface Watchlist {
   market: string;
   stocks: string[];
+}
+
+/** WatchlistOverview */
+export interface WatchlistOverview {
+  market: string;
+  count: number;
+  stocks: MarketOverviewRow[];
+}
+
+/** WatchlistSaved */
+export interface WatchlistSaved {
+  saved: number;
 }

@@ -182,8 +182,8 @@
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
-  components/参数/请求体/响应/ErrorBody；154 条操作中 91 条已建模，其余 63 条带
-  `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 6 组真实响应一致性抽样；
+  components/参数/请求体/响应/ErrorBody；154 条操作中 119 条已建模，其余 35 条带
+  `x-unmodeled` 显式标记；新增 OpenAPI 快照、覆盖率棘轮与 10 组真实响应一致性抽样；
   前端请求统一走 `src/api/client.ts`，响应类型由 `npm run gen:api` 从快照生成
   `src/api/generated.ts`（108 个 schema），`check:api-types` 绑进构建；store 与视图
   不再手写重复 DTO；handler DTO 化见下条（搜索/指标/metrics 三组已收口）；
@@ -213,6 +213,20 @@
   `ApiSchemaConformanceTest` 增加命令目录/心法列表/单条记忆三组真实响应抽样，
   `SchemasTest` 钉住字典渲染与 `$ref` 收集；前端 `gen:api` 重生成（125 schema），
   `HomeView`/`ReportsView` 改用生成类型，`npm run build` 绿；
+- P2-2 handler DTO 化（2026-11-19，第五批）：**监控 + 行情细节 + 目录 + 剩余 freeform**。
+  `web.dto.MonitorViews`（watch/analysis health/health-all/datafeed/analysis stats/
+  strategy health/precompute readiness+tech-status/pulse）、`web.dto.MarketViews`
+  （US/HK quote/batch/kline/watchlist、自选概览与保存、预警增删、对比、组合、情绪）、
+  `web.dto.CatalogViews`（roles/abilities/tools）；CN/US/HK 行情序列化合并成同一份
+  `Quote`/`Bar`，停牌时 volume 为 null；`/api/datafeed` 不再按 `detail` 分叉形状，
+  `adapterCount` 修正为真实适配器数（旧值其实是主题数）；
+  剩余 freeform 收口：`byType`/`adapters`/`byModel`/`byRole`/`policies`/`tasks`/`phases`/
+  `sectorSnapshots`/`gapCounts`/`decisions` 改 `mapOf(...)`，`stockInfo` 建模为
+  `StockInfoView`，三个请求体（回答/审批/回退）改为具名 schema；只剩 13 处开放载荷；
+  `ApiContracts` 补 40 个 component + 28 条操作（coverage 91→119，unmodeled 63→35），
+  棘轮下限 91→119；`gen-api-types.mjs` 支持 `additionalProperties` 值 schema
+  （生成 `Record<string, T>`）；`ApiSchemaConformanceTest` 增加行情/K线/数据源/角色四组抽样；
+  前端 `gen:api` 重生成（165 schema），`AppHeader`/`AgentView` 改用生成类型，构建绿；
 - P2-3 首批拆分：`SessionHandlers`（832 行）按生命周期/队列/审批/问题拆成
   `SessionLifecycleHandlers` / `SessionQueueHandlers` / `SessionApprovalHandlers` /
   `SessionQuestionHandlers`；`ActionGrounding`（894 行）把静态规则表移到

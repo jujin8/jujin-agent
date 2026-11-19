@@ -53,7 +53,7 @@ public final class MarketHandlers {
                 throw badRequest("缺少 code/target 参数");
             }
             alerts.add(requestAccounts.id(), code, code, new BigDecimal(target), dir != null ? dir : "above");
-            ctx.sendJson(200, Map.of("added", code, "target", target));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.AlertAdded(code, target));
         }
     }
 
@@ -67,7 +67,8 @@ public final class MarketHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code != null) alerts.remove(requestAccounts.id(), code);
-            ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.AlertRemoved(
+                code != null ? code : "all"));
         }
     }
 
@@ -82,8 +83,8 @@ public final class MarketHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
-            ctx.sendJson(200, Map.of("market", m.name(),
-                "stocks", wl.load(requestAccounts.id(), m)));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.WatchlistView(
+                m.name(), java.util.List.copyOf(wl.load(requestAccounts.id(), m))));
         }
     }
 
@@ -101,7 +102,8 @@ public final class MarketHandlers {
                 throw badRequest("缺少 stocks 参数");
             }
             wl.save(requestAccounts.id(), m, new LinkedHashSet<>(Arrays.asList(raw.split(","))));
-            ctx.sendJson(200, Map.of("saved", raw.split(",").length));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.WatchlistSaved(
+                raw.split(",").length));
         }
     }
 }

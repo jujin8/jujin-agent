@@ -9,16 +9,14 @@
     "/api/abilities": {
       "get": {
         "operationId": "ListAbilities",
-        "summary": "未建模的路由",
+        "summary": "能力与工具清单",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/AbilityList"
                 }
               }
             }
@@ -33,20 +31,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/abilities/{id}/tools": {
       "get": {
         "operationId": "AbilityTools",
-        "summary": "未建模的路由",
+        "summary": "单个能力的工具明细（含参数 schema）",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "能力 id",
             "schema": {
               "type": "string"
             }
@@ -58,9 +55,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/AbilityDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -75,23 +80,31 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/alerts": {
       "delete": {
         "operationId": "AlertsRemove",
-        "summary": "未建模的路由",
+        "summary": "删除预警（省略 code = 清空）",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "股票代码",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/AlertRemoved"
                 }
               }
             }
@@ -106,8 +119,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       },
       "get": {
         "operationId": "AlertsList",
@@ -140,16 +152,57 @@
       },
       "post": {
         "operationId": "AlertsAdd",
-        "summary": "未建模的路由",
+        "summary": "新建价格预警",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "description": "股票代码",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": true,
+            "description": "目标价",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "description": "触发方向，默认 above",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "above",
+                "below"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/AlertAdded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -164,8 +217,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/analysis/batch/status": {
@@ -244,16 +296,14 @@
     "/api/analysis/health": {
       "get": {
         "operationId": "Health",
-        "summary": "未建模的路由",
+        "summary": "模型可用性探测",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/AnalysisHealth"
                 }
               }
             }
@@ -268,8 +318,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/analysis/history": {
@@ -337,16 +386,14 @@
     "/api/analysis/stats": {
       "get": {
         "operationId": "Stats",
-        "summary": "未建模的路由",
+        "summary": "分析小统计（记忆条数/市场）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/MonitorStats"
                 }
               }
             }
@@ -361,8 +408,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/analysis/{code}": {
@@ -1713,16 +1759,35 @@
     "/api/compare": {
       "get": {
         "operationId": "Compare",
-        "summary": "未建模的路由",
+        "summary": "多只票同口径对比",
+        "parameters": [
+          {
+            "name": "codes",
+            "in": "query",
+            "required": true,
+            "description": "逗号分隔的代码",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/Compare"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -1737,8 +1802,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/content-index/documents/export": {
@@ -2154,16 +2218,25 @@
     "/api/datafeed": {
       "get": {
         "operationId": "DataFeedInfo",
-        "summary": "未建模的路由",
+        "summary": "数据源健康（主题 + 适配器）",
+        "parameters": [
+          {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "description": "兼容参数：响应形状不再变化",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/DataFeedInfo"
                 }
               }
             }
@@ -2178,8 +2251,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/diagnosis-replay/batch/{market}": {
@@ -2489,16 +2561,14 @@
     "/api/health/all": {
       "get": {
         "operationId": "FullHealth",
-        "summary": "未建模的路由",
+        "summary": "进程/本地存储/新闻缓存健康",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/HealthAll"
                 }
               }
             }
@@ -2513,8 +2583,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/hk/analysis/{code}": {
@@ -2668,13 +2737,31 @@
     "/api/hk/kline/{code}": {
       "get": {
         "operationId": "HkKLine",
-        "summary": "未建模的路由",
+        "summary": "港股 K 线序列",
         "parameters": [
           {
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bars",
+            "in": "query",
+            "required": false,
+            "description": "返回根数",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "description": "Yahoo 档位：1mo/3mo/6mo/1y/max（bars 优先）",
             "schema": {
               "type": "string"
             }
@@ -2686,9 +2773,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KlineBar"
+                  }
                 }
               }
             }
@@ -2703,20 +2791,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/hk/quote/{code}": {
       "get": {
         "operationId": "HkQuote",
-        "summary": "未建模的路由",
+        "summary": "港股单只行情快照",
         "parameters": [
           {
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
             "schema": {
               "type": "string"
             }
@@ -2728,9 +2815,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/MarketQuote"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -2745,23 +2840,44 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/hk/quotes/batch": {
       "get": {
         "operationId": "HkBatchQuote",
-        "summary": "未建模的路由",
+        "summary": "港股批量行情快照",
+        "parameters": [
+          {
+            "name": "codes",
+            "in": "query",
+            "required": true,
+            "description": "逗号分隔的代码",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MarketQuote"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -2776,23 +2892,23 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/hk/watchlist": {
       "get": {
         "operationId": "HkWatchlist",
-        "summary": "未建模的路由",
+        "summary": "港股自选行情",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MarketQuote"
+                  }
                 }
               }
             }
@@ -2807,8 +2923,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/ledger/pending": {
@@ -3673,16 +3788,14 @@
     "/api/portfolio": {
       "get": {
         "operationId": "PortfolioStateRoute",
-        "summary": "未建模的路由",
+        "summary": "虚拟组合状态",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/PortfolioState"
                 }
               }
             }
@@ -3697,23 +3810,41 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/portfolio/execute": {
       "post": {
         "operationId": "PortfolioExecute",
-        "summary": "未建模的路由",
+        "summary": "按诊断结论执行一次组合操作",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "description": "股票代码",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/PortfolioExecute"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -3728,8 +3859,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/precompute/factor": {
@@ -3773,16 +3903,46 @@
     "/api/precompute/readiness": {
       "get": {
         "operationId": "PrecomputeReadiness",
-        "summary": "未建模的路由",
+        "summary": "预计算前置数据就绪度",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "起始日期",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "结束日期",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/PrecomputeReadiness"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -3797,8 +3957,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/precompute/reset": {
@@ -3916,16 +4075,14 @@
     "/api/precompute/tech-status": {
       "get": {
         "operationId": "PrecomputeTechStatus",
-        "summary": "未建模的路由",
+        "summary": "技术指标预计算进度",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/PrecomputeTechStatus"
                 }
               }
             }
@@ -3940,8 +4097,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/profile": {
@@ -4014,13 +4170,13 @@
     "/api/pulse/{code}": {
       "get": {
         "operationId": "Pulse",
-        "summary": "未建模的路由",
+        "summary": "单只票：行情原文 + 最近一次诊断",
         "parameters": [
           {
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
             "schema": {
               "type": "string"
             }
@@ -4032,9 +4188,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/Pulse"
                 }
               }
             }
@@ -4049,8 +4203,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/quote/{code}": {
@@ -4279,16 +4432,14 @@
     "/api/roles": {
       "get": {
         "operationId": "ListRoles",
-        "summary": "未建模的路由",
+        "summary": "分析师角色目录",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/RoleList"
                 }
               }
             }
@@ -4303,8 +4454,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/runs/{id}": {
@@ -5059,13 +5209,13 @@
     "/api/sentiment/{market}": {
       "get": {
         "operationId": "Sentiment",
-        "summary": "未建模的路由",
+        "summary": "自选股多空温度",
         "parameters": [
           {
             "name": "market",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "CN/US/HK",
             "schema": {
               "type": "string"
             }
@@ -5077,9 +5227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/Sentiment"
                 }
               }
             }
@@ -5094,8 +5242,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/sessions": {
@@ -5236,9 +5383,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": true,
-                "description": "callId / granted / hitl"
+                "$ref": "#/components/schemas/ApprovalDecisionBody"
               }
             }
           }
@@ -5503,9 +5648,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": true,
-                "description": "answer / continue"
+                "$ref": "#/components/schemas/QuestionAnswerBody"
               }
             }
           }
@@ -5642,9 +5785,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": true,
-                "description": "throughTurnId / reason"
+                "$ref": "#/components/schemas/RewindBody"
               }
             }
           }
@@ -5931,16 +6072,29 @@
     "/api/strategy/health": {
       "get": {
         "operationId": "StrategyHealth",
-        "summary": "未建模的路由",
+        "summary": "策略插件自检",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "description": "检查深度",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "quick",
+                "full"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/StrategyHealth"
                 }
               }
             }
@@ -5955,8 +6109,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/strategy/score/{code}": {
@@ -6143,13 +6296,31 @@
     "/api/us/kline/{ticker}": {
       "get": {
         "operationId": "UsKLine",
-        "summary": "未建模的路由",
+        "summary": "美股 K 线序列",
         "parameters": [
           {
             "name": "ticker",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bars",
+            "in": "query",
+            "required": false,
+            "description": "返回根数",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "description": "周期档位",
             "schema": {
               "type": "string"
             }
@@ -6161,9 +6332,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KlineBar"
+                  }
                 }
               }
             }
@@ -6178,20 +6350,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/us/quote/{ticker}": {
       "get": {
         "operationId": "UsQuote",
-        "summary": "未建模的路由",
+        "summary": "美股单只行情快照",
         "parameters": [
           {
             "name": "ticker",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "股票代码",
             "schema": {
               "type": "string"
             }
@@ -6203,9 +6374,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/MarketQuote"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -6220,113 +6399,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/us/quotes/batch": {
       "get": {
         "operationId": "UsBatchQuote",
-        "summary": "未建模的路由",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
-      }
-    },
-    "/api/us/watchlist": {
-      "get": {
-        "operationId": "UsWatchlist",
-        "summary": "未建模的路由",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
-      }
-    },
-    "/api/watch": {
-      "get": {
-        "operationId": "Status",
-        "summary": "未建模的路由",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
-      }
-    },
-    "/api/watchlist/overview/{market}": {
-      "get": {
-        "operationId": "WatchlistOverview",
-        "summary": "未建模的路由",
+        "summary": "美股批量行情快照",
         "parameters": [
           {
-            "name": "market",
-            "in": "path",
+            "name": "codes",
+            "in": "query",
             "required": true,
-            "description": "路径参数",
+            "description": "逗号分隔的代码",
             "schema": {
               "type": "string"
             }
@@ -6338,9 +6423,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MarketQuote"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -6355,8 +6451,115 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
+      }
+    },
+    "/api/us/watchlist": {
+      "get": {
+        "operationId": "UsWatchlist",
+        "summary": "美股自选行情",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MarketQuote"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watch": {
+      "get": {
+        "operationId": "Status",
+        "summary": "事件盯盘状态（待复核/今日复核/最近事件）",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watch"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/watchlist/overview/{market}": {
+      "get": {
+        "operationId": "WatchlistOverview",
+        "summary": "自选概览（价格 + 最近判断）",
+        "parameters": [
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "description": "CN/US/HK",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/watchlist/{market}": {
@@ -6399,13 +6602,22 @@
       },
       "post": {
         "operationId": "WatchlistSave",
-        "summary": "未建模的路由",
+        "summary": "保存自选代码",
         "parameters": [
           {
             "name": "market",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "CN/US/HK",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stocks",
+            "in": "query",
+            "required": true,
+            "description": "逗号分隔的代码",
             "schema": {
               "type": "string"
             }
@@ -6417,9 +6629,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/WatchlistSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -6434,13 +6654,165 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     }
   },
   "components": {
     "schemas": {
+      "Ability": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "whenToUse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbilityTool"
+            }
+          },
+          "toolCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "tools",
+          "toolCount"
+        ]
+      },
+      "AbilityDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbilityToolDetail"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "tools"
+        ]
+      },
+      "AbilityList": {
+        "type": "object",
+        "properties": {
+          "abilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ability"
+            }
+          },
+          "abilityCount": {
+            "type": "integer"
+          },
+          "toolCount": {
+            "type": "integer"
+          },
+          "approvalRequired": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "abilities",
+          "abilityCount",
+          "toolCount",
+          "approvalRequired"
+        ]
+      },
+      "AbilityTool": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "whenToUse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sensitivity": {
+            "type": "string"
+          },
+          "mayNeedApproval": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "sensitivity",
+          "mayNeedApproval"
+        ]
+      },
+      "AbilityToolDetail": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "sensitivity": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "参数 JSON Schema"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "sensitivity",
+          "schema"
+        ]
+      },
       "Alert": {
         "type": "object",
         "properties": {
@@ -6466,6 +6838,69 @@
           "targetPrice",
           "direction",
           "triggered"
+        ]
+      },
+      "AlertAdded": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "added",
+          "target"
+        ]
+      },
+      "AlertRemoved": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "AnalysisHealth": {
+        "type": "object",
+        "properties": {
+          "analysis": {
+            "type": "string"
+          },
+          "llm": {
+            "type": "string"
+          },
+          "llmStatus": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "latencyMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "httpStatus": {
+            "type": "integer"
+          },
+          "markets": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "analysis",
+          "llm",
+          "llmStatus",
+          "checkedAt",
+          "latencyMs",
+          "httpStatus",
+          "markets"
         ]
       },
       "AnalystReport": {
@@ -6511,8 +6946,9 @@
           },
           "decisions": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "按 callId 的决策"
+            "additionalProperties": {
+              "type": "boolean"
+            }
           },
           "status": {
             "type": "string"
@@ -6594,6 +7030,21 @@
           "resumed"
         ]
       },
+      "ApprovalDecisionBody": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string"
+          },
+          "granted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "callId",
+          "granted"
+        ]
+      },
       "ApprovalPending": {
         "type": "object",
         "properties": {
@@ -6610,6 +7061,32 @@
         "required": [
           "sessionId",
           "pending"
+        ]
+      },
+      "BackfillPhase": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "completed": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "completed",
+          "total",
+          "errors"
         ]
       },
       "BackfillProgress": {
@@ -6640,8 +7117,9 @@
           },
           "phases": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "阶段名 → BackfillPhase"
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BackfillPhase"
+            }
           },
           "running": {
             "anyOf": [
@@ -6800,6 +7278,27 @@
           "picks"
         ]
       },
+      "CacheStats": {
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "misses": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hitRate": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "hits",
+          "misses",
+          "hitRate"
+        ]
+      },
       "ChannelObserved": {
         "type": "object",
         "properties": {
@@ -6840,13 +7339,43 @@
           "avgMillis"
         ]
       },
+      "ChannelPolicy": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "ratePerSecond": {
+            "type": "number"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maxAttempts": {
+            "type": "integer"
+          },
+          "backoffMs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "channel",
+          "ratePerSecond",
+          "timeoutSeconds",
+          "maxAttempts",
+          "backoffMs"
+        ]
+      },
       "ChannelsReport": {
         "type": "object",
         "properties": {
           "policies": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "host → ChannelPolicy"
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ChannelPolicy"
+            }
           },
           "observed": {
             "type": "array",
@@ -7400,6 +7929,102 @@
         ],
         "description": "执行结果；status 是 ToolStatus 名，NEEDS_APPROVAL/DENIED 表示没有执行"
       },
+      "Compare": {
+        "type": "object",
+        "properties": {
+          "stocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompareRow"
+            }
+          }
+        },
+        "required": [
+          "stocks"
+        ]
+      },
+      "CompareRow": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "calibratedConfidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "calibrationApplied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "description": "对比行；error 非空表示该票诊断失败（数值为 null）"
+      },
       "DataCollectResult": {
         "type": "object",
         "properties": {
@@ -7485,6 +8110,119 @@
           }
         },
         "description": "按分支填字段：单只(code)/全市场(all)/财报(fundamentals)/指数(index)/自选(默认)"
+      },
+      "DataFeedAdapter": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "markets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "lastFailure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "topics",
+          "markets",
+          "failures"
+        ]
+      },
+      "DataFeedInfo": {
+        "type": "object",
+        "properties": {
+          "markets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "adapterCount": {
+            "type": "integer"
+          },
+          "topics": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DataFeedTopic"
+            }
+          },
+          "adapters": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DataFeedAdapter"
+            }
+          }
+        },
+        "required": [
+          "markets",
+          "adapterCount",
+          "topics",
+          "adapters"
+        ],
+        "description": "markets + 每个数据主题的可用性 + 每个适配器的注册情况（同一形状，不再按 detail 分叉）"
+      },
+      "DataFeedTopic": {
+        "type": "object",
+        "properties": {
+          "registered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "DataFreshness": {
         "type": "object",
@@ -7829,9 +8567,14 @@
             "type": "string"
           },
           "stockInfo": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "股票元数据"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StockInfoView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "invalidation": {
             "type": "string"
@@ -7944,6 +8687,26 @@
           "staleRealtime",
           "alerts"
         ]
+      },
+      "HealthAll": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "kline_store": {
+            "type": "string"
+          },
+          "news_cn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "kline_store",
+          "news_cn"
+        ],
+        "description": "总健康：键名保留 kline_store/news_cn 的历史下划线形状"
       },
       "IndicatorRow": {
         "type": "object",
@@ -8186,6 +8949,33 @@
           "close",
           "volume",
           "amount"
+        ]
+      },
+      "Latency": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "minMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maxMs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "count",
+          "avgMs",
+          "minMs",
+          "maxMs"
         ]
       },
       "LedgerBackfillResult": {
@@ -8614,13 +9404,16 @@
           },
           "byModel": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "模型 → token 数"
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
           },
           "byRole": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "节点角色 → RoleUsage"
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RoleUsage"
+            }
           },
           "note": {
             "type": "array",
@@ -8646,6 +9439,98 @@
           "note"
         ]
       },
+      "MarketOverviewRow": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changePct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pe": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peTtm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastDecision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "description": "自选概览行；error 非空时行情与判断字段为 null（单只失败不拖垮整页）"
+      },
       "MarketQuote": {
         "type": "object",
         "properties": {
@@ -8659,59 +9544,173 @@
             "type": "string"
           },
           "curPrice": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lastClose": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "open": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "high": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "low": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "volume": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "amount": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pe": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "peTtm": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pb": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "marketCap": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "eps": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "high52w": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "low52w": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "changePct": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "code",
           "name",
           "market"
-        ]
+        ],
+        "description": "行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null"
       },
       "MemoryDetail": {
         "type": "object",
@@ -8871,6 +9870,21 @@
         },
         "required": [
           "message"
+        ]
+      },
+      "MonitorStats": {
+        "type": "object",
+        "properties": {
+          "memoryEntries": {
+            "type": "integer"
+          },
+          "markets": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "memoryEntries",
+          "markets"
         ]
       },
       "ObjectList": {
@@ -9093,6 +10107,107 @@
         ],
         "description": "时间外检验；pass=false 时 holdout 两项为 null（样本不够，没有命中率可言）"
       },
+      "PortfolioExecute": {
+        "type": "object",
+        "properties": {
+          "trade": {
+            "type": "string"
+          },
+          "cash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade",
+          "cash"
+        ]
+      },
+      "PortfolioHolding": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shares": {
+            "type": "integer"
+          },
+          "costBasis": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "shares",
+          "costBasis"
+        ]
+      },
+      "PortfolioState": {
+        "type": "object",
+        "properties": {
+          "cash": {
+            "type": "string"
+          },
+          "holdings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioHolding"
+            }
+          },
+          "trades": {
+            "type": "integer"
+          },
+          "pnl": {
+            "type": "string"
+          },
+          "pnlPct": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cash",
+          "holdings",
+          "trades",
+          "pnl",
+          "pnlPct"
+        ],
+        "description": "组合状态；金额是展示口径字符串（两位小数/带正号），不是再计算用数值"
+      },
+      "PrecomputeReadiness": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "readyFactors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "skippedFactors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          }
+        },
+        "required": [
+          "ready",
+          "issues",
+          "readyFactors",
+          "skippedFactors"
+        ]
+      },
       "PrecomputeStatus": {
         "type": "object",
         "properties": {
@@ -9134,6 +10249,66 @@
           "totalStocks",
           "doneStocks",
           "progressPct"
+        ]
+      },
+      "PrecomputeTechStatus": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "progressPct": {
+            "type": "integer"
+          },
+          "totalStocks": {
+            "type": "integer"
+          },
+          "doneStocks": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "progressPct",
+          "totalStocks",
+          "doneStocks"
+        ]
+      },
+      "Pulse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastDiagnosis": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "账本行"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "market"
         ]
       },
       "QuantBacktestCancel": {
@@ -9279,6 +10454,20 @@
           "continued"
         ]
       },
+      "QuestionAnswerBody": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "continue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "answer"
+        ]
+      },
       "QuestionList": {
         "type": "object",
         "properties": {
@@ -9374,8 +10563,9 @@
           },
           "gapCounts": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "类别 → 缺口数"
+            "additionalProperties": {
+              "type": "integer"
+            }
           }
         },
         "required": [
@@ -9457,8 +10647,9 @@
           },
           "sectorSnapshots": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "板块 → 快照数"
+            "additionalProperties": {
+              "type": "integer"
+            }
           },
           "coverage": {
             "anyOf": [
@@ -9883,6 +11074,20 @@
           "position"
         ]
       },
+      "RewindBody": {
+        "type": "object",
+        "properties": {
+          "throughTurnId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "throughTurnId"
+        ]
+      },
       "RewindInfo": {
         "type": "object",
         "properties": {
@@ -9940,6 +11145,87 @@
           "cutSeq",
           "hiddenTurns",
           "note"
+        ]
+      },
+      "Role": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "responsibility": {
+            "type": "string"
+          },
+          "identity": {
+            "type": "string"
+          },
+          "markets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "agentAccess": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "responsibility",
+          "identity",
+          "markets",
+          "agentAccess",
+          "kind"
+        ]
+      },
+      "RoleList": {
+        "type": "object",
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            }
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "roles",
+          "count"
+        ]
+      },
+      "RoleUsage": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "promptTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number"
+          },
+          "avgFirstTokenMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "requests",
+          "promptTokens",
+          "cacheHitRate",
+          "avgFirstTokenMs"
         ]
       },
       "RunCancel": {
@@ -10538,6 +11824,41 @@
           "results"
         ]
       },
+      "Sentiment": {
+        "type": "object",
+        "properties": {
+          "market": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "bullish": {
+            "type": "integer"
+          },
+          "bearish": {
+            "type": "integer"
+          },
+          "neutral": {
+            "type": "integer"
+          },
+          "temperature": {
+            "type": "string"
+          },
+          "bullRatio": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "market",
+          "total",
+          "bullish",
+          "bearish",
+          "neutral",
+          "temperature",
+          "bullRatio"
+        ]
+      },
       "SessionFreshness": {
         "type": "object",
         "properties": {
@@ -10801,6 +12122,60 @@
           "state"
         ]
       },
+      "StockIdentityView": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "market"
+        ]
+      },
+      "StockInfoView": {
+        "type": "object",
+        "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/StockIdentityView"
+          },
+          "exchange": {
+            "type": "string"
+          },
+          "board": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "conceptTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "identity",
+          "exchange",
+          "board",
+          "area",
+          "industry",
+          "conceptTags"
+        ],
+        "description": "诊断附带的股票分类元数据（交易所/板块/地区/行业/概念）"
+      },
       "StockReplay": {
         "type": "object",
         "properties": {
@@ -10934,6 +12309,61 @@
           "aiguPullback"
         ]
       },
+      "StrategyCheck": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "status",
+          "warnings",
+          "errors"
+        ],
+        "description": "ok=false 即被禁用；ok=true 仍可能有 warning"
+      },
+      "StrategyHealth": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "strategies": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StrategyCheck"
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "disabled",
+          "strategies"
+        ]
+      },
       "SystemReport": {
         "type": "object",
         "properties": {
@@ -10959,8 +12389,9 @@
               },
               "byType": {
                 "type": "object",
-                "additionalProperties": true,
-                "description": "缓存类型 → {hits,misses,hitRate}"
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/CacheStats"
+                }
               }
             },
             "required": [
@@ -10972,8 +12403,9 @@
           },
           "adapters": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "适配器名 → Latency{count,avgMs,minMs,maxMs}"
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Latency"
+            }
           },
           "diagnosis": {
             "type": "object",
@@ -11134,8 +12566,9 @@
         "properties": {
           "tasks": {
             "type": "object",
-            "additionalProperties": true,
-            "description": "任务 id → TaskProgress"
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TaskProgress"
+            }
           }
         },
         "required": [
@@ -11169,6 +12602,56 @@
           "sessions"
         ]
       },
+      "Watch": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "reviewsToday": {
+            "type": "integer"
+          },
+          "maxReviewsPerDay": {
+            "type": "integer"
+          },
+          "lastReviewAt": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "盯盘事件载荷"
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "盯盘复核载荷"
+            }
+          }
+        },
+        "required": [
+          "sessionId",
+          "pending",
+          "running",
+          "reviewsToday",
+          "maxReviewsPerDay",
+          "lastReviewAt",
+          "events",
+          "reviews"
+        ],
+        "description": "盯盘：events/reviews 是会话事件原始载荷，数量已截断（20 / 5）"
+      },
       "Watchlist": {
         "type": "object",
         "properties": {
@@ -11186,12 +12669,45 @@
           "market",
           "stocks"
         ]
+      },
+      "WatchlistOverview": {
+        "type": "object",
+        "properties": {
+          "market": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "stocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketOverviewRow"
+            }
+          }
+        },
+        "required": [
+          "market",
+          "count",
+          "stocks"
+        ]
+      },
+      "WatchlistSaved": {
+        "type": "object",
+        "properties": {
+          "saved": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "saved"
+        ]
       }
     }
   },
   "x-contract-coverage": {
     "total": 154,
-    "modeled": 91,
-    "unmodeled": 63
+    "modeled": 119,
+    "unmodeled": 35
   }
 }

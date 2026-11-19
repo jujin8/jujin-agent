@@ -12,8 +12,6 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 import static com.jujin.agent.web.support.ApiSupport.badRequest;
 import static com.jujin.agent.web.support.ApiSupport.marketParam;
@@ -57,10 +55,10 @@ public final class AnalysisOpsHandlers {
                 else if ("SELL".equals(dec) || "UNDERWEIGHT".equals(dec)) bearish++;
             }
             double pct = total > 0 ? (double) bullish / total * 100 : 0;
-            ctx.sendJson(200, Map.of("market", m.name(), "total", total,
-                "bullish", bullish, "bearish", bearish, "neutral", total - bullish - bearish,
-                "temperature", pct > 60 ? "偏热" : pct > 40 ? "中性" : "偏冷",
-                "bullRatio", String.format("%.0f%%", pct)));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.Sentiment(
+                m.name(), total, bullish, bearish, total - bullish - bearish,
+                pct > 60 ? "偏热" : pct > 40 ? "中性" : "偏冷",
+                String.format("%.0f%%", pct)));
         }
     }
 
@@ -75,15 +73,15 @@ public final class AnalysisOpsHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
-            var pulse = new LinkedHashMap<String, Object>();
-            pulse.put("code", code); pulse.put("market", market.name());
+            String quote = null;
             try {
                 var items = feed.fetch(DataTopic.QUOTE, code, market);
-                if (!items.isEmpty()) pulse.put("quote", items.get(0).content());
+                if (!items.isEmpty()) quote = items.get(0).content();
             } catch (Exception ignored) {}
             var history = store.query(requestAccounts.id(), code, 1);
-            if (!history.isEmpty()) pulse.put("lastDiagnosis", history.get(0));
-            ctx.sendJson(200, pulse);
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.Pulse(
+                code, market.name(), quote,
+                history.isEmpty() ? null : history.get(0)));
         }
     }
 
@@ -103,34 +101,36 @@ public final class AnalysisOpsHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = marketParam(pathVar(ctx, "market"));
             var stocks = wl.load(requestAccounts.id(), m);
-            var overview = new ArrayList<Map<String, Object>>();
+            var overview = new ArrayList<com.jujin.agent.web.dto.MarketViews.OverviewRow>();
             for (String code : stocks) {
                 try {
                     var q = tc.fetchOne(StockIdentity.of(code, m));
                     var history = store.query(requestAccounts.id(), code, 1);
-                    var item = new LinkedHashMap<String, Object>();
-                    item.put("code", code);
-                    if (q != null) {
-                        item.put("name", q.name()); item.put("price", q.curPrice());
-                        item.put("changePct", q.changePctComputed()); item.put("pe", q.pe());
-                        // Compute TTM PE from quarterly financials (A-share only)
-                        if (m == Market.CN && q.curPrice() != null) {
-                            var ttmEps = fundamentals.computeTtmEps(code);
-                            if (ttmEps != null && ttmEps.signum() != 0)
-                                item.put("peTtm", q.curPrice().divide(ttmEps, 2, java.math.RoundingMode.HALF_UP));
+                    java.math.BigDecimal peTtm = null;
+                    if (q != null && m == Market.CN && q.curPrice() != null) {
+                        var ttmEps = fundamentals.computeTtmEps(code);
+                        if (ttmEps != null && ttmEps.signum() != 0) {
+                            peTtm = q.curPrice().divide(ttmEps, 2, java.math.RoundingMode.HALF_UP);
                         }
                     }
-                    if (!history.isEmpty()) {
-                        item.put("lastDecision", history.get(0).get("decision"));
-                        item.put("lastDate", history.get(0).get("date"));
-                    }
-                    overview.add(item);
+                    overview.add(new com.jujin.agent.web.dto.MarketViews.OverviewRow(
+                        code,
+                        q == null ? null : q.name(),
+                        q == null ? null : q.curPrice(),
+                        q == null ? null : q.changePctComputed(),
+                        q == null ? null : q.pe(),
+                        peTtm,
+                        history.isEmpty() ? null : strOrNull(history.get(0).get("decision")),
+                        history.isEmpty() ? null : strOrNull(history.get(0).get("date")),
+                        null));
                 } catch (Exception e) {
                     LOG.warn("Overview failed for {}: {}", code, e.getMessage());
-                    overview.add(Map.of("code", code, "error", "诊断失败"));
+                    overview.add(new com.jujin.agent.web.dto.MarketViews.OverviewRow(
+                        code, null, null, null, null, null, null, null, "诊断失败"));
                 }
             }
-            ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.WatchlistOverview(
+                m.name(), overview.size(), overview));
         }
     }
 
@@ -143,13 +143,13 @@ public final class AnalysisOpsHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             var s = pf.state(requestAccounts.id());
-            ctx.sendJson(200, Map.of("cash", s.cash().toString(),
-                "holdings", s.holdings().stream().map(h -> Map.of(
-                    "code", h.code(), "name", h.name(), "shares", h.shares(),
-                    "costBasis", h.costBasis().toString())).toList(),
-                "trades", s.trades().size(),
-                "pnl", String.format("%.2f", s.pnl()),
-                "pnlPct", String.format("%+.2f%%", s.pnlPct())));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.PortfolioState(
+                s.cash().toString(),
+                s.holdings().stream().map(h -> new com.jujin.agent.web.dto.MarketViews.Holding(
+                    h.code(), h.name(), h.shares(), h.costBasis().toString())).toList(),
+                s.trades().size(),
+                String.format("%.2f", s.pnl()),
+                String.format("%+.2f%%", s.pnlPct())));
         }
     }
 
@@ -171,8 +171,13 @@ public final class AnalysisOpsHandlers {
             var result = graph.diagnose(accountId, code, market, null, null);
             var price = tc.fetchOne(StockIdentity.of(code, market));
             var trade = pf.execute(accountId, result, price != null ? price.curPrice() : null, market);
-            ctx.sendJson(200, Map.of("trade", trade != null ? trade.decision().name() : "HOLD",
-                "cash", pf.state(accountId).cash().toString()));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.PortfolioExecute(
+                trade != null ? trade.decision().name() : "HOLD",
+                pf.state(accountId).cash().toString()));
         }
+    }
+
+    private static String strOrNull(Object v) {
+        return v == null ? null : String.valueOf(v);
     }
 }

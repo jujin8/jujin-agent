@@ -48,17 +48,20 @@ function typeOf(node, depth = 0) {
   if (t === 'boolean') return 'boolean'
   if (t === 'null') return 'null'
   if (t === 'object' || node.properties) {
-    if (!node.properties) return 'Record<string, unknown>'
-    const req = new Set(node.required || [])
-    const lines = []
-    for (const [name, prop] of Object.entries(node.properties)) {
-      const key = /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)
-      lines.push(key + (req.has(name) ? '' : '?') + ': ' + typeOf(prop, depth + 1) + ';')
+    if (node.properties) {
+      const req = new Set(node.required || [])
+      const lines = []
+      for (const [name, prop] of Object.entries(node.properties)) {
+        const key = /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)
+        lines.push(key + (req.has(name) ? '' : '?') + ': ' + typeOf(prop, depth + 1) + ';')
+      }
+      const body = indent(lines, '  ')
+      return '{\n' + body.join('\n') + '\n}'
     }
-    const body = indent(lines, '  ')
-    return '{\n' + body.join('\n') + '\n}'
-  }
-  if (node.additionalProperties === true || node.additionalProperties?.type) {
+    // 字典：值有 schema 时生成 Record<string, 值类型>，否则退化为 unknown
+    if (node.additionalProperties && typeof node.additionalProperties === 'object') {
+      return 'Record<string, ' + typeOf(node.additionalProperties, depth + 1) + '>'
+    }
     return 'Record<string, unknown>'
   }
   return 'unknown'

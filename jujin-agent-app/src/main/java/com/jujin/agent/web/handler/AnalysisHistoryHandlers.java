@@ -59,21 +59,21 @@ public final class AnalysisHistoryHandlers {
             // 与批量诊断共用同一条上限（曾经两处各写 10，必然漂移）
             com.jujin.agent.web.AnalysisLimits.requireDiagnosisBatch(codes.length, "跨股对比");
             Market mkt = Market.detect(codes[0].trim());
-            var results = new ArrayList<Map<String, Object>>();
+            var results = new ArrayList<com.jujin.agent.web.dto.MarketViews.CompareRow>();
             for (String code : codes) {
                 try {
                     var r = graph.diagnose(requestAccounts.id(), code.trim(), mkt, null, null);
-                    results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
-                        "decision", r.decision().name(), "confidence", r.confidence(),
-                        "calibratedConfidence", r.calibratedConfidence(),
-                        "calibrationApplied", r.calibrationApplied(),
-                        "position", r.position()));
+                    results.add(new com.jujin.agent.web.dto.MarketViews.CompareRow(
+                        r.ticker(), r.tickerName(), r.decision().name(),
+                        r.confidence(), r.calibratedConfidence(), r.calibrationApplied(),
+                        r.position(), null));
                 } catch (Exception e) {
                     LOG.warn("Compare failed for {}: {}", code, e.getMessage());
-                    results.add(Map.of("code", code, "error", (Object) "诊断失败"));
+                    results.add(new com.jujin.agent.web.dto.MarketViews.CompareRow(
+                        code, null, null, null, null, null, null, "诊断失败"));
                 }
             }
-            ctx.sendJson(200, Map.of("stocks", results));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.Compare(results));
         }
     }
 }

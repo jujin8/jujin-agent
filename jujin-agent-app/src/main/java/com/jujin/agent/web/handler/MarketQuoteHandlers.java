@@ -80,7 +80,7 @@ public final class MarketQuoteHandlers {
         private final QuoteFn fn;
         private QuoteHandler(QuoteFn fn) { this.fn = fn; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            ctx.sendJson(200, toMap(fn.get(stockCode(ctx))));
+            ctx.sendJson(200, toView(fn.get(stockCode(ctx))));
         }
     }
 
@@ -282,37 +282,26 @@ public final class MarketQuoteHandlers {
         return Arrays.asList(raw.split(","));
     }
 
-    static List<Map<String, Object>> toQuoteList(Map<String, GlobalQuote> quotes) {
-        return quotes.values().stream().<Map<String, Object>>map(MarketQuoteHandlers::toMap).toList();
+    /** 行情 → DTO（CN/US/HK 共用；字段缺失是源相关，不是 0）。 */
+    static List<com.jujin.agent.web.dto.MarketViews.Quote> toQuoteList(
+            Map<String, GlobalQuote> quotes) {
+        return quotes.values().stream().map(MarketQuoteHandlers::toView).toList();
     }
 
-    static Map<String, Object> toMap(GlobalQuote q) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("code", q.code()); m.put("name", q.name()); m.put("market", q.market().name());
-        putIf(m, "curPrice", q.curPrice()); putIf(m, "lastClose", q.lastClose());
-        putIf(m, "open", q.open()); putIf(m, "high", q.high()); putIf(m, "low", q.low());
-        if (q.volume() > 0) m.put("volume", q.volume());
-        putIf(m, "amount", q.amount()); putIf(m, "pe", q.pe()); putIf(m, "peTtm", q.peTtm()); putIf(m, "pb", q.pb());
-        putIf(m, "marketCap", q.marketCap()); putIf(m, "eps", q.eps());
-        putIf(m, "high52w", q.high52w()); putIf(m, "low52w", q.low52w());
-        putIf(m, "changePct", q.changePctComputed());
-        if (q.source() != null) m.put("source", q.source());
-        return m;
+    static com.jujin.agent.web.dto.MarketViews.Quote toView(GlobalQuote q) {
+        return new com.jujin.agent.web.dto.MarketViews.Quote(
+            q.code(), q.name(), q.market().name(),
+            q.curPrice(), q.lastClose(), q.open(), q.high(), q.low(),
+            // 停牌/无成交：没有成交量与"成交量为 0"是两回事，用 null 表达未知
+            q.volume() > 0 ? q.volume() : null,
+            q.amount(), q.pe(), q.peTtm(), q.pb(), q.marketCap(), q.eps(),
+            q.high52w(), q.low52w(), q.changePctComputed(), q.source());
     }
 
-    private static void putIf(Map<String, Object> m, String k, Object v) {
-        if (v != null) m.put(k, v);
-    }
-
-    static List<Map<String, Object>> toBarList(List<? extends KLineBar> bars) {
-        return bars.stream().<Map<String, Object>>map(bar -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("date", bar.date().toString());
-            m.put("open", bar.open()); m.put("high", bar.high());
-            m.put("low", bar.low()); m.put("close", bar.close());
-            m.put("volume", bar.volume());
-            m.put("amount", bar.amount());
-            return m;
-        }).toList();
+    static List<com.jujin.agent.web.dto.MarketViews.Bar> toBarList(
+            List<? extends KLineBar> bars) {
+        return bars.stream().map(bar -> new com.jujin.agent.web.dto.MarketViews.Bar(
+            bar.date().toString(), bar.open(), bar.high(), bar.low(), bar.close(),
+            bar.volume(), bar.amount())).toList();
     }
 }

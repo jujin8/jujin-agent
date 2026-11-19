@@ -76,6 +76,7 @@ import { useDiagnosisStore } from '../../stores/diagnosis'
 import { useNotificationStore } from '../../stores/notification'
 import { useUiStore } from '../../stores/ui'
 import { api } from '../../api/client'
+import type { DataFeedInfo } from '../../api/generated'
 
 const marketStore = useMarketStore()
 const diagStore = useDiagnosisStore()
@@ -115,11 +116,10 @@ async function goDiagnosis() {
 
 async function fetchHealth() {
   try {
-    const data = await api.get<{ topics?: Record<string, any> }>('/api/datafeed')
+    const data = await api.get<DataFeedInfo>('/api/datafeed')
     healthTopics.value = Object.entries(data.topics || {})
-      .filter(([k,_]) => k !== 'empty')
-      .map(([k,v]: [string,any]) => {
-        if (typeof v === 'boolean') return { topic: k, ok: v }
+      .filter(([k]) => k !== 'empty')
+      .map(([k, v]) => {
         if (v.registered === false) return { topic: k, ok: false as const, err: 'no adapter' }
         if (v.error) return { topic: k, ok: false as const, err: v.error }
         if (v.available) return { topic: k, ok: true as const }

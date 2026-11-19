@@ -125,6 +125,64 @@ class ApiSchemaConformanceTest {
     }
 
     @Test
+    void marketQuoteMatchesActualResponse() {
+        var q = com.jujin.agent.market.client.GlobalQuote
+            .builder(com.jujin.agent.storage.StockIdentity.of("AAPL", com.jujin.agent.storage.Market.US))
+            .name("Apple")
+            .curPrice(new java.math.BigDecimal("190.12"))
+            .lastClose(new java.math.BigDecimal("188.00"))
+            .volume(0)   // 无成交 → 契约里应是 null，不是 0
+            .source("yahoo")
+            .build();
+
+        var body = JsonUtils.parseObject(
+            JsonUtils.toJson(MarketQuoteHandlers.toView(q))).toMap();
+        validate("MarketQuote", body);
+        assertNull(body.get("volume"), "无成交的 volume 必须是 null");
+        assertNotNull(body.get("changePct"), "涨跌幅由 curPrice/lastClose 计算");
+    }
+
+    @Test
+    void klineBarMatchesActualResponse() {
+        com.jujin.agent.storage.KLineBar bar = new com.jujin.agent.storage.KLineBar() {
+            @Override public java.time.LocalDate date() { return java.time.LocalDate.of(2026, 11, 19); }
+            @Override public java.math.BigDecimal open() { return java.math.BigDecimal.ONE; }
+            @Override public java.math.BigDecimal high() { return java.math.BigDecimal.TEN; }
+            @Override public java.math.BigDecimal low() { return java.math.BigDecimal.ZERO; }
+            @Override public java.math.BigDecimal close() { return java.math.BigDecimal.ONE; }
+            @Override public long volume() { return 1000; }
+        };
+
+        var body = JsonUtils.parseObject(JsonUtils.toJson(
+            MarketQuoteHandlers.toBarList(List.of(bar)).get(0))).toMap();
+        validate("KlineBar", body);
+        assertEquals("2026-11-19", body.get("date"), "K 线日期是 ISO 字符串");
+    }
+
+    @Test
+    void dataFeedInfoMatchesActualResponse() throws Exception {
+        var feed = new com.jujin.agent.market.service.DataFeed(List.of());
+        try {
+            var ctx = new FakeCtx(null);
+            new SystemHandlers.DataFeedInfo(feed).handle(ctx.proxy());
+
+            assertEquals(200, ctx.status);
+            validate("DataFeedInfo", JsonUtils.parseObject(ctx.json).toMap());
+        } finally {
+            feed.close();
+        }
+    }
+
+    @Test
+    void roleListMatchesActualResponse() throws Exception {
+        var ctx = new FakeCtx(null);
+        new RoleHandlers.ListRoles().handle(ctx.proxy());
+
+        assertEquals(200, ctx.status);
+        validate("RoleList", JsonUtils.parseObject(ctx.json).toMap());
+    }
+
+    @Test
     void memoryDetailMatchesActualResponse(@TempDir Path home) throws Exception {
         var dir = home.resolve(com.jujin.agent.storage.StoragePaths.accountDiagnosisMemory("acc-a"));
         java.nio.file.Files.createDirectories(dir);
