@@ -64,13 +64,26 @@ public final class TencentFqKLineClient {
     /** 前复权（现有调用，历史连续价）。 */
     public List<TencentFqKLine> fetch(String code, Market market, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
-        return fetchPaged(TickerNormalizer.qualified(code), "qfq", start, end);
+        return fetchPaged(TickerNormalizer.qualified(code), "qfq", start, end, false);
     }
 
     /** 不复权真实价（方案 A 存储源）。 */
     public List<TencentFqKLine> fetchRaw(String code, Market market, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
-        return fetchPaged(TickerNormalizer.qualified(code), "day", start, end);
+        return fetchPaged(TickerNormalizer.qualified(code), "day", start, end, false);
+    }
+
+    /**
+     * 严格版 {@link #fetchRaw}：HTTP 非 200 抛 {@link IOException}，而不是返回空列表。
+     *
+     * <p>回填必须区分“这只票在该窗口没有历史（未上市/停牌）”与“数据源暂时不可用”。
+     * 旧方法对非 200 返回空，调用方会把 429/5xx 当成空历史静默跳过 —— 这正是窗口回填
+     * 不能接受的假阴性。旧方法语义保持不变，避免影响既有采集链路。
+     */
+    public List<TencentFqKLine> fetchRawStrict(String code, Market market,
+                                               LocalDate start, LocalDate end)
+            throws IOException, InterruptedException {
+        return fetchPaged(TickerNormalizer.qualified(code), "day", start, end, true);
     }
 
     /**
@@ -80,18 +93,19 @@ public final class TencentFqKLineClient {
      */
     public List<TencentFqKLine> fetchIndexDaily(String symbol, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
-        return fetchPaged(symbol, "day", start, end);
+        return fetchPaged(symbol, "day", start, end, false);
     }
 
 
 
-    private List<TencentFqKLine> fetchPaged(String symbol, String mode, LocalDate start, LocalDate end)
+    private List<TencentFqKLine> fetchPaged(String symbol, String mode, LocalDate start, LocalDate end,
+                                            boolean strict)
             throws IOException, InterruptedException {
         Map<LocalDate, TencentFqKLine> byDate = new LinkedHashMap<>();
         LocalDate windowEnd = end;
         int guard = 0;
         while (windowEnd != null && !windowEnd.isBefore(start) && guard++ < 60) {
-            var page = fetchWindow(symbol, mode, start, windowEnd);
+            var page = fetchWindow(symbol, mode, start, windowEnd, strict);
             if (page.isEmpty()) break;
             for (var k : page) byDate.put(k.date(), k);
             LocalDate earliest = page.get(0).date();
@@ -103,7 +117,8 @@ public final class TencentFqKLineClient {
         return List.copyOf(sorted);
     }
 
-    private List<TencentFqKLine> fetchWindow(String symbol, String mode, LocalDate start, LocalDate end)
+    private List<TencentFqKLine> fetchWindow(String symbol, String mode, LocalDate start, LocalDate end,
+                                             boolean strict)
             throws IOException, InterruptedException {
         boolean fqMode = "qfq".equals(mode) || "hfq".equals(mode);
         String url = fqMode ? FQ_URL : KLINE_URL;
@@ -117,6 +132,10 @@ public final class TencentFqKLineClient {
         var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) {
             LOG.debug("TencentFqKLine {} {} returned HTTP {}", symbol, mode, resp.statusCode());
+            if (strict) {
+                throw new IOException("Tencent kline " + symbol + " 返回 HTTP "
+                    + resp.statusCode());
+            }
             return List.of();
         }
         return parse(resp.body(), symbol, mode);

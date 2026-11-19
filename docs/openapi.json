@@ -2231,7 +2231,7 @@
       },
       "post": {
         "operationId": "BackfillStart",
-        "summary": "启动历史数据回填",
+        "summary": "启动历史数据回填（异步，立即返回进度）",
         "parameters": [
           {
             "name": "phases",
@@ -2246,7 +2246,7 @@
             "name": "codes",
             "in": "query",
             "required": false,
-            "description": "逗号分隔的代码",
+            "description": "逗号分隔的代码；K 线窗口只支持全市场",
             "schema": {
               "type": "string"
             }
@@ -2260,6 +2260,15 @@
               "type": "string",
               "format": "date"
             }
+          },
+          {
+            "name": "restart",
+            "in": "query",
+            "required": false,
+            "description": "true=丢弃断点重新开始",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -2269,6 +2278,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BackfillProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
                 }
               }
             }
@@ -2399,6 +2418,45 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DataFreshness"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/periods/rebuild": {
+      "post": {
+        "operationId": "PeriodRebuildStart",
+        "summary": "由本地日线重建周/月线（异步）",
+        "parameters": [
+          {
+            "name": "codes",
+            "in": "query",
+            "required": false,
+            "description": "逗号分隔的代码；空=全市场",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackfillProgress"
                 }
               }
             }
@@ -8184,6 +8242,42 @@
                 "type": "null"
               }
             ]
+          },
+          "floorDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "windowDays": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackfillWindow"
+            }
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8201,6 +8295,59 @@
         "required": [
           "status"
         ]
+      },
+      "BackfillWindow": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "completed": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "status",
+          "completed",
+          "total",
+          "skipped",
+          "failed",
+          "errors"
+        ],
+        "description": "单个 K 线回填窗口；skipped 是窗口内无历史（未上市/停牌），不是失败"
       },
       "BacktestLogList": {
         "type": "object",
@@ -15580,8 +15727,8 @@
     }
   },
   "x-contract-coverage": {
-    "total": 156,
-    "modeled": 147,
+    "total": 157,
+    "modeled": 148,
     "unmodeled": 9
   }
 }

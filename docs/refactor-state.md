@@ -397,6 +397,18 @@ provider 与 base URL 仍全局。
   `DiagnosisFreshnessAccountTest`、health/cache/fetch 账户用例、ApiKeyStore/SettingsHandlers
   17 字段与明文断言、迁移 V610。
 
+## 2.7 窗口化 K 线回填（2026-11-20，已完成）
+
+- `DataBackfillService` 改为异步 `start(...)`；HTTP 立即返回，前端「数据」页轮询。
+- `kline_daily` 改为“窗口外层、代码内层、近→远”；窗口内 `nextIndex/cursor` 断点，
+  进度 v2 持久化到 `runtime/backfill/progress.json` + JobStore。
+- 旧窗口空历史记 `skipped`，不计失败；`fetchRawStrict` 区分网络故障（抛 IO）与无数据。
+- 连续网络错误暂停为 `paused`（JobStore `INTERRUPTED`），可从断点续跑。
+- 周/月线不再单独拉网络：`PeriodRebuildService` 从本地 raw 日线派生，
+  `POST /api/data/periods/rebuild` 可局部重建。
+- 单机 `data.warmup` 结束后自动启动 `kline_daily,periods,adjfactor`；cloud 默认关闭。
+- 前端新增 `/data` 状态页；路由 156→157。
+
 ## 3. 剩余
 
 无必须项，也无"待做但排期"的项。

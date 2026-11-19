@@ -1,6 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.market.collect.DataBackfillService;
+import com.jujin.agent.market.collect.KlineWindowProgress;
 import com.jujin.agent.market.health.DataReadinessChecker;
 import org.junit.jupiter.api.Test;
 
@@ -76,6 +77,18 @@ class DataOpsViewsTest {
         var p = new DataBackfillService.BackfillProgress();
         p.status = "running";
         p.startedAt = "2026-11-19T02:00:00Z";
+        p.floorDate = "2015-01-01";
+        p.windowDays = 730;
+        var w = new KlineWindowProgress();
+        w.start = "2025-11-20";
+        w.end = "2026-11-19";
+        w.status = "running";
+        w.completed = 3;
+        w.total = 10;
+        w.skipped = 1;
+        w.failed = 1;
+        w.cursor = "600519";
+        p.klineWindows.add(w);
         var phase = new DataBackfillService.PhaseProgress();
         phase.status = "running";
         phase.completed = 3;
@@ -89,7 +102,11 @@ class DataOpsViewsTest {
         assertTrue(view.running());
         assertEquals(3, view.phases().get("kline").completed());
         assertEquals(List.of("600001: timeout"), view.phases().get("kline").errors());
-        assertNull(MarketDataHandlers.backfillView(p, null).running(),
-            "启动接口的响应没有 running 字段");
+        assertEquals(1, view.windows().size());
+        assertEquals("600519", view.windows().get(0).cursor());
+        assertEquals("2015-01-01", view.floorDate());
+        assertEquals(50, view.percent(), "已处理 5/10");
+        assertEquals(Boolean.TRUE, MarketDataHandlers.backfillView(p, true).running(),
+            "启动接口也返回 running=true，客户端据此开始轮询");
     }
 }

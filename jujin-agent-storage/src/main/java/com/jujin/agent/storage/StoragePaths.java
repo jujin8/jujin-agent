@@ -540,7 +540,7 @@ public final class StoragePaths {
 
     /**
      * 回填进度 — 全量预采集进度的断点文件。
-     * <p>记录阶段（stock_info → kline_daily → ... → announcements）和完成百分比。
+     * <p>记录阶段（stock_info → kline_daily → periods → ...）、窗口（近→远）和窗口内股票 cursor。
      */
     public static final String RUNTIME_BACKFILL = "runtime/backfill/progress.json";
 

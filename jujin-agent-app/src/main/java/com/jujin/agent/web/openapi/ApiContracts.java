@@ -510,13 +510,17 @@ public final class ApiContracts {
 
         op("GET", "/api/data/backfill/progress", "数据回填进度", ps(), null,
             Map.of("200", ref("BackfillProgress")));
-        op("POST", "/api/data/backfill", "启动历史数据回填",
+        op("POST", "/api/data/backfill", "启动历史数据回填（异步，立即返回进度）",
             ps(ApiParameter.query("phases", str(), false, "逗号分隔的阶段"),
-               ApiParameter.query("codes", str(), false, "逗号分隔的代码"),
-               ApiParameter.query("since", date(), false, "起始日期")), null,
-            Map.of("200", ref("BackfillProgress")));
+               ApiParameter.query("codes", str(), false, "逗号分隔的代码；K 线窗口只支持全市场"),
+               ApiParameter.query("since", date(), false, "起始日期"),
+               ApiParameter.query("restart", bool(), false, "true=丢弃断点重新开始")), null,
+            Map.of("200", ref("BackfillProgress"), "400", ref("ErrorText")));
         op("DELETE", "/api/data/backfill", "取消数据回填", ps(), null,
             Map.of("200", ref("BackfillStop")));
+        op("POST", "/api/data/periods/rebuild", "由本地日线重建周/月线（异步）",
+            ps(ApiParameter.query("codes", str(), false, "逗号分隔的代码；空=全市场")), null,
+            Map.of("200", ref("BackfillProgress")));
     }
 
     // ── 对话 / 会话 ────────────────────────────────────────
@@ -1529,11 +1533,21 @@ public final class ApiContracts {
         component("BackfillPhase", obj(
             req("status", str()), req("completed", integer()), req("total", integer()),
             req("errors", arr(str()))));
+        component("BackfillWindow", obj(
+            "单个 K 线回填窗口；skipped 是窗口内无历史（未上市/停牌），不是失败",
+            req("start", str()), req("end", str()), req("status", str()),
+            req("completed", integer()), req("total", integer()),
+            req("skipped", integer()), req("failed", integer()),
+            opt("cursor", nullable(str())), req("errors", arr(str()))));
         component("BackfillProgress", obj(
             req("status", str()), opt("startedAt", nullable(str())),
             opt("completedAt", nullable(str())),
             req("phases", mapOf(ref("BackfillPhase"))),
-            opt("running", nullable(bool()))));
+            opt("running", nullable(bool())),
+            opt("floorDate", nullable(str())),
+            opt("windowDays", nullable(integer())),
+            opt("windows", arr(ref("BackfillWindow"))),
+            opt("percent", nullable(integer()))));
         component("BackfillStop", obj(req("status", str())));
         component("ReadinessCoverage", obj(
             req("kline", number()), req("klineEnough120", number()),

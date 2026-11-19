@@ -142,6 +142,26 @@ OpenAI 兼容地址。
 > cloud 下账户自定义网关会过 SSRF 校验（拒绝 loopback/私网/链路本地/元数据地址）；
 > 自建内网网关请走 Global 配置或由运维放行。
 
+### 3.3 数据回填（单机版默认后台自动跑）
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `data.backfill.floor-date` | 历史回填地板日期（再早不拉） | `2015-01-01` |
+| `data.backfill.window-days` | 每个窗口的日历天数（近→远分段） | `730` |
+| `data.backfill.throttle-ms` | 逐股票节流 | `200` |
+| `data.backfill.parallelism` | 窗口内并发股票数（1–8） | `4` |
+| `data.backfill.gap-days` | 停机多少天后自动补近端窗口（更小缺口交给每日采集） | `7` |
+| `data.backfill.auto` | 启动后自动回填：`auto` / `true` / `false` | `auto`（local 开，cloud 关） |
+
+> 回填按“窗口外层、股票内层”从近到远执行，每个窗口内保存股票级断点；中断/重启后从当前
+> 窗口的 cursor 继续。窗口内没有历史（未上市/长期停牌）记为 `skipped`，不计失败。
+> 周/月线由本地 raw 日线派生，不再单独请求数据源。单只股票深拉用
+> `refresh_data(kind=quote, codes=[...])`；窗口化回填只跑全市场。
+>
+> 前端「数据」页显示状态、当前窗口、已写入/无历史/失败和暂停按钮。
+> 企业版默认不自动启动，由运维通过 `POST /api/data/backfill` 在目标副本触发；
+> quote 数据是每个副本本地 SQLite，跨副本共享存储尚未实现。
+
 ### 4. HTTP 服务(框架,可选)
 
 | 配置项 | 作用 | 默认 |

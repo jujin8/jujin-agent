@@ -123,6 +123,8 @@ final class MarketWiring {
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
+        b.bind(com.jujin.agent.market.derive.PeriodRebuildService.class)
+            .to(com.jujin.agent.market.derive.PeriodRebuildService.class);
         b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
 
         // ── Cache/store bindings (shared singletons for adapters) ──

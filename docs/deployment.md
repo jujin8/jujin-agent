@@ -128,6 +128,10 @@ bin/jujin-agent.sh log        # 实时日志 (stdout.log)
 密钥有两层（2026-11-19 起）：
 
 - **Global**：上面这份 `config.json` / 环境变量，所有账户共享；修改后需重启。
+- **数据回填**：单机版启动预热后自动在后台按窗口回填 CN 日 K（`data.backfill.auto=auto`），
+  进度在「数据」页/`GET /api/data/backfill/progress`；企业版默认不自动启动，
+  由运维在目标副本 `POST /api/data/backfill` 触发。quote 数据仍是各副本本地 SQLite，
+  多副本共享存储尚未实现。
 - **账户覆盖**：设置页「当前账户」可单独保存 `LLM_API_KEY` / `WEBSEARCH_API_KEY` /
   `WEBFETCH_API_KEY`（`account_secret`），以及 `LLM_BASE_URL` / `LLM_BACKUP_URL` /
   `LLM_FAST_MODEL` / `LLM_DEEP_MODEL`（`account_setting`）；都落

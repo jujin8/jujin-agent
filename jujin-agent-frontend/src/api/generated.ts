@@ -206,11 +206,28 @@ export interface BackfillProgress {
   completedAt?: string | null;
   phases: Record<string, BackfillPhase>;
   running?: boolean | null;
+  floorDate?: string | null;
+  windowDays?: number | null;
+  windows?: BackfillWindow[];
+  percent?: number | null;
 }
 
 /** BackfillStop */
 export interface BackfillStop {
   status: string;
+}
+
+/** 单个 K 线回填窗口；skipped 是窗口内无历史（未上市/停牌），不是失败 */
+export interface BackfillWindow {
+  start: string;
+  end: string;
+  status: string;
+  completed: number;
+  total: number;
+  skipped: number;
+  failed: number;
+  cursor?: string | null;
+  errors: string[];
 }
 
 /** BacktestLogList */

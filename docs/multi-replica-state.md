@@ -13,7 +13,7 @@
 | 量化回测 | `FileJobStore`（`runtime/jobs`） | **`PostgresJobStore`（V25 `cloud_job`）** | 状态/进度/取消跨副本可见；执行仍在本副本 | execution lease（同名任务只允许一个副本执行） |
 | 批量评分 | `FileJobStore` | 同上 | 状态/取消跨副本可见；结果文件仍在本副本 | 结果正文共享 |
 | 因子预计算 | `FileJobStore` | 同上 | 状态跨副本可见（无取消端点） | execution lease |
-| 数据回填 | `FileJobStore` | 同上 | 状态/进度/取消跨副本可见 | execution lease |
+| 数据回填 | `FileJobStore` | 同上 | 状态/进度/取消跨副本可见；paused 写 `INTERRUPTED` 可续跑 | execution lease；quote 本地存储边界 |
 | 自选 | 文件 | `cloud_watchlist` + `version`（V21） | CAS 重试，并发添加/删除不互相覆盖 | — |
 | 组合 | 文件 | `cloud_portfolio` + `version`（V22） | 服务层 CAS 冲突重载重试 | — |
 | 长期记忆 | 文件 | `cloud_memory` + `version`（V23） | 写入 CAS 重试；读缓存 5s TTL | — |

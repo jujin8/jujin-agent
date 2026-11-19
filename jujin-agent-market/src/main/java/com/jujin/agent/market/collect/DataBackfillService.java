@@ -11,12 +11,11 @@ import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.db.NewsCache;
 
 import com.jujin.agent.storage.*;
-import com.jujin.agent.market.adapter.DbKLineAdapter;
-import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.symbol.SymbolSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,9 +24,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.jujin.agent.market.derive.AdjFactorRebuildService;
+import com.jujin.agent.market.derive.PeriodRebuildService;
 import com.jujin.agent.market.collect.ConsensusCollector;
 import com.jujin.agent.market.service.DataFeed;
 import com.jujin.agent.market.collect.MarginCollector;
@@ -50,9 +51,8 @@ import com.jujin.agent.runtime.job.JobStore;
  * <h3>阶段</h3>
  * <ol>
  *   <li>{@code stock_info} — StockInfo 富化（行业/概念标签）</li>
- *   <li>{@code kline_daily} — K-line 日线</li>
- *   <li>{@code kline_weekly} — K-line 周线</li>
- *   <li>{@code kline_monthly} — K-line 月线</li>
+ *   <li>{@code kline_daily} — K-line 日线（窗口化、可续跑）</li>
+ *   <li>{@code periods} — 由本地 raw 日线派生周/月线</li>
  *   <li>{@code fundamentals} — 基本面数据</li>
  *   <li>{@code news} — 新闻数据</li>
  *   <li>{@code fundflow} — 资金流数据</li>
@@ -64,15 +64,14 @@ public final class DataBackfillService {
     private static final Logger LOG = LoggerFactory.getLogger(DataBackfillService.class);
 
     private static final long API_DELAY_MS = 200;
-    /** 因子引擎需要至少 120 根日 K（用于 MOMENTUM/PRICE52W）。 */
-    private static final int MIN_DAILY_BARS_FOR_FACTORS = 120;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
+    private static final String DEFAULT_FLOOR = "2015-01-01";
+    private static final int DEFAULT_WINDOW_DAYS = 730;
 
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
     private final KlineStore klineStore;
     private final TencentFqKLineClient tencentFqKLineClient;
-    private final com.jujin.agent.market.derive.KLineAmountEnricher amountEnricher;
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
     private final FinDataStore finDataStore;
@@ -83,6 +82,8 @@ public final class DataBackfillService {
     private final MarginCollector marginCollector;
     private final AdjFactorRebuildService adjFactorRebuild;
     private final ValuationCollector valuationCollector;
+    private final PeriodRebuildService periodRebuild;
+    private final SymbolSource symbols;
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -99,7 +100,6 @@ public final class DataBackfillService {
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,
             TencentFqKLineClient tencentFqKLineClient,
-            com.jujin.agent.market.derive.KLineAmountEnricher amountEnricher,
             DataFeed dataFeed,
             NewsCache newsCache,
             FinDataStore finDataStore,
@@ -110,12 +110,13 @@ public final class DataBackfillService {
             MarginCollector marginCollector,
             AdjFactorRebuildService adjFactorRebuild,
             ValuationCollector valuationCollector,
+            PeriodRebuildService periodRebuild,
+            SymbolSource symbols,
             JobStore jobs) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
         this.tencentFqKLineClient = tencentFqKLineClient;
-        this.amountEnricher = amountEnricher;
         this.dataFeed = dataFeed;
         this.newsCache = newsCache;
         this.finDataStore = finDataStore;
@@ -126,6 +127,8 @@ public final class DataBackfillService {
         this.marginCollector = marginCollector;
         this.adjFactorRebuild = adjFactorRebuild;
         this.valuationCollector = valuationCollector;
+        this.periodRebuild = periodRebuild;
+        this.symbols = symbols;
         this.jobs = jobs;
         this.progressFile = homeDir.resolve(StoragePaths.RUNTIME_BACKFILL);
     }
@@ -148,6 +151,88 @@ public final class DataBackfillService {
     }
 
     /**
+     * 本地启动后自动开跑：local 默认开，cloud 默认关（避免每个副本自跑）；
+     * 用户主动取消/已完成时不自动重跑，paused/半途中断时续跑。
+     */
+    public void autoStartIfIdle() {
+        String mode = cfg("data.backfill.auto", "auto");
+        boolean local = !"cloud".equalsIgnoreCase(cfg("agent.profile", ""));
+        boolean enabled = "auto".equalsIgnoreCase(mode) ? local : Boolean.parseBoolean(mode);
+        if (!enabled || isRunning()) return;
+        var p = loadProgress();
+        if ("cancelled".equals(p.status)) return;
+        // v2 已完成（有窗口计划）且最新窗口已覆盖今天才跳过；旧 v1 的 completed
+        // 不代表窗口化回填已跑过，停机多日后也要补近端缺口。
+        if ("completed".equals(p.status) && p.floorDate != null && !p.klineWindows.isEmpty()) {
+            String end = p.klineWindows.get(0).end;
+            if (end != null) {
+                long gapDays = java.time.temporal.ChronoUnit.DAYS.between(
+                    LocalDate.parse(end), LocalDate.now());
+                // 小缺口交给每日 collect；只有明显停机才自动补窗口，避免每天全市场重扫。
+                if (gapDays < gapDays()) return;
+            }
+        }
+        start(Set.of("kline_daily", "periods", "adjfactor"), null, null, false);
+    }
+
+    private LocalDate floorDate() {
+        String v = cfg("data.backfill.floor-date", DEFAULT_FLOOR);
+        try {
+            return LocalDate.parse(v.trim());
+        } catch (DateTimeParseException e) {
+            LOG.warn("[backfill] 非法地板日期 {}，使用 {}", v, DEFAULT_FLOOR);
+            return LocalDate.parse(DEFAULT_FLOOR);
+        }
+    }
+
+    private int windowDays() {
+        String v = cfg("data.backfill.window-days", String.valueOf(DEFAULT_WINDOW_DAYS));
+        try {
+            int n = Integer.parseInt(v.trim());
+            return Math.max(30, Math.min(n, 3650));
+        } catch (NumberFormatException e) {
+            return DEFAULT_WINDOW_DAYS;
+        }
+    }
+
+    private long gapDays() {
+        String v = cfg("data.backfill.gap-days", "7");
+        try {
+            return Math.max(0, Long.parseLong(v.trim()));
+        } catch (NumberFormatException e) {
+            return 7;
+        }
+    }
+
+    private int parallelism() {
+        String v = cfg("data.backfill.parallelism", "4");
+        try {
+            return Math.max(1, Math.min(Integer.parseInt(v.trim()), 8));
+        } catch (NumberFormatException e) {
+            return 4;
+        }
+    }
+
+    private long throttleMs() {
+        String v = cfg("data.backfill.throttle-ms", String.valueOf(API_DELAY_MS));
+        try {
+            return Math.max(0, Math.min(Long.parseLong(v.trim()), 10_000L));
+        } catch (NumberFormatException e) {
+            return API_DELAY_MS;
+        }
+    }
+
+    private String cfg(String key, String fallback) {
+        if (symbols == null) return fallback;
+        try {
+            String v = symbols.resolve(key, fallback);
+            return v == null || v.isBlank() ? fallback : v;
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    /**
      * 启动回填。
      *
      * @param phases   要运行的阶段列表。null 或空表示全部。
@@ -164,20 +249,161 @@ public final class DataBackfillService {
         this.sinceDate = sinceDate;
         currentJobId = "backfill-" + System.currentTimeMillis();
         try {
+            prepare(phases, codes, false);
             return runBackfill(phases, codes);
         } catch (RuntimeException e) {
-            if (jobs != null && currentJobId != null) {
-                var last = loadProgress();
-                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                jobs.save(new JobStore.Job(currentJobId, "data-backfill", JobStore.FAILED, 0,
-                    why, Map.of("progress", last.toJson()), System.currentTimeMillis(), 0));
-            }
+            markFailed(e);
             throw e;
         } finally {
             this.sinceDate = null;
             running.set(false);
             currentJobId = null;
         }
+    }
+
+    /**
+     * 异步启动/续跑：立即返回当前进度，窗口回填在虚拟线程执行。
+     *
+     * <p>与同步 {@link #backfill} 共用同一份进度和 JobStore；HTTP 接口应使用本方法，
+     * 否则请求线程会被几十分钟的全市场回填占住。
+     */
+    public BackfillProgress start(Set<String> phases, List<String> codes,
+                                  LocalDate sinceDate, boolean restart) {
+        if (isRunning()) return loadProgress();
+        if (!running.compareAndSet(false, true)) return loadProgress();
+        cancelled = false;
+        this.sinceDate = sinceDate;
+        currentJobId = "backfill-" + System.currentTimeMillis();
+        BackfillProgress prepared;
+        try {
+            prepared = prepare(phases, codes, restart);
+            saveProgress(prepared);
+        } catch (RuntimeException e) {
+            this.sinceDate = null;
+            running.set(false);
+            currentJobId = null;
+            throw e;
+        }
+        Thread.ofVirtual().name("data-backfill").start(() -> {
+            try {
+                runBackfill(phases, codes);
+            } catch (Throwable t) {
+                LOG.error("[backfill] 任务异常终止", t);
+                markFailed(t);
+            } finally {
+                this.sinceDate = null;
+                running.set(false);
+                currentJobId = null;
+            }
+        });
+        return prepared;
+    }
+
+    /**
+     * 启动前准备/恢复进度：生成或复用窗口计划，设置 running。
+     * 窗口化 K 线只支持全市场；单只股票请走 {@code refresh_data}，避免覆盖全市场断点。
+     */
+    private BackfillProgress prepare(Set<String> phases, List<String> codes, boolean restart) {
+        Set<String> normalized = normalizePhases(phases);
+        boolean kline = shouldRunKline(normalized);
+        if (kline && codes != null && !codes.isEmpty()) {
+            throw new IllegalArgumentException(
+                "窗口化 K 线回填只支持全市场；单只股票请用 refresh_data(kind=quote, codes=...)");
+        }
+        String floor = floorDate().toString();
+        int days = windowDays();
+        var p = restart ? new BackfillProgress() : loadProgress();
+        boolean reset = restart || !floor.equals(p.floorDate) || p.windowDays != days;
+        p.floorDate = floor;
+        p.windowDays = days;
+        if (kline && (reset || p.klineWindows.isEmpty())) {
+            p.klineWindows = generateWindows(LocalDate.parse(floor), LocalDate.now(), days);
+        } else if (kline && !p.klineWindows.isEmpty()) {
+            appendNewestGap(p, days, LocalDate.now());
+        }
+        // 显式请求的阶段先落成 pending：启动响应/percent 才能看出"还有活要干"，
+        // 不会用上一次已完成阶段的 100% 冒充本轮进度；已完成阶段重新请求则重跑。
+        if (normalized != null) {
+            for (String name : normalized) {
+                var ph = p.phases.computeIfAbsent(name, k -> new PhaseProgress());
+                if ("done".equals(ph.status) || "stopped".equals(ph.status)) {
+                    ph.status = "pending";
+                    ph.completed = 0;
+                    ph.errors.clear();
+                }
+            }
+        }
+        p.status = "running";
+        if (p.startedAt == null) p.startedAt = Instant.now().toString();
+        p.completedAt = null;
+        p.updatedAt = Instant.now().toString();
+        return p;
+    }
+
+    /**
+     * 已完成的最新窗口之后又过了几天：补一个（或几个）近端窗口，而不是重扫全部历史。
+     * 只在最新窗口已完成时追加，避免抢在未完成的窗口前面改变顺序。
+     */
+    private static void appendNewestGap(BackfillProgress p, int windowDays, LocalDate today) {
+        if (p.klineWindows.isEmpty()) return;
+        var newest = p.klineWindows.get(0);
+        if (!"done".equals(newest.status) || newest.end == null) return;
+        LocalDate end = LocalDate.parse(newest.end);
+        if (!end.isBefore(today)) return;
+        var gap = new ArrayList<KlineWindowProgress>();
+        for (var w : KlineWindowPlan.plan(end.plusDays(1), today, windowDays)) {
+            var n = new KlineWindowProgress();
+            n.start = w.start().toString();
+            n.end = w.end().toString();
+            n.status = "pending";
+            gap.add(n);
+        }
+        p.klineWindows.addAll(0, gap);
+    }
+
+    private void markFailed(Throwable e) {
+        try {
+            var last = loadProgress();
+            last.status = "failed";
+            last.updatedAt = Instant.now().toString();
+            saveProgress(last);
+            if (jobs != null && currentJobId != null) {
+                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                jobs.save(new JobStore.Job(currentJobId, "data-backfill", JobStore.FAILED, 0,
+                    why, Map.of("progress", last.toJson()), System.currentTimeMillis(), 0));
+            }
+        } catch (RuntimeException ignored) {
+            // 失败标记不能再把原始异常盖掉
+        }
+    }
+
+    private static Set<String> normalizePhases(Set<String> phases) {
+        if (phases == null || phases.isEmpty()) return null;
+        var out = new LinkedHashSet<String>();
+        for (String p : phases) {
+            if (p == null || p.isBlank()) continue;
+            String v = p.trim();
+            if ("kline_weekly".equals(v) || "kline_monthly".equals(v)) v = "periods";
+            out.add(v);
+        }
+        return out.isEmpty() ? null : out;
+    }
+
+    private static boolean shouldRunKline(Set<String> phases) {
+        return phases == null || phases.contains("kline_daily");
+    }
+
+    private static List<KlineWindowProgress> generateWindows(LocalDate floor, LocalDate today,
+                                                             int windowDays) {
+        var out = new ArrayList<KlineWindowProgress>();
+        for (var w : KlineWindowPlan.plan(floor, today, windowDays)) {
+            var p = new KlineWindowProgress();
+            p.start = w.start().toString();
+            p.end = w.end().toString();
+            p.status = "pending";
+            out.add(p);
+        }
+        return out;
     }
 
     /**
@@ -220,41 +446,128 @@ public final class DataBackfillService {
     // ═══════════════════════════════════════════════════════════════
 
     private BackfillProgress runBackfill(Set<String> phases, List<String> codes) {
-        stockInfoIndex.ensureLoaded();
         var allCodes = (codes != null && !codes.isEmpty())
             ? codes
-            : stockInfoIndex.allCnCodes();
+            : allCodesFromIndex();
 
         if (allCodes.isEmpty()) {
             LOG.warn("No CN stocks found to backfill");
             return new BackfillProgress();
         }
 
+        Set<String> wanted = normalizePhases(phases);
         LOG.info("Backfill started for {} stocks, phases: {}",
-            allCodes.size(), phases != null ? phases : "all");
+            allCodes.size(), wanted != null ? wanted : "all");
 
         var progress = loadProgress();
         progress.status = "running";
-        progress.startedAt = Instant.now().toString();
+        if (progress.startedAt == null) progress.startedAt = Instant.now().toString();
+        progress.updatedAt = Instant.now().toString();
 
-        runPhaseIfRequested(phases, progress, "stock_info", allCodes, this::backfillStockInfo, "行业/概念富化");
-        runPhaseIfRequested(phases, progress, "kline_daily", allCodes, this::backfillKLineDaily, "K线日线");
-        runPhaseIfRequested(phases, progress, "kline_weekly", allCodes, this::backfillKLineWeekly, "K线周线");
-        runPhaseIfRequested(phases, progress, "kline_monthly", allCodes, this::backfillKLineMonthly, "K线月线");
-        runPhaseIfRequested(phases, progress, "fundamentals", allCodes, this::backfillFundamentals, "基本面");
-        runPhaseIfRequested(phases, progress, "news", allCodes, this::backfillNews, "新闻");
-        runPhaseIfRequested(phases, progress, "consensus", allCodes, this::backfillConsensus, "一致预期");
-        runPhaseIfRequested(phases, progress, "fundflow", allCodes, this::backfillFundFlow, "资金流");
-        runPhaseIfRequested(phases, progress, "announcements", allCodes, this::backfillAnnouncements, "公告");
-        runPhaseIfRequested(phases, progress, "margin", allCodes, this::backfillMargin, "融资融券");
-        runPhaseIfRequested(phases, progress, "adjfactor", allCodes, this::backfillAdjFactor, "复权因子重推");
-        runPhaseIfRequested(phases, progress, "valuation", allCodes, this::backfillValuation, "估值历史");
+        runPhaseIfRequested(wanted, progress, "stock_info", allCodes, this::backfillStockInfo, "行业/概念富化");
+        if (shouldRunKline(wanted)) {
+            runKlineWindows(progress, allCodes);
+            if ("paused".equals(progress.status) || "cancelled".equals(progress.status)) {
+                saveProgress(progress);
+                return progress;
+            }
+        }
+        runPhaseIfRequested(wanted, progress, "periods", allCodes, this::backfillPeriods, "周/月线派生");
+        runPhaseIfRequested(wanted, progress, "fundamentals", allCodes, this::backfillFundamentals, "基本面");
+        runPhaseIfRequested(wanted, progress, "news", allCodes, this::backfillNews, "新闻");
+        runPhaseIfRequested(wanted, progress, "consensus", allCodes, this::backfillConsensus, "一致预期");
+        runPhaseIfRequested(wanted, progress, "fundflow", allCodes, this::backfillFundFlow, "资金流");
+        runPhaseIfRequested(wanted, progress, "announcements", allCodes, this::backfillAnnouncements, "公告");
+        runPhaseIfRequested(wanted, progress, "margin", allCodes, this::backfillMargin, "融资融券");
+        runPhaseIfRequested(wanted, progress, "adjfactor", allCodes, this::backfillAdjFactor, "复权因子重推");
+        runPhaseIfRequested(wanted, progress, "valuation", allCodes, this::backfillValuation, "估值历史");
 
         progress.status = cancelled ? "cancelled" : "completed";
         progress.completedAt = Instant.now().toString();
+        progress.updatedAt = Instant.now().toString();
         saveProgress(progress);
         LOG.info("Backfill completed. {} phases done.", progress.phases.size());
         return progress;
+    }
+
+    /** 窗口外层、代码内层；进度由 KlineWindowBackfill 在代码级断点维护。 */
+    private void runKlineWindows(BackfillProgress progress, List<String> allCodes) {
+        var phase = progress.phases.computeIfAbsent("kline_daily", k -> new PhaseProgress());
+        phase.status = "running";
+        for (var w : progress.klineWindows) w.total = allCodes.size();
+        updateKlineAggregate(progress, phase);
+        saveProgress(progress);
+
+        long throttle = throttleMs();
+        for (int wi = 0; wi < progress.klineWindows.size(); wi++) {
+            var wp = progress.klineWindows.get(wi);
+            if (wp.done()) continue;
+            if (isCancelledNow()) {
+                wp.status = "cancelled";
+                phase.status = "cancelled";
+                progress.status = "cancelled";
+                saveProgress(progress);
+                return;
+            }
+            var fetcher = (KlineWindowBackfill.Fetcher) (code, start, end) ->
+                tencentFqKLineClient.fetchRawStrict(code, Market.CN, start, end);
+            var sink = (KlineWindowBackfill.Sink) (code, bars) ->
+                klineStore.upsert(bars, code, Market.CN, KlinePeriod.DAILY);
+            var control = new KlineWindowBackfill.Control() {
+                @Override public boolean cancelled() { return isCancelledNow(); }
+                @Override public void save(boolean force) {
+                    updateKlineAggregate(progress, phase);
+                    saveProgress(progress);
+                }
+            };
+
+            var outcome = KlineWindowBackfill.run(allCodes, wp, fetcher, sink, control,
+                throttle, parallelism());
+            updateKlineAggregate(progress, phase);
+            if (outcome == KlineWindowBackfill.Outcome.PAUSED) {
+                phase.status = "paused";
+                progress.status = "paused";
+                saveProgress(progress);
+                return;
+            }
+            if (outcome == KlineWindowBackfill.Outcome.CANCELLED) {
+                phase.status = "cancelled";
+                progress.status = "cancelled";
+                saveProgress(progress);
+                return;
+            }
+            saveProgress(progress);
+        }
+        phase.status = "done";
+        updateKlineAggregate(progress, phase);
+        saveProgress(progress);
+    }
+
+    private void updateKlineAggregate(BackfillProgress progress, PhaseProgress phase) {
+        int total = 0, completed = 0;
+        for (var w : progress.klineWindows) {
+            total += w.total;
+            completed += w.completed;
+        }
+        phase.total = total;
+        phase.completed = completed;
+    }
+
+    private boolean isCancelledNow() {
+        return cancelled || (jobs != null && currentJobId != null
+            && jobs.isCancelled(currentJobId));
+    }
+
+    /** 周/月线从本地 raw 日线派生，不再走网络。 */
+    private void backfillPeriods(String code) {
+        if (periodRebuild == null) return;
+        periodRebuild.rebuildOne(code, floorDate(), LocalDate.now());
+    }
+
+    private List<String> allCodesFromIndex() {
+        if (stockInfoIndex == null) return List.of();
+        stockInfoIndex.ensureLoaded();
+        return stockInfoIndex.allCnCodes();
     }
 
     private void runPhaseIfRequested(Set<String> phases, BackfillProgress progress,
@@ -348,118 +661,6 @@ public final class DataBackfillService {
         if (identity == null) return;
         if (stockInfoEnricher.peekCache(code) != null) return;
         stockInfoEnricher.enrich(identity);
-    }
-
-    private void backfillKLineDaily(String code) throws Exception {
-        var latest = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
-        if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.DAILY);
-            var count = klineStore.recordCount(code, Market.CN, KlinePeriod.DAILY);
-            // 检查新鲜度 + K线深度（因子引擎需要 ≥120 根且覆盖到 sinceDate）
-            boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
-            boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
-            // 中间缺口检测：首尾覆盖 ≠ 完整——相邻数据之间缺失交易日（容差 5 天，
-            // 容忍短停牌）也会触发重新深拉，upsert 按日期合并自动补洞。
-            boolean gapless = true;
-            if (deep && count >= MIN_DAILY_BARS_FOR_FACTORS) {
-                try {
-                    gapless = klineStore.detectGaps(code, Market.CN, KlinePeriod.DAILY, 5).isEmpty();
-                } catch (Exception e) {
-                    gapless = false; // 检测失败视为有缺口，重新拉取
-                }
-            }
-            if (fresh && deep && gapless && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
-        } else {
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
-        }
-
-        // 优先腾讯前复权深拉历史（真实价，覆盖到 sinceDate，分页至 2015-01）——
-        // 2026-08-20 修复：原 mootdx 深拉为不复权原始价（除权日跳空被回测误判为亏损），
-        // 与回测引擎（无送转股数调整）不匹配，故 KlineStore 的 CN 日 K 统一改由腾讯真实价持久化。
-        // 复权因子由东财分红记录推导存 AdjFactorStore，读取时 KlineStore 转前复权（方案 A）。
-        try {
-            var bars = tencentFqKLineClient.fetchRaw(code, Market.CN,
-                LocalDate.of(2015, 1, 1), LocalDate.now());
-            if (bars != null && !bars.isEmpty()) {
-                // 字段级源组合：腾讯 OHLCV + 东财真实成交额（失败降级为估算）。
-                var enriched = amountEnricher != null
-                    ? amountEnricher.enrich(code, Market.CN, bars)
-                    : List.copyOf(bars);
-                klineStore.upsert(enriched, code, Market.CN, KlinePeriod.DAILY);
-                refreshFactors(code);
-                return;
-            }
-        } catch (Exception e) {
-            LOG.warn("tencent fq primary path failed for {}, falling back: {}", code, e.getMessage());
-        }
-        // 走 DataFeed 的适配器优先级链 + 健康感知路由（腾讯前复权为首位）。
-        // 排除 db-kline（本地缓存适配器）：否则只要本地有窗口内数据链就停在缓存，
-        // 网络刷新永不执行（历史缺陷：回填永不刷新陈旧数据）。
-        // 全部适配器失败则本轮不写：不以不复权源覆盖 KlineStore 前复权口径。
-        dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
-    }
-
-    /**
-     * 复权因子刷新 — <b>委托唯一口径</b>（{@link AdjFactorRebuildService}）。
-     *
-     * <p>此处原先直接调 {@code AdjFactorStore.buildFromDividends}（纯东财旧口径）
-     * 覆盖写盘，与实时采集路径一起构成"重推后被静默回退"的第二个根因
-     * （2026-10-16 统一）。因子推导由重推服务自行从 KlineStore 取数，
-     * 确保与全市场重推同源。
-     */
-    private void refreshFactors(String code) {
-        if (adjFactorRebuild == null) return;
-        try {
-            adjFactorRebuild.rebuildOne(code);
-        } catch (Exception e) {
-            LOG.debug("refresh adj factor failed for {}: {}", code, e.getMessage());
-        }
-    }
-
-    private void backfillKLineWeekly(String code) throws Exception {
-        var latest = klineStore.latestDate(code, Market.CN, KlinePeriod.WEEKLY);
-        if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.WEEKLY);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))
-                && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
-        } else {
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
-        }
-        var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
-        if (items.isEmpty()) derivePeriodFromDaily(code, KlinePeriod.WEEKLY);
-    }
-
-    private void backfillKLineMonthly(String code) throws Exception {
-        var latest = klineStore.latestDate(code, Market.CN, KlinePeriod.MONTHLY);
-        if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.MONTHLY);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))
-                && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
-        } else {
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
-        }
-        var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN, Set.of(DbKLineAdapter.NAME));
-        if (items.isEmpty()) derivePeriodFromDaily(code, KlinePeriod.MONTHLY);
-    }
-
-    /** 从日线派生周线/月线（外部适配器无原生周期数据时的兜底）。
-     *
-     * <p>必须读<b>原始价</b>（{@code queryRaw}）：方案 A 约定周/月线与日线同为不复权口径，
-     * 读取时再统一应用复权因子。旧实现用 {@code query}（前复权）写了 197 个周线 /
-     * 884 个月线文件的前复权值（2026-10-19 修复），前端/诊断再叠加因子即双重缩放。 */
-    private void derivePeriodFromDaily(String code, KlinePeriod period) throws Exception {
-        var daily = klineStore.queryRaw(code, Market.CN, KlinePeriod.DAILY,
-            LocalDate.now().minusDays(1000), LocalDate.now());
-        if (daily == null || daily.size() < 20) return;
-        if (period == KlinePeriod.WEEKLY) {
-            var w = TechnicalSummary.computeWeekly(daily);
-            if (w != null && !w.bars().isEmpty())
-                klineStore.upsert(w.bars(), code, Market.CN, period);
-        } else {
-            var m = TechnicalSummary.computeMonthly(daily);
-            if (m != null && !m.bars().isEmpty())
-                klineStore.upsert(m.bars(), code, Market.CN, period);
-        }
     }
 
     private void backfillFundamentals(String code) throws Exception {
@@ -567,6 +768,7 @@ public final class DataBackfillService {
     // ═══════════════════════════════════════════════════════════════
 
     private synchronized void saveProgress(BackfillProgress progress) {
+        progress.updatedAt = Instant.now().toString();
         try {
             Files.createDirectories(progressFile.getParent());
             com.jujin.agent.storage.AtomicFile.writeString(progressFile, JsonUtils.toJson(progress.toJson()));
@@ -576,11 +778,17 @@ public final class DataBackfillService {
         if (jobs != null && currentJobId != null) {
             String state = "running".equals(progress.status) ? JobStore.RUNNING
                 : "cancelled".equals(progress.status) ? JobStore.CANCELLED
-                : "completed".equals(progress.status) ? JobStore.DONE : JobStore.FAILED;
-            jobs.save(new JobStore.Job(currentJobId, "data-backfill", state, 0,
+                : "completed".equals(progress.status) ? JobStore.DONE
+                : "paused".equals(progress.status) ? JobStore.INTERRUPTED
+                : JobStore.FAILED;
+            jobs.save(new JobStore.Job(currentJobId, "data-backfill", state, percent(progress),
                 progress.status, Map.of("progress", progress.toJson()),
                 System.currentTimeMillis(), 0));
         }
+    }
+
+    private static int percent(BackfillProgress p) {
+        return p.percent();
     }
 
     private static void sleep(long ms) {
@@ -596,12 +804,46 @@ public final class DataBackfillService {
      */
     public static final class BackfillProgress {
         /** 进度文件格式版本（见 {@link StoreFormat}）。 */
-        static final int FORMAT_VERSION = 1;
+        static final int FORMAT_VERSION = 2;
 
         public String status = "idle";
         public String startedAt;
         public String completedAt;
+        public String updatedAt;
+        /** 窗口化 K 线的地板日期与窗口天数；旧进度文件没有，启动时补。 */
+        public String floorDate;
+        public int windowDays;
+        /** 近→远的 K 线窗口；v1 旧进度为空。 */
+        public List<KlineWindowProgress> klineWindows = new ArrayList<>();
         public Map<String, PhaseProgress> phases = new LinkedHashMap<>();
+
+        /** 0-100：窗口优先；没有窗口时只统计“还没完成”的阶段。 */
+        public int percent() {
+            long done = 0, total = 0;
+            for (var w : klineWindows) {
+                done += (long) w.completed + w.skipped + w.failed;
+                total += w.total;
+            }
+            if (total > 0) return (int) Math.min(100, done * 100 / total);
+
+            boolean active = false;
+            long activeDone = 0, activeTotal = 0, allDone = 0, allTotal = 0;
+            for (var ph : phases.values()) {
+                allDone += ph.completed;
+                allTotal += ph.total;
+                if (!"done".equals(ph.status) && !"cancelled".equals(ph.status)
+                    && !"stopped".equals(ph.status) && !"failed".equals(ph.status)) {
+                    active = true;
+                    activeDone += ph.completed;
+                    activeTotal += ph.total;
+                }
+            }
+            if (active) {
+                return activeTotal > 0
+                    ? (int) Math.min(100, activeDone * 100 / activeTotal) : 0;
+            }
+            return allTotal > 0 ? (int) Math.min(100, allDone * 100 / allTotal) : 0;
+        }
 
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
@@ -609,6 +851,12 @@ public final class DataBackfillService {
             m.put("status", status);
             m.put("startedAt", startedAt);
             m.put("completedAt", completedAt);
+            m.put("updatedAt", updatedAt);
+            m.put("floorDate", floorDate);
+            m.put("windowDays", windowDays);
+            var wm = new ArrayList<Object>();
+            for (var w : klineWindows) wm.add(w.toJson());
+            m.put("klineWindows", wm);
             var pm = new LinkedHashMap<String, Object>();
             for (var e : phases.entrySet()) pm.put(e.getKey(), e.getValue().toJson());
             m.put("phases", pm);
@@ -622,6 +870,17 @@ public final class DataBackfillService {
             p.status = s != null ? s : "idle";
             p.startedAt = obj.getString("startedAt");
             p.completedAt = obj.getString("completedAt");
+            p.updatedAt = obj.getString("updatedAt");
+            p.floorDate = obj.getString("floorDate");
+            var wd = obj.getInt("windowDays");
+            p.windowDays = wd != null ? wd : 0;
+            var wa = obj.getArray("klineWindows");
+            if (wa != null) {
+                for (int i = 0; i < wa.size(); i++) {
+                    var w = wa.getObject(i);
+                    if (w != null) p.klineWindows.add(KlineWindowProgress.fromJson(w));
+                }
+            }
             var phasesObj = obj.getObject("phases");
             if (phasesObj != null) {
                 for (var key : phasesObj.keySet()) {

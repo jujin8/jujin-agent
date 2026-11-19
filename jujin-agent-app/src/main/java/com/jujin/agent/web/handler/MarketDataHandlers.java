@@ -277,14 +277,47 @@ public final class MarketDataHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String phasesRaw = queryParam(ctx, "phases");
             Set<String> phases = phasesRaw != null
-                ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
+                ? new HashSet<>(csv(phasesRaw)) : null;
             String codesRaw = queryParam(ctx, "codes");
             List<String> codes = codesRaw != null
-                ? Arrays.asList(codesRaw.split(",")) : null;
+                ? csv(codesRaw) : null;
             String sinceRaw = queryParam(ctx, "since");
             LocalDate sinceDate = dateParam(sinceRaw, null, "since");
-            var result = backfill.backfill(phases, codes, sinceDate);
-            ctx.sendJson(200, backfillView(result, null));
+            boolean restart = Boolean.parseBoolean(queryParam(ctx, "restart"));
+            try {
+                // 异步：立即返回初始进度，客户端轮询 /progress
+                var result = backfill.start(phases, codes, sinceDate, restart);
+                ctx.sendJson(200, backfillView(result, true));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+            }
+        }
+
+        private static List<String> csv(String raw) {
+            var out = new ArrayList<String>();
+            for (String part : raw.split(",")) {
+                String v = part.trim();
+                if (!v.isEmpty()) out.add(v);
+            }
+            return out;
+        }
+    }
+
+    /** `POST /api/data/periods/rebuild` —— 由本地 raw 日线重建周/月线（异步）。 */
+    public static final class PeriodRebuildStart implements RouteHandler {
+        private final DataBackfillService backfill;
+        public PeriodRebuildStart(@Inject DataBackfillService backfill) { this.backfill = backfill; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String codesRaw = queryParam(ctx, "codes");
+            List<String> codes = codesRaw == null ? null : new ArrayList<>();
+            if (codesRaw != null) {
+                for (String part : codesRaw.split(",")) {
+                    String v = part.trim();
+                    if (!v.isEmpty()) codes.add(v);
+                }
+            }
+            var result = backfill.start(Set.of("periods"), codes, null, false);
+            ctx.sendJson(200, backfillView(result, true));
         }
     }
 
@@ -314,8 +347,19 @@ public final class MarketDataHandlers {
         p.phases.forEach((name, ph) -> phases.put(name,
             new com.jujin.agent.web.dto.DataOpsViews.Phase(
                 ph.status, ph.completed, ph.total, List.copyOf(ph.errors))));
+        var windows = p.klineWindows.stream()
+            .map(w -> new com.jujin.agent.web.dto.DataOpsViews.KlineWindow(
+                w.start, w.end, w.status, w.completed, w.total, w.skipped, w.failed,
+                w.cursor, List.copyOf(w.errors)))
+            .toList();
         return new com.jujin.agent.web.dto.DataOpsViews.Backfill(
-            p.status, p.startedAt, p.completedAt, phases, running);
+            p.status, p.startedAt, p.completedAt, phases, running,
+            p.floorDate, p.windowDays == 0 ? null : p.windowDays, windows,
+            percent(p));
+    }
+
+    static int percent(DataBackfillService.BackfillProgress p) {
+        return p.percent();
     }
 
     /** 就绪报告 → DTO；覆盖率与缺口截断口径与旧 toJson **逐字段一致**。 */

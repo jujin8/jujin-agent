@@ -31,12 +31,19 @@ public final class DataOpsViews {
     /** `GET /api/data/freshness`：是否有一条"昨天或今天"的 K 线。 */
     public record Freshness(String code, boolean fresh, String latestKLine, String today) {}
 
-    /** `POST /api/data/backfill`（启动）：进度快照。 */
+    /** `GET/POST /api/data/backfill`：阶段 + 窗口化 K 线进度。 */
     public record Backfill(String status, String startedAt, String completedAt,
-                           Map<String, Phase> phases, Boolean running) {}
+                           Map<String, Phase> phases, Boolean running,
+                           String floorDate, Integer windowDays,
+                           List<KlineWindow> windows, Integer percent) {}
 
     /** 单个回填阶段。 */
     public record Phase(String status, int completed, int total, List<String> errors) {}
+
+    /** 单个 K 线窗口；`skipped` 是“窗口内无历史”，不是失败。 */
+    public record KlineWindow(String start, String end, String status,
+                              int completed, int total, int skipped, int failed,
+                              String cursor, List<String> errors) {}
 
     /** `DELETE /api/data/backfill`（停止）。 */
     public record BackfillStop(String status) {}

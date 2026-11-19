@@ -24,7 +24,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 156, "modeled": 147, "unmodeled": 9 }
+{ "total": 157, "modeled": 148, "unmodeled": 9 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -36,10 +36,10 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
 `$ref` 悬空都会让构建失败。
 
-## 已建模域（147 条）
+## 已建模域（148 条）
 
 - 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
-- 状态面：批量评分（状态 + 荐股）、预计算、数据回填。
+- 状态面：批量评分（状态 + 荐股）、预计算、数据回填（含窗口/断点）、周/月线重建。
 - 对话/会话：同步/异步对话、会话列表/状态、审批（待办/决策）、问题（列表/回答/撤回）、消息级回退、对话历史。
 - 账本：统计（策略/周期桶 + 置信度校准）、待回填、角色命中率。
 - 诊断：完整诊断/最新/历史/趋势/重跑；历史行与分析师报告都有命名 schema。
@@ -56,6 +56,9 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
    **回执**（同一外壳 + 稳定 `code`），不是错误体；
 - 配置：站点的列表/保存/删除/试抓（`web.dto.ConfigViews`）、`PUT /api/profile`；
 - 内容维护：`GET /api/content-index/repairs`（`web.dto.ContentViews`）；
+- 数据回填：`POST /api/data/backfill` 异步启动，`GET /api/data/backfill/progress`
+  返回窗口化 K 线进度（窗口起止、已写入/无历史/失败、cursor、percent）；
+  `POST /api/data/periods/rebuild` 由本地日线重建周/月线；
 - 设置页：`GET/PUT /api/settings/keys` —— 密钥状态只回掩码与生效来源。
   `GET` 返回 Global 行 + 当前账户行（`scope=global|account`，行级 `immediate`、
   `secret`；密钥只有 `masked`，模型/网关用 `value` 回明文）；

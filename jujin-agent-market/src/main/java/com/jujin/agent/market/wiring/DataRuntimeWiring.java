@@ -90,6 +90,13 @@ final class DataRuntimeWiring {
                             LOG.debug("Sector derived warm-up skipped: {}", e.getMessage());
                         }
                     }
+                    // 单机版：预热结束后在后台开跑窗口化历史回填；cloud 默认关闭。
+                    try {
+                        c.get(com.jujin.agent.market.collect.DataBackfillService.class)
+                            .autoStartIfIdle();
+                    } catch (Exception e) {
+                        LOG.warn("Auto kline backfill skipped: {}", e.getMessage());
+                    }
                 });
             }
         }).after("app.events");
