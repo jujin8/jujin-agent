@@ -3,18 +3,19 @@ package com.jujin.agent.content;
 import java.net.URI;
 
 /**
- * DeepSeek 搜索/抓取的凭据解析 —— "自己的 key 优先，LLM 也是 DeepSeek 时才复用"。
+ * **抓取**的 DeepSeek 凭据解析 —— "自己的 key 优先，LLM 也是 DeepSeek 时才复用"。
  *
- * <p>背景（2026-11）：DeepSeek 的 {@code tools/search} 与 {@code tools/fetch} 已免费，
- * 所以默认 provider 直接走 DeepSeek，不再要求额外选型。但**密钥不能无条件复用 LLM 的**：
- * 本机的 LLM 可能指向别家网关（例如 Xiaomi MiMo），把别家的 key 发给
- * {@code api.deepseek.com} 只会得到 401。规则因此是：
+ * <p>背景（2026-11）：DeepSeek 的 {@code tools/fetch} 已免费，默认通道走 DeepSeek。
+ * 但**密钥不能无条件复用 LLM 的**：本机的 LLM 可能指向别家网关（例如 Xiaomi MiMo），
+ * 把别家的 key 发给 {@code api.deepseek.com} 只会得到 401。规则因此是：
  * <ol>
- *   <li>{@code WEBSEARCH_API_KEY}/{@code WEBFETCH_API_KEY} 优先；</li>
+ *   <li>{@code WEBFETCH_API_KEY} 优先；</li>
  *   <li>没有自己的 key，且 LLM 网关是 DeepSeek 官方（{@code LLM_BASE_URL} 为空或域名
  *       属于 {@code deepseek.com}）→ 复用 {@code LLM_API_KEY}；</li>
- *   <li>否则视为未配置，由上层显式降级（fetch→本地、search→财经新闻/Bing）。</li>
+ *   <li>否则视为未配置，由上层显式降级到本地抓取。</li>
  * </ol>
+ *
+ * <p>**搜索不走这套规则**：{@code WebSearch} 只认自己的 {@code WEBSEARCH_API_KEY}。
  */
 public final class DeepSeekCredentials {
 

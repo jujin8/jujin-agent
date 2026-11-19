@@ -342,7 +342,7 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
     ToolResult siteSearchFallback(String accountId, String term, EvidenceLedger ledger) {
         var bing = sites.find("bing").orElse(null);
         if (bing == null) {
-            return ToolResult.failed("没有可用的 DeepSeek 搜索密钥（WEBSEARCH_API_KEY / LLM_API_KEY），且内置搜索站点不可用。"
+            return ToolResult.failed("没有可用的搜索密钥（WEBSEARCH_API_KEY），且内置搜索站点不可用。"
                 + "可改用 search_news（财经新闻源）或 web_fetch（已知 URL）。");
         }
         final String head = "【没有可用的 DeepSeek 搜索密钥，改用内置 Bing 搜索页】";

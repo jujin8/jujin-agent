@@ -46,15 +46,14 @@ class DeepSeekCredentialsTest {
         assertEquals("https://api.deepseek.com", DeepSeekCredentials.baseUrl(null, null));
     }
 
-    /** 构造器把凭据解析接上：同厂 LLM 可直接用，别家网关则保持未就绪。 */
+    /** 搜索**不参与**复用：只认自己的 WEBSEARCH_API_KEY。 */
     @Test
-    void webSearchResolvesCredentialFromConstructor() {
-        var reused = new WebSearch("deepseek", "", "", "llm-key", "");
-        assertEquals("deepseek", reused.providerId());
-        assertTrue(reused.ready(), "LLM 也是 DeepSeek 时应直接可用");
+    void webSearchNeverBorrowsTheLlmKey() {
+        var noKey = new WebSearch("deepseek", "", "https://api.deepseek.com");
+        assertEquals("deepseek", noKey.providerId());
+        assertFalse(noKey.ready(), "没有 WEBSEARCH_API_KEY 就是未就绪，哪怕 LLM 也是 DeepSeek");
 
-        var foreign = new WebSearch("deepseek", "", "", "mimo-key", "https://api.xiaomimimo.com/v1");
-        assertEquals("deepseek", foreign.providerId());
-        assertFalse(foreign.ready(), "别家 LLM 的 key 不能拿去调 DeepSeek");
+        var withKey = new WebSearch("deepseek", "search-key", "https://api.deepseek.com");
+        assertTrue(withKey.ready());
     }
 }

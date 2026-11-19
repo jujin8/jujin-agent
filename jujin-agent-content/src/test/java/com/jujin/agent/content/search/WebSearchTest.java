@@ -56,10 +56,7 @@ class WebSearchTest {
         assertTrue(r.failed());
         assertTrue(r.note().contains("炸了"), r.note());
     }
-    /**
-     * provider 装配只认传入的 key；"能否复用 LLM key"由构造器按网关判定
-     * （见 {@link com.jujin.agent.content.DeepSeekCredentialsTest}）。
-     */
+    /** 搜索只认自己的 key：没有 WEBSEARCH_API_KEY 就是没就绪。 */
     @Test
     void deepseekSearchNeedsItsOwnKey() {
         var withoutKey = WebSearch.pick("deepseek", "");
@@ -67,7 +64,6 @@ class WebSearchTest {
         var r = withoutKey.search(SearchQuery.of("x"));
         assertTrue(r.failed());
         assertTrue(r.note().contains("WEBSEARCH_API_KEY"), "错误串要指向正确的键：" + r.note());
-        assertTrue(r.note().contains("LLM_API_KEY"), "同厂 LLM 可复用，错误串要说明：" + r.note());
 
         assertTrue(WebSearch.pick("deepseek", "k").ready());
     }

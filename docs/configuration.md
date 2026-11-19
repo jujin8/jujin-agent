@@ -95,14 +95,14 @@ OpenAI 兼容地址。
 | `WEBFETCH_BASE_URL` | DeepSeek 抓取网关 | 官方 `https://api.deepseek.com` |
 
 > DeepSeek 的 `tools/search` 与 `tools/fetch` 已免费，默认直接用它们，**不需要再配
-> Tavily/Brave 或 Bing 兜底**。密钥解析顺序：
-> 1. `WEBSEARCH_API_KEY` / `WEBFETCH_API_KEY`；
-> 2. 没有自己的 key，且 **LLM 网关也是 DeepSeek 官方**（`LLM_BASE_URL` 为空或域名属于
->    `deepseek.com`）→ 复用 `LLM_API_KEY`；
-> 3. 否则视为未配置：抓取回退本地（WARN），搜索回退财经新闻源、再回退抓 Bing 搜索页。
+> Tavily/Brave 或 Bing 兜底**。两个能力的关键设置彼此独立：
+> - **搜索只认 `WEBSEARCH_API_KEY`**：不读取、不复用 `LLM_API_KEY`；没配就显式降级
+>   （财经新闻源 → Bing 搜索页），并说明是"没密钥"而不是"没结果"。
+> - **抓取用自己的 `WEBFETCH_API_KEY` 优先**；没有时，仅当 **LLM 网关也是 DeepSeek 官方**
+>   （`LLM_BASE_URL` 为空或域名属于 `deepseek.com`）才复用 `LLM_API_KEY`；否则回退本地抓取并 WARN。
 >
 > 不会把别家 LLM 的 key 发给 DeepSeek（例如 `LLM_BASE_URL=https://api.xiaomimimo.com/v1`
-> 时搜索/抓取必须有自己的 key）。配置项都支持 env / `-D` / `config.json`，优先级
+> 时抓取不能用 LLM key）。配置项都支持 env / `-D` / `config.json`，优先级
 > `-D` > 环境变量 > `FREEWAY_` 前缀 > `config.json`。改完需重启（值在构造期注入）。
 
 ### 4. HTTP 服务(框架,可选)

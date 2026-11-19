@@ -35,8 +35,7 @@ public final class WebSearchSource implements EvidenceSource {
     @Override
     public Readiness readiness() {
         return search.ready() ? Readiness.yes()
-            : Readiness.no("外部搜索未就绪：没有可用的 DeepSeek 搜索密钥"
-                + "（WEBSEARCH_API_KEY，或 DeepSeek 的 LLM_API_KEY）");
+            : Readiness.no("外部搜索未就绪：没有可用的搜索密钥（WEBSEARCH_API_KEY）");
     }
 
     @Override

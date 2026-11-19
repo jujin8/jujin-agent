@@ -14,9 +14,8 @@ import java.time.Duration;
 /**
  * DeepSeek 搜索 —— {@code POST {base}/v1/tools/search}，**自 2026-11 起免费**，是默认 provider。
  *
- * <p>凭据：{@code WEBSEARCH_API_KEY} 优先；LLM 网关也是 DeepSeek 官方时复用
- * {@code LLM_API_KEY}（判定见 {@link com.jujin.agent.content.DeepSeekCredentials}）。
- * 不复用别家 LLM 的 key —— 那只会换来 401。
+ * <p>凭据**只认 {@code WEBSEARCH_API_KEY}**（搜索专用）：搜索与聊天是两个开关，
+ * 不去复用 {@code LLM_API_KEY}。
  *
  * <p>接口形状（2026-10 上线）：请求 {@code {"query","count","need_content","ori_question"}}，
  * 响应 {@code {"results":[{"title","url","snippet","summary","content","date",
@@ -54,8 +53,7 @@ public final class DeepSeekSearchProvider implements SearchProvider {
     @Override
     public SearchResult search(SearchQuery query) {
         if (!ready()) {
-            return SearchResult.notConfigured("DeepSeek 搜索未配置密钥"
-                + "（WEBSEARCH_API_KEY，或 DeepSeek 的 LLM_API_KEY）");
+            return SearchResult.notConfigured("DeepSeek 搜索未配置密钥（WEBSEARCH_API_KEY）");
         }
 
         String body = """

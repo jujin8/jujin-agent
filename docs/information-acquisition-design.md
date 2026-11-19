@@ -129,10 +129,10 @@ Corpus（语料）                        Retriever（检索算法）           
 | 429 / 401 / `results:[]` | `RATE_LIMIT` / `AUTH` / `EMPTY` —— 三种必须分开 |
 
 配置：`WEBSEARCH_PROVIDER=deepseek|tavily|brave|none`（默认 `deepseek`，2026-11 起免费）
-+ `WEBSEARCH_API_KEY`；抓取默认 `deepseek`（`WEBFETCH_PROVIDER=deepseek|local`）+
-`WEBFETCH_API_KEY`。没有自己的 key 时，仅当 LLM 网关也是 DeepSeek 官方才复用
-`LLM_API_KEY`（判定逻辑在 `DeepSeekCredentials`）；别家网关一律不复用，避免把别家
-key 发给 DeepSeek。
++ **搜索专用** `WEBSEARCH_API_KEY`（不读取、不复用 LLM key）；抓取默认 `deepseek`
+（`WEBFETCH_PROVIDER=deepseek|local`）+ `WEBFETCH_API_KEY`。抓取在没有自己的 key 时，
+仅当 LLM 网关也是 DeepSeek 官方才复用 `LLM_API_KEY`（`DeepSeekCredentials`）；
+别家网关一律不复用，避免把别家 key 发给 DeepSeek。
 
 > 实现纪律：字段名以上线后的官方文档为准，先用**桩服务**把三种失败（429/401/空结果）钉住，
 > 再接真 key 跑一次。仓库里没有 DeepSeek key（当前 `LLM_BASE_URL` 指向别家），
@@ -170,7 +170,7 @@ key 发给 DeepSeek。
 
 | 步 | 状态 | 内容 |
 |---|---|---|
-| P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=deepseek\|local`，默认 deepseek）。配置：`WEBSEARCH_PROVIDER` 默认 `deepseek`（2026-11 起免费）+ `WEBSEARCH_API_KEY`；抓取默认 deepseek + `WEBFETCH_API_KEY`；LLM 也是 DeepSeek 官方时可复用 `LLM_API_KEY`（见 `DeepSeekCredentials`）。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
+| P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=deepseek\|local`，默认 deepseek）。配置：`WEBSEARCH_PROVIDER` 默认 `deepseek`（2026-11 起免费）+ 搜索专用 `WEBSEARCH_API_KEY`（不复用 LLM key）；抓取默认 deepseek + `WEBFETCH_API_KEY`（LLM 也是 DeepSeek 官方时可复用 `LLM_API_KEY`，见 `DeepSeekCredentials`）。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
 | P0（契约） | ✅ 完成 | `storage.evidence`：`Evidence / EvidenceQuery / EvidenceScope / EvidenceResult / EvidenceSource / EvidenceStatus / SourceKind / RetrievalMode / EvidenceGateway`；`content.evidence` 三个适配器：`WebSearchSource`、`WebFetchSource`、`LocalCorpusSource`（RAG 的落点） |
 | P0 余下 | ✅ 7/7（6 个源 + 1 个别名） | ✅ `MarketDataSource`（`market:data`）、`MemorySource`（`memory:diagnosis`）、`NewsSource`（`news:finance`，见 §10）；公告**不单开源**，作为 `market:data` 的 `topic=ANNOUNCEMENTS` 别名落到 `POLICY`（见 §11） |
 | P1 余下 | ⬜ 待做 | `web_search` / `web_fetch` 工具改为经 `EvidenceGateway`（行为不变，换实现路径） |
