@@ -57,13 +57,18 @@ export interface ApprovalPending {
   approval?: ApprovalBatch;
 }
 
-/** BackfillStatus */
-export interface BackfillStatus {
+/** BackfillProgress */
+export interface BackfillProgress {
   status: string;
   startedAt?: string | null;
   completedAt?: string | null;
   phases: Record<string, unknown>;
-  running: boolean;
+  running?: boolean | null;
+}
+
+/** BackfillStop */
+export interface BackfillStop {
+  status: string;
 }
 
 /** BatchPick */
@@ -211,6 +216,37 @@ export interface Citation {
   summary: string;
   startIndex: number;
   endIndex: number;
+}
+
+/** 按分支填字段：单只(code)/全市场(all)/财报(fundamentals)/指数(index)/自选(默认) */
+export interface DataCollectResult {
+  collected?: number | null;
+  code?: string | null;
+  scope?: string | null;
+  watchlist?: number | null;
+  sectors?: number | null;
+  codes?: number | null;
+  async?: boolean | null;
+  note?: string | null;
+}
+
+/** DataFreshness */
+export interface DataFreshness {
+  code: string;
+  fresh: boolean;
+  latestKLine: string;
+  today: string;
+}
+
+/** DataStats */
+export interface DataStats {
+  code: string;
+  bars: number;
+  indexPath: boolean;
+  gapTolerance: number;
+  gapDays: number;
+  gaps: string[];
+  storePath: string;
 }
 
 /** DebateReport */
@@ -507,10 +543,25 @@ export interface MarketQuote {
   source?: string;
 }
 
+/** MemoryEntry */
+export interface MemoryEntry {
+  ticker: string;
+  investStyle: string;
+  market: string;
+  date: string;
+  decision: string;
+  confidence: number;
+  pending: boolean;
+  rawReturn: string;
+  alphaReturn: string;
+  holdingDays: string;
+  reflection: string;
+}
+
 /** MemoryList */
 export interface MemoryList {
   count: number;
-  entries: Record<string, unknown>[];
+  entries: MemoryEntry[];
 }
 
 /** ObjectList */
@@ -597,6 +648,53 @@ export interface QuestionList {
 export interface QuestionWithdraw {
   sessionId: string;
   question: Question;
+}
+
+/** ReadinessCoverage */
+export interface ReadinessCoverage {
+  kline: number;
+  klineEnough120: number;
+  fundamentals: number;
+  news: number;
+  fundFlow: number;
+}
+
+/** ReadinessGaps */
+export interface ReadinessGaps {
+  noKline: string[];
+  insufficientBars: string[];
+  noFundamentals: string[];
+  noNews: string[];
+  noFundFlow: string[];
+  gapCounts: Record<string, unknown>;
+}
+
+/** ReadinessReport */
+export interface ReadinessReport {
+  checkDate: string;
+  summary: ReadinessSummary;
+  gaps: ReadinessGaps;
+}
+
+/** ReadinessSummary */
+export interface ReadinessSummary {
+  totalStocks: number;
+  klineHasData: number;
+  klineEnough120: number;
+  klineEnough20: number;
+  klineFresh: number;
+  fundHasData: number;
+  fundEnoughYoy: number;
+  fundEnoughStability: number;
+  newsHasData: number;
+  newsFresh: number;
+  flowHasData: number;
+  flowFresh: number;
+  sectorHeatReady: number;
+  allFiveReady: number;
+  allFiveFresh: number;
+  sectorSnapshots: Record<string, unknown>;
+  coverage?: ReadinessCoverage | null;
 }
 
 /** ReplayCsv */
@@ -752,6 +850,112 @@ export interface RunView {
   elapsedMs: number;
   summary?: string | null;
   error?: string | null;
+}
+
+/** ScheduleCancelled */
+export interface ScheduleCancelled {
+  cancelled: boolean;
+}
+
+/** ScheduleCreated */
+export interface ScheduleCreated {
+  result: string;
+}
+
+/** ScheduleItem */
+export interface ScheduleItem {
+  id: string;
+  name: string;
+  cron: string;
+  paused: boolean;
+  prompt: string;
+  nextFireAt: string | null;
+  lastFiredAt: string | null;
+  lastStatus: string | null;
+  lastError: string | null;
+  failureCount: number;
+  autoDisabled: boolean;
+}
+
+/** ScheduleList */
+export interface ScheduleList {
+  schedules: ScheduleItem[];
+}
+
+/** SchedulePaused */
+export interface SchedulePaused {
+  paused: boolean;
+}
+
+/** ScheduleResumed */
+export interface ScheduleResumed {
+  resumed: boolean;
+}
+
+/** ScheduleRunItem */
+export interface ScheduleRunItem {
+  id: string;
+  ok: boolean;
+  firedAt: string;
+  result: string;
+  error: string;
+}
+
+/** ScheduleRuns */
+export interface ScheduleRuns {
+  scheduleId: string;
+  runs: ScheduleRunItem[];
+}
+
+/** ScheduleStarted */
+export interface ScheduleStarted {
+  scheduleId: string;
+  started: boolean;
+  runId?: string | null;
+  message: string;
+}
+
+/** SchedulerRecentRun */
+export interface SchedulerRecentRun {
+  job: string;
+  runId: string;
+  owner: string;
+  startedAt: string;
+  finishedAt?: string | null;
+  status: string;
+  error?: string | null;
+}
+
+/** 三种结局：started（带 runId/note）/ skipped（带 reason）/ 未知任务（带 error） */
+export interface SchedulerRunNow {
+  status?: string | null;
+  runId?: string | null;
+  note?: string | null;
+  reason?: string | null;
+  error?: string | null;
+}
+
+/** SchedulerStatus */
+export interface SchedulerStatus {
+  running: boolean;
+  mode: string;
+  leader: boolean;
+  owner: string | null;
+  leaseExpiresAt: string | null;
+  accepting: boolean;
+  recentRuns: SchedulerRecentRun[];
+  runsError?: string | null;
+  tasks: SchedulerTask[];
+}
+
+/** SchedulerTask */
+export interface SchedulerTask {
+  id: string;
+  cron: string;
+  nextRun: string;
+  lastRan?: string | null;
+  lastDurationMs?: number | null;
+  lastOk?: boolean | null;
 }
 
 /** SearchHit */
@@ -911,6 +1115,25 @@ export interface SystemReport {
   stockCount: number;
   durationMs: number;
 } | null;
+}
+
+/** TaskProgress */
+export interface TaskProgress {
+  task: string;
+  running: boolean;
+  phase?: string | null;
+  completedSteps: number;
+  elapsedSeconds: number;
+  startedAt: string | null;
+  lastOk: boolean;
+  lastDurationMs: number;
+  lastError: string | null;
+  describe: string;
+}
+
+/** TaskProgressAll */
+export interface TaskProgressAll {
+  tasks: Record<string, unknown>;
 }
 
 /** ToolFreshnessReport */

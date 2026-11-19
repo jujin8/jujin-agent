@@ -31,6 +31,7 @@ public final class ApiContracts {
         defineLedgerAndDiagnosis();
         defineMarketAndAccount();
         defineSearchIndicatorsAndMetrics();
+        defineSchedulerAndDataOps();
     }
 
     private ApiContracts() {}
@@ -141,11 +142,6 @@ public final class ApiContracts {
             req("tradingDays", integer()), req("totalFactorRows", integer()),
             req("running", bool()), req("phase", str()), req("totalStocks", integer()),
             req("doneStocks", integer()), req("progressPct", integer())));
-        component("BackfillStatus", obj(
-            req("status", str()), opt("startedAt", nullable(str())),
-            opt("completedAt", nullable(str())), req("phases", freeform("各阶段进度")),
-            req("running", bool())));
-
         component("ChatRequest", obj(
             req("message", str()), opt("sessionId", str()), opt("hitl", bool())));
         component("Citation", obj(
@@ -307,8 +303,13 @@ public final class ApiContracts {
             req("style", enumOf(List.of("VALUE", "GROWTH", "TREND"))),
             req("totalCapital", number()), req("maxSinglePosition", number()),
             req("createdAt", dateTime()), req("updatedAt", dateTime())));
+        component("MemoryEntry", obj(
+            req("ticker", str()), req("investStyle", str()), req("market", str()),
+            req("date", str()), req("decision", str()), req("confidence", integer()),
+            req("pending", bool()), req("rawReturn", str()), req("alphaReturn", str()),
+            req("holdingDays", str()), req("reflection", str())));
         component("MemoryList", obj(
-            req("count", integer()), req("entries", arr(freeform("记忆条目")))));
+            req("count", integer()), req("entries", arr(ref("MemoryEntry")))));
         component("PlaybookList", obj(
             req("account", str()), req("entries", arr(freeform("心法条目"))),
             req("notes", arr(str()))));
@@ -402,11 +403,14 @@ public final class ApiContracts {
             Map.of("200", ref("SimpleStatus")));
 
         op("GET", "/api/data/backfill/progress", "数据回填进度", ps(), null,
-            Map.of("200", ref("BackfillStatus")));
-        op("POST", "/api/data/backfill", "启动数据回填", ps(), null,
-            Map.of("200", ref("BackfillStatus")));
+            Map.of("200", ref("BackfillProgress")));
+        op("POST", "/api/data/backfill", "启动历史数据回填",
+            ps(ApiParameter.query("phases", str(), false, "逗号分隔的阶段"),
+               ApiParameter.query("codes", str(), false, "逗号分隔的代码"),
+               ApiParameter.query("since", date(), false, "起始日期")), null,
+            Map.of("200", ref("BackfillProgress")));
         op("DELETE", "/api/data/backfill", "取消数据回填", ps(), null,
-            Map.of("200", ref("SimpleStatus")));
+            Map.of("200", ref("BackfillStop")));
     }
 
     // ── 对话 / 会话 ────────────────────────────────────────
@@ -691,6 +695,153 @@ public final class ApiContracts {
             Map.of("200", ref("ChannelsReport")));
         op("GET", "/api/metrics/tool-freshness", "当前账户各会话的工具证据健康", ps(), null,
             Map.of("200", ref("ToolFreshnessReport")));
+    }
+
+    // ── 调度 / 数据运维 ─────────────────────────────────────
+
+    private static void defineSchedulerAndDataOps() {
+        // 组件
+        component("SchedulerRecentRun", obj(
+            req("job", str()), req("runId", str()), req("owner", str()),
+            req("startedAt", str()), opt("finishedAt", nullable(str())),
+            req("status", str()), opt("error", nullable(str()))));
+        component("SchedulerTask", obj(
+            req("id", str()), req("cron", str()), req("nextRun", str()),
+            opt("lastRan", nullable(str())),
+            opt("lastDurationMs", nullable(integer("int64"))),
+            opt("lastOk", nullable(bool()))));
+        component("SchedulerStatus", obj(
+            req("running", bool()), req("mode", str()), req("leader", bool()),
+            req("owner", nullable(str())), req("leaseExpiresAt", nullable(str())),
+            req("accepting", bool()), req("recentRuns", arr(ref("SchedulerRecentRun"))),
+            opt("runsError", nullable(str())), req("tasks", arr(ref("SchedulerTask")))));
+        component("SchedulerRunNow", obj(
+            "三种结局：started（带 runId/note）/ skipped（带 reason）/ 未知任务（带 error）",
+            opt("status", nullable(str())), opt("runId", nullable(str())),
+            opt("note", nullable(str())), opt("reason", nullable(str())),
+            opt("error", nullable(str()))));
+        component("TaskProgress", obj(
+            req("task", str()), req("running", bool()), opt("phase", nullable(str())),
+            req("completedSteps", integer()), req("elapsedSeconds", integer("int64")),
+            req("startedAt", nullable(str())), req("lastOk", bool()),
+            req("lastDurationMs", integer("int64")), req("lastError", nullable(str())),
+            req("describe", str())));
+        component("TaskProgressAll", obj(req("tasks", freeform("任务 id → TaskProgress"))));
+        component("ScheduleItem", obj(
+            req("id", str()), req("name", str()), req("cron", str()), req("paused", bool()),
+            req("prompt", str()), req("nextFireAt", nullable(str())),
+            req("lastFiredAt", nullable(str())), req("lastStatus", nullable(str())),
+            req("lastError", nullable(str())), req("failureCount", integer()),
+            req("autoDisabled", bool())));
+        component("ScheduleList", obj(req("schedules", arr(ref("ScheduleItem")))));
+        component("ScheduleCreated", obj(req("result", str())));
+        component("SchedulePaused", obj(req("paused", bool())));
+        component("ScheduleResumed", obj(req("resumed", bool())));
+        component("ScheduleCancelled", obj(req("cancelled", bool())));
+        component("ScheduleStarted", obj(
+            req("scheduleId", str()), req("started", bool()),
+            opt("runId", nullable(str())), req("message", str())));
+        component("ScheduleRunItem", obj(
+            req("id", str()), req("ok", bool()), req("firedAt", str()),
+            req("result", str()), req("error", str())));
+        component("ScheduleRuns", obj(
+            req("scheduleId", str()), req("runs", arr(ref("ScheduleRunItem")))));
+
+        component("DataCollectResult", obj(
+            "按分支填字段：单只(code)/全市场(all)/财报(fundamentals)/指数(index)/自选(默认)",
+            opt("collected", nullable(integer())), opt("code", nullable(str())),
+            opt("scope", nullable(str())), opt("watchlist", nullable(integer())),
+            opt("sectors", nullable(integer())), opt("codes", nullable(integer())),
+            opt("async", nullable(bool())), opt("note", nullable(str()))));
+        component("DataStats", obj(
+            req("code", str()), req("bars", integer("int64")), req("indexPath", bool()),
+            req("gapTolerance", integer()), req("gapDays", integer()),
+            req("gaps", arr(str())), req("storePath", str())));
+        component("DataFreshness", obj(
+            req("code", str()), req("fresh", bool()), req("latestKLine", str()),
+            req("today", str())));
+        component("BackfillPhase", obj(
+            req("status", str()), req("completed", integer()), req("total", integer()),
+            req("errors", arr(str()))));
+        component("BackfillProgress", obj(
+            req("status", str()), opt("startedAt", nullable(str())),
+            opt("completedAt", nullable(str())),
+            req("phases", freeform("阶段名 → BackfillPhase")),
+            opt("running", nullable(bool()))));
+        component("BackfillStop", obj(req("status", str())));
+        component("ReadinessCoverage", obj(
+            req("kline", number()), req("klineEnough120", number()),
+            req("fundamentals", number()), req("news", number()),
+            req("fundFlow", number())));
+        component("ReadinessSummary", obj(
+            req("totalStocks", integer()), req("klineHasData", integer()),
+            req("klineEnough120", integer()), req("klineEnough20", integer()),
+            req("klineFresh", integer()), req("fundHasData", integer()),
+            req("fundEnoughYoy", integer()), req("fundEnoughStability", integer()),
+            req("newsHasData", integer()), req("newsFresh", integer()),
+            req("flowHasData", integer()), req("flowFresh", integer()),
+            req("sectorHeatReady", integer()), req("allFiveReady", integer()),
+            req("allFiveFresh", integer()),
+            req("sectorSnapshots", freeform("板块 → 快照数")),
+            opt("coverage", nullable(ref("ReadinessCoverage")))));
+        component("ReadinessGaps", obj(
+            req("noKline", arr(str())), req("insufficientBars", arr(str())),
+            req("noFundamentals", arr(str())), req("noNews", arr(str())),
+            req("noFundFlow", arr(str())),
+            req("gapCounts", freeform("类别 → 缺口数"))));
+        component("ReadinessReport", obj(
+            req("checkDate", date()), req("summary", ref("ReadinessSummary")),
+            req("gaps", ref("ReadinessGaps"))));
+
+        // 操作
+        op("GET", "/api/scheduler", "系统调度状态（运行标志 + 协调器 + 任务排期）", ps(), null,
+            Map.of("200", ref("SchedulerStatus")));
+        op("POST", "/api/scheduler/{id}/run", "手动触发一个系统任务",
+            ps(ApiParameter.path("id", "任务 id")), null,
+            Map.of("200", ref("SchedulerRunNow"), "400", ref("ErrorBody")));
+        op("GET", "/api/scheduler/status", "全部系统任务的进度", ps(), null,
+            Map.of("200", ref("TaskProgressAll")));
+        op("GET", "/api/scheduler/{id}/status", "单个系统任务的进度",
+            ps(ApiParameter.path("id", "任务 id")), null,
+            Map.of("200", ref("TaskProgress")));
+
+        op("GET", "/api/schedules", "用户定时任务列表", ps(), null,
+            Map.of("200", ref("ScheduleList")));
+        op("POST", "/api/schedules", "创建用户定时任务", ps(),
+            obj(req("name", str()), req("prompt", str()), req("cron", str()),
+                opt("condition", nullable(str()))),
+            Map.of("200", ref("ScheduleCreated"), "400", ref("ErrorBody")));
+        op("POST", "/api/schedules/{id}/pause", "暂停定时任务",
+            ps(ApiParameter.path("id", "任务 id")), null,
+            Map.of("200", ref("SchedulePaused"), "404", ref("ErrorBody")));
+        op("POST", "/api/schedules/{id}/resume", "恢复定时任务",
+            ps(ApiParameter.path("id", "任务 id")), null,
+            Map.of("200", ref("ScheduleResumed"), "404", ref("ErrorBody")));
+        op("POST", "/api/schedules/{id}/run", "手动运行一次定时任务",
+            ps(ApiParameter.path("id", "任务 id")), null,
+            Map.of("202", ref("ScheduleStarted"), "404", ref("ErrorBody"),
+                "409", ref("ScheduleStarted")));
+        op("DELETE", "/api/schedules/{id}", "取消定时任务",
+            ps(ApiParameter.path("id", "任务 id")), null,
+            Map.of("200", ref("ScheduleCancelled"), "404", ref("ErrorBody")));
+        op("GET", "/api/schedules/{id}/runs", "定时任务运行历史",
+            ps(ApiParameter.path("id", "任务 id")), null,
+            Map.of("200", ref("ScheduleRuns")));
+
+        op("POST", "/api/data/collect", "触发数据采集（单只/全市场/财报/指数/自选）",
+            ps(ApiParameter.query("code", str(), false, "单只代码"),
+               ApiParameter.query("scope", enumOf(List.of("all", "fundamentals", "index")),
+                   false, "采集范围（缺省 = 自选）")), null,
+            Map.of("200", ref("DataCollectResult"), "202", ref("DataCollectResult")));
+        op("GET", "/api/data/stats", "K 线覆盖与缺口",
+            ps(ApiParameter.query("code", str(), false, "股票代码，默认 600519"),
+               ApiParameter.query("gapTolerance", integer(), false, "缺口容忍天数，默认 5")),
+            null, Map.of("200", ref("DataStats")));
+        op("GET", "/api/data/freshness", "某只票的 K 线新鲜度",
+            ps(ApiParameter.query("code", str(), false, "股票代码，默认 600519")), null,
+            Map.of("200", ref("DataFreshness")));
+        op("GET", "/api/data/readiness", "全市场五类数据就绪度（覆盖 + 缺口）", ps(), null,
+            Map.of("200", ref("ReadinessReport")));
     }
 
     // ── 构造辅助 ────────────────────────────────────────────

@@ -24,7 +24,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 154, "modeled": 64, "unmodeled": 90 }
+{ "total": 154, "modeled": 79, "unmodeled": 75 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -36,7 +36,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
 `$ref` 悬空都会让构建失败。
 
-## 已建模域（64 条）
+## 已建模域（79 条）
 
 - 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
 - 状态面：批量评分（状态 + 荐股）、预计算、数据回填。
@@ -44,6 +44,11 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 - 账本：统计（策略/周期桶 + 置信度校准）、待回填、角色命中率。
 - 诊断：完整诊断/最新/历史/趋势/重跑；历史行与分析师报告都有命名 schema。
 - 行情/账户读模型：单只/批量行情、K 线、自选、预警、画像、记忆、心法、报告列表/详情（含来源卡片）。
+- 调度：系统任务（`/api/scheduler` 状态/手动触发/进度）与用户定时任务（列表/创建/暂停/恢复/
+  取消/手动运行/运行历史）—— 响应体是 `web.dto.ScheduleViews`；
+- 数据运维：采集（五种分支同一 record）、覆盖统计、新鲜度、就绪度、回填（启动/进度/停止）
+  —— `web.dto.DataOpsViews`；就绪度的覆盖率与缺口截断口径与旧 JSON 逐字段一致（有单测钉住）；
+- 记忆：`/api/memory` 的 `entries` 建模为 `web.dto.MemoryViews.Entry`（此前是 freeform）；
 - 搜索 / 指标 / 系统指标：`/api/search`、CN/US/HK 三条技术指标、`/api/metrics` 与五条子指标
   （llm / debate / invalidation / channels / tool-freshness）。这些端点的响应体已从
   `Map<String,Object>` 换成 DTO（`web.dto.SearchViews` / `web.dto.MetricsViews` /
@@ -84,12 +89,13 @@ mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.u
 
 ## 仍未做的（P2-2 剩余）
 
-- 还有一批 handler 用 `Map<String,Object>` 拼响应（监控、调度、命令、数据运维等）；
-  本轮把**搜索 / 指标 / metrics** 三组改成了 DTO 并把 schema 补全，其余按同一模式推进。
-  已对 run/chat-accepted/batch-status 做反向一致性抽样，新改的三组由 DTO 保证构造唯一性。
+- 还有一批 handler 用 `Map<String,Object>` 拼响应（监控、命令、维护、行情细节等）；
+  已收口的是 **搜索 / 指标 / metrics / 调度 / 数据运维 / 记忆列表** 六组，其余按同一模式推进。
+  已对 run/chat-accepted/batch-status 做反向一致性抽样，新收口的几组由 DTO 保证构造唯一性。
 - 错误体沿用框架的 `{error, code, details?}`（2026-11-19 定案：不改 envelope 形状，只统一消费端）。
   前端已收敛到 `src/api/client.ts`，错误解析成 `ApiError(status, code, message, details)`；
   `scripts/check-api-fetch.mjs` 禁止其他文件裸 fetch（绑在 `npm run build`）。
-- `qualityCounts`、`MemoryList.entries` 等仍是 freeform；前端对这些端点保留窄视图类型。
+- `qualityCounts`、`PlaybookList.entries` 等仍是 freeform；前端对这些端点保留窄视图类型。
   `/api/metrics/*` 已建模，前端改用生成类型（`MetricsView.vue` 不再自带一份接口）。
+  `/api/memory/{code}`（单条记忆）仍未建模 —— 它以 `notFound` 表达缺失，形状与列表条目相近。
 - cloud 的 `/internal/v1/*` 别名（19 条）是 BFF 入口，不在本快照内（复用同一批 handler）。

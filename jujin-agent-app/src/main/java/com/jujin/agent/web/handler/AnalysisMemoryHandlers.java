@@ -34,19 +34,16 @@ public final class AnalysisMemoryHandlers {
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public MemoryList(@Inject DiagnosisMemories memories, @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) { this.memories = memories; this.requestAccounts = requestAccounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var list = memories.forAccount(requestAccounts.id()).listEntries().stream().map(e -> {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("ticker", e.ticker()); m.put("investStyle", e.investStyle());
-                m.put("market", e.market());
-                m.put("date", e.date()); m.put("decision", e.decision());
-                m.put("confidence", e.confidence()); m.put("pending", e.pending());
-                m.put("rawReturn", e.rawReturn() != null ? e.rawReturn() : "");
-                m.put("alphaReturn", e.alphaReturn() != null ? e.alphaReturn() : "");
-                m.put("holdingDays", e.holdingDays() != null ? e.holdingDays() : "");
-                m.put("reflection", e.reflection() != null ? e.reflection() : "");
-                return m;
-            }).toList();
-            ctx.sendJson(200, Map.of("count", list.size(), "entries", list));
+            var list = memories.forAccount(requestAccounts.id()).listEntries().stream()
+                .map(e -> new com.jujin.agent.web.dto.MemoryViews.Entry(
+                    e.ticker(), e.investStyle(), e.market(), e.date(), e.decision(),
+                    e.confidence(), e.pending(),
+                    e.rawReturn() != null ? e.rawReturn() : "",
+                    e.alphaReturn() != null ? e.alphaReturn() : "",
+                    e.holdingDays() != null ? e.holdingDays() : "",
+                    e.reflection() != null ? e.reflection() : ""))
+                .toList();
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MemoryViews.ListResult(list.size(), list));
         }
     }
 

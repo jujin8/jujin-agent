@@ -1756,7 +1756,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SimpleStatus"
+                  "$ref": "#/components/schemas/BackfillStop"
                 }
               }
             }
@@ -1775,14 +1775,44 @@
       },
       "post": {
         "operationId": "BackfillStart",
-        "summary": "启动数据回填",
+        "summary": "启动历史数据回填",
+        "parameters": [
+          {
+            "name": "phases",
+            "in": "query",
+            "required": false,
+            "description": "逗号分隔的阶段",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "codes",
+            "in": "query",
+            "required": false,
+            "description": "逗号分隔的代码",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "起始日期",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BackfillStatus"
+                  "$ref": "#/components/schemas/BackfillProgress"
                 }
               }
             }
@@ -1810,7 +1840,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BackfillStatus"
+                  "$ref": "#/components/schemas/BackfillProgress"
                 }
               }
             }
@@ -1831,16 +1861,49 @@
     "/api/data/collect": {
       "post": {
         "operationId": "DataCollect",
-        "summary": "未建模的路由",
+        "summary": "触发数据采集（单只/全市场/财报/指数/自选）",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "单只代码",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "采集范围（缺省 = 自选）",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "fundamentals",
+                "index"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/DataCollectResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted（异步任务已提交）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataCollectResult"
                 }
               }
             }
@@ -1855,23 +1918,31 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/data/freshness": {
       "get": {
         "operationId": "DataFreshness",
-        "summary": "未建模的路由",
+        "summary": "某只票的 K 线新鲜度",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "股票代码，默认 600519",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/DataFreshness"
                 }
               }
             }
@@ -1886,23 +1957,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/data/readiness": {
       "get": {
         "operationId": "ReadinessStatus",
-        "summary": "未建模的路由",
+        "summary": "全市场五类数据就绪度（覆盖 + 缺口）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ReadinessReport"
                 }
               }
             }
@@ -1917,23 +1985,40 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/data/stats": {
       "get": {
         "operationId": "DataStats",
-        "summary": "未建模的路由",
+        "summary": "K 线覆盖与缺口",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "股票代码，默认 600519",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "gapTolerance",
+            "in": "query",
+            "required": false,
+            "description": "缺口容忍天数，默认 5",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/DataStats"
                 }
               }
             }
@@ -1948,8 +2033,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/datafeed": {
@@ -4075,16 +4159,14 @@
     "/api/scheduler": {
       "get": {
         "operationId": "SchedulerStatus",
-        "summary": "未建模的路由",
+        "summary": "系统调度状态（运行标志 + 协调器 + 任务排期）",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SchedulerStatus"
                 }
               }
             }
@@ -4099,23 +4181,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/scheduler/status": {
       "get": {
         "operationId": "TaskProgressStatus",
-        "summary": "未建模的路由",
+        "summary": "全部系统任务的进度",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/TaskProgressAll"
                 }
               }
             }
@@ -4130,20 +4209,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/scheduler/{id}/run": {
       "post": {
         "operationId": "SchedulerRun",
-        "summary": "未建模的路由",
+        "summary": "手动触发一个系统任务",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "任务 id",
             "schema": {
               "type": "string"
             }
@@ -4155,9 +4233,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SchedulerRunNow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4172,20 +4258,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/scheduler/{id}/status": {
       "get": {
         "operationId": "TaskProgressStatus",
-        "summary": "未建模的路由",
+        "summary": "单个系统任务的进度",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "任务 id",
             "schema": {
               "type": "string"
             }
@@ -4197,9 +4282,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/TaskProgress"
                 }
               }
             }
@@ -4214,23 +4297,20 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/schedules": {
       "get": {
         "operationId": "SchedulesHandler",
-        "summary": "未建模的路由",
+        "summary": "用户定时任务列表",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ScheduleList"
                 }
               }
             }
@@ -4245,21 +4325,64 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       },
       "post": {
         "operationId": "SchedulesHandler",
-        "summary": "未建模的路由",
+        "summary": "创建用户定时任务",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "cron": {
+                    "type": "string"
+                  },
+                  "condition": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "prompt",
+                  "cron"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ScheduleCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4274,20 +4397,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/schedules/{id}": {
       "delete": {
         "operationId": "SchedulesHandler",
-        "summary": "未建模的路由",
+        "summary": "取消定时任务",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "任务 id",
             "schema": {
               "type": "string"
             }
@@ -4299,9 +4421,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ScheduleCancelled"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4316,20 +4446,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/schedules/{id}/pause": {
       "post": {
         "operationId": "PauseSchedule",
-        "summary": "未建模的路由",
+        "summary": "暂停定时任务",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "任务 id",
             "schema": {
               "type": "string"
             }
@@ -4341,9 +4470,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/SchedulePaused"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4358,20 +4495,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/schedules/{id}/resume": {
       "post": {
         "operationId": "SchedulesHandler",
-        "summary": "未建模的路由",
+        "summary": "恢复定时任务",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "任务 id",
             "schema": {
               "type": "string"
             }
@@ -4383,9 +4519,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ScheduleResumed"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4400,34 +4544,51 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/schedules/{id}/run": {
       "post": {
         "operationId": "RunSchedule",
-        "summary": "未建模的路由",
+        "summary": "手动运行一次定时任务",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "任务 id",
             "schema": {
               "type": "string"
             }
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "202": {
+            "description": "Accepted（异步任务已提交）",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ScheduleStarted"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleStarted"
                 }
               }
             }
@@ -4442,20 +4603,19 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/schedules/{id}/runs": {
       "get": {
         "operationId": "ScheduleRunsHandler",
-        "summary": "未建模的路由",
+        "summary": "定时任务运行历史",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "路径参数",
+            "description": "任务 id",
             "schema": {
               "type": "string"
             }
@@ -4467,9 +4627,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "description": "尚未建模的 JSON 响应"
+                  "$ref": "#/components/schemas/ScheduleRuns"
                 }
               }
             }
@@ -4484,8 +4642,7 @@
               }
             }
           }
-        },
-        "x-unmodeled": "未建模：响应仍是 Map 拼接，等待按域补 DTO/schema"
+        }
       }
     },
     "/api/screen": {
@@ -6216,7 +6373,7 @@
           "pending"
         ]
       },
-      "BackfillStatus": {
+      "BackfillProgress": {
         "type": "object",
         "properties": {
           "status": {
@@ -6245,16 +6402,33 @@
           "phases": {
             "type": "object",
             "additionalProperties": true,
-            "description": "各阶段进度"
+            "description": "阶段名 → BackfillPhase"
           },
           "running": {
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "status",
-          "phases",
-          "running"
+          "phases"
+        ]
+      },
+      "BackfillStop": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "BatchPick": {
@@ -6734,6 +6908,154 @@
           "summary",
           "startIndex",
           "endIndex"
+        ]
+      },
+      "DataCollectResult": {
+        "type": "object",
+        "properties": {
+          "collected": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watchlist": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sectors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "codes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "async": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "按分支填字段：单只(code)/全市场(all)/财报(fundamentals)/指数(index)/自选(默认)"
+      },
+      "DataFreshness": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "latestKLine": {
+            "type": "string"
+          },
+          "today": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "fresh",
+          "latestKLine",
+          "today"
+        ]
+      },
+      "DataStats": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "bars": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "indexPath": {
+            "type": "boolean"
+          },
+          "gapTolerance": {
+            "type": "integer"
+          },
+          "gapDays": {
+            "type": "integer"
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "storePath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "bars",
+          "indexPath",
+          "gapTolerance",
+          "gapDays",
+          "gaps",
+          "storePath"
         ]
       },
       "DebateReport": {
@@ -7828,6 +8150,57 @@
           "market"
         ]
       },
+      "MemoryEntry": {
+        "type": "object",
+        "properties": {
+          "ticker": {
+            "type": "string"
+          },
+          "investStyle": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "rawReturn": {
+            "type": "string"
+          },
+          "alphaReturn": {
+            "type": "string"
+          },
+          "holdingDays": {
+            "type": "string"
+          },
+          "reflection": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "investStyle",
+          "market",
+          "date",
+          "decision",
+          "confidence",
+          "pending",
+          "rawReturn",
+          "alphaReturn",
+          "holdingDays",
+          "reflection"
+        ]
+      },
       "MemoryList": {
         "type": "object",
         "properties": {
@@ -7837,9 +8210,7 @@
           "entries": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "记忆条目"
+              "$ref": "#/components/schemas/MemoryEntry"
             }
           }
         },
@@ -8108,6 +8479,184 @@
         "required": [
           "sessionId",
           "question"
+        ]
+      },
+      "ReadinessCoverage": {
+        "type": "object",
+        "properties": {
+          "kline": {
+            "type": "number"
+          },
+          "klineEnough120": {
+            "type": "number"
+          },
+          "fundamentals": {
+            "type": "number"
+          },
+          "news": {
+            "type": "number"
+          },
+          "fundFlow": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kline",
+          "klineEnough120",
+          "fundamentals",
+          "news",
+          "fundFlow"
+        ]
+      },
+      "ReadinessGaps": {
+        "type": "object",
+        "properties": {
+          "noKline": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "insufficientBars": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "noFundamentals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "noNews": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "noFundFlow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gapCounts": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "类别 → 缺口数"
+          }
+        },
+        "required": [
+          "noKline",
+          "insufficientBars",
+          "noFundamentals",
+          "noNews",
+          "noFundFlow",
+          "gapCounts"
+        ]
+      },
+      "ReadinessReport": {
+        "type": "object",
+        "properties": {
+          "checkDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ReadinessSummary"
+          },
+          "gaps": {
+            "$ref": "#/components/schemas/ReadinessGaps"
+          }
+        },
+        "required": [
+          "checkDate",
+          "summary",
+          "gaps"
+        ]
+      },
+      "ReadinessSummary": {
+        "type": "object",
+        "properties": {
+          "totalStocks": {
+            "type": "integer"
+          },
+          "klineHasData": {
+            "type": "integer"
+          },
+          "klineEnough120": {
+            "type": "integer"
+          },
+          "klineEnough20": {
+            "type": "integer"
+          },
+          "klineFresh": {
+            "type": "integer"
+          },
+          "fundHasData": {
+            "type": "integer"
+          },
+          "fundEnoughYoy": {
+            "type": "integer"
+          },
+          "fundEnoughStability": {
+            "type": "integer"
+          },
+          "newsHasData": {
+            "type": "integer"
+          },
+          "newsFresh": {
+            "type": "integer"
+          },
+          "flowHasData": {
+            "type": "integer"
+          },
+          "flowFresh": {
+            "type": "integer"
+          },
+          "sectorHeatReady": {
+            "type": "integer"
+          },
+          "allFiveReady": {
+            "type": "integer"
+          },
+          "allFiveFresh": {
+            "type": "integer"
+          },
+          "sectorSnapshots": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "板块 → 快照数"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadinessCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "totalStocks",
+          "klineHasData",
+          "klineEnough120",
+          "klineEnough20",
+          "klineFresh",
+          "fundHasData",
+          "fundEnoughYoy",
+          "fundEnoughStability",
+          "newsHasData",
+          "newsFresh",
+          "flowHasData",
+          "flowFresh",
+          "sectorHeatReady",
+          "allFiveReady",
+          "allFiveFresh",
+          "sectorSnapshots"
         ]
       },
       "ReplayCsv": {
@@ -8652,6 +9201,439 @@
           "executed",
           "stepsDone",
           "elapsedMs"
+        ]
+      },
+      "ScheduleCancelled": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancelled"
+        ]
+      },
+      "ScheduleCreated": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "ScheduleItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cron": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "nextFireAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastFiredAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failureCount": {
+            "type": "integer"
+          },
+          "autoDisabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "cron",
+          "paused",
+          "prompt",
+          "nextFireAt",
+          "lastFiredAt",
+          "lastStatus",
+          "lastError",
+          "failureCount",
+          "autoDisabled"
+        ]
+      },
+      "ScheduleList": {
+        "type": "object",
+        "properties": {
+          "schedules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleItem"
+            }
+          }
+        },
+        "required": [
+          "schedules"
+        ]
+      },
+      "SchedulePaused": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ]
+      },
+      "ScheduleResumed": {
+        "type": "object",
+        "properties": {
+          "resumed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resumed"
+        ]
+      },
+      "ScheduleRunItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "firedAt": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ok",
+          "firedAt",
+          "result",
+          "error"
+        ]
+      },
+      "ScheduleRuns": {
+        "type": "object",
+        "properties": {
+          "scheduleId": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleRunItem"
+            }
+          }
+        },
+        "required": [
+          "scheduleId",
+          "runs"
+        ]
+      },
+      "ScheduleStarted": {
+        "type": "object",
+        "properties": {
+          "scheduleId": {
+            "type": "string"
+          },
+          "started": {
+            "type": "boolean"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduleId",
+          "started",
+          "message"
+        ]
+      },
+      "SchedulerRecentRun": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "job",
+          "runId",
+          "owner",
+          "startedAt",
+          "status"
+        ]
+      },
+      "SchedulerRunNow": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "三种结局：started（带 runId/note）/ skipped（带 reason）/ 未知任务（带 error）"
+      },
+      "SchedulerStatus": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "leader": {
+            "type": "boolean"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leaseExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accepting": {
+            "type": "boolean"
+          },
+          "recentRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchedulerRecentRun"
+            }
+          },
+          "runsError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchedulerTask"
+            }
+          }
+        },
+        "required": [
+          "running",
+          "mode",
+          "leader",
+          "owner",
+          "leaseExpiresAt",
+          "accepting",
+          "recentRuns",
+          "tasks"
+        ]
+      },
+      "SchedulerTask": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "cron": {
+            "type": "string"
+          },
+          "nextRun": {
+            "type": "string"
+          },
+          "lastRan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastDurationMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastOk": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "cron",
+          "nextRun"
         ]
       },
       "SearchHit": {
@@ -9247,6 +10229,88 @@
           "llm"
         ]
       },
+      "TaskProgress": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completedSteps": {
+            "type": "integer"
+          },
+          "elapsedSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastOk": {
+            "type": "boolean"
+          },
+          "lastDurationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "describe": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "running",
+          "completedSteps",
+          "elapsedSeconds",
+          "startedAt",
+          "lastOk",
+          "lastDurationMs",
+          "lastError",
+          "describe"
+        ]
+      },
+      "TaskProgressAll": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "任务 id → TaskProgress"
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      },
       "ToolFreshnessReport": {
         "type": "object",
         "properties": {
@@ -9296,7 +10360,7 @@
   },
   "x-contract-coverage": {
     "total": 154,
-    "modeled": 64,
-    "unmodeled": 90
+    "modeled": 79,
+    "unmodeled": 75
   }
 }

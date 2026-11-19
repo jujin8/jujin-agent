@@ -79,11 +79,13 @@ public final class MarketDataHandlers {
             if (code != null && !code.isBlank()) {
                 int n = col.collectOne(code);
                 fundamentalsService.refreshAll(Set.of(code));
-                ctx.sendJson(200, Map.of("collected", n, "code", code));
+                ctx.sendJson(200, new com.jujin.agent.web.dto.DataOpsViews.Collect(
+                    n, code, null, null, null, null, null, null));
             } else if ("all".equals(scope)) {
                 // 全市场 K 线补采（增量：只补缺失日期），通常用于采集缺口修复
                 int total = col.collectAll();
-                ctx.sendJson(200, Map.of("collected", total, "scope", "all"));
+                ctx.sendJson(200, new com.jujin.agent.web.dto.DataOpsViews.Collect(
+                    total, null, "all", null, null, null, null, null));
             } else if ("fundamentals".equals(scope)) {
                 // 全市场财报回填（名录里的所有票）。走 FundamentalsRefreshService 自带节流，
                 // 这一步慢（5,562 只 × 请求），但只在首次/大幅缺口时跑。
@@ -117,13 +119,14 @@ public final class MarketDataHandlers {
                 });
                 LOG.info("[fundamentals] 已异步提交全市场财报回填，共 {} 只"
                     + "（渠道限流 2 req/s → 约 {} 分钟）", total, total / 2 / 60);
-                ctx.sendJson(202, Map.of("scope", "fundamentals", "codes", total,
-                    "async", true,
-                    "note", "后台执行；进度看 fin_data 行数"));
+                ctx.sendJson(202, new com.jujin.agent.web.dto.DataOpsViews.Collect(
+                    null, null, "fundamentals", null, null, total, true,
+                    "后台执行；进度看 fin_data 行数"));
             } else if ("index".equals(scope)) {
                 // 市场上下文指数日线（REL_MOMENTUM/bullRelax 基准，45 日增量窗口）
                 int n = col.collectIndexes();
-                ctx.sendJson(200, Map.of("collected", n, "scope", "index"));
+                ctx.sendJson(200, new com.jujin.agent.web.dto.DataOpsViews.Collect(
+                    n, null, "index", null, null, null, null, null));
             } else {
                 int count = col.collectWatchlist(accountId);
                 int sec = secCol.collectAll();
@@ -131,8 +134,8 @@ public final class MarketDataHandlers {
                 // 异步触发基本面采集
                 var watchlist = col.watchlist(accountId);
                 fundamentalsService.refreshAll(watchlist);
-                ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist(accountId).size(),
-                    "sectors", sec));
+                ctx.sendJson(200, new com.jujin.agent.web.dto.DataOpsViews.Collect(
+                    count, null, null, col.watchlist(accountId).size(), sec, null, null, null));
             }
         }
     }
@@ -155,14 +158,11 @@ public final class MarketDataHandlers {
             // 普通行集 0 根时再探指数行集，避免把"确实是指数代码"误报成 bars:0。
             boolean indexPath = bars == 0 && health.countIndex(code, identity.market(),
                 com.jujin.agent.storage.model.KlinePeriod.DAILY) > 0;
-            ctx.sendJson(200, Map.of("code", code,
-                "bars", bars,
-                "indexPath", indexPath,
-                "gapTolerance", gapTolerance,
-                "gapDays", gaps.size(),
-                "gaps", gaps.stream().limit(20).map(LocalDate::toString).toList(),
+            ctx.sendJson(200, new com.jujin.agent.web.dto.DataOpsViews.Stats(
+                code, bars, indexPath, gapTolerance, gaps.size(),
+                gaps.stream().limit(20).map(LocalDate::toString).toList(),
                 // 行情真身在 quote.db（此前报的是 .bin 目录，那目录早已不写）
-                "storePath", StoragePaths.dataPath(StoragePaths.DB_QUOTE).toString()));
+                StoragePaths.dataPath(StoragePaths.DB_QUOTE).toString()));
         }
     }
 
@@ -174,9 +174,9 @@ public final class MarketDataHandlers {
             var lastDate = repo.latestDate(code, Market.detect(code), com.jujin.agent.storage.model.KlinePeriod.DAILY);
             boolean fresh = lastDate.map(d ->
                 !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
-            ctx.sendJson(200, Map.of("code", code, "fresh", fresh,
-                "latestKLine", lastDate.map(LocalDate::toString).orElse("none"),
-                "today", LocalDate.now().toString()));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.DataOpsViews.Freshness(
+                code, fresh, lastDate.map(LocalDate::toString).orElse("none"),
+                LocalDate.now().toString()));
         }
     }
 
@@ -289,7 +289,7 @@ public final class MarketDataHandlers {
             String sinceRaw = queryParam(ctx, "since");
             LocalDate sinceDate = dateParam(sinceRaw, null, "since");
             var result = backfill.backfill(phases, codes, sinceDate);
-            ctx.sendJson(200, result.toJson());
+            ctx.sendJson(200, backfillView(result, null));
         }
     }
 
@@ -297,10 +297,7 @@ public final class MarketDataHandlers {
         private final DataBackfillService backfill;
         public BackfillStatus(@Inject DataBackfillService backfill) { this.backfill = backfill; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var progress = backfill.loadProgress();
-            var m = progress.toJson();
-            m.put("running", backfill.isRunning());
-            ctx.sendJson(200, m);
+            ctx.sendJson(200, backfillView(backfill.loadProgress(), backfill.isRunning()));
         }
     }
 
@@ -309,18 +306,73 @@ public final class MarketDataHandlers {
         public BackfillStop(@Inject DataBackfillService backfill) { this.backfill = backfill; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             backfill.cancel();
-            ctx.sendJson(200, Map.of("status", "cancelling"));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.DataOpsViews.BackfillStop("cancelling"));
         }
     }
 
     // ── Data Readiness ──────────────────────────────────────────
 
+    /** 回填进度 → DTO（阶段按名字索引，与旧 JSON 一致）。 */
+    static com.jujin.agent.web.dto.DataOpsViews.Backfill backfillView(
+            DataBackfillService.BackfillProgress p, Boolean running) {
+        var phases = new java.util.LinkedHashMap<String, com.jujin.agent.web.dto.DataOpsViews.Phase>();
+        p.phases.forEach((name, ph) -> phases.put(name,
+            new com.jujin.agent.web.dto.DataOpsViews.Phase(
+                ph.status, ph.completed, ph.total, List.copyOf(ph.errors))));
+        return new com.jujin.agent.web.dto.DataOpsViews.Backfill(
+            p.status, p.startedAt, p.completedAt, phases, running);
+    }
+
+    /** 就绪报告 → DTO；覆盖率与缺口截断口径与旧 toJson **逐字段一致**。 */
+    static com.jujin.agent.web.dto.DataOpsViews.Readiness readinessView(
+            DataReadinessChecker.ReadinessReport report) {
+        var s = report.summary();
+        var cov = s.totalStocks() > 0
+            ? new com.jujin.agent.web.dto.DataOpsViews.Coverage(
+                pct(s.klineHasData(), s.totalStocks()),
+                pct(s.klineEnough120(), s.totalStocks()),
+                pct(s.fundHasData(), s.totalStocks()),
+                pct(s.newsHasData(), s.totalStocks()),
+                pct(s.flowHasData(), s.totalStocks()))
+            : null;
+        var summary = new com.jujin.agent.web.dto.DataOpsViews.SummaryView(
+            s.totalStocks(), s.klineHasData(), s.klineEnough120(), s.klineEnough20(),
+            s.klineFresh(), s.fundHasData(), s.fundEnoughYoy(), s.fundEnoughStability(),
+            s.newsHasData(), s.newsFresh(), s.flowHasData(), s.flowFresh(),
+            s.sectorHeatReady(), s.allFiveReady(), s.allFiveFresh(),
+            s.sectorSnapshots(), cov);
+
+        var g = report.gaps();
+        var counts = new java.util.LinkedHashMap<String, Integer>();
+        counts.put("noKline", g.noKline().size());
+        counts.put("insufficientBars", g.insufficientBars().size());
+        counts.put("noFundamentals", g.noFundamentals().size());
+        counts.put("noNews", g.noNews().size());
+        counts.put("noFundFlow", g.noFundFlow().size());
+        var gaps = new com.jujin.agent.web.dto.DataOpsViews.Gaps(
+            limit(g.noKline()), limit(g.insufficientBars()), limit(g.noFundamentals()),
+            limit(g.noNews()), limit(g.noFundFlow()), counts);
+        return new com.jujin.agent.web.dto.DataOpsViews.Readiness(
+            report.checkDate().toString(), summary, gaps);
+    }
+
+    private static double pct(int n, int total) {
+        return Math.round(1000.0 * n / total) / 10.0;
+    }
+
+    /** 缺口清单最多列 20 条，超出部分给一行说明（模型/人都不需要看第 21 条起的代码）。 */
+    private static List<String> limit(List<String> list) {
+        if (list.size() <= 20) return List.copyOf(list);
+        var head = new ArrayList<>(list.subList(0, 20));
+        head.add("… (" + (list.size() - 20) + " more)");
+        return List.copyOf(head);
+    }
+
     public static final class ReadinessStatus implements RouteHandler {
         private final DataReadinessChecker checker;
         public ReadinessStatus(@Inject DataReadinessChecker checker) { this.checker = checker; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var report = checker.check();
-            ctx.sendJson(200, report.toJson());
+            ctx.sendJson(200, readinessView(checker.check()));
         }
     }
 }

@@ -211,11 +211,27 @@ public final class SystemHandlers {
             this.coordinator = coordinator;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("running", scheduler.isRunning());
-            m.putAll(coordinator.status(20));
-            m.put("tasks", scheduler.status());
-            ctx.sendJson(200, m);
+            var coord = coordinator.status(20);
+            var tasks = scheduler.status().stream()
+                .map(t -> new com.jujin.agent.web.dto.ScheduleViews.TaskInfo(
+                    strOf(t.get("id")), strOf(t.get("cron")), strOf(t.get("nextRun")),
+                    strOf(t.get("lastRan")),
+                    t.get("lastDurationMs") instanceof Number n ? n.longValue() : null,
+                    t.get("lastOk") instanceof Boolean b ? b : null))
+                .toList();
+            @SuppressWarnings("unchecked")
+            var recentRuns = ((java.util.List<Map<String, Object>>) coord.getOrDefault("recentRuns", java.util.List.of()))
+                .stream()
+                .map(r -> new com.jujin.agent.web.dto.ScheduleViews.RecentRun(
+                    strOf(r.get("job")), strOf(r.get("runId")), strOf(r.get("owner")),
+                    strOf(r.get("startedAt")), strOf(r.get("finishedAt")),
+                    strOf(r.get("status")), strOf(r.get("error"))))
+                .toList();
+            ctx.sendJson(200, new com.jujin.agent.web.dto.ScheduleViews.Status(
+                scheduler.isRunning(), strOf(coord.get("mode")),
+                Boolean.TRUE.equals(coord.get("leader")), strOf(coord.get("owner")),
+                strOf(coord.get("leaseExpiresAt")), Boolean.TRUE.equals(coord.get("accepting")),
+                recentRuns, strOf(coord.get("runsError")), tasks));
         }
     }
 
@@ -226,7 +242,11 @@ public final class SystemHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             var result = scheduler.runNow(id);
-            ctx.sendJson(result.containsKey("error") && !result.containsKey("status") ? 400 : 200, result);
+            var view = new com.jujin.agent.web.dto.ScheduleViews.RunNow(
+                strOf(result.get("status")), strOf(result.get("runId")),
+                strOf(result.get("note")), strOf(result.get("reason")), strOf(result.get("error")));
+            boolean unknownTask = result.containsKey("error") && !result.containsKey("status");
+            ctx.sendJson(unknownTask ? 400 : 200, view);
         }
     }
 
@@ -237,19 +257,23 @@ public final class SystemHandlers {
      * 用户问"跑到哪了"只能翻日志。现在这里是可查询的事实。
      */
     public static final class TaskProgressStatus implements RouteHandler {
+        private static com.jujin.agent.web.dto.ScheduleViews.Progress progress(
+                com.jujin.agent.scheduler.TaskProgress.Snapshot s) {
+            return new com.jujin.agent.web.dto.ScheduleViews.Progress(
+                s.task(), s.running(), s.phase(), s.completedSteps(), s.elapsedSeconds(),
+                s.startedAt() == null ? null : s.startedAt().toString(),
+                s.lastOk(), s.lastDurationMs(), s.lastError(), s.describe());
+        }
+
         @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             if (id == null || id.isBlank()) {
-                var all = new LinkedHashMap<String, Object>();
-                com.jujin.agent.scheduler.TaskProgress.all()
-                    .forEach((k, v) -> all.put(k, v.toMap()));
-                ctx.sendJson(200, Map.of("tasks", all));
+                var all = new java.util.LinkedHashMap<String, com.jujin.agent.web.dto.ScheduleViews.Progress>();
+                com.jujin.agent.scheduler.TaskProgress.all().forEach((k, v) -> all.put(k, progress(v)));
+                ctx.sendJson(200, new com.jujin.agent.web.dto.ScheduleViews.AllProgress(all));
                 return;
             }
-            var snap = com.jujin.agent.scheduler.TaskProgress.snapshot(id);
-            var out = new LinkedHashMap<>(snap.toMap());
-            out.put("describe", snap.describe());     // 人读一行，agent 可直接转述
-            ctx.sendJson(200, out);
+            ctx.sendJson(200, progress(com.jujin.agent.scheduler.TaskProgress.snapshot(id)));
         }
     }
 
@@ -283,8 +307,9 @@ public final class SystemHandlers {
                     ctx.sendJson(400, Map.of("error", "需要 name / prompt / cron"));
                     return;
                 }
-                ctx.sendJson(200, Map.of("result",
-                    service.create(accountId, name, prompt, cron, condition == null ? "ALWAYS" : condition)));
+                ctx.sendJson(200, new com.jujin.agent.web.dto.ScheduleViews.Created(
+                    service.create(accountId, name, prompt, cron,
+                        condition == null ? "ALWAYS" : condition)));
                 return;
             }
             if ("POST".equalsIgnoreCase(method) && id != null && !id.isBlank()) {
@@ -296,24 +321,34 @@ public final class SystemHandlers {
                 }
                 if (body != null && Boolean.TRUE.equals(body.get("paused"))) {
                     boolean paused = service.pause(accountId, id);
-                    ctx.sendJson(paused ? 200 : 404, Map.of("paused", paused));
+                    ctx.sendJson(paused ? 200 : 404,
+                        new com.jujin.agent.web.dto.ScheduleViews.Paused(paused));
                     return;
                 }
                 boolean resumed = service.resume(accountId, id);
-                ctx.sendJson(resumed ? 200 : 404, Map.of("resumed", resumed));
+                ctx.sendJson(resumed ? 200 : 404,
+                    new com.jujin.agent.web.dto.ScheduleViews.Resumed(resumed));
                 return;
             }
             if ("DELETE".equalsIgnoreCase(method)) {
                 boolean cancelled = service.cancel(accountId, id);
-                ctx.sendJson(cancelled ? 200 : 404, Map.of("cancelled", cancelled));
+                ctx.sendJson(cancelled ? 200 : 404,
+                    new com.jujin.agent.web.dto.ScheduleViews.Cancelled(cancelled));
                 return;
             }
             // GET：列表
-            var list = new java.util.ArrayList<Map<String, Object>>();
+            var list = new java.util.ArrayList<com.jujin.agent.web.dto.ScheduleViews.Item>();
             for (var s : store.list(accountId)) {
-                list.add(store.describe(s));
+                var d = store.describe(s);
+                list.add(new com.jujin.agent.web.dto.ScheduleViews.Item(
+                    strOf(d.get("id")), strOf(d.get("name")), strOf(d.get("cron")),
+                    Boolean.TRUE.equals(d.get("paused")), strOf(d.get("prompt")),
+                    strOf(d.get("nextFireAt")), strOf(d.get("lastFiredAt")),
+                    strOf(d.get("lastStatus")), strOf(d.get("lastError")),
+                    d.get("failureCount") instanceof Number n ? n.intValue() : 0,
+                    Boolean.TRUE.equals(d.get("autoDisabled"))));
             }
-            ctx.sendJson(200, Map.of("schedules", list));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.ScheduleViews.ListResult(list));
         }
     }
 
@@ -350,9 +385,8 @@ public final class SystemHandlers {
                 return;
             }
             if (!running.add(id)) {
-                ctx.sendJson(409, Map.of(
-                    "scheduleId", id, "started", false,
-                    "message", "任务已在手动运行"));
+                ctx.sendJson(409, new com.jujin.agent.web.dto.ScheduleViews.Started(
+                    id, false, null, "任务已在手动运行"));
                 return;
             }
             Thread.ofVirtual().name("schedule-manual-" + id).start(() -> {
@@ -364,9 +398,8 @@ public final class SystemHandlers {
                     running.remove(id);
                 }
             });
-            ctx.sendJson(202, Map.of(
-                "scheduleId", id, "started", true,
-                "message", "已提交手动运行；结果写入任务运行历史"));
+            ctx.sendJson(202, new com.jujin.agent.web.dto.ScheduleViews.Started(
+                id, true, null, "已提交手动运行；结果写入任务运行历史"));
         }
     }
 
@@ -383,7 +416,8 @@ public final class SystemHandlers {
             String id = pathVar(ctx, "id");
             if (id == null || id.isBlank()) throw badRequest("缺少 scheduleId");
             boolean paused = service.pause(requestAccounts.id(), id);
-            ctx.sendJson(paused ? 200 : 404, Map.of("paused", paused));
+            ctx.sendJson(paused ? 200 : 404,
+                new com.jujin.agent.web.dto.ScheduleViews.Paused(paused));
         }
     }
 
@@ -398,17 +432,14 @@ public final class SystemHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             var runs = store.runs(requestAccounts.id(), id, 20);
-            var out = new java.util.ArrayList<Map<String, Object>>();
+            var out = new java.util.ArrayList<com.jujin.agent.web.dto.ScheduleViews.RunItem>();
             for (var r : runs) {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("id", r.id());
-                m.put("ok", r.ok());
-                m.put("firedAt", java.time.Instant.ofEpochMilli(r.firedAt()).toString());
-                m.put("result", r.resultText() == null ? "" : r.resultText());
-                m.put("error", r.error() == null ? "" : r.error());
-                out.add(m);
+                out.add(new com.jujin.agent.web.dto.ScheduleViews.RunItem(
+                    r.id(), r.ok(), java.time.Instant.ofEpochMilli(r.firedAt()).toString(),
+                    r.resultText() == null ? "" : r.resultText(),
+                    r.error() == null ? "" : r.error()));
             }
-            ctx.sendJson(200, Map.of("scheduleId", id, "runs", out));
+            ctx.sendJson(200, new com.jujin.agent.web.dto.ScheduleViews.Runs(id, out));
         }
     }
 
