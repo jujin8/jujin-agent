@@ -56,16 +56,33 @@ class SignalDataClientTest {
     void parsesConceptBlocksWithPercentUnits() {
         String json = """
             {"data":{"diff":[
-              {"f12":"BK1277","f14":"白酒Ⅱ","f3":0.88,"f104":12,"f128":"古井贡酒"},
-              {"f12":"BK0438","f14":"食品饮料","f3":-1.51,"f104":36,"f128":"ST椰岛"}
+              {"f12":"BK1277","f14":"白酒Ⅱ","f3":0.88,"f104":12,"f105":3,"f106":1,"f128":"古井贡酒"},
+              {"f12":"BK0438","f14":"食品饮料","f3":-1.51,"f104":36,"f105":9,"f106":0,"f128":"ST椰岛"}
             ]}}
             """;
         var blocks = SignalDataClient.parseBlocks(JsonUtils.parseObject(json));
         assertEquals(2, blocks.size());
         assertEquals(0, new BigDecimal("0.88").compareTo(blocks.getFirst().changePct()));
-        assertEquals(12, blocks.getFirst().stockCount());
+        // 家数 = 上涨(12) + 下跌(3) + 平盘(1)；f104 单独只是上涨家数
+        assertEquals(16, blocks.getFirst().stockCount());
         assertEquals("古井贡酒", blocks.getFirst().leadingStock());
         assertEquals(0, new BigDecimal("-1.51").compareTo(blocks.get(1).changePct()));
+        assertEquals(45, blocks.get(1).stockCount());
+    }
+
+    /** f124 是行情更新时间，不是家数 —— 曾被当成 stockCount 写出 17 亿。 */
+    @Test
+    void boardCountIgnoresUpdateTimestamp() {
+        String json = """
+            {"data":{"diff":[
+              {"f14":"集成电路制造","f3":5.0,"f104":7,"f105":1,"f106":0,
+               "f124":1795072140,"f128":"晶合集成"}
+            ]}}
+            """;
+        var ranks = SignalDataClient.parseIndustryRanking(JsonUtils.parseObject(json));
+        assertEquals(1, ranks.size());
+        assertEquals(8, ranks.getFirst().stockCount());
+        assertEquals("晶合集成", ranks.getFirst().leadingStock());
     }
 
 }

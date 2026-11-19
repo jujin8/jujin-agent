@@ -128,7 +128,8 @@ public final class FundFlowClient {
         var klines = data.getArray("klines");
         if (klines == null || klines.size() == 0) return null;
 
-        // kline format: "date,main_net,super_large,large,medium,small"
+        // kline format: "date,main_net,small,medium,large,super_large"
+        // （f51 日期、f52 主力、f53 小单、f54 中单、f55 大单、f56 超大单；只用到 f[1]）
         String[] f = klines.getString(0).split(",");
         if (f.length < 6) return null;
 

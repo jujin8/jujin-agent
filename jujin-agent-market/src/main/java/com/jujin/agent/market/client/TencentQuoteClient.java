@@ -137,7 +137,7 @@ public final class TencentQuoteClient {
     // Parsing
     // ═══════════════════════════════════════════════════════════════
 
-    private Map<String, GlobalQuote> parse(String body, List<String> codes, Market explicitMarket) {
+    Map<String, GlobalQuote> parse(String body, List<String> codes, Market explicitMarket) {
         Map<String, GlobalQuote> results = new LinkedHashMap<>();
         String[] lines = body.split(";\\s*\\r?\\n");
         for (String line : lines) {
@@ -180,14 +180,40 @@ public final class TencentQuoteClient {
             .open(DataUtils.bd(f, 5)).high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))
             // 字段 37 是**万元**（实测：茅台 619953 万元 ↔ 换手0.34%×市值18163亿≈61.8亿）。
             // 在解析处一次性换成元，避免每个消费方各自猜单位（成交量已经踩过一次跨板块混用）。
-            .volume(DataUtils.lng(f, 6)).amount(yuanWan(DataUtils.bd(f, 37)))
+            .volume(lngSafe(f, 6)).amount(yuanWan(DataUtils.bd(f, 37)))
             .pe(DataUtils.bd(f, 39)).pb(DataUtils.bd(f, 46))
             .totalValue(DataUtils.bd(f, 45)).circulateValue(DataUtils.bd(f, 44))
-            .turnover(f.length > 38 ? Double.parseDouble(DataUtils.field(f, 38)) : 0)
+            .turnover(dblSafe(f, 38))
             .highLimit(DataUtils.bd(f, 47)).lowLimit(DataUtils.bd(f, 48))
             .changePct(DataUtils.bd(f, 32))
             .timestamp(Instant.now()).source("tencent")
             .build();
+    }
+
+    /**
+     * 成交量宽松解析：港股返回的是 {@code "66487361.0"}（带小数），
+     * {@link Long#parseLong} 会抛异常把整条行情丢掉。
+     */
+    private static long lngSafe(String[] f, int i) {
+        String v = DataUtils.field(f, i);
+        if (v.isEmpty()) return 0;
+        try { return Long.parseLong(v); }
+        catch (NumberFormatException e) {
+            try { return new java.math.BigDecimal(v).longValue(); }
+            catch (RuntimeException e2) { return 0; }
+        }
+    }
+
+    /** 非数字/越界字段返回 null —— 上游常塞币种、类型文本占位。 */
+    private static java.math.BigDecimal bdSafe(String[] f, int i) {
+        try { return DataUtils.bd(f, i); } catch (RuntimeException e) { return null; }
+    }
+
+    /** 非数字/越界字段返回 0.0（如停牌股的换手率为空）。 */
+    private static double dblSafe(String[] f, int i) {
+        String v = DataUtils.field(f, i);
+        if (v.isEmpty()) return 0;
+        try { return Double.parseDouble(v); } catch (NumberFormatException e) { return 0; }
     }
 
     /** 万元 → 元（null 透传）。 */
@@ -200,11 +226,16 @@ public final class TencentQuoteClient {
         return GlobalQuote.builder(StockIdentity.of(code, market))
             .name(DataUtils.field(f, 1))
             .curPrice(DataUtils.bd(f, 3)).lastClose(DataUtils.bd(f, 4))
-            .open(DataUtils.bd(f, 5)).volume(DataUtils.lng(f, 6))
+            .open(DataUtils.bd(f, 5)).volume(lngSafe(f, 6))
             .high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))
-            .high52w(DataUtils.bd(f, 35)).low52w(DataUtils.bd(f, 36))
+            // 35/36 是**币种与成交量**：以前当 52 周高低，非数字会抛异常把整条行情丢掉
+            // （US/HK 的腾讯兜底因此长期静默返回空）。52 周高低在 48/49。
+            .high52w(bdSafe(f, 48)).low52w(bdSafe(f, 49))
             .changePct(DataUtils.bd(f, 32))
-            .marketCap(DataUtils.bd(f, 44)).pe(DataUtils.bd(f, 53)).pb(DataUtils.bd(f, 56))
+            .marketCap(bdSafe(f, 44))
+            // 39 是市盈率(TTM)；53 是市值、56 是 "GP" 之类的类型文本 —— 都不是 PE/PB。
+            // 该接口没有可靠的 PB 字段，宁可为 null 也不填错。
+            .pe(bdSafe(f, 39))
             .timestamp(Instant.now()).source("tencent")
             .build();
     }

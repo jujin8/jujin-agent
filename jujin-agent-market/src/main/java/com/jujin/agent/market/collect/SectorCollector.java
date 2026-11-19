@@ -136,7 +136,7 @@ public final class SectorCollector {
         // 接口都应通过限流器"是本类文档自己的约定）。
         String url = "https://push2.eastmoney.com/api/qt/clist/get"
             + "?pn=1&pz=30&po=1&np=1&fltt=2&invt=2&fid=f3"
-            + "&fs=m:90+t:3&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
+            + "&fs=m:90+t:3&fields=f3,f12,f14,f104,f105,f106,f128";
         var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
             .timeout(java.time.Duration.ofSeconds(8))
             .header("User-Agent", DataUtils.UA)
@@ -167,7 +167,8 @@ public final class SectorCollector {
             Double f3 = item.getDouble("f3");
             list.add(new SectorEntry(
                 item.getString("f14"), f3 != null ? f3 : 0.0,
-                item.getInt("f124") != null ? item.getInt("f124") : 0,
+                // 家数 = 上涨 + 下跌 + 平盘；f124 是更新时间，不是家数
+                SignalDataClient.boardStockCount(item),
                 item.getString("f128")));
         }
         return list;

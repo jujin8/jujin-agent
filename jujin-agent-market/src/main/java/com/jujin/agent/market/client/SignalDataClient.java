@@ -218,7 +218,7 @@ public final class SignalDataClient {
         String url = "https://push2.eastmoney.com/api/qt/slist/get"
             + "?secid=" + secid
             + "&spt=3&fltt=2&invt=2&pi=0&pz=20&po=1&np=1"
-            + "&fields=f12,f14,f3,f104,f128";
+            + "&fields=f12,f14,f3,f104,f105,f106,f128";
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
@@ -244,10 +244,24 @@ public final class SignalDataClient {
                 item.getString("f14"),
                 BigDecimal.valueOf(
                     item.getDouble("f3") != null ? item.getDouble("f3") : 0),
-                item.getInt("f104") != null ? item.getInt("f104") : 0,
+                boardStockCount(item),
                 item.getString("f128")));
         }
         return blocks;
+    }
+
+    /**
+     * 板块家数 = 上涨 + 下跌 + 平盘（东财没有单独的"成分股数"字段）。
+     *
+     * <p><b>不要再把 f124 当家数</b>：它是行情更新时间（epoch 秒），
+     * 曾被写进 sector_snapshot 变成 17 亿家的"板块"。
+     */
+    public static int boardStockCount(JsonObject item) {
+        return intOf(item.get("f104")) + intOf(item.get("f105")) + intOf(item.get("f106"));
+    }
+
+    private static int intOf(Object v) {
+        return v instanceof Number n ? n.intValue() : 0;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -297,7 +311,7 @@ public final class SignalDataClient {
     public List<IndustryRank> fetchIndustryRanking() throws IOException, InterruptedException {
         String url = "https://push2.eastmoney.com/api/qt/clist/get"
             + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:2"
-            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
+            + "&fields=f3,f12,f14,f104,f105,f106,f128";
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
@@ -306,7 +320,7 @@ public final class SignalDataClient {
         return parseIndustryRanking(JsonUtils.parseObject(resp.body()));
     }
 
-    private List<IndustryRank> parseIndustryRanking(JsonObject root) {
+    static List<IndustryRank> parseIndustryRanking(JsonObject root) {
         if (root == null) return List.of();
         JsonObject data = root.getObject("data");
         if (data == null) return List.of();
@@ -321,7 +335,7 @@ public final class SignalDataClient {
             Double f3 = item.getDouble("f3");
             ranks.add(new IndustryRank(item.getString("f14"),
                 f3 != null ? BigDecimal.valueOf(f3) : BigDecimal.ZERO,
-                item.getInt("f124") != null ? item.getInt("f124") : 0,
+                boardStockCount(item),
                 item.getString("f128")));
         }
         return ranks;
@@ -345,7 +359,7 @@ public final class SignalDataClient {
     public List<HotStock> fetchHotStocks() throws IOException, InterruptedException {
         String url = "https://push2.eastmoney.com/api/qt/clist/get"
             + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
-            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f18";
+            + "&fields=f3,f12,f14";
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();

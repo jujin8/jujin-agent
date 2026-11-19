@@ -12,13 +12,16 @@ class SectorCollectorTest {
     void parsesConceptChangePercentAsPercent() {
         String json = """
             {"data":{"diff":[
-              {"f14":"白酒","f3":0.88,"f124":12,"f128":"古井贡酒"},
-              {"f14":"食品饮料","f3":-1.51,"f124":36,"f128":"ST椰岛"}
+              {"f14":"白酒","f3":0.88,"f104":12,"f105":3,"f106":1,"f128":"古井贡酒"},
+              {"f14":"食品饮料","f3":-1.51,"f104":36,"f105":9,"f106":0,"f128":"ST椰岛"}
             ]}}
             """;
         var rows = SectorCollector.parseConceptList(JsonUtils.parseObject(json));
         assertEquals(2, rows.size());
         assertEquals(0.88, rows.getFirst().changePct(), 1e-9);
         assertEquals(-1.51, rows.get(1).changePct(), 1e-9);
+        // 家数 = 上涨 + 下跌 + 平盘，不是 f124（更新时间）
+        assertEquals(16, rows.getFirst().stockCount());
+        assertEquals(45, rows.get(1).stockCount());
     }
 }
