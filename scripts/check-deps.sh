@@ -67,14 +67,14 @@ for m in $MODULES; do
     for x in $compile; do
         case " $used_main $used_test " in
             *" $x "*) ;;
-            *) echo "❌ jujin-agent-$m: pom 声明了 $x（compile）但主源码与测试都没用到 —— 死依赖"
+            *) echo "❌ jujin-agent-$m: pom 声明了 ${x}（compile）但主源码与测试都没用到 —— 死依赖"
                fail=1 ;;
         esac
     done
     for x in $testonly; do
         case " $used_test " in
             *" $x "*) ;;
-            *) echo "❌ jujin-agent-$m: pom 声明了 $x（test）但测试没用到 —— 死依赖"
+            *) echo "❌ jujin-agent-$m: pom 声明了 ${x}（test）但测试没用到 —— 死依赖"
                fail=1 ;;
         esac
     done
@@ -85,7 +85,7 @@ for m in $MODULES; do
             *" $x "*)
                 case " $(echo $compile) " in
                     *" $x "*) ;;
-                    *) echo "❌ jujin-agent-$m: 主源码用了 $x，但依赖声明成 test scope"
+                    *) echo "❌ jujin-agent-$m: 主源码用了 ${x}，但依赖声明成 test scope"
                        fail=1 ;;
                 esac ;;
         esac

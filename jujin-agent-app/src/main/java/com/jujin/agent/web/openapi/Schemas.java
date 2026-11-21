@@ -17,6 +17,9 @@ public final class Schemas {
     public static Schema integer() { return new Schema.Value("integer", null, List.of(), null); }
     public static Schema integer(String format) { return new Schema.Value("integer", format, List.of(), null); }
     public static Schema number() { return new Schema.Value("number", null, List.of(), null); }
+    public static Schema number(String description) {
+        return new Schema.Value("number", null, List.of(), description);
+    }
     public static Schema bool() { return new Schema.Value("boolean", null, List.of(), null); }
     public static Schema enumOf(List<String> values) {
         return new Schema.Value("string", null, List.copyOf(values), null);
@@ -32,7 +35,10 @@ public final class Schemas {
         return new Schema.MapOf(values, description);
     }
     public static Schema ref(String name) { return new Schema.Ref(name); }
-    public static Schema nullable(Schema inner) { return new Schema.Nullable(inner); }
+    public static Schema nullable(Schema inner) { return new Schema.Nullable(inner, null); }
+    public static Schema nullable(Schema inner, String description) {
+        return new Schema.Nullable(inner, description);
+    }
 
     /** 属性声明：{@code req} = 必填，{@code opt} = 可空/可缺省。 */
     public record Prop(String name, Schema schema, boolean required) {}
@@ -109,6 +115,9 @@ public final class Schemas {
             }
             case Schema.Nullable n -> {
                 m.put("anyOf", List.of(toJson(n.inner()), Map.of("type", "null")));
+                if (n.description() != null && !n.description().isBlank()) {
+                    m.put("description", n.description());
+                }
             }
         }
         return m;

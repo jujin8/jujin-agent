@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -134,6 +135,101 @@ public final class PortfolioService implements PortfolioPort {
         throw new IllegalStateException("组合并发更新冲突，请稍后重试（account=" + accountId + "）");
     }
 
+    /**
+     * 手工记账：买/卖指定股数（虚拟组合，不接券商）。
+     *
+     * <p>与 {@link #execute} 共用：绑定账户 → CAS 重试 → 费用模型 → 持仓 FIFO → save()。
+     * 额外校验：禁卖空/超卖、买入不得超现金；任何失败在 save() 前抛出，不落盘。
+     */
+    @Override
+    public synchronized Trade recordTrade(String accountId, String code, String name, Side side,
+                                          int shares, BigDecimal price, Market market,
+                                          String reason) {
+        if (code == null || code.isBlank()) {
+            throw new IllegalArgumentException("股票代码不能为空");
+        }
+        if (side == null) {
+            throw new IllegalArgumentException("side 必须是 BUY 或 SELL");
+        }
+        if (shares <= 0) {
+            throw new IllegalArgumentException("shares 必须是正整数（收到 " + shares + "）");
+        }
+        if (price == null || price.signum() <= 0) {
+            throw new IllegalArgumentException("price 必须 > 0");
+        }
+        String c = code.strip();
+        String n = name == null || name.isBlank() ? c : name.strip();
+        Market m = market == null ? Market.detect(c) : market;
+        for (int attempt = 0; attempt < 8; attempt++) {
+            bind(accountId);
+            try {
+                return recordTradeOnce(accountId, c, n, side, shares, price, m, reason);
+            } catch (PortfolioRepository.ConflictException conflict) {
+                loadedAccountId = null;
+                LOG.info("Portfolio CAS 冲突，重载后重试（account={}，attempt={}）",
+                    accountId, attempt + 1);
+            }
+        }
+        throw new IllegalStateException("组合并发更新冲突，请稍后重试（account=" + accountId + "）");
+    }
+
+    private Trade recordTradeOnce(String accountId, String code, String name, Side side,
+                                  int shares, BigDecimal price, Market market, String reason) {
+        Decision dec = side == Side.BUY ? Decision.BUY : Decision.SELL;
+        // reason 为 null 会让持久化 Map.of 抛 NPE（save 失败但内存已改）——这里统一兜底
+        String why = reason == null ? "手工记账" : reason;
+        BigDecimal fee = computeFee(price, shares, dec, market);
+        Trade trade;
+        if (side == Side.BUY) {
+            BigDecimal amount = price.multiply(BigDecimal.valueOf(shares));
+            BigDecimal cost = amount.add(fee);
+            if (cash.compareTo(cost) < 0) {
+                throw new IllegalArgumentException("现金不足：买入需要 " + cost.toPlainString()
+                    + " 元（含费用 " + fee.toPlainString() + "），可用现金 "
+                    + cash.setScale(2, RoundingMode.HALF_UP).toPlainString() + " 元");
+            }
+            cash = cash.subtract(cost);
+            holdings.computeIfAbsent(code, k -> new ArrayList<>())
+                .add(new Holding(code, name, shares, price));
+            trade = new Trade(LocalDate.now().toString(), code, name, dec, 0, price, shares, fee, why);
+        } else {
+            var lots = holdings.get(code);
+            int held = lots == null ? 0 : lots.stream().mapToInt(Holding::shares).sum();
+            if (shares > held) {
+                throw new IllegalArgumentException("持仓不足：持有 " + held + " 股，不能卖出 "
+                    + shares + " 股（禁止卖空/超卖）");
+            }
+            BigDecimal proceeds = price.multiply(BigDecimal.valueOf(shares)).subtract(fee);
+            cash = cash.add(proceeds);
+            reduceFifo(code, shares);
+            trade = new Trade(LocalDate.now().toString(), code, name, dec, 0, price, shares, fee, why);
+        }
+        trades.add(trade);
+        save();
+        LOG.info("Portfolio 手工记账 {}: {} {}股 @{} 费用={} 余额={}",
+            side, code, shares, price, fee, cash.setScale(0, RoundingMode.HALF_UP));
+        return trade;
+    }
+
+    /** FIFO 扣减持仓（execute 与手工记账共用）。 */
+    private void reduceFifo(String code, int shares) {
+        var lots = holdings.get(code);
+        if (lots == null) return;
+        int remaining = shares;
+        var it = lots.iterator();
+        while (it.hasNext() && remaining > 0) {
+            var lot = it.next();
+            if (lot.shares() <= remaining) {
+                remaining -= lot.shares();
+                it.remove();
+            } else {
+                lots.set(0, new Holding(lot.code(), lot.name(), lot.shares() - remaining, lot.costBasis()));
+                remaining = 0;
+            }
+        }
+        if (lots.isEmpty()) holdings.remove(code);
+    }
+
     private Trade executeOnce(String accountId, DiagnosisResult result,
                               BigDecimal currentPrice, Market market) {
         if (result == null || currentPrice == null) return null;
@@ -172,24 +268,11 @@ public final class PortfolioService implements PortfolioPort {
             trade = new Trade(result.date(), result.ticker(), result.tickerName(),
                 dec, positionPct, currentPrice, shares, fee, result.reasoning());
         } else {
-            var h = holdings.get(result.ticker());
             int toSell = shares;
             BigDecimal proceeds = currentPrice.multiply(BigDecimal.valueOf(toSell)).subtract(fee);
             cash = cash.add(proceeds);
-            // Reduce holdings (FIFO)
-            int remaining = toSell;
-            var it = h.iterator();
-            while (it.hasNext() && remaining > 0) {
-                var lot = it.next();
-                if (lot.shares() <= remaining) {
-                    remaining -= lot.shares();
-                    it.remove();
-                } else {
-                    h.set(0, new Holding(lot.code(), lot.name(), lot.shares() - remaining, lot.costBasis()));
-                    remaining = 0;
-                }
-            }
-            if (h.isEmpty()) holdings.remove(result.ticker());
+            reduceFifo(result.ticker(), toSell);
+
             trade = new Trade(result.date(), result.ticker(), result.tickerName(),
                 dec, positionPct, currentPrice, toSell, fee, result.reasoning());
         }

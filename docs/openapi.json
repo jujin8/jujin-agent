@@ -2502,6 +2502,85 @@
         }
       }
     },
+    "/api/data/sources": {
+      "get": {
+        "operationId": "DataSources",
+        "summary": "运行时数据源台账（只读，按注册顺序）",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "query",
+            "required": false,
+            "description": "按 DataTopic 过滤",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "QUOTE",
+                "KLINE_DAILY",
+                "KLINE_WEEKLY",
+                "KLINE_MONTHLY",
+                "NEWS",
+                "FINANCIALS",
+                "SENTIMENT",
+                "FUND_FLOW",
+                "SIGNALS",
+                "INDUSTRY",
+                "POLICY",
+                "LIMIT_UP",
+                "HOT_STOCKS",
+                "MARGIN"
+              ]
+            }
+          },
+          {
+            "name": "market",
+            "in": "query",
+            "required": false,
+            "description": "按市场过滤",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CN",
+                "US",
+                "HK"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataSourceLedger"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/data/stats": {
       "get": {
         "operationId": "DataStats",
@@ -6663,6 +6742,133 @@
         }
       }
     },
+    "/api/setup/llm/test": {
+      "post": {
+        "operationId": "LlmTest",
+        "summary": "测试 LLM 网关/模型（不落库、不返回上游 body、不记录 key）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupLlmTestBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupLlmTestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/status": {
+      "get": {
+        "operationId": "Status",
+        "summary": "单机首启状态（local + loopback；默认零网络，probe=1 才探测 /models）",
+        "parameters": [
+          {
+            "name": "probe",
+            "in": "query",
+            "required": false,
+            "description": "1=执行 /models 健康探测",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorText"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sites": {
       "get": {
         "operationId": "ListSites",
@@ -9458,6 +9664,154 @@
           "today"
         ]
       },
+      "DataSourceInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string"
+          },
+          "costTier": {
+            "type": "string"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "markets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "writeBackMarkets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "registrationOrder": {
+            "type": "integer"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "circuitOpen": {
+            "type": "boolean"
+          },
+          "routingEnabled": {
+            "type": "boolean"
+          },
+          "consecutiveFailures": {
+            "type": "integer"
+          },
+          "successCount": {
+            "type": "integer"
+          },
+          "failureCount": {
+            "type": "integer"
+          },
+          "lastSuccess": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastFailure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastLatencyMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "briefError": {
+            "type": "string"
+          },
+          "authEnv": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "mode",
+          "asOf",
+          "costTier",
+          "topics",
+          "markets",
+          "writeBackMarkets",
+          "registrationOrder",
+          "available",
+          "circuitOpen",
+          "routingEnabled",
+          "consecutiveFailures",
+          "successCount",
+          "failureCount",
+          "briefError",
+          "notes"
+        ],
+        "description": "运行时台账条目：静态描述 + 健康度；误差字段是脱敏摘要，时间字段是 ISO-8601"
+      },
+      "DataSourceLedger": {
+        "type": "object",
+        "properties": {
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataSourceInfo"
+            }
+          }
+        },
+        "required": [
+          "profiles",
+          "sources"
+        ],
+        "description": "profiles 是可用路由策略；sources 按注册顺序排列（registrationOrder 从 0 起）"
+      },
       "DataStats": {
         "type": "object",
         "properties": {
@@ -10221,10 +10575,12 @@
             "type": "number"
           },
           "volume": {
-            "type": "number"
+            "type": "number",
+            "description": "成交量（手）"
           },
           "amount": {
-            "type": "number"
+            "type": "number",
+            "description": "成交额（万元）"
           }
         },
         "required": [
@@ -10888,7 +11244,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "成交量（手）"
           },
           "amount": {
             "anyOf": [
@@ -10898,7 +11255,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "成交额（万元）"
           },
           "pe": {
             "anyOf": [
@@ -10996,7 +11354,7 @@
           "name",
           "market"
         ],
-        "description": "行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null"
+        "description": "行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null；volume=手、amount=万元（全仓统一口径）"
       },
       "MemoryDetail": {
         "type": "object",
@@ -14653,6 +15011,284 @@
         },
         "description": "scope 缺省 global；account 接受 3 个密钥 + LLM_BASE_URL / LLM_BACKUP_URL / LLM_FAST_MODEL / LLM_DEEP_MODEL。values 里的空串表示不改；删除必须显式放进 clear"
       },
+      "SetupBackfill": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "percent": {
+            "type": "integer"
+          },
+          "currentWindow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "running",
+          "percent"
+        ]
+      },
+      "SetupCheck": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "httpStatus": {
+            "type": "integer"
+          },
+          "latencyMs": {
+            "type": "integer"
+          },
+          "finishReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errorKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "model",
+          "ok",
+          "httpStatus",
+          "latencyMs",
+          "message"
+        ]
+      },
+      "SetupData": {
+        "type": "object",
+        "properties": {
+          "backfill": {
+            "$ref": "#/components/schemas/SetupBackfill"
+          },
+          "quote": {
+            "$ref": "#/components/schemas/SetupQuote"
+          },
+          "stockIndexCodes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backfill",
+          "quote",
+          "stockIndexCodes"
+        ]
+      },
+      "SetupHealth": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "latencyMs": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "latencyMs",
+          "detail"
+        ]
+      },
+      "SetupLlm": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "keySource": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "backupConfigured": {
+            "type": "boolean"
+          },
+          "fastModel": {
+            "type": "string"
+          },
+          "deepModel": {
+            "type": "string"
+          },
+          "health": {
+            "$ref": "#/components/schemas/SetupHealth"
+          },
+          "verified": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "attention": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "configured",
+          "keySource",
+          "baseUrl",
+          "backupConfigured",
+          "fastModel",
+          "deepModel",
+          "health",
+          "verified",
+          "attention"
+        ],
+        "description": "configured 只等于当前生效 key 非空（与 LlmGateFilter 同源）；health/verified/attention 是建议性信息，不阻塞聊天"
+      },
+      "SetupLlmTestBody": {
+        "type": "object",
+        "properties": {
+          "baseUrl": {
+            "type": "string"
+          },
+          "fastModel": {
+            "type": "string"
+          },
+          "deepModel": {
+            "type": "string"
+          },
+          "apiKey": {
+            "type": "string"
+          }
+        },
+        "description": "baseUrl 与当前生效网关不同时必须同时带 apiKey；空 key = 只测当前网关"
+      },
+      "SetupLlmTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetupCheck"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "checks",
+          "message"
+        ]
+      },
+      "SetupQuote": {
+        "type": "object",
+        "properties": {
+          "codes": {
+            "type": "integer"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "codes"
+        ]
+      },
+      "SetupStatus": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "accountId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "llm": {
+            "$ref": "#/components/schemas/SetupLlm"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SetupData"
+          },
+          "setupRequired": {
+            "type": "boolean"
+          },
+          "nextStep": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "profile",
+          "accountId",
+          "llm",
+          "data",
+          "setupRequired",
+          "nextStep"
+        ]
+      },
       "SimDrift": {
         "type": "object",
         "properties": {
@@ -15727,8 +16363,8 @@
     }
   },
   "x-contract-coverage": {
-    "total": 157,
-    "modeled": 148,
+    "total": 160,
+    "modeled": 151,
     "unmodeled": 9
   }
 }

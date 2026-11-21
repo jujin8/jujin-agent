@@ -245,11 +245,17 @@ public final class DataRootProbe {
         return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA);
     }
 
-    /** 这个目录**是不是**一个数据根：有 marker，或者至少有一个公开库文件。 */
+    /** 这个目录**是不是**一个数据根：有 marker，或者至少有一个公开库文件（含旧布局的库）。 */
     public static boolean isInitialized(Path dataRoot) {
         if (dataRoot == null || !Files.isDirectory(dataRoot)) return false;
         if (Files.isRegularFile(dataRoot.resolve(MARKER))) return true;
         for (String db : com.jujin.agent.storage.StoragePaths.PUBLIC_DBS) {
+            if (Files.isRegularFile(dataRoot.resolve(db))) return true;
+        }
+        // 旧 5 库布局也算"已初始化"：不能因为缺 reference.db 就把它当空目录，
+        // 否则探查会悄悄换到另一个根，旧数据永远看不到。真正的拒绝启动在
+        // PublicDatabases.bootstrapAll() → LegacyLayoutGuard。
+        for (String db : com.jujin.agent.storage.StoragePaths.LEGACY_PUBLIC_DBS) {
             if (Files.isRegularFile(dataRoot.resolve(db))) return true;
         }
         return false;

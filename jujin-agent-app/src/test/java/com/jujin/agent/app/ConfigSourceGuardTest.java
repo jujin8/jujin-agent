@@ -54,7 +54,10 @@ class ConfigSourceGuardTest {
         "jujin-agent-app/src/main/java/com/jujin/agent/scheduler/SchedulerEnvAliases.java",
         // 设置页密钥存储：读写 config.json 本体（写回要保留其它键）并按层报告来源，
         // 不是业务代码在偷读某个配置值；完整密钥从不回传
-        "jujin-agent-app/src/main/java/com/jujin/agent/app/settings/ApiKeyStore.java");
+        "jujin-agent-app/src/main/java/com/jujin/agent/app/settings/ApiKeyStore.java",
+        // 运行形态（local/cloud）由 CloudApp 启动前设置的 sysprop 决定，不是业务配置；
+        // 把分散在各模块的字符串比较收在这里
+        "jujin-agent-runtime/src/main/java/com/jujin/agent/runtime/config/LocalProfile.java");
 
     @Test
     void directConfigReadsStayInsideDeclaredExceptions() throws Exception {

@@ -67,10 +67,11 @@ final class StorageWiring {
         // provider 形态：freeway 不把 Container 作为可注入类型 — 它只作为
         // provider lambda 的参数出现（与框架 DbModule 同款）。
         // ── 公开库：用 freeway 自己的多库机制（NamedDatabase + DatabaseCatalog）──
-        // `fundamental` 是 freeway 主库（freeway.db.url 指向它），故不重复贡献。
+        // `reference` 是 freeway 主库（freeway.db.url 指向它），故不重复贡献；
+        // 只贡献 quote / factor 两个命名库（四库布局 = account + quote + reference + factor）。
         for (String dbFile : StoragePaths.PUBLIC_DBS) {
             String key = com.jujin.agent.storage.db.PublicDatabases.shortName(dbFile);
-            if (StoragePaths.DB_FUNDAMENTAL.equals(dbFile)) continue;   // = primary
+            if (StoragePaths.DB_REFERENCE.equals(dbFile)) continue;   // = primary
             var file = StoragePaths.dataDbFile(dbFile);
             var pool = com.jujin.freeway.db.PoolConfig.defaults(
                     StoragePaths.sqliteUrl(file), StoragePaths.SQLITE_USER, "")
@@ -81,6 +82,8 @@ final class StorageWiring {
                 .add(new com.jujin.freeway.db.NamedDatabase(key, db));
         }
         b.bind(com.jujin.agent.storage.db.PublicDatabases.class)
+            .to(com.jujin.agent.storage.db.PublicDatabases.class);
+        b.bind(com.jujin.agent.storage.port.CaliberPort.class)
             .to(com.jujin.agent.storage.db.PublicDatabases.class);
         b.bind(com.jujin.agent.storage.db.MarketDatabase.class)
             .to(c -> new com.jujin.agent.storage.db.MarketDatabase(c));
@@ -126,6 +129,9 @@ final class StorageWiring {
         b.bind(com.jujin.agent.account.AlertStorePort.class)
             .to(com.jujin.agent.account.FileAlertStore.class);
         b.bind(DataFeed.class).to(DataFeed.class);
+        // 行情写库唯一入口：归一化 + CN-only + KlineStore 写入
+        b.bind(com.jujin.agent.market.normalize.MarketBarIngestor.class)
+            .to(com.jujin.agent.market.normalize.MarketBarIngestor.class);
         b.bind(MarketDataGateway.class).to(MarketDataGatewayImpl.class);
     }
 }

@@ -2,6 +2,7 @@ package com.jujin.agent.market.derive;
 
 import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.agent.storage.Market;
+import com.jujin.agent.market.normalize.MarketBarIngestor;
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -20,10 +21,12 @@ import java.time.LocalDate;
 public final class PeriodRebuildService {
 
     private final KlineStore klineStore;
+    private final MarketBarIngestor ingestor;
 
     @Inject
-    public PeriodRebuildService(KlineStore klineStore) {
+    public PeriodRebuildService(KlineStore klineStore, MarketBarIngestor ingestor) {
         this.klineStore = klineStore;
+        this.ingestor = ingestor;
     }
 
     /**
@@ -41,12 +44,14 @@ public final class PeriodRebuildService {
         int written = 0;
         var weekly = TechnicalSummary.computeWeekly(daily);
         if (weekly != null && weekly.bars() != null && !weekly.bars().isEmpty()) {
-            klineStore.upsert(weekly.bars(), code, Market.CN, KlinePeriod.WEEKLY);
+            ingestor.ingestDerived("period-rebuild", code, Market.CN, KlinePeriod.WEEKLY,
+                weekly.bars(), java.time.Instant.now(), null);
             written += weekly.bars().size();
         }
         var monthly = TechnicalSummary.computeMonthly(daily);
         if (monthly != null && monthly.bars() != null && !monthly.bars().isEmpty()) {
-            klineStore.upsert(monthly.bars(), code, Market.CN, KlinePeriod.MONTHLY);
+            ingestor.ingestDerived("period-rebuild", code, Market.CN, KlinePeriod.MONTHLY,
+                monthly.bars(), java.time.Instant.now(), null);
             written += monthly.bars().size();
         }
         return written;

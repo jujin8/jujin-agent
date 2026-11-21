@@ -49,7 +49,7 @@ final class AdapterWiring {
         // add(Class) auto-instantiates via container, resolving @Inject constructors
         Contribution<SourceAdapter> a = b.contribute(SourceAdapter.class);
         a.addDeferred(TencentQuoteAdapter.class);        a.addDeferred(SinaQuoteAdapter.class);
-        a.addDeferred(TencentFqKLineAdapter.class);      // CN K 线首选（前复权，唯一持久化源）
+        a.addDeferred(TencentFqKLineAdapter.class);      // CN K 线首选（前复权，CN K 线唯一持久化源）
         a.addDeferred(DbKLineAdapter.class);             // 本地读（回测/展示优先，live 采集回退）
         a.addDeferred(TickFlowKLineAdapter.class);
         a.addDeferred(SinaKLineAdapter.class);

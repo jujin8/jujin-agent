@@ -4,6 +4,10 @@
 > 范围：App、Nginx、BFF、Agent、Provider 的边界与数据流
 > 当前代码：Gateway 已删除，BFF 是独立服务；provider key/LLM 调用在 Agent。
 >
+> **版本称呼**：`cloud 版` = BFF + Agent（cloud profile）+ PostgreSQL；
+> `local 版` = Agent（local profile）+ SQLite。本文的 BFF/Agent/Provider 拓扑
+> 描述的是 cloud 版；local 版不经过 BFF/PostgreSQL。
+>
 > **V1 与当前 Agent 能力的关系**：下文“不排队、不 steer、不审批”等是
 > BFF-facing V1 最小契约，不是 Agent 的能力边界。Agent 已实现 HITL、steer、
 > 队列、rewind、问题卡片；BFF/前端是否接入以各自契约为准。

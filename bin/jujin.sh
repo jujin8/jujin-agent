@@ -32,8 +32,9 @@ require_data_root() {
         echo "==> JJ_DATA=$JJ_DATA"
         return 0
     fi
-    echo "ERROR: 未找到已初始化的公开数据根（期望 $SIBLING_DATA）" >&2
-    echo "       请用 JJ_DATA=<数据根> 指定；确实想用空 dev 数据就设 JJ_ALLOW_DEV_DATA=1" >&2
+    echo "ERROR: 未找到已初始化的公开数据根（期望 ${SIBLING_DATA}）" >&2
+    echo "       生产 uber-jar（bin/jujin-agent.sh）会自动初始化数据根；开发态请用" >&2
+    echo "       JJ_DATA=<数据根> 指定，或设 JJ_ALLOW_DEV_DATA=1 使用空 dev 数据" >&2
     if [ "${JJ_ALLOW_DEV_DATA:-0}" = "1" ]; then
         echo "WARN: 按 JJ_ALLOW_DEV_DATA=1 使用 dev 数据根（$APP_DIR/data）" >&2
         return 0
@@ -43,6 +44,18 @@ require_data_root() {
 
 health() {
     [ "$(curl -s -m 2 -o /dev/null -w "%{http_code}" "http://localhost:$PORT/healthz" 2>/dev/null)" = "200" ]
+}
+
+setup_hint() {
+    echo "Web UI: http://127.0.0.1:$PORT"
+    echo "首次使用请打开 http://127.0.0.1:$PORT/setup（或 bin/tui.sh 后输入 /setup）"
+    if [ "${OPEN_BROWSER:-0}" = "1" ] && [ -t 1 ]; then
+        if command -v open >/dev/null 2>&1; then
+            open "http://127.0.0.1:$PORT/setup" >/dev/null 2>&1 || true
+        elif command -v xdg-open >/dev/null 2>&1; then
+            xdg-open "http://127.0.0.1:$PORT/setup" >/dev/null 2>&1 || true
+        fi
+    fi
 }
 
 cmd_build() {
@@ -73,6 +86,7 @@ ensure_frontend() {
 cmd_start() {
     if health; then
         echo "backend already running on :$PORT"
+        setup_hint
         return 0
     fi
     require_data_root || return 1
@@ -87,6 +101,7 @@ cmd_start() {
         sleep 2
         if health; then
             echo "backend up after $((i * 2))s (log: $LOG)"
+            setup_hint
             return 0
         fi
     done

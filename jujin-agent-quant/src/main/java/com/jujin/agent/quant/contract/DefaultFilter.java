@@ -55,7 +55,7 @@ final class DefaultFilter implements UniverseFilter {
                 double amount = b.amount() != null ? b.amount().doubleValue() : 0;
                 if (amount > 0) { sum += amount; n++; }
             }
-            return found >= 20 && n >= 10 && sum / n > 10_000_000;
+            return found >= 20 && n >= 10 && sum / n > 1_000;  // amt 单位万元 → 阈值 1000 万
         } catch (Exception e) { return false; }
     }
 

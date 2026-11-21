@@ -15,10 +15,13 @@
 set -e
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-DATA_DIR="$HOME/.jujin-agent"
+# 与 AgentApp / config.json 的根保持一致；只设 HOME 会让 JJ_HOME 用户状态分裂。
+DATA_DIR="${JJ_HOME:-$HOME/.jujin-agent}"
 JAR="$DATA_DIR/bin/jujin-agent.jar"
+CLI_JAR="$DATA_DIR/bin/jujin-agent-cli.jar"
 SRC_JAR="$APP_DIR/jujin-agent-app/target/jujin-agent.jar"
-PID_FILE="$DATA_DIR/runtime/agent.pid"
+# App 自己写 runtime/agent.pid（纯 PID）；启动器用独立文件，避免格式互相覆盖。
+LAUNCHER_PID_FILE="$DATA_DIR/runtime/agent.launcher.pid"
 PORT_FILE="$DATA_DIR/runtime/agent.port"
 LOG_DIR="$DATA_DIR/logs"
 STDOUT="$LOG_DIR/stdout.log"
@@ -35,12 +38,26 @@ tui() {
         echo "（TUI 是客户端，它不会替你启动服务）" >&2
         exit 1
     fi
-    exec java -cp "$JAR" com.jujin.agent.cli.TuiMain \
+    local tui_jar="$CLI_JAR"
+    [ -f "$tui_jar" ] || tui_jar="$(cli_src_jar)"
+    if [ ! -f "$tui_jar" ]; then
+        echo "错误: 未找到 jujin-agent-cli jar —— 先执行: $0 build" >&2
+        exit 1
+    fi
+    exec java --enable-native-access=ALL-UNNAMED -cp "$tui_jar" com.jujin.agent.cli.TuiMain \
         --base "http://127.0.0.1:$port" --account local
 }
 
 running() {
-    [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" | cut -d: -f1)" 2>/dev/null
+    [ -f "$LAUNCHER_PID_FILE" ] || return 1
+    local pid
+    pid="$(cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null)"
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+    ps -p "$pid" -o command= 2>/dev/null | grep -q 'jujin-agent\.jar'
+}
+
+agent_pid() {
+    cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null
 }
 
 agent_port() {
@@ -58,9 +75,22 @@ health() {
 
 # ── 构建 ──────────────────────────────────────────────
 
+cli_src_jar() {
+    ls -t "$APP_DIR"/jujin-agent-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
+        | grep -v -e sources -e javadoc -e original | head -1 || true
+}
+
 deploy_jar() {
     mkdir -p "$DATA_DIR/bin"
     cp "$SRC_JAR" "$JAR"
+    local cli
+    cli="$(cli_src_jar)"
+    if [ -n "$cli" ] && [ -f "$cli" ]; then
+        cp "$cli" "$CLI_JAR"
+        echo "TUI jar 已部署到 $CLI_JAR"
+    else
+        echo "WARN: 未找到 jujin-agent-cli 产物，TUI 将使用开发态 target jar（若有）" >&2
+    fi
     echo "jar 已部署到 $JAR"
 }
 
@@ -74,11 +104,13 @@ cmd_build() {
         return 0
     fi
     if [ ! -f "$JAR" ] || [ "$SRC_JAR" -nt "$JAR" ]; then
-        echo "构建 jujin-agent ..."
-        (cd "$APP_DIR" && mvn -pl jujin-agent-app package -DskipTests -q)
+        echo "构建 jujin-agent + TUI ..."
+        (cd "$APP_DIR" && mvn -pl jujin-agent-app,jujin-agent-cli package -DskipTests -q)
         deploy_jar
     else
         echo "jar 已是最新，无需构建"
+        # 老部署可能只有 app jar：补部署 CLI jar。
+        [ -f "$CLI_JAR" ] || deploy_jar
     fi
 }
 
@@ -98,21 +130,38 @@ cmd_rebuild() {
 
 # ── 启停 ──────────────────────────────────────────────
 
+setup_hint() {
+    local port="$1"
+    echo "Web UI: http://127.0.0.1:$port"
+    echo "首次使用请打开 http://127.0.0.1:$port/setup（或 bin/tui.sh 后输入 /setup）"
+    if [ "${OPEN_BROWSER:-0}" = "1" ] && [ -t 1 ]; then
+        if command -v open >/dev/null 2>&1; then
+            open "http://127.0.0.1:$port/setup" >/dev/null 2>&1 || true
+        elif command -v xdg-open >/dev/null 2>&1; then
+            xdg-open "http://127.0.0.1:$port/setup" >/dev/null 2>&1 || true
+        else
+            echo "WARN: OPEN_BROWSER=1 但未找到 open/xdg-open" >&2
+        fi
+    fi
+}
+
 cmd_start() {
     local port=$(default_port "$1")
 
     if running && health; then
-        echo "jujin-agent 已在运行 (PID $(cat "$PID_FILE"))"
+        echo "jujin-agent 已在运行 (PID $(agent_pid))"
+        setup_hint "$(agent_port)"
         return 0
     fi
     [ -f "$JAR" ] || { echo "错误: $JAR 不存在，请先 jujin-agent.sh build"; exit 1; }
 
     rm -f "$DATA_DIR/store/fundamentals.lock.db"
-    mkdir -p "$LOG_DIR"
+    mkdir -p "$LOG_DIR" "$DATA_DIR/runtime"
 
     echo -n "启动 jujin-agent (端口 $port) ... "
-    nohup java -Dfreeway.http.server.port="$port" -jar "$JAR" > "$STDOUT" 2>&1 &
+    nohup java --enable-native-access=ALL-UNNAMED -Dfreeway.http.server.port="$port" -jar "$JAR" > "$STDOUT" 2>&1 &
     local pid=$!
+    echo "$pid" > "$LAUNCHER_PID_FILE"
 
     # 随机端口: 从启动日志中解析实际端口
     if [ "$port" = "0" ]; then
@@ -126,41 +175,47 @@ cmd_start() {
                 break
             fi
         done
-        [ "$port" = "0" ] && { echo "失败：30s 内未检测到端口"; return 1; }
+        if [ "$port" = "0" ]; then
+            echo "失败：30s 内未检测到端口"
+            kill "$pid" 2>/dev/null || true
+            rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"
+            return 1
+        fi
     else
         echo "$port" > "$PORT_FILE"
     fi
-
-    echo "$pid:$port" > "$PID_FILE"
 
     for i in $(seq 1 30); do
         sleep 1
         if health; then
             echo "完成 → http://localhost:$port"
+            setup_hint "$port"
             return 0
         fi
     done
     echo "失败：30s 未就绪"
+    kill "$pid" 2>/dev/null || true
+    rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"
     return 1
 }
 
 cmd_stop() {
     if ! running; then
         echo "jujin-agent 未运行"
-        rm -f "$PID_FILE" "$PORT_FILE"
+        rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"
         return 0
     fi
-    local raw=$(cat "$PID_FILE")
-    local pid="${raw%%:*}"
+    local pid
+    pid="$(agent_pid)"
     echo -n "停止 jujin-agent (PID $pid) ... "
     kill "$pid" 2>/dev/null || true
     for i in $(seq 1 15); do
-        running || { echo "完成"; rm -f "$PID_FILE" "$PORT_FILE"; return 0; }
+        running || { echo "完成"; rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"; return 0; }
         sleep 1
     done
     echo -n "强制终止 ... "
     kill -9 "$pid" 2>/dev/null || true
-    rm -f "$PID_FILE" "$PORT_FILE"
+    rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"
     echo "完成"
 }
 
@@ -168,8 +223,8 @@ cmd_restart() { cmd_stop; sleep 1; cmd_start "$1"; }
 
 cmd_status() {
     if running; then
-        local raw=$(cat "$PID_FILE")
-        local pid="${raw%%:*}"
+        local pid
+        pid="$(agent_pid)"
         local port=$(agent_port)
         echo "jujin-agent 运行中 | PID: $pid | 端口: $port"
         health && echo "健康: ok" || echo "健康: 异常"

@@ -7,6 +7,9 @@ import com.jujin.agent.market.event.DiagnosticContext;
 import com.jujin.agent.market.event.MetricEvent;
 import com.jujin.agent.market.event.NotifyEvent;
 import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.normalize.MarketBarIngestor;
+import com.jujin.agent.market.adapter.TencentFqKLineAdapter;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.storage.model.DataTopic;
@@ -44,6 +47,20 @@ public final class DataCollector {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
 
+    /**
+     * 一次采集的计数结果 —— 让调用方能区分"没有需要刷的（skipped）"、
+     * "刷了但网络无数据（failed）"和"股票列表为空（total=0）"。
+     *
+     * @param bars      写入的 K 线条数（成功源返回的非空结果数）
+     * @param succeeded 至少取到一条数据的标的数
+     * @param failed    尝试过但没有取到数据的标的数（重试后仍失败/0 条）
+     * @param skipped   因"已足够新"被跳过的标的数（仅增量采集）
+     * @param total     本次覆盖的标的数
+     */
+    public record CollectResult(int bars, int succeeded, int failed, int skipped, int total) {
+        public static final CollectResult EMPTY = new CollectResult(0, 0, 0, 0, 0);
+    }
+
     /** Throttle delay (ms) between individual stock collections to avoid rate-limiting. */
     /**
      * 单只之间的节流（毫秒）。**可配**：`-Djujin.collect.throttleMs=300`。
@@ -61,6 +78,7 @@ public final class DataCollector {
 
     private final DataFeed dataFeed;
     private final KlineStore repo;
+    private final MarketBarIngestor ingestor;
     private final WatchlistPort watchlistStore;
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
@@ -69,6 +87,9 @@ public final class DataCollector {
     /** 市场上下文指数（腾讯完整符号 → 本地存储代码）。 */
     private static final java.util.LinkedHashMap<String, String> INDEX_SYMBOLS = new java.util.LinkedHashMap<>();
     static {
+        // 000001 与平安银行股票同码：指数只在 is_index=1 命名空间，股票读取仍走主目录。
+        // 不要把它加入 IndexCatalog.CN_BENCHMARK_CODES（那会让股票 000001 被误路由到指数）。
+        INDEX_SYMBOLS.put("sh000001", "000001"); // 上证指数 — 大盘全景
         INDEX_SYMBOLS.put("sh000905", "000905"); // 中证500 — REL_MOMENTUM / bullRelax 基准
         INDEX_SYMBOLS.put("sh000300", "000300"); // 沪深300
         INDEX_SYMBOLS.put("sh000016", "000016"); // 上证50
@@ -78,12 +99,13 @@ public final class DataCollector {
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public DataCollector(DataFeed dataFeed, KlineStore repo,
+    public DataCollector(DataFeed dataFeed, KlineStore repo, MarketBarIngestor ingestor,
                          WatchlistPort watchlistStore, StockInfoIndex stockInfoIndex,
                          EventBus eventBus,
                          com.jujin.agent.market.client.TencentFqKLineClient fqClient) {
         this.dataFeed = java.util.Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = java.util.Objects.requireNonNull(repo, "repo");
+        this.ingestor = ingestor;
         this.watchlistStore = java.util.Objects.requireNonNull(watchlistStore, "watchlistStore");
         this.stockInfoIndex = java.util.Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         // 旧 @Inject 形态给 eventBus 传 null — 容器路径上采集进度/完成事件
@@ -94,6 +116,11 @@ public final class DataCollector {
 
     // ── Watchlist tier ──────────────────────────────────────────────────────
 
+    /** 数据源台账（只读，委托 DataFeed；供刷新入口校验 source id）。 */
+    public java.util.List<com.jujin.agent.market.service.DataFeed.SourceInfo> sources() {
+        return dataFeed.sources();
+    }
+
     /** Collect K-line for all watched stocks (no staleness check). */
     public int collectWatchlist(String accountId) {
         DiagnosticContext.put("task", "data-collection-watchlist");
@@ -101,7 +128,7 @@ public final class DataCollector {
             long startTime = System.currentTimeMillis();
             Set<String> stocks = watchlist(accountId);
             if (eventBus != null) eventBus.publishEvent(new NotifyEvent.DataCollectStarted(stocks.size()));
-            int total = collectAllCodes(stocks, false, 0);
+            int total = collectAllCodes(stocks, false, 0, RouteProfile.QUALITY, Set.of(), Set.of()).bars();
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Watchlist collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
             if (eventBus != null) {
@@ -123,7 +150,7 @@ public final class DataCollector {
         try {
             long startTime = System.currentTimeMillis();
             Set<String> stocks = watchlist(accountId);
-            int total = collectIfStale(stocks, maxAgeDays);
+            int total = collectIfStale(stocks, maxAgeDays, RouteProfile.QUALITY, Set.of(), Set.of()).bars();
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Watchlist stale collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
             if (eventBus != null) {
@@ -140,18 +167,51 @@ public final class DataCollector {
 
     /** Collect K-line for all ~5500 CN stocks (no staleness check). Heavy! */
     public int collectAll() {
+        return collectAll(RouteProfile.QUALITY, Set.of());
+    }
+
+    /** 带取源策略的全市场采集（profile 作用于每只票的 DataFeed 路由）。 */
+    public int collectAll(RouteProfile profile) {
+        return collectAll(profile, Set.of());
+    }
+
+    /** 带取源策略 + 适配器排除集的全市场采集（刷新 quote 时排除本地缓存源）。 */
+    public int collectAll(RouteProfile profile, Set<String> skipAdapters) {
+        return collectAll(profile, skipAdapters, Set.of());
+    }
+
+    /** 带取源策略 + 排除集 + 允许集的全市场采集（允许集非空时只走这些源）。 */
+    public int collectAll(RouteProfile profile, Set<String> skipAdapters,
+                          Set<String> onlyAdapters) {
+        return collectAllResult(profile, skipAdapters, onlyAdapters).bars();
+    }
+
+    /** 全市场采集的详细计数（bars / 成功 / 失败 / 跳过 / 总数）。 */
+    public CollectResult collectAllResult() {
+        return collectAllResult(RouteProfile.QUALITY, Set.of());
+    }
+
+    /** 全市场采集的详细计数（可指定 profile / 排除源）。 */
+    public CollectResult collectAllResult(RouteProfile profile, Set<String> skipAdapters) {
+        return collectAllResult(profile, skipAdapters, Set.of());
+    }
+
+    /** 全市场采集的详细计数（可指定 profile / 排除源 / 允许源）。 */
+    public CollectResult collectAllResult(RouteProfile profile, Set<String> skipAdapters,
+                                          Set<String> onlyAdapters) {
         DiagnosticContext.put("task", "data-collection-all");
         try {
             long startTime = System.currentTimeMillis();
             List<String> codes = allMarketCodes();
-            int total = collectAllCodes(codes, true, 0);
+            var result = collectAllCodes(codes, true, 0, profile, skipAdapters, onlyAdapters);
             long durationMs = System.currentTimeMillis() - startTime;
-            LOG.info("Full market collect: {} bars from {} stocks in {}ms", total, codes.size(), durationMs);
+            LOG.info("Full market collect: {} bars ({} ok / {} failed) from {} stocks in {}ms",
+                result.bars(), result.succeeded(), result.failed(), codes.size(), durationMs);
             if (eventBus != null) {
-                eventBus.publishEvent(new NotifyEvent.DataCollectDone(total, codes.size()));
+                eventBus.publishEvent(new NotifyEvent.DataCollectDone(result.bars(), codes.size()));
                 eventBus.publishEvent(new MetricEvent.DataCollectionComplete(codes.size(), durationMs));
             }
-            return total;
+            return result;
         } finally {
             DiagnosticContext.remove("task");
         }
@@ -162,18 +222,55 @@ public final class DataCollector {
      * {@code maxAgeDays}. Heavy but incremental.
      */
     public int collectAllIfStale(int maxAgeDays) {
+        return collectAllIfStale(maxAgeDays, RouteProfile.QUALITY, Set.of());
+    }
+
+    /** 带取源策略的增量全市场采集。 */
+    public int collectAllIfStale(int maxAgeDays, RouteProfile profile) {
+        return collectAllIfStale(maxAgeDays, profile, Set.of());
+    }
+
+    /** 带取源策略 + 适配器排除集的增量全市场采集。 */
+    public int collectAllIfStale(int maxAgeDays, RouteProfile profile, Set<String> skipAdapters) {
+        return collectAllIfStale(maxAgeDays, profile, skipAdapters, Set.of());
+    }
+
+    /** 带取源策略 + 排除集 + 允许集的增量全市场采集。 */
+    public int collectAllIfStale(int maxAgeDays, RouteProfile profile, Set<String> skipAdapters,
+                                 Set<String> onlyAdapters) {
+        return collectAllIfStaleResult(maxAgeDays, profile, skipAdapters, onlyAdapters).bars();
+    }
+
+    /** 增量全市场采集的详细计数（skipped = 已新鲜被跳过的标的数）。 */
+    public CollectResult collectAllIfStaleResult(int maxAgeDays) {
+        return collectAllIfStaleResult(maxAgeDays, RouteProfile.QUALITY, Set.of());
+    }
+
+    /** 增量全市场采集的详细计数（可指定 profile / 排除源）。 */
+    public CollectResult collectAllIfStaleResult(int maxAgeDays, RouteProfile profile,
+                                                 Set<String> skipAdapters) {
+        return collectAllIfStaleResult(maxAgeDays, profile, skipAdapters, Set.of());
+    }
+
+    /** 增量全市场采集的详细计数（可指定 profile / 排除源 / 允许源）。 */
+    public CollectResult collectAllIfStaleResult(int maxAgeDays, RouteProfile profile,
+                                                 Set<String> skipAdapters,
+                                                 Set<String> onlyAdapters) {
         DiagnosticContext.put("task", "data-collection-all-stale");
         try {
             long startTime = System.currentTimeMillis();
             List<String> codes = allMarketCodes();
-            int total = collectIfStale(codes, maxAgeDays);
+            var result = collectIfStale(codes, maxAgeDays, profile, skipAdapters, onlyAdapters);
             long durationMs = System.currentTimeMillis() - startTime;
-            LOG.info("Full market stale collect: {} bars from {} stocks in {}ms", total, codes.size(), durationMs);
+            LOG.info("Full market stale collect: {} bars ({} ok / {} failed / {} skipped) "
+                    + "from {} stocks in {}ms",
+                result.bars(), result.succeeded(), result.failed(), result.skipped(),
+                codes.size(), durationMs);
             if (eventBus != null) {
-                eventBus.publishEvent(new NotifyEvent.DataCollectDone(total, codes.size()));
+                eventBus.publishEvent(new NotifyEvent.DataCollectDone(result.bars(), codes.size()));
                 eventBus.publishEvent(new MetricEvent.DataCollectionComplete(codes.size(), durationMs));
             }
-            return total;
+            return result;
         } finally {
             DiagnosticContext.remove("task");
         }
@@ -210,7 +307,7 @@ public final class DataCollector {
             int total = 0;
             for (String code : stale) {
                 try {
-                    int n = collectIncremental(code, 300);
+                    int n = collectIncremental(code, 300, RouteProfile.QUALITY);
                     total += n;
                     throttle();
                 } catch (Exception e) {
@@ -227,7 +324,9 @@ public final class DataCollector {
     }
 
     /** Collect every code in the iterable, no staleness check. 虚拟线程并行（8 路），保留逐只限速。 */
-    private int collectAllCodes(Iterable<String> codes, boolean throttleEach, int maxBars) {
+    private CollectResult collectAllCodes(Iterable<String> codes, boolean throttleEach, int maxBars,
+                                          RouteProfile profile, Set<String> skipAdapters,
+                                          Set<String> onlyAdapters) {
         var codeList = toList(codes);   // 物化一次，避免双重迭代计数
         final int totalCount = codeList.size();
         var results = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
@@ -246,7 +345,7 @@ public final class DataCollector {
                         return;
                     }
                     try {
-                        int n = collectIncremental(c, maxBars > 0 ? maxBars : 300);
+                        int n = collectIncremental(c, maxBars > 0 ? maxBars : 300, profile, skipAdapters, onlyAdapters);
                         if (n > 0) results.put(c, n);
                         else failed.add(c);
                         int i = counter.incrementAndGet();
@@ -269,29 +368,34 @@ public final class DataCollector {
         int total = 0;
         for (var e : results.entrySet()) total += e.getValue();
         // 失败重试轮：串行 + 限速，避免高并发再次触发限流
+        int recovered = 0;
         if (!failed.isEmpty()) {
-            int retried = 0;
             for (String c : failed) {
                 try {
-                    int n = collectIncremental(c, maxBars > 0 ? maxBars : 300);
-                    if (n > 0) { total += n; retried++; }
+                    int n = collectIncremental(c, maxBars > 0 ? maxBars : 300, profile, skipAdapters, onlyAdapters);
+                    if (n > 0) { total += n; recovered++; }
                 } catch (Exception e) {
                     LOG.warn("Retry failed for K-line {}", c, e);
                 }
                 if (throttleEach) throttle();
             }
-            LOG.info("Full market collect retry: {} of {} failed stocks recovered", retried, failed.size());
+            LOG.info("Full market collect retry: {} of {} failed stocks recovered", recovered, failed.size());
         }
-        return total;
+        // 重试成功的从 failed 挪到 succeeded，保证计数口径一致。
+        int succeeded = results.size() + recovered;
+        int failedCount = Math.max(0, failed.size() - recovered);
+        return new CollectResult(total, succeeded, failedCount, 0, totalCount);
     }
 
     /**
      * Iterate codes, skip if latest bar is fresh enough, collect otherwise.
      */
-    private int collectIfStale(Iterable<String> codes, int maxAgeDays) {
+    private CollectResult collectIfStale(Iterable<String> codes, int maxAgeDays,
+                                         RouteProfile profile, Set<String> skipAdapters,
+                                         Set<String> onlyAdapters) {
         LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
         var codeList = toList(codes);   // 物化一次，避免双重迭代计数
-        int total = 0, i = 0, skipped = 0, count = codeList.size();
+        int total = 0, i = 0, skipped = 0, succeeded = 0, failedCount = 0, count = codeList.size();
         for (String code : codeList) {
             try {
                 var latest = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
@@ -301,21 +405,24 @@ public final class DataCollector {
                     throttle();
                     continue;
                 }
-                int n = collectIncremental(code, 300);
+                int n = collectIncremental(code, 300, profile, skipAdapters, onlyAdapters);
                 total += n;
+                if (n > 0) succeeded++; else failedCount++;
                 i++;
                 if (eventBus != null)
                     eventBus.publishEvent(new NotifyEvent.DataCollectProgress(code, i, count, null));
                 throttle();
             } catch (Exception e) {
+                failedCount++;
                 LOG.warn("Failed to collect K-line for {}", code, e);
                 if (eventBus != null)
                     eventBus.publishEvent(new NotifyEvent.DataCollectFailed(
                         "采集 " + code + " 失败: " + e.getMessage()));
             }
         }
-        LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks", skipped, total, count);
-        return total;
+        LOG.info("Stale collect: {} fresh/skipped, {} ok / {} failed, {} bars from {} stocks",
+            skipped, succeeded, failedCount, total, count);
+        return new CollectResult(total, succeeded, failedCount, skipped, count);
     }
 
     /** Throttle between stock requests to avoid overwhelming data sources. */
@@ -334,14 +441,49 @@ public final class DataCollector {
      * Fetch and store K-line for a single stock via {@link DataFeed} failover chain.
      */
     int collectIncremental(String code, int maxBars) throws IOException {
+        return collectIncremental(code, maxBars, RouteProfile.QUALITY, Set.of());
+    }
+
+    /** 单只票的增量采集（可指定取源策略）。 */
+    int collectIncremental(String code, int maxBars, RouteProfile profile) throws IOException {
+        return collectIncremental(code, maxBars, profile, Set.of());
+    }
+
+    /** 单只票的增量采集（可指定取源策略与排除的适配器，刷新时排除本地缓存源）。 */
+    int collectIncremental(String code, int maxBars, RouteProfile profile,
+                           Set<String> skipAdapters) throws IOException {
+        return collectIncremental(code, maxBars, profile, skipAdapters, Set.of());
+    }
+
+    /** 单只票的增量采集（可指定取源策略、排除集与允许集；允许集非空时只走这些源）。 */
+    int collectIncremental(String code, int maxBars, RouteProfile profile,
+                           Set<String> skipAdapters, Set<String> onlyAdapters) throws IOException {
         Market market = Market.detect(code);
-        var item = dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
+        var item = dataFeed.collect(DataTopic.KLINE_DAILY, code, market, null,
+            skipAdapters, onlyAdapters, profile);
         return (item != null && item.content() != null && !item.content().isEmpty()) ? 1 : 0;
     }
 
     /** Collect K-line for a single stock. */
     public int collectOne(String code) throws IOException {
-        return collectIncremental(code, 300);
+        return collectOne(code, RouteProfile.QUALITY, Set.of());
+    }
+
+    /** Collect K-line for a single stock with an explicit routing profile. */
+    public int collectOne(String code, RouteProfile profile) throws IOException {
+        return collectOne(code, profile, Set.of());
+    }
+
+    /** Collect K-line for a single stock, excluding local-cache adapters when refreshing. */
+    public int collectOne(String code, RouteProfile profile, Set<String> skipAdapters)
+            throws IOException {
+        return collectOne(code, profile, skipAdapters, Set.of());
+    }
+
+    /** Collect K-line for a single stock with an explicit allow-list (forced source). */
+    public int collectOne(String code, RouteProfile profile, Set<String> skipAdapters,
+                          Set<String> onlyAdapters) throws IOException {
+        return collectIncremental(code, 300, profile, skipAdapters, onlyAdapters);
     }
 
     /**
@@ -367,7 +509,13 @@ public final class DataCollector {
             try {
                 var bars = fqClient.fetchIndexDaily(e.getKey(), since, LocalDate.now());
                 if (!bars.isEmpty()) {
-                    repo.upsertIndex(bars, e.getValue(), Market.CN, KlinePeriod.DAILY);
+                    if (ingestor != null) {
+                        ingestor.ingestIndex(TencentFqKLineAdapter.rawDescriptor(),
+                            e.getValue(), Market.CN, KlinePeriod.DAILY, bars,
+                            "tencent-index", java.time.Instant.now(), null);
+                    } else {
+                        LOG.warn("[index] MarketBarIngestor 未注入，跳过 {} 写库", e.getValue());
+                    }
                     ok++;
                 } else {
                     LOG.warn("[index] {} 返回空", e.getValue());

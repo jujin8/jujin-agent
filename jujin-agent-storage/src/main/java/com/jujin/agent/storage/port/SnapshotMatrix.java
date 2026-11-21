@@ -18,8 +18,8 @@ public record SnapshotMatrix(
         double[] open,
         double[] high,
         double[] low,
-        long[] volume,
-        double[] amount) {
+        long[] volume,    // 手
+        double[] amount) { // 万元
 
         public static SnapshotMatrix empty(LocalDate asOf) {
             return new SnapshotMatrix(asOf, new String[0], new byte[0],

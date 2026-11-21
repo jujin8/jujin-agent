@@ -27,7 +27,7 @@ public final class SharedAppModule implements ModuleEx {
     @Override
     public void bind(Binder binder) {
         // ── 公开数据库（SQLite，布局见 STORAGE.md）─────────────────────
-        // 5 个公开库：quote.db / fundamental.db / factor.db / event.db / snapshot.db，
+        // 四库布局：quote.db / reference.db / factor.db（+ 私有账户库），
         // 由 DbModule 按 freeway.db.* 打开（默认值见 AgentConfigLoader 内嵌默认值）。
         // 快照类库（quote / snapshot）可独立归档：删除文件重启即从 KlineStore 重建，
         // 不影响业务库。连接池参数与账户库共用 freeway.db.pool.*（config.json 可覆盖）。
@@ -88,6 +88,18 @@ public final class SharedAppModule implements ModuleEx {
             .to(c -> c.get(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class));
         binder.bind(com.jujin.agent.storage.setting.LlmGatewayLookup.class)
             .to(c -> c.get(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class));
+
+        // ── 单机首启向导（cloud 下 handler 返回 404，但容器仍需可装配）──
+        binder.bind(com.jujin.agent.app.setup.SetupVerificationCache.class)
+            .to(com.jujin.agent.app.setup.SetupVerificationCache.class);
+        binder.bind(com.jujin.agent.app.setup.BackfillStatusSource.class)
+            .to(com.jujin.agent.app.setup.DataBackfillSetupSource.class);
+        binder.bind(com.jujin.agent.app.setup.StockIndexSize.class)
+            .to(com.jujin.agent.app.setup.StockInfoIndexSize.class);
+        binder.bind(com.jujin.agent.assess.llm.SetupLlmTester.class)
+            .to(com.jujin.agent.assess.llm.SetupLlmTester.class);
+        binder.bind(com.jujin.agent.app.setup.SetupStatusService.class)
+            .to(com.jujin.agent.app.setup.SetupStatusService.class);
 
         // Subscribe EventBus → broadcast (SSE + WebHook)
         binder.contribute(RuntimeHook.class).add(

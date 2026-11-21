@@ -1,6 +1,6 @@
 # 部署说明
 
-> jujin-agent v0.1.12 | Freeway 2.0.0
+> jujin-agent v0.1.12 | Freeway 2.0.1
 
 ---
 
@@ -79,11 +79,13 @@ mvn clean package -DskipTests
 
 # 2. 部署 jar（推荐用 `bin/jujin-agent.sh build`；手动方式如下）
 cp jujin-agent-app/target/jujin-agent.jar ~/.jujin-agent/bin/
+# TUI 客户端是另一个 jar；app jar 里没有 TuiMain
+cp jujin-agent-cli/target/jujin-agent-cli-*.jar ~/.jujin-agent/bin/jujin-agent-cli.jar
 
-# 3. 准备目录（首次）
-mkdir -p ~/.jujin-agent/{market,store,runtime,outputs,logs}
+# 3. 准备目录（首次）—— 公开数据根默认在 jar 所在的 bin/data，可稍后由服务初始化
+mkdir -p ~/.jujin-agent/{store,runtime,outputs,logs}
 
-# 4. 配置
+# 4. 配置（可选：也可以启动后在 /setup 里配）
 export LLM_API_KEY=sk-xxxx
 
 # 5. 启动
@@ -92,6 +94,80 @@ bin/jujin-agent.sh start
 # 6. 验证
 curl http://localhost:8080/healthz
 bin/jujin-agent.sh status
+```
+
+首次启动后打开 `http://127.0.0.1:8080/setup`（或 `bin/tui.sh` 后输入 `/setup`）
+完成模型配置；账户级配置保存后立即生效，不需要重启。
+
+## 单机绿色分发包
+
+```bash
+scripts/build-local-dist.sh               # 生成 local_dist/
+scripts/build-local-dist.sh --skip-build  # 复用 target jar，只重新组装
+scripts/build-local-dist.sh --with-runtime # 额外 jlink 出 runtime/（JDK 25）
+```
+
+产物包含服务端 uber-jar（内嵌前端）、TUI shaded jar、`bin/jujin-agent.sh` /
+`bin/tui.sh`、Windows `.bat`、README 和示例配置。目录本身不依赖源码/Maven：
+
+```text
+local_dist/
+├── bin/    # jujin-agent.jar、jujin-agent-cli.jar、启停/TUI 脚本
+└── data/   # 公开数据根（行情/财报/因子/事件/快照）
+```
+
+```bash
+cd local_dist
+./bin/jujin-agent.sh start
+# 打开 http://127.0.0.1:8080/setup
+```
+
+私有根固定在 `~/.jujin-agent`（config/accounts/logs/outputs/runtime，可用 `JJ_HOME`
+覆盖），不放进发行包。公开数据根由启动器按顺序决定：
+
+1. 显式 `JJ_DATA`
+2. `<安装目录>/data`（已初始化）
+3. `~/.jujin-agent/data`（已初始化 —— 旧版发行包的数据根，升级后继续可见）
+4. `<安装目录>/data`（新安装，首次启动初始化）
+
+「已初始化」指有 `.jujin-data-root` 或任一公开库文件；空目录不算，避免空壳挡住旧数据。
+`<安装目录>/data` 为空时，显式 `JJ_DATA` 依然优先（空目录不会挡住 `JJ_DATA`），
+适合用测试数据根跑 agent：`JJ_DATA=/path/to/test-data local_dist/bin/jujin-agent.sh start`。
+启动输出、`status`、`help` 都会标明这次数据根的来源（JJ_DATA / 安装目录 data / 旧发行包数据根）。
+启动器会显式设置 `JJ_DATA`，**不会**让数据落在 `bin/data`。升级时只替换 `bin/`
+（以及可选 `runtime/`），**不要删除 `data/` 和 `~/.jujin-agent`**；构建脚本升级旧包时
+会把 `lib/data` 安全搬到 `data/`，两边都有内容则报错并保留两份。
+
+> **首次升级到「万元口径」版本须知**
+> - 启动时会对 `quote.db` 执行一次成交额 `元 → 万元` 迁移（V101，**一个事务**）：
+>   大库（千万行级）可能耗时数十秒到数分钟。日志会先打印
+>   `启动迁移：bars N 行…请勿中断进程`，完成后再打印耗时/文件大小 —— 这是正常迁移，不是卡死。
+> - 迁移在同一事务里写入自证标记 `quote.db.app_meta.amount_unit=wan`；启动时会校验
+>   数据和量级，标记缺失或仍是元口径会**直接启动失败**（不会带着错口径继续跑）。
+>   遇到失败请先检查磁盘空间与是否有旧进程占用 `quote.db`。
+> - 迁移成功后 `factor.db` 的口径标记会变为过期：当日采集末尾的 `sync()` 会自动触发一次
+>   **全量**因子重算（清库后从 1990-01-01 起算，8 分钟量级），不需要等到周末。
+> - 对外字段口径统一：`volume=手`、`amount=万元`（API 返回、K 线导出、前端展示一致）。
+>
+> **四库迁移（旧 fundamental/event/snapshot → reference.db）前提**：先停止 app，让它
+> checkpoint 掉 `-wal`；迁移工具默认拒绝仍有 `-wal/-shm` 的源库（确认可用只读一致快照时加
+> `--allow-live-source`）。工具用 `VACUUM INTO` 生成一致快照，不再复制侧车文件。
+> 命令：`scripts/migrate-four-db.sh --source <旧数据根> --target <新数据根>`。
+>
+> **factor 按年归档**：`factor.db` 只保留最近 `factor.archive.keep-years`（默认 2）年，
+> 更早年份进 `factor-archive/factor-YYYY.db`（只读、仅 v2）；归档成功后脚本还会**默认清理活动库
+> keep-years 年份的旧 JSON 并 VACUUM**（`--keep-active-json` 可保留回滚数据）。清理后
+> `factor.store.read=json` 不适用于已归档/已清理年份，`auto`/`v2` 正常。
+> 命令：`scripts/archive-factor-db.sh --source <factor.db> --target-dir <新目录>`。
+> **写模式**：`factor.store.write` 默认已是 `v2`；若手工设成 `json`，清理过的活动库会重新长回旧 JSON
+> （启动日志会 WARN），只有旧库/回滚场景才应显式设为 `json`。
+
+分发包自带一键闭环自检（临时 JJ_HOME + 本地 fake 网关，不消耗真实模型额度）：
+
+```bash
+local_dist/bin/e2e-check.sh
+# 使用已有行情库验证真实回填：
+local_dist/bin/e2e-check.sh --data local_dist/data
 ```
 
 ## 启停控制
@@ -108,18 +184,29 @@ bin/jujin-agent.sh log        # 实时日志 (stdout.log)
 
 `bin/jujin-agent.sh` 内置 `build`（增量构建并部署 jar）与 `rebuild`（clean 全量构建并部署）；Windows 用 `bin/jujin-agent.bat`（等价命令）。
 
-## 目录结构
+## 目录结构（源码/uber-jar 部署）
+
+以下是 `bin/jujin-agent.sh build` 的开发/部署布局；`local_dist` 绿色包是另一套
+（jar 在发行包 `bin/`，公开数据在 `<安装目录>/data`，见上一节）。
 
 ```
 ~/.jujin-agent/
-├── jujin-agent.jar      # 部署 jar
+├── bin/jujin-agent.jar      # 服务端 uber-jar
+├── bin/jujin-agent-cli.jar  # TUI 客户端 shaded jar
+├── bin/data/            # 公开数据根 — quote / reference / factor 三库（源码/uber-jar 部署的默认位置，JJ_DATA 可覆盖）
 ├── config.json          # 机器配置（可选，嵌套 JSON）
 ├── accounts/            # 账户私有 — 自选/画像/组合/记忆/会话/账本（不可丢）
-├── market/              # 市场缓存 — K 线/新闻/资金流/板块（可重建）
+├── store/               # 本地库 — 诊断历史、记忆等（不可丢）
 ├── runtime/             # 瞬态 — PID/检查点/run/job/回填进度
 ├── outputs/             # 产出 — 回测/批量评分/报告（可重建）
 └── logs/                # 日志（100MB × 30 轮转）
 ```
+
+公开数据根由 jar 所在位置推导：jar 在 `~/.jujin-agent/bin`，所以默认是
+`~/.jujin-agent/bin/data`（`JJ_DATA` 可覆盖）；单机绿色包则在 `<安装目录>/data`。
+
+旧版本可能遗留 `market/`、`cache/`、`diagnosis/` 等私有根目录；程序不会自动删除它们
+（其中 `market/*.bin` 会由 `LayoutMigration` 搬进公开数据根）。
 
 ## 配置
 

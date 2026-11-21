@@ -20,6 +20,11 @@ bin/tui.sh --help
 
 `--base` 是**服务根地址**，不要带 `/api`；客户端会自己拼 `/api/...`。
 
+Unix 启动器使用 `jujin-agent-cli` 的 shaded jar（不是 app jar —— app 刻意不依赖 CLI）。
+部署版优先读 `<私有根>/bin/jujin-agent-cli.jar`，开发态回落到
+`jujin-agent-cli/target/jujin-agent-cli-*.jar`；缺失时执行
+`bin/jujin-agent.sh build` 重新构建并部署。
+
 也可以通过环境变量指定 API 地址（包含 `/api`）：
 
 ```bash
@@ -85,6 +90,8 @@ TUI_API_URL=http://127.0.0.1:8080/api bin/tui.sh
 | `/export [diagnosis\|backtest]` | 导出准确率报告 Markdown |
 | `/audit [origin] [status] [limit] [offset]` | 命令审计，可按来源/状态筛选并翻页 |
 | `/model` | LLM 用量与缓存命中 |
+| `/setup` | 首启向导：填网关/模型/key，测试通过后保存到当前账户（key 掩码输入、不回显） |
+| `/data-backfill [start\|stop]` | 市场数据回填进度/开始/暂停（与 `/backfill` 的决策回填不同） |
 | `/data` | 渠道限流与压力 |
 | `/status [sessionId]` | 会话状态（默认当前会话） |
 | `/history [sessionId]` | 对话历史、turnId 与最近回退点（默认当前会话） |

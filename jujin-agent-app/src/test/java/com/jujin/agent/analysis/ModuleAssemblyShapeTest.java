@@ -99,9 +99,10 @@ class ModuleAssemblyShapeTest {
     @Test
     void contributionCountsArePinned() {
         try (var c = assemble()) {
-            // 13 = 原来的 12（行情/网络/文档/报告/诊断/组合/回测/画像/复盘/数据运维/定时/记忆）
-            //      + 产品命令（2026-11-13）。加能力必须同时改这里，否则"少一个工具"没人会发现。
-            assertEquals(13, c.extension(com.jujin.agent.runtime.tool.Ability.class).asMap().size(),
+            // 14 = 13（行情/网络/文档/报告/诊断/组合/回测/画像/复盘/数据运维/定时/记忆 + 产品命令）
+            //      + 系统状态 SystemAbility（2026-11-21，模型健康）。
+            // 加能力必须同时改这里，否则"少一个工具"没人会发现。
+            assertEquals(14, c.extension(com.jujin.agent.runtime.tool.Ability.class).asMap().size(),
                 "能力池数量变了 —— 分析/数据域各 *Wiring 是否有 contribute 漏掉？");
             assertEquals(7, c.extension(com.jujin.agent.assess.analyst.Analyst.class).asMap().size(),
                 "分析师数量变了 —— ResearchManager 靠 List<Analyst> 拿可追问对象");

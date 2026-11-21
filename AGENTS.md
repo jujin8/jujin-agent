@@ -3,6 +3,20 @@
 jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 + 组合，不新增
 业务继承；一个概念只保留一个实现。
 
+## 版本称呼
+
+后续对话和文档固定使用这两个词，不再用“单机版/企业版”以外的模糊说法：
+
+- **cloud 版**：`jujin-bff` + `jujin-agent`（cloud profile）+ **PostgreSQL**。
+  BFF 负责身份、账户、钱包、支付和 `/internal/v1/*` 代理；Agent 负责会话、工具、
+  量化、LLM、计价。私有账户/会话/账本等数据在 PostgreSQL；公开行情仍可由 Agent
+  的公开数据根（quote/reference/factor）提供。
+- **local 版**：`jujin-agent` 单进程（local profile）+ **SQLite**。公开数据和私有
+  账户库都在本地，不接 BFF/PostgreSQL。
+
+简称对应：**bff + agent + pg = cloud 版；agent + sqlite = local 版**。代码里的
+`agent.profile=local|cloud` 与这两个称呼一致。
+
 ## 硬约束
 
 - **部署拓扑**：固定 **Nginx → BFF → Agent → Provider**。Nginx 只暴露 BFF；
@@ -18,7 +32,7 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
   `deploy/multi-replica/README.md`。Nginx 配置唯一真源是
   `deploy/nginx/jujin.conf`；改入口/SSE/静态目录只改这一份，文档不复制配置正文。
 - **Freeway**：自研 IoC/HTTP/Boot，非 Spring。只改本仓，框架能力通过升级获取；
-  当前 `com.jujin8.freeway:*:2.0.0`。优先使用 `Route`、`RuntimeHook`、
+  当前 `com.jujin8.freeway:*:2.0.1`。优先使用 `Route`、`RuntimeHook`、
   `freeway-logging.properties` 等原生机制，不另造路由/启动框架。
 - **JDK 25+**。本机 `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`，
   Maven 在 `~/tools/apache-maven-3.10.0/bin`。
@@ -67,6 +81,9 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data \
   API key 补齐 + 内嵌默认值。业务层通过注入消费，不 import 配置类。
 - 模型响应统一 `AgentReply`（工具调用 + 内容块 + 停因 + usage），不要恢复
   `AgentTurn`；LLM 就绪状态由 `/models` 探测，不是“client 非空”。
+- 单机首启向导在 `/setup`（`/api/setup/*`，仅 local + loopback）：
+  `setupRequired` 只等于有效 LLM key 为空（与 `LlmGateFilter` 同源）；状态默认零网络，
+  `?probe=1` 才探测；测试接口不落库、不记录 key，换网关时必须显式带 key。
 
 ## 架构
 
@@ -216,7 +233,7 @@ cli 只经 HTTP 访问后端
 
 ## API 与前端
 
-路由全部在 `web/HttpModule.java`（157 条注册 / 148 个唯一路径），用 `grep 'Route\.'` 查精确签名；
+路由全部在 `web/HttpModule.java`（160 条注册 / 151 个唯一路径），用 `grep 'Route\.'` 查精确签名；
 前端请求只走 `src/api/client.ts`：base URL、JSON 头、错误 envelope `{error, code, details}` 解析成 `ApiError(status, code, message, details)`；其他文件出现裸 `fetch` 会被 `scripts/check-api-fetch.mjs` 拦下（`npm run build` 内）。
 响应类型由 `npm run gen:api` 从 `docs/openapi.json` 生成到 `src/api/generated.ts`，不要手写重复 DTO；`npm run check:api-types` 防漂移（也在 `npm run build` 内）。
 不要在本文件维护端点清单。健康检查 `GET /healthz`。

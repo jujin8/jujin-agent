@@ -91,7 +91,7 @@ public final class KlineStore implements com.jujin.agent.storage.port.KlineReadP
         return bars;
     }
 
-    /** Simple K-line bar record used for I/O. Includes amount. */
+    /** Simple K-line bar record used for I/O. volume=手，amount=万元（标准见 CanonicalBar）。 */
     public record Bar(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
                       BigDecimal close, long volume, BigDecimal amount) implements KLineBar {
         public Bar {
@@ -271,50 +271,15 @@ public final class KlineStore implements com.jujin.agent.storage.port.KlineReadP
             periodVolumeCap(index ? INDEX_MAX_VOLUME
                     : (market == Market.CN ? CN_MAX_VOLUME : US_HK_MAX_VOLUME), period)));
         if (incoming.isEmpty()) return 0;
-        // **成交量单位归一（2026-11-06）**：主板/创业板上游返回「手」，科创板部分行返回「股」。
-        // 单位混用会让跨板块的量比/均量、以及任何 volume 口径的因子错 100 倍。
-        // 判据用 `amt`（成交额，元）反推：amt/(v×均价) ≈ 100 → 手；≈ 1 → 股（需 ÷100）。
-        // 这是**确定性判定**，不是邻域中位数那种启发式（历史 KLineVolumeFix 的做法）。
-        List<KLineBar> normalized = normalizeVolumeUnit(incoming);
-        if (normalized.isEmpty()) return 0;
+        // **单位归一已上移到 MarketBarIngestor**（按源声明 SHARES/LOTS、YUAN/WAN 确定性换算）；
+        // 这里只接受已经是「手 / 万元」的标准 bar，不再用成交额反推单位 ——
+        // 一旦 amt 改为万元，旧启发式会把单位判断搞反。
 
         // 2026-11-06：写进 SQLite（主键去重 = 幂等），不再整文件重写。
         // **返回值沿用原契约**：返回该 (code, period) 合并后的总条数，不是本次写入条数 ——
         // 采集链按总数判断"这只票到底有多少根"，改成写入数会静默改变上游统计口径。
-        barsOrThrow().upsert(normalized, code, market, period.code(), index);
+        barsOrThrow().upsert(incoming, code, market, period.code(), index);
         return (int) barsOrThrow().count(code, market, period.code(), index);
-    }
-
-    /**
-     * 把成交量统一成「手」。
-     *
-     * <p>规则：同时有量（v>0）和成交额（amt>0）时，算 `r = amt / (v × 均价)`。
-     * `r ≈ 100` → 已经是手，保留；`r ≈ 1` → 是股，÷100。
-     * 其它情况（r 既不接近 1 也不接近 100）**不动** —— 宁可留着异常让人查，
-     * 也不要静默按猜测改数字。
-     */
-    private List<KLineBar> normalizeVolumeUnit(List<? extends KLineBar> bars) {
-        int fixed = 0;
-        var out = new ArrayList<KLineBar>(bars.size());
-        for (KLineBar b : bars) {
-            long v = b.volume();
-            double amt = b.amount() == null ? 0 : b.amount().doubleValue();
-            double mid = (b.high().doubleValue() + b.low().doubleValue()) / 2.0;
-            if (v > 0 && amt > 0 && mid > 0) {
-                double r = amt / (v * mid);
-                if (r > 0.5 && r < 2.0) {                 // 量以「股」计 → 换成「手」
-                    out.add(new Bar(b.date(), b.open(), b.high(), b.low(), b.close(),
-                        v / 100, b.amount()));
-                    fixed++;
-                    continue;
-                }
-            }
-            out.add(b);
-        }
-        if (fixed > 0) {
-            LOG.info("成交量单位归一：{} 根由「股」转「手」", fixed);
-        }
-        return out;
     }
 
     /** 按日期排序 + 去重（同日期保留传入列表中靠后的）。 */

@@ -107,6 +107,15 @@ public final class AgentApp {
             System.exit(2);
         }
 
+        // 旧 5 库布局守卫必须**在容器创建之前**：freeway 主库（reference）会被容器立刻按
+        // freeway.db.url 建出来；那会在旧数据根里留下一个空 reference.db，掩盖旧布局。
+        try {
+            com.jujin.agent.storage.db.LegacyLayoutGuard.requireNoLegacyLayout(StoragePaths.data());
+        } catch (IllegalStateException e) {
+            LOG.error("数据根布局不兼容，启动中止: {}", e.getMessage());
+            System.exit(2);
+        }
+
         Files.createDirectories(runtimeDir());
 
         // 嵌入式 SQLite/CORS 默认值已下沉到 AgentConfigLoader（最低优先级地板层，
@@ -165,13 +174,24 @@ public final class AgentApp {
 
         // 端口/LLM 状态从容器级联读（application.* / env / CLI 全可见；
         // 旧实现走 ConfigBootstrap，只能看见 sysprop/env/config.json）
-        // 公开库 schema 引导：五个库建表 + 迁移到位。
+        // 公开库 schema 引导：quote/reference/factor 建表 + 迁移到位。
         // **必须在任何采集/查询之前** —— 否则第一次写入时各自懒建，
         // 失败点会分散在业务逻辑里，看不出是 schema 问题。
+        //
+        // 失败 = 启动失败：迁移没成功就启动，会让"bars 还是元、代码按万元"的库继续被读写，
+        // 把口径错误写进新数据（且因子口径标记可能被误写为最新，永久掩盖）。
         try {
             app.get(com.jujin.agent.storage.db.PublicDatabases.class).bootstrapAll();
         } catch (RuntimeException e) {
-            LOG.error("公开库 schema 引导失败（数据功能将不可用）: {}", e.getMessage());
+            var root = e;
+            while (root.getCause() instanceof RuntimeException cause && cause != root) root = cause;
+            // 带完整堆栈：根因是 NPE 时 getMessage() 为 null，只打一行等于什么都没说
+            LOG.error("公开库 schema 引导失败，启动中止（数据功能不可用）: {}", root.getMessage(), e);
+            LOG.error("可执行动作：1) 检查磁盘剩余空间（迁移需要临时写 WAL）；"
+                + "2) 确认没有旧进程仍占用 quote.db（关闭后重试）；"
+                + "3) 确认数据根可写、文件未被其它工具锁住：{}",
+                StoragePaths.data());
+            System.exit(2);
         }
 
         // 渠道限流**唯一来源**：整张表一次注册（各客户端不再各自 register）
@@ -196,7 +216,9 @@ public final class AgentApp {
         String llmKey = symbols.resolve("LLM_API_KEY", null);
         LOG.info("jujin-agent started on http://localhost:{}", port);
         LOG.info("  PID: {}", ProcessHandle.current().pid());
-        LOG.info("  LLM: {}", llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled");
+        LOG.info("  LLM: global key {}（账户级配置按请求生效）",
+            llmKey != null && !llmKey.isBlank() ? "configured" : "absent");
+        LOG.info("  Setup: http://localhost:{}/setup", port);
         // 轮数可配置（DIAGNOSIS_DEBATE_ROUNDS / DIAGNOSIS_RISK_ROUNDS），但启动时看不到 →
         // 调参得翻代码。打出来，运维与实验都能当场确认当前值。
         // 一次性：把混在公开库里的账户私有表搬进账户库（幂等；失败不阻塞启动）

@@ -8,6 +8,7 @@ import com.jujin.agent.storage.model.DataCategory;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.market.spi.SourceAdapter;
+import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +41,13 @@ public final class InfowayFundamentalsAdapter implements SourceAdapter {
     @Override public String name() { return "infoway-fundamentals"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.FINANCIALS); }
     @Override public Set<Market> markets() { return Set.of(Market.CN, Market.US, Market.HK); }
+
+    /** 需要 INFOWAY_API_KEY；未配置时客户端不可用，适配器优雅禁用。 */
+    @Override
+    public SourceDescriptor descriptor() {
+        return new SourceDescriptor(name(), SourceDescriptor.Mode.LIVE, SourceDescriptor.AsOfMode.NONE, SourceDescriptor.CostTier.PAID,
+            "INFOWAY_API_KEY", "补齐估值/利润表；未配置 key 时自动禁用");
+    }
 
     @Override
     public boolean isEnabled() { return client.isAvailable(); }

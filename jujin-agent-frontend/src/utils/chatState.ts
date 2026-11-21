@@ -16,6 +16,15 @@ import type {
 
 export type ChatCitation = Citation
 
+/** 一次工具调用的过程记录（live 时间线与轮次结束快照共用）。 */
+export interface ToolStep {
+  name: string
+  status: 'running' | 'ok' | 'failed'
+  startedAt: number
+  elapsedMs?: number
+  error?: string
+}
+
 export interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
@@ -29,6 +38,10 @@ export interface ChatMsg {
   stop?: string
   kind?: string
   usable?: boolean
+  /** 当前 assistant 是否正在流式输出（用于闪烁光标；收到最终 message 后置 false）。 */
+  streaming?: boolean
+  /** 轮次结束时从 live 进度快照下来的工具执行过程（结束后仍可展开查看）。 */
+  tools?: ToolStep[]
 }
 
 /** 回退提示只需要展示字段；cutSeq 等审计字段留在 API 类型里。 */
@@ -61,10 +74,12 @@ export interface DiagProgress {
   active: boolean
   code: string
   turnId: string
+  /** 本轮开始时间（毫秒时间戳）；0 = 未开始（进度条据此显示已等待秒数）。 */
+  startedAt: number
   percent: number
   status: string
   analysts: { name: string; label: string; status: string }[]
-  tools: { name: string; status: string }[]
+  tools: ToolStep[]
 }
 
 /** 空闲进度快照 —— 每次开始新一轮都从这里重建，避免上一轮的节点残留。 */
@@ -73,6 +88,7 @@ export function emptyProgress(): DiagProgress {
     active: false,
     code: '',
     turnId: '',
+    startedAt: 0,
     percent: 0,
     status: '',
     analysts: [],

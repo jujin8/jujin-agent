@@ -26,7 +26,7 @@ public record GlobalQuote(
 
     // ── Volume ────────────────────────────────────────
     long volume,
-    BigDecimal amount,       // turnover in native currency
+    BigDecimal amount,       // 成交额（万元，native currency；全仓统一口径）
 
     // ── Valuation (nullable — source-dependent) ──────
     BigDecimal pe,           // PE ratio (static, based on last annual report)

@@ -3,6 +3,7 @@
     <NCard size="small" title="数据准备与回填">
       <template #header-extra>
         <NSpace align="center" :size="8">
+          <NButton size="small" secondary @click="router.push('/data/sources')">数据源台账</NButton>
           <NTag size="small" :bordered="false" :type="statusType">{{ statusLabel }}</NTag>
           <span class="muted" v-if="data?.floorDate">地板 {{ data.floorDate }}</span>
           <NButton size="small" secondary :loading="loading" @click="load">刷新</NButton>
@@ -79,6 +80,7 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   NAlert, NButton, NCard, NDataTable, NEmpty, NSpace, NTag,
   type DataTableColumns,
@@ -86,6 +88,7 @@ import {
 import { api } from '../api/client'
 import type { BackfillProgress, BackfillWindow } from '../api/generated'
 
+const router = useRouter()
 const data = ref<BackfillProgress | null>(null)
 const error = ref('')
 const loading = ref(false)

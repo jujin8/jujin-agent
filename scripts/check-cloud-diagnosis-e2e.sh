@@ -19,7 +19,7 @@ OUT="${CLOUD_DIAGNOSIS_OUTPUT:-/tmp/cloud-diagnosis-e2e.sse}"
 need() {
   local name="$1"
   if [ -z "${!name:-}" ]; then
-    echo "✗ 缺少环境变量 $name；先执行：" >&2
+    echo "✗ 缺少环境变量 ${name}；先执行：" >&2
     echo "  set -a; . ~/.jujin-agent/cloud-agent.env; set +a" >&2
     exit 2
   fi
@@ -29,7 +29,7 @@ need JJ_CLOUD_JWT_ISSUER
 need JJ_CLOUD_JWT_AUDIENCE
 
 if ! curl -sf -m 3 "$CLOUD_AGENT_URL/healthz" >/dev/null; then
-  echo "✗ Cloud Agent 不可达：$CLOUD_AGENT_URL（先启动 CloudApp）" >&2
+  echo "✗ Cloud Agent 不可达：${CLOUD_AGENT_URL}（先启动 CloudApp）" >&2
   exit 2
 fi
 
@@ -71,14 +71,14 @@ set -e
 ELAPSED=$(( $(date +%s) - START ))
 
 if [ "$RC" -ne 0 ]; then
-  echo "✗ E2E 未完成（curl rc=$RC，耗时 ${ELAPSED}s，timeout=${CLOUD_DIAGNOSIS_TIMEOUT_SECONDS}s）" >&2
+  echo "✗ E2E 未完成（curl rc=${RC}，耗时 ${ELAPSED}s，timeout=${CLOUD_DIAGNOSIS_TIMEOUT_SECONDS}s）" >&2
   echo "  最后事件：" >&2
   tail -n 4 "$OUT" >&2 || true
   echo "  full 诊断基线约 9–11 分钟；把 CLOUD_DIAGNOSIS_TIMEOUT_SECONDS 调到 1200 再跑。" >&2
   exit 1
 fi
 if [ "$HTTP" != "200" ]; then
-  echo "✗ E2E HTTP $HTTP（耗时 ${ELAPSED}s）" >&2
+  echo "✗ E2E HTTP ${HTTP}（耗时 ${ELAPSED}s）" >&2
   head -c 500 "$OUT" >&2 || true
   echo >&2
   exit 1

@@ -47,4 +47,15 @@ public interface SourceAdapter {
     /** Enable/disable this adapter at runtime. */
     default boolean isEnabled() { return true; }
     default void setEnabled(boolean enabled) {}
+
+    /**
+     * 数据源台账条目 —— 静态身份/能力声明。
+     *
+     * <p><b>默认 fail-safe</b>：按"实时源、不支持 asOf、无需认证"声明，
+     * 宁可少写能力，也不虚构没有验证过的 asOf/缓存语义；有特殊语义的适配器覆写。
+     * 这是纯声明，不允许在这里发网络请求或读运行时状态。
+     */
+    default SourceDescriptor descriptor() {
+        return SourceDescriptor.live(name());
+    }
 }

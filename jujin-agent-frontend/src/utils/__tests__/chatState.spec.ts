@@ -90,7 +90,7 @@ describe('normalizeHistoryMessages', () => {
 describe('emptyProgress', () => {
   it('returns a fresh idle snapshot each call', () => {
     const a = emptyProgress()
-    a.tools.push({ name: 'x', status: 'running' })
+    a.tools.push({ name: 'x', status: 'running', startedAt: 1 })
     expect(emptyProgress().tools).toEqual([])
     expect(a.active).toBe(false)
   })

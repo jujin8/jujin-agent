@@ -92,14 +92,13 @@ public final class MemoryCatalog {
         // ── PUBLIC：与谁在用无关 ─────────────────────────────────
         new MemoryDomain("market.quote-db", MemoryScope.PUBLIC, StoragePaths.DB_QUOTE, "storage",
             "行情采集覆盖写", null),
-        new MemoryDomain("market.fundamental-db", MemoryScope.PUBLIC, StoragePaths.DB_FUNDAMENTAL, "storage",
-            "财报采集覆盖写", null),
+        // 四库布局：原 fundamental / event / snapshot 合并为一个 reference.db，
+        // 归属也合并成一条（三个同名路径的 domain 会让 ofPath 的语义含糊）。
+        new MemoryDomain("market.reference-db", MemoryScope.PUBLIC, StoragePaths.DB_REFERENCE, "storage",
+            "参考数据：财报 fin_data + 事件 news/announcements + 快照 valuation/margin/fundflow/"
+                + "consensus/sector_*（原 fundamental/event/snapshot 三库合并）", null),
         new MemoryDomain("market.factor-db", MemoryScope.PUBLIC, StoragePaths.DB_FACTOR, "storage",
             "预计算覆盖写", null),
-        new MemoryDomain("market.event-db", MemoryScope.PUBLIC, StoragePaths.DB_EVENT, "storage",
-            "事件按日累积", null),
-        new MemoryDomain("market.snapshot-db", MemoryScope.PUBLIC, StoragePaths.DB_SNAPSHOT, "storage",
-            "快照覆盖写", null),
         new MemoryDomain("market.kline", MemoryScope.PUBLIC, StoragePaths.MARKET_KLINE, "market",
             "按日期累积", null),
         new MemoryDomain("market.sectors", MemoryScope.PUBLIC, StoragePaths.MARKET_SECTORS, "market",

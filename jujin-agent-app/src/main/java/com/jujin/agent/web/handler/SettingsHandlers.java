@@ -1,6 +1,7 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.app.settings.ApiKeyStore;
+import com.jujin.agent.assess.llm.LlmHealthProbe;
 import com.jujin.agent.web.dto.SettingsViews;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -50,9 +51,18 @@ public final class SettingsHandlers {
      */
     public static final class SaveKeys implements RouteHandler {
         private final ApiKeyStore store;
+        private final LlmHealthProbe healthProbe;
+
+        /** 测试便捷构造：不接缓存失效。 */
+        public SaveKeys(ApiKeyStore store) {
+            this(store, null);
+        }
 
         @Inject
-        public SaveKeys(ApiKeyStore store) { this.store = store; }
+        public SaveKeys(ApiKeyStore store, LlmHealthProbe healthProbe) {
+            this.store = store;
+            this.healthProbe = healthProbe;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
@@ -127,6 +137,19 @@ public final class SettingsHandlers {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
             } catch (IllegalStateException e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
+            } finally {
+                // 账户级 LLM 配置保存/清除后，旧的 health/测试结果都不再可信。
+                // 部分字段写入失败也要失效，避免页面继续显示旧状态；搜索/抓取 key
+                // 的变化与模型健康无关，不白清验证结果。
+                boolean llmChanged = values.keySet().stream().anyMatch(k -> k.startsWith("LLM_"))
+                    || clear.stream().anyMatch(k -> k.startsWith("LLM_"));
+                if (scope.equals("account") && account != null && !account.isBlank()
+                    && llmChanged) {
+                    if (healthProbe != null) healthProbe.invalidate(account);
+                    // 验证结果按 key 指纹 + endpoint + models 分槽；保存新配置后
+                    // 旧槽自然不再匹配，不需要清空 —— 否则 setup 刚测试通过再保存，
+                    // 会立刻从“已验证”退回“未验证”。
+                }
             }
         }
     }

@@ -35,6 +35,7 @@ public final class ApiContracts {
         defineAnalysisQuantAndPm();
         defineSessionProfileAndSites();
         defineSettingsKeys();
+        defineSetup();
         defineSearchIndicatorsAndMetrics();
         defineSchedulerAndDataOps();
     }
@@ -311,20 +312,23 @@ public final class ApiContracts {
             req("calibrationSamples", integer()), req("position", number())));
 
         component("MarketQuote", obj(
-            "行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null",
+            "行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null；"
+                + "volume=手、amount=万元（全仓统一口径）",
             req("code", str()), req("name", str()), req("market", str()),
             opt("curPrice", nullable(number())), opt("lastClose", nullable(number())),
             opt("open", nullable(number())), opt("high", nullable(number())),
-            opt("low", nullable(number())), opt("volume", nullable(integer("int64"))),
-            opt("amount", nullable(number())), opt("pe", nullable(number())),
+            opt("low", nullable(number())),
+            opt("volume", nullable(integer("int64"), "成交量（手）")),
+            opt("amount", nullable(number(), "成交额（万元）")),
+            opt("pe", nullable(number())),
             opt("peTtm", nullable(number())), opt("pb", nullable(number())),
             opt("marketCap", nullable(number())), opt("eps", nullable(number())),
             opt("high52w", nullable(number())), opt("low52w", nullable(number())),
             opt("changePct", nullable(number())), opt("source", nullable(str()))));
         component("KlineBar", obj(
             req("date", str()), req("open", number()), req("high", number()),
-            req("low", number()), req("close", number()), req("volume", number()),
-            req("amount", number())));
+            req("low", number()), req("close", number()),
+            req("volume", number("成交量（手）")), req("amount", number("成交额（万元）"))));
         component("Watchlist", obj(req("market", str()), req("stocks", arr(str()))));
         component("Alert", obj(
             req("code", str()), req("name", str()), req("targetPrice", number()),
@@ -749,6 +753,24 @@ public final class ApiContracts {
             req("topics", mapOf(ref("DataFeedTopic"))),
             req("adapters", mapOf(ref("DataFeedAdapter")))));
 
+        component("DataSourceInfo", obj(
+            "运行时台账条目：静态描述 + 健康度；误差字段是脱敏摘要，时间字段是 ISO-8601",
+            req("id", str()), req("provider", str()), req("mode", str()),
+            req("asOf", str()), req("costTier", str()),
+            req("topics", arr(str())), req("markets", arr(str())),
+            req("writeBackMarkets", arr(str())),
+            req("registrationOrder", integer()),
+            req("available", bool()), req("circuitOpen", bool()),
+            req("routingEnabled", bool()),
+            req("consecutiveFailures", integer()), req("successCount", integer()),
+            req("failureCount", integer()),
+            opt("lastSuccess", nullable(str())), opt("lastFailure", nullable(str())),
+            opt("lastLatencyMs", nullable(integer("int64"))),
+            req("briefError", str()), opt("authEnv", nullable(str())), req("notes", str())));
+        component("DataSourceLedger", obj(
+            "profiles 是可用路由策略；sources 按注册顺序排列（registrationOrder 从 0 起）",
+            req("profiles", arr(str())), req("sources", arr(ref("DataSourceInfo")))));
+
         component("StrategyCheck", obj(
             "ok=false 即被禁用；ok=true 仍可能有 warning",
             req("ok", bool()), req("status", str()),
@@ -857,6 +879,13 @@ public final class ApiContracts {
         op("GET", "/api/datafeed", "数据源健康（主题 + 适配器）",
             ps(ApiParameter.query("detail", str(), false, "兼容参数：响应形状不再变化")), null,
             Map.of("200", ref("DataFeedInfo")));
+        op("GET", "/api/data/sources", "运行时数据源台账（只读，按注册顺序）",
+            ps(ApiParameter.query("topic", enumOf(java.util.Arrays.stream(
+                    com.jujin.agent.storage.model.DataTopic.values()).map(Enum::name).toList()),
+                    false, "按 DataTopic 过滤"),
+               ApiParameter.query("market", enumOf(List.of("CN", "US", "HK")),
+                    false, "按市场过滤")),
+            null, Map.of("200", ref("DataSourceLedger"), "400", ref("ErrorBody")));
         op("GET", "/api/analysis/stats", "分析小统计（记忆条数/市场）", ps(), null,
             Map.of("200", ref("MonitorStats")));
         op("GET", "/api/strategy/health", "策略插件自检",
@@ -1317,6 +1346,60 @@ public final class ApiContracts {
                 + "（global 写 config.json 重启生效；account 立即生效）", ps(), ref("SettingsKeysBody"),
             Map.of("200", ref("SettingKeysSaved"), "400", ref("ErrorText"),
                 "409", ref("ErrorText"), "500", ref("ErrorText")));
+    }
+
+    // ── 单机首启向导 ───────────────────────────────────────
+
+    private static void defineSetup() {
+        component("SetupHealth", obj(
+            req("status", str()),
+            req("latencyMs", integer()),
+            req("detail", str())));
+        component("SetupLlm", obj(
+            "configured 只等于当前生效 key 非空（与 LlmGateFilter 同源）；"
+                + "health/verified/attention 是建议性信息，不阻塞聊天",
+            req("configured", bool()), req("keySource", str()),
+            req("baseUrl", str()), req("backupConfigured", bool()),
+            req("fastModel", str()), req("deepModel", str()),
+            req("health", ref("SetupHealth")),
+            req("verified", mapOf(bool())),
+            req("attention", str())));
+        component("SetupBackfill", obj(
+            req("status", str()), req("running", bool()), req("percent", integer()),
+            opt("currentWindow", nullable(str())), opt("updatedAt", nullable(str()))));
+        component("SetupQuote", obj(
+            req("codes", integer()), opt("latest", nullable(str()))));
+        component("SetupData", obj(
+            req("backfill", ref("SetupBackfill")), req("quote", ref("SetupQuote")),
+            req("stockIndexCodes", integer())));
+        component("SetupStatus", obj(
+            req("available", bool()), req("profile", str()),
+            req("accountId", nullable(str())), req("llm", ref("SetupLlm")),
+            req("data", ref("SetupData")), req("setupRequired", bool()),
+            req("nextStep", str())));
+        component("SetupLlmTestBody", obj(
+            "baseUrl 与当前生效网关不同时必须同时带 apiKey；空 key = 只测当前网关",
+            opt("baseUrl", str()), opt("fastModel", str()), opt("deepModel", str()),
+            opt("apiKey", str())));
+        component("SetupCheck", obj(
+            req("tier", str()), req("model", str()), req("ok", bool()),
+            req("httpStatus", integer()), req("latencyMs", integer()),
+            opt("finishReason", nullable(str())), opt("errorKind", nullable(str())),
+            req("message", str())));
+        component("SetupLlmTestResult", obj(
+            req("ok", bool()), req("checks", arr(ref("SetupCheck"))),
+            req("message", str())));
+
+        op("GET", "/api/setup/status",
+            "单机首启状态（local + loopback；默认零网络，probe=1 才探测 /models）",
+            ps(ApiParameter.query("probe", bool(), false, "1=执行 /models 健康探测")), null,
+            Map.of("200", ref("SetupStatus"), "404", ref("ErrorText")));
+        op("POST", "/api/setup/llm/test",
+            "测试 LLM 网关/模型（不落库、不返回上游 body、不记录 key）",
+            ps(), ref("SetupLlmTestBody"),
+            Map.of("200", ref("SetupLlmTestResult"), "400", ref("ErrorText"),
+                "404", ref("ErrorText"), "409", ref("ErrorText"),
+                "500", ref("ErrorText")));
     }
 
     // ── 搜索 / 指标 / 系统指标 ─────────────────────────────

@@ -26,10 +26,11 @@
         </div>
 
         <!-- 普通文本内容 -->
-        <div v-if="m.content" class="chat-content" v-html="renderCitationContent(m.content, m.citations)" />
+        <div v-if="m.content" :class="['chat-content', { streaming: m.streaming }]" v-html="renderCitationContent(m.content, m.citations)" />
         <div v-if="m.incomplete" class="chat-incomplete">
           回答达到长度上限，可继续追问以补全。
         </div>
+        <ToolTimeline v-if="m.role === 'assistant' && m.tools?.length" :tools="m.tools" />
         <div v-if="m.citations?.length" class="chat-sources">
           <span class="sources-label">来源</span>
           <div class="source-card" v-for="(c, ci) in m.citations" :key="ci">
@@ -42,7 +43,7 @@
             <div v-if="c.summary" class="source-summary">{{ c.summary }}</div>
           </div>
         </div>
-        <div v-if="m.role === 'assistant' && m.turnId" class="chat-actions">
+        <div v-if="m.role === 'assistant' && m.turnId && m.content" class="chat-actions">
           <NButton text size="tiny" :disabled="rewindBusy || thinking || diagActive" @click="emit('rewind', m, i)">
             ↩ 从此处重问
           </NButton>
@@ -50,12 +51,12 @@
       </div>
     </div>
 
-    <!-- Typing indicator -->
-    <div v-if="thinking && !diagActive" class="chat-msg assistant">
+    <!-- Typing indicator：只在最后一条 assistant 还没有任何正文时显示 -->
+    <div v-if="thinking && lastAssistantEmpty" class="chat-msg assistant">
       <div class="chat-avatar">🤖</div>
       <div class="chat-bubble thinking">
         <span class="dot">●</span><span class="dot">●</span><span class="dot">●</span>
-        <span class="thinking-text">AI思考中...</span>
+        <span class="thinking-text">{{ status || 'AI思考中...' }}</span>
       </div>
     </div>
 
@@ -74,19 +75,29 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { NButton } from 'naive-ui'
+import ToolTimeline from './ToolTimeline.vue'
 import { renderCitationContent } from '../../utils/markdown'
 import { safeHttpUrl } from '../../utils/url'
 import { formatTime } from '../../utils/chatFormat'
 import type { ChatMsg, RewindInfo } from '../../utils/chatState'
 
-defineProps<{
+const props = defineProps<{
   messages: ChatMsg[]
   rewindInfo: RewindInfo | null
   thinking: boolean
   diagActive: boolean
   rewindBusy: boolean
+  /** 事件流给的阶段文案（优先于默认“AI思考中...”）。 */
+  status?: string
 }>()
+
+/** 最后一条消息是空 assistant → 显示打字动画；一旦有正文就交给流式光标。 */
+const lastAssistantEmpty = computed(() => {
+  const last = props.messages[props.messages.length - 1]
+  return !!last && last.role === 'assistant' && !last.content.trim()
+})
 
 const emit = defineEmits<{
   quickSend: [text: string]
@@ -107,6 +118,13 @@ const emit = defineEmits<{
 .chat-timestamp { font-size: 11px; color: #888; margin-bottom: 4px; }
 .chat-bubble.thinking { padding: 16px 24px; display: flex; align-items: center; gap: 8px; }
 .thinking-text { font-size: 13px; color: #888; }
+.chat-content.streaming::after {
+  content: '▍';
+  margin-left: 2px;
+  color: #2080f0;
+  animation: cursorBlink .9s steps(1) infinite;
+}
+@keyframes cursorBlink { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
 .chat-incomplete { margin-top: 8px; font-size: 12px; color: #e0a020; }
 .chat-actions { margin-top: 8px; display: flex; justify-content: flex-end; }
 .rewind-banner {

@@ -71,6 +71,18 @@ jobs:
       - name: mvn clean verify（生成覆盖率）
         run: mvn -B -ntp -Pcoverage clean verify
 
+      - name: TUI jar / launcher smoke
+        run: bash scripts/check-tui-jar.sh
+
+      - name: 单机分发包 smoke
+        run: |
+          scripts/build-local-dist.sh --skip-build
+          scripts/check-local-dist.sh
+          scripts/check-source-launcher.sh
+
+      - name: 单机闭环 E2E（启动 → setup → 对话/工具 → 回填）
+        run: local_dist/bin/e2e-check.sh
+
       - name: 关键模块覆盖率门
         run: python3 scripts/check-coverage.py
 

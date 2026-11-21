@@ -55,6 +55,20 @@ describe('api.get', () => {
     expect(err.message).toBe('框架文案')
   })
 
+  it('keeps the backend help and stable code for setup CTAs', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => respond({
+      error: 'LLM not configured',
+      code: 'LLM_NOT_CONFIGURED',
+      help: '请打开 /setup',
+      setupUrl: '/setup',
+    }, { status: 503 })))
+    const err = (await api.get('/api/x').catch(e => e)) as ApiError
+    expect(err.status).toBe(503)
+    expect(err.code).toBe('LLM_NOT_CONFIGURED')
+    expect(err.message).toBe('LLM not configured')
+    expect(err.help).toBe('请打开 /setup')
+  })
+
   it('accepts the legacy { error } envelope', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => respond({ error: '会话已归档' }, { status: 409 })))
     const err = (await api.get('/api/x').catch(e => e)) as ApiError

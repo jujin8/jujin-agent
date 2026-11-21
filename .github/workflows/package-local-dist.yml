@@ -1,0 +1,66 @@
+# 单机绿色分发包：构建 local_dist → 跑闭环 E2E → 上传 tar.gz 产物。
+# 触发：手动（workflow_dispatch）或推送 v* tag。
+name: package-local-dist
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: package-local-dist-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Set up Node (前端构建)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: jujin-agent-frontend/package-lock.json
+
+      # package 阶段仍会编译测试；测试门由 verify workflow 负责。
+      - name: Build app + TUI jars
+        run: mvn -B -ntp -DskipTests package
+
+      - name: Assemble local_dist
+        run: scripts/build-local-dist.sh --skip-build
+
+      - name: Run full local_dist E2E
+        run: local_dist/bin/e2e-check.sh
+
+      - name: Pack archive + checksum
+        run: |
+          VERSION="$(sed -n 's/^version=//p' local_dist/VERSION | head -1)"
+          ARCHIVE="jujin-agent-local-dist-${VERSION}.tar.gz"
+          # data/ 是运行时公开数据根：空目录保留在包里，但本机保留的真实数据绝不打包。
+          tar -C local_dist --exclude='./data/*' -czf "$ARCHIVE" .
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+          cat "$ARCHIVE.sha256"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jujin-agent-local-dist
+          path: |
+            jujin-agent-local-dist-*.tar.gz
+            jujin-agent-local-dist-*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14

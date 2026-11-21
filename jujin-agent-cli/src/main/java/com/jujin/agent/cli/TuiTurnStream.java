@@ -1,5 +1,6 @@
 package com.jujin.agent.cli;
 
+import com.jujin.freeway.commons.json.JsonUtils;
 import org.jline.reader.LineReader;
 import org.jline.terminal.Terminal;
 
@@ -78,7 +79,20 @@ final class TuiTurnStream {
                 return;
             }
             if (resp.statusCode() / 100 != 2) {
-                t.writer().println("✗ 提交失败：HTTP " + resp.statusCode());
+                int code = resp.statusCode();
+                String help = jsonField(resp.body(), "help");
+                String error = jsonField(resp.body(), "error");
+                if (code == 503) {
+                    t.writer().println("✗ 模型未配置"
+                        + (error == null ? "" : "：" + error));
+                    if (help != null) t.writer().println("  " + help);
+                    t.writer().println("  输入 /setup 完成首次配置（Web: " + owner.base() + "/setup）");
+                } else if (code == 401) {
+                    t.writer().println("✗ 模型认证失败 —— 输入 /setup 检查 API Key");
+                } else {
+                    t.writer().println("✗ 提交失败：HTTP " + code
+                        + (error == null ? "" : " · " + error));
+                }
                 t.writer().flush();
                 return;
             }
@@ -377,6 +391,16 @@ final class TuiTurnStream {
             if (frame == null || frame.data() == null) return "";
             Object raw = frame.data().get("turnId");
             return raw == null ? "" : String.valueOf(raw);
+        }
+    }
+
+    private static String jsonField(String body, String key) {
+        if (body == null || body.isBlank()) return null;
+        try {
+            String v = JsonUtils.parseObject(body).getString(key);
+            return v == null || v.isBlank() ? null : v;
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 }

@@ -69,7 +69,8 @@ public final class ScheduledTasks {
         // ── 增量预计算：L1 数据采集 → L2 预计算 ──
         // 15:30 K 线采集完成后，K 线文件已更新到最新交易日。
         // 此时调 sync() 对比 L1/L2 日期边界，有缺口则触发 precomputeIncremental。
-        // 若 L2 为空（首次初始化），sync() 会跳过并提示需要先预计算（POST /api/precompute/factor）。
+        // factor 口径过期（如成交额元→万元迁移后）时 sync() 直接转全量重算，
+        // 已在跑则只报"进行中"；L2 为空且口径正常时提示先初始化（POST /api/precompute/factor）。
         // 此步完成后的 L2 数据供 17:00 batch 评分使用。
         // 增量预计算：K 线采完后对齐 L1/L2 日期边界（口径在量化域，见 PrecomputeTasks）
         step("collect", "precompute sync", () -> {

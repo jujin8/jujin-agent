@@ -8,6 +8,7 @@ import com.jujin.agent.storage.model.DataCategory;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.market.spi.SourceAdapter;
+import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.Instant;
@@ -48,6 +49,13 @@ public final class VolumePriceFundFlowAdapter implements SourceAdapter {
     @Override public String name() { return "volume-price-fundflow"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.FUND_FLOW); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
+
+    /** 派生源：数据由本地 K 线推导，不请求外部，也没有独立的 asOf 回放能力。 */
+    @Override
+    public SourceDescriptor descriptor() {
+        return new SourceDescriptor(name(), SourceDescriptor.Mode.DERIVED, SourceDescriptor.AsOfMode.NONE, null,
+            "由本地 K 线价量推导；东财资金流不可用时兜底");
+    }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {

@@ -79,7 +79,8 @@ public final class BacktestAbility implements Ability {
     }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
-        return List.of(listStrategies(), backtestCapacity(), runBacktest(ctx), getBacktestResult());
+        return List.of(listStrategies(), backtestCapacity(), runBacktest(ctx), getBacktestResult(),
+            cancelBacktest());
     }
 
     // ── list_strategies ─────────────────────────────────────
@@ -284,6 +285,65 @@ public final class BacktestAbility implements Ability {
                 };
             }
         };
+    }
+
+    // ── cancel_backtest ─────────────────────────────────────
+
+    Tool cancelBacktest() {
+        return new Tool() {
+            @Override public String name() { return "cancel_backtest"; }
+            @Override public String description() {
+                return "取消一次正在运行的回测。写操作，需要确认。"
+                    + "\n\n**停止时机**：回测按交易日逐步推进，取消请求在当前交易日结束后生效"
+                    + "（不会立刻中断正在算的那一天），因此可能还要几秒到几十秒。"
+                    + "\n\n**区分**：RUNNING → 已请求取消；DONE/FAILED/CANCELLED → 已结束，无需取消；"
+                    + "未知 runId → 明确报找不到，不假装取消成功。";
+            }
+            @Override public String whenToUse() {
+                return "用户明确说「停掉/取消这次回测」，且能给出 run_backtest 返回的 runId 时";
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "runId", Map.of("type", "string", "description", "run_backtest 返回的 runId")),
+                    "required", List.of("runId"));
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return cancelResult(args);
+            }
+        };
+    }
+
+    private ToolResult cancelResult(Map<String, Object> args) {
+        String runId = args.get("runId") == null ? null : String.valueOf(args.get("runId")).strip();
+        if (runId == null || runId.isEmpty()) return ToolResult.failed("缺少 runId。");
+        if (jobs == null) return ToolResult.failed("回测引擎未就绪（部署问题）：BacktestJobService 未注入。");
+        var run = jobs.status(runId);
+        if (run == null) {
+            return ToolResult.failed("找不到回测 " + runId
+                + "（句柄在内存里，进程重启后失效；请用 run_backtest 重新提交）。");
+        }
+        if (run.state() != com.jujin.agent.quant.backtest.BacktestJobService.State.RUNNING) {
+            return ToolResult.ok("回测 " + runId + " 已结束（" + run.state() + "），无需取消；结果"
+                + (run.state() == com.jujin.agent.quant.backtest.BacktestJobService.State.CANCELLED
+                    ? "不采用。" : "可用 get_backtest_result 查看。"));
+        }
+        boolean accepted;
+        try {
+            accepted = jobs.cancel(runId);
+        } catch (RuntimeException e) {
+            return ToolResult.failed("取消回测失败：" + e.getMessage());
+        }
+        if (!accepted) {
+            var after = jobs.status(runId);
+            if (after != null && after.state() != com.jujin.agent.quant.backtest.BacktestJobService.State.RUNNING) {
+                return ToolResult.ok("回测 " + runId + " 刚刚结束（" + after.state() + "），未再发起取消。");
+            }
+            return ToolResult.failed("取消请求未被接受（回测 " + runId + " 可能由其他副本管理）。");
+        }
+        return ToolResult.ok("已请求取消回测 " + runId + "。停止在下一个交易日边界生效"
+            + "（当前交易日会跑完，不会立刻中断），结果不采用；"
+            + "可用 get_backtest_result 确认最终状态。");
     }
 
     /**

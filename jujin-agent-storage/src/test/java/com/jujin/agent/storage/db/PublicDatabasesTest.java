@@ -36,13 +36,28 @@ class PublicDatabasesTest {
     }
 
     @Test
-    void fiveIndependentDatabases(@TempDir Path tmp) {
+    void fourDbLayoutHasThreePublicDatabases(@TempDir Path tmp) {
         try (var dbs = new PublicDatabases(symbols(), tmp)) {
             dbs.bootstrapAll();
             for (String name : StoragePaths.PUBLIC_DBS) {
                 assertTrue(Files.exists(tmp.resolve(name)), "缺库文件: " + name);
             }
-            assertEquals(5, StoragePaths.PUBLIC_DBS.size(), "公开库应为 5 个");
+            assertEquals(List.of("quote.db", "reference.db", "factor.db"),
+                StoragePaths.PUBLIC_DBS, "四库布局 = account + quote + reference + factor");
+            assertFalse(Files.exists(tmp.resolve("fundamental.db")), "旧布局文件不应再生成");
+            assertFalse(Files.exists(tmp.resolve("event.db")));
+            assertFalse(Files.exists(tmp.resolve("snapshot.db")));
+        }
+    }
+
+    /** 旧常量现在是别名：调用落到同一个 reference.db 连接。 */
+    @Test
+    void legacyDbAliasesResolveToReference(@TempDir Path tmp) {
+        try (var dbs = new PublicDatabases(symbols(), tmp)) {
+            var reference = dbs.db(StoragePaths.DB_REFERENCE);
+            assertSame(reference, dbs.db(StoragePaths.DB_FUNDAMENTAL));
+            assertSame(reference, dbs.db(StoragePaths.DB_EVENT));
+            assertSame(reference, dbs.db(StoragePaths.DB_SNAPSHOT));
         }
     }
 
@@ -50,19 +65,19 @@ class PublicDatabasesTest {
     void tablesExistOnFirstAccess(@TempDir Path tmp) {
         try (var dbs = new PublicDatabases(symbols(), tmp)) {
             dbs.bootstrapAll();          // 第一次取库即建表
-            assertEquals(List.of("adj_factor", "bars", "daily_universe", "market_context"),
-                tables(tmp, StoragePaths.DB_QUOTE), "quote.db 表不符");
+            assertEquals(List.of("adj_factor", "app_meta", "bars", "daily_universe", "market_context"),
+                tables(tmp, StoragePaths.DB_QUOTE), "quote.db 表不符（app_meta 存 amount_unit 自证标记）");
 
-            assertEquals(List.of("fin_data"), tables(tmp, StoragePaths.DB_FUNDAMENTAL));
+            assertEquals(List.of("announcements", "app_meta", "consensus", "fin_data",
+                    "fundflow", "margin", "news", "sector_heat", "sector_snapshot", "valuation"),
+                tables(tmp, StoragePaths.DB_REFERENCE),
+                "reference.db = 原 fundamental/event/snapshot 三库的九张表 + app_meta");
 
-            assertEquals(List.of("precomputed_factors", "tech_indicators"),
-                tables(tmp, StoragePaths.DB_FACTOR));
+            assertEquals(List.of("app_meta", "factor_key_catalog", "precomputed_factors",
+                    "precomputed_factors_v2", "tech_indicators", "tech_indicators_v2"),
+                tables(tmp, StoragePaths.DB_FACTOR),
+                "app_meta 存业务口径标记；v2 表由 V301 建（旧 JSON 表保留）");
 
-            assertEquals(List.of("announcements", "news"), tables(tmp, StoragePaths.DB_EVENT));
-
-            assertEquals(List.of("consensus", "fundflow", "margin", "sector_heat",
-                    "sector_snapshot", "valuation"),
-                tables(tmp, StoragePaths.DB_SNAPSHOT));
         }
     }
 
@@ -107,6 +122,24 @@ class PublicDatabasesTest {
         try (var dbs = new PublicDatabases(symbols(), tmp)) {
             assertThrows(IllegalArgumentException.class, () -> dbs.db("markset.db"));
             assertFalse(Files.exists(tmp.resolve("markset.db")));
+        }
+    }
+
+    /**
+     * 读取失败 ≠ 未设置：读失败必须抛出，不能返回 null。
+     * 调用方（预计算）会把 null 当作"口径过期"去清空 factor.db —— 静默吞错就是数据灾难。
+     */
+    @Test
+    void caliberReadFailureIsNotSilentlyTreatedAsUnset(@TempDir Path tmp) {
+        try (var dbs = new PublicDatabases(symbols(), tmp)) {
+            var db = dbs.db(StoragePaths.DB_FACTOR);
+            // 用同名的 view 顶替表：表已由 migrate() 创建，这里换成无 v 列的视图 → 查询必失败。
+            db.query("DROP TABLE app_meta").execute();
+            db.query("CREATE VIEW app_meta AS SELECT 1 AS k").execute();
+            var ex = assertThrows(IllegalStateException.class,
+                () -> dbs.caliber(StoragePaths.DB_FACTOR,
+                    com.jujin.agent.storage.port.FactorCaliber.KEY));
+            assertTrue(ex.getMessage().contains("读取口径标记失败"), ex.getMessage());
         }
     }
 

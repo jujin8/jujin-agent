@@ -119,7 +119,7 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
     /** 生产构造：强制落到 `fundamental.db`（分库后**不能**再用主库连接）。 */
     @com.jujin.freeway.ioc.annotation.Inject
     public FinDataStore(PublicDatabases dbs) {
-        this(dbs.db(StoragePaths.DB_FUNDAMENTAL));
+        this(dbs.db(StoragePaths.DB_REFERENCE));
     }
 
     public FinDataStore(Database db) {

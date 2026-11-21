@@ -7,7 +7,8 @@ import com.jujin.agent.storage.db.AnnouncementsCache;
 import com.jujin.agent.storage.db.ConsensusCache;
 import com.jujin.agent.storage.db.FinDataStore;
 import com.jujin.agent.storage.db.FundFlowCache;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.market.normalize.MarketBarIngestor;
+import com.jujin.agent.market.adapter.TencentFqKLineAdapter;
 import com.jujin.agent.storage.db.NewsCache;
 
 import com.jujin.agent.storage.*;
@@ -41,6 +42,7 @@ import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.market.collect.ValuationCollector;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.runtime.job.JobStore;
+import com.jujin.agent.runtime.config.LocalProfile;
 
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。
@@ -65,12 +67,12 @@ public final class DataBackfillService {
 
     private static final long API_DELAY_MS = 200;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
-    private static final String DEFAULT_FLOOR = "2015-01-01";
+    private static final String DEFAULT_FLOOR = "2018-01-01";
     private static final int DEFAULT_WINDOW_DAYS = 730;
 
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
-    private final KlineStore klineStore;
+    private final MarketBarIngestor ingestor;
     private final TencentFqKLineClient tencentFqKLineClient;
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
@@ -98,7 +100,7 @@ public final class DataBackfillService {
             @Inject("homeDir") Path homeDir,
             StockInfoIndex stockInfoIndex,
             StockInfoEnricher stockInfoEnricher,
-            KlineStore klineStore,
+            MarketBarIngestor ingestor,
             TencentFqKLineClient tencentFqKLineClient,
             DataFeed dataFeed,
             NewsCache newsCache,
@@ -115,7 +117,7 @@ public final class DataBackfillService {
             JobStore jobs) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
-        this.klineStore = klineStore;
+        this.ingestor = ingestor;
         this.tencentFqKLineClient = tencentFqKLineClient;
         this.dataFeed = dataFeed;
         this.newsCache = newsCache;
@@ -137,7 +139,13 @@ public final class DataBackfillService {
     // 公开 API
     // ═══════════════════════════════════════════════════════════════
 
-    /** 是否正在运行 —— 本副本在跑，或共享 job 状态里还有 RUNNING（其他副本在跑）。 */
+    /**
+     * 是否正在运行 —— 本副本在跑，或共享 job 状态里还有 RUNNING（其他副本在跑）。
+     *
+     * <p>不能因为“本副本没有本地线程”就取消共享 RUNNING：cloud 是多副本，
+     * 单机也可能有管理端/后台任务。进程内异常退出路径由 runBackfill 写终态，
+     * 进程重启残留由 RuntimeWiring 的 jobs sweep 标 INTERRUPTED。
+     */
     public boolean isRunning() {
         return running.get() || (jobs != null && jobs.running("data-backfill").isPresent());
     }
@@ -156,7 +164,7 @@ public final class DataBackfillService {
      */
     public void autoStartIfIdle() {
         String mode = cfg("data.backfill.auto", "auto");
-        boolean local = !"cloud".equalsIgnoreCase(cfg("agent.profile", ""));
+        boolean local = LocalProfile.isLocal();
         boolean enabled = "auto".equalsIgnoreCase(mode) ? local : Boolean.parseBoolean(mode);
         if (!enabled || isRunning()) return;
         var p = loadProgress();
@@ -172,7 +180,13 @@ public final class DataBackfillService {
                 if (gapDays < gapDays()) return;
             }
         }
-        start(Set.of("kline_daily", "periods", "adjfactor"), null, null, false);
+        try {
+            start(Set.of("kline_daily", "periods", "adjfactor"), null, null, false);
+        } catch (IllegalArgumentException e) {
+            // 首启股票列表还没加载：自动回填不应当把启动线程打挂，等下一次
+            // warmup/用户手动触发再试。
+            LOG.warn("[backfill] 自动回填暂不可用：{}", e.getMessage());
+        }
     }
 
     private LocalDate floorDate() {
@@ -304,6 +318,10 @@ public final class DataBackfillService {
      * 窗口化 K 线只支持全市场；单只股票请走 {@code refresh_data}，避免覆盖全市场断点。
      */
     private BackfillProgress prepare(Set<String> phases, List<String> codes, boolean restart) {
+        if ((codes == null || codes.isEmpty()) && allCodesFromIndex().isEmpty()) {
+            throw new IllegalArgumentException(
+                "股票列表尚未加载（行情索引为空），现在不能回填；请稍后重试或先检查数据源/网络");
+        }
         Set<String> normalized = normalizePhases(phases);
         boolean kline = shouldRunKline(normalized);
         if (kline && codes != null && !codes.isEmpty()) {
@@ -451,8 +469,12 @@ public final class DataBackfillService {
             : allCodesFromIndex();
 
         if (allCodes.isEmpty()) {
-            LOG.warn("No CN stocks found to backfill");
-            return new BackfillProgress();
+            // prepare 已经写过 RUNNING；这里必须写终态并释放共享 Job，
+            // 否则 isRunning() 会一直为真，下一次回填永远启动不了。
+            String why = "股票列表尚未加载（行情索引为空），本次回填未开始";
+            LOG.warn("[backfill] {}", why);
+            markFailed(new IllegalStateException(why));
+            return loadProgress();
         }
 
         Set<String> wanted = normalizePhases(phases);
@@ -490,6 +512,15 @@ public final class DataBackfillService {
         return progress;
     }
 
+    /**
+     * 回填写库 sink —— 唯一入口是 {@link MarketBarIngestor}（RAW/LOTS/YUAN → 手/万元），
+     * 不允许在这里直接 KlineStore.upsert（V101 后会把元金额写进万元库）。
+     */
+    KlineWindowBackfill.Sink klineSink() {
+        return (code, bars) -> ingestor.ingest(TencentFqKLineAdapter.rawDescriptor(),
+            code, Market.CN, KlinePeriod.DAILY, bars, "tencent-fq", Instant.now(), null);
+    }
+
     /** 窗口外层、代码内层；进度由 KlineWindowBackfill 在代码级断点维护。 */
     private void runKlineWindows(BackfillProgress progress, List<String> allCodes) {
         var phase = progress.phases.computeIfAbsent("kline_daily", k -> new PhaseProgress());
@@ -511,8 +542,7 @@ public final class DataBackfillService {
             }
             var fetcher = (KlineWindowBackfill.Fetcher) (code, start, end) ->
                 tencentFqKLineClient.fetchRawStrict(code, Market.CN, start, end);
-            var sink = (KlineWindowBackfill.Sink) (code, bars) ->
-                klineStore.upsert(bars, code, Market.CN, KlinePeriod.DAILY);
+            var sink = klineSink();
             var control = new KlineWindowBackfill.Control() {
                 @Override public boolean cancelled() { return isCancelledNow(); }
                 @Override public void save(boolean force) {

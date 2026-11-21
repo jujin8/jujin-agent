@@ -13,7 +13,9 @@ import com.jujin.agent.storage.StoragePaths;
 
 import com.jujin.agent.storage.StoreFormat;
 import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.symbol.SymbolSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -110,21 +112,152 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
             + db.dialect().upsertClause(List.of("code", "as_of"), List.of("indicators_json"));
     }
 
+    /** v2 因子表（紧凑 payload）。computed_at 在覆盖时刷新，便于判断"这一行是什么时候写的"。 */
+    private static String upsertFactorsV2Sql(Database db) {
+        return "INSERT INTO precomputed_factors_v2 "
+            + "(code, as_of, format_version, payload, available_count, factor_count, computed_at) "
+            + "VALUES (:code, :as_of, :format_version, :payload, :available_count, :factor_count, "
+            + "CURRENT_TIMESTAMP)"
+            + db.dialect().upsertClause(List.of("code", "as_of"),
+                List.of("format_version", "payload", "available_count", "factor_count", "computed_at"));
+    }
+
+    /** v2 技术指标表。 */
+    private static String upsertTechV2Sql(Database db) {
+        return "INSERT INTO tech_indicators_v2 "
+            + "(code, as_of, format_version, payload, computed_at) "
+            + "VALUES (:code, :as_of, :format_version, :payload, CURRENT_TIMESTAMP)"
+            + db.dialect().upsertClause(List.of("code", "as_of"),
+                List.of("format_version", "payload", "computed_at"));
+    }
+
     private static final String GET_FACTORS = """
         SELECT factors_json FROM precomputed_factors
         WHERE code = :code AND as_of = :as_of""";
 
-    private final Database db;
+    /**
+     * 读模式：{@code AUTO}（默认）v2 优先、缺失回落旧 JSON；{@code JSON}/{@code V2} 只看一边。
+     * 迁移期间 AUTO 让新旧混存的副本也能正常读。
+     */
+    public enum ReadMode { AUTO, JSON, V2 }
 
-    /** 生产构造：强制落到 `factor.db`（分库后**不能**再用主库连接）。 */
+    /** 写模式：{@code JSON}（默认，保持现状）；{@code V2} 只写紧凑表；{@code BOTH} 双写。 */
+    public enum WriteMode { JSON, V2, BOTH }
+
+    private final Database db;
+    private final ReadMode readMode;
+    private final WriteMode writeMode;
+    private final FactorKeyCatalog factorCatalog;
+    private final FactorKeyCatalog techCatalog;
+    /** 历史年份的只读分区（未配置/测试缺省 = 关闭）；写路径永远只碰活动库。 */
+    private final FactorArchive archive;
+
+    /** 生产构造：活动库 = factor.db；归档目录 = <data>/factor-archive；模式来自配置。 */
     @com.jujin.freeway.ioc.annotation.Inject
-    public PrecomputedFactorStore(PublicDatabases dbs) {
-        this(dbs.db(StoragePaths.DB_FACTOR));
+    public PrecomputedFactorStore(PublicDatabases dbs, SymbolSource symbols) {
+        this(dbs.db(StoragePaths.DB_FACTOR), readMode(symbols), writeMode(symbols),
+            FactorArchive.at(StoragePaths.data().resolve(FactorArchive.DIR_NAME),
+                keepYears(symbols)));
     }
 
+    /** 测试/工具构造：默认读 AUTO、写 JSON（与升级前的行为完全一致），不启用归档。 */
     public PrecomputedFactorStore(Database db) {
-        // 三库合并（方案 A）：预计算因子并入主库（DbModule 的 Database = fundamentals）
+        this(db, ReadMode.AUTO, WriteMode.JSON, FactorArchive.at(null, 2));
+    }
+
+    /** 显式模式构造（测试用），不启用归档。 */
+    public PrecomputedFactorStore(Database db, ReadMode readMode, WriteMode writeMode) {
+        this(db, readMode, writeMode, FactorArchive.at(null, 2));
+    }
+
+    /** 显式模式 + 归档（测试/跨年回测用）。 */
+    public PrecomputedFactorStore(Database db, ReadMode readMode, WriteMode writeMode,
+                                  FactorArchive archive) {
         this.db = db;
+        this.readMode = readMode == null ? ReadMode.AUTO : readMode;
+        this.writeMode = writeMode == null ? WriteMode.JSON : writeMode;
+        this.archive = archive == null ? FactorArchive.at(null, 2) : archive;
+        this.factorCatalog = new FactorKeyCatalog(db, FactorKeyCatalog.KIND_FACTOR);
+        this.techCatalog = new FactorKeyCatalog(db, FactorKeyCatalog.KIND_TECH);
+        if (this.writeMode == WriteMode.JSON && looksMigrated(db, this.archive)) {
+            LOG.warn("factor.store.write=json，但库中已有 v2 数据/归档分区：新预计算会重新写旧 JSON"
+                + "（体积回涨、归档前还要 compact）。建议改为 v2；json 仅用于旧库/回滚。");
+        }
+    }
+
+    /** 库是否已经"迁移过"（有 v2 行或归档分区）—— 用于给显式 json 打退化告警。 */
+    private static boolean looksMigrated(Database db, FactorArchive archive) {
+        try {
+            long v2 = db.query("SELECT COUNT(*) FROM precomputed_factors_v2")
+                .one(Long.class).orElse(0L);
+            if (v2 > 0) return true;
+        } catch (RuntimeException ignored) {
+            // 表不存在（极旧库）→ 未迁移
+        }
+        return archive != null && archive.enabled() && archive.hasPartitionFiles();
+    }
+
+    public ReadMode readMode() { return readMode; }
+    public WriteMode writeMode() { return writeMode; }
+    public FactorArchive archive() { return archive; }
+
+    private boolean archiveReadable() {
+        return archive.enabled() && readMode != ReadMode.JSON;
+    }
+
+    /** {@code factor.archive.keep-years}（默认 2：活动库保留当前年与上一年）。 */
+    static int keepYears(SymbolSource symbols) {
+        String raw = symbols == null ? null : symbols.resolve("factor.archive.keep-years", "2");
+        if (raw == null || raw.isBlank()) return 2;
+        try {
+            int v = Integer.parseInt(raw.strip());
+            if (v >= 1) return v;
+            LOG.warn("factor.archive.keep-years={} 非法（需 >=1），按 2 处理", raw);
+            return 2;
+        } catch (NumberFormatException e) {
+            LOG.warn("factor.archive.keep-years={} 不是整数，按 2 处理", raw);
+            return 2;
+        }
+    }
+
+    /**
+     * 配置 → 读模式：{@code factor.store.read = auto | json | v2}。
+     * 非法值保守回落到 auto（读错只会多查一次旧表，不会让库不可读）。
+     */
+    static ReadMode readMode(SymbolSource symbols) {
+        String raw = symbols == null ? null : symbols.resolve("factor.store.read", "auto");
+        if (raw == null || raw.isBlank()) return ReadMode.AUTO;
+        return switch (raw.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "json" -> ReadMode.JSON;
+            case "v2" -> ReadMode.V2;
+            case "auto" -> ReadMode.AUTO;
+            default -> {
+                LOG.warn("未知 factor.store.read={}，按 auto 处理（可选 auto/json/v2）", raw);
+                yield ReadMode.AUTO;
+            }
+        };
+    }
+
+    /** 配置 → 写模式：{@code factor.store.write = json | v2 | both}，默认 json。 */
+    /**
+     * 配置 → 写模式：{@code factor.store.write = v2 | json | both}，**默认 v2**。
+     *
+     * <p>四库/已迁移布局的库只有 v2 才是"干净"的：默认写 JSON 会让归档清理过的活动库
+     * 重新长回旧 JSON（体积回涨，且归档器会要求先 compact）。{@code json} 只保留给
+     * 旧库/回滚场景（显式配置时才用）。
+     */
+    static WriteMode writeMode(SymbolSource symbols) {
+        String raw = symbols == null ? null : symbols.resolve("factor.store.write", null);
+        if (raw == null || raw.isBlank()) return WriteMode.V2;
+        return switch (raw.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "json" -> WriteMode.JSON;
+            case "v2" -> WriteMode.V2;
+            case "both" -> WriteMode.BOTH;
+            default -> {
+                LOG.warn("未知 factor.store.write={}，按 v2 处理（可选 v2/json/both）", raw);
+                yield WriteMode.V2;
+            }
+        };
     }
 
 
@@ -132,11 +265,23 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     // 写入
     // ═══════════════════════════════════════════════════════════════
 
-    /** 写入一只股票一个交易日的因子快照。幂等。 */
-    public void upsertFactors(String code, LocalDate asOf,
+    /** 写入一只股票一个交易日的因子快照。幂等。按写模式落 v2 和/或旧 JSON 表。 */
+    private void upsertFactorsInternal(String code, LocalDate asOf,
                                Map<String, Double> factors, int availableCount) {
-        String json = serializeFactorMap(factors);
-        WriteGate.shared().write(() -> upsertFactorsLocked(code, asOf, json, availableCount));
+        var row = new FactorRow(code, asOf, factors, availableCount);
+        String json = writeMode == WriteMode.V2 ? null : serializeFactorMap(factors);
+        WriteGate.shared().write(() -> persistFactorRow(row, json));
+    }
+
+    /** 按写模式持久化一行因子；{@code json} 可预序列化（批量路径复用）。 */
+    private void persistFactorRow(FactorRow row, String json) {
+        if (writeMode != WriteMode.V2) {
+            upsertFactorsLocked(row.code(), row.asOf(),
+                json != null ? json : serializeFactorMap(row.factors()), row.availableCount());
+        }
+        if (writeMode != WriteMode.JSON) {
+            upsertFactorV2(row);
+        }
     }
 
     private void upsertFactorsLocked(String code, LocalDate asOf, String json, int availableCount) {
@@ -148,25 +293,67 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
             .execute();
     }
 
+    private void upsertFactorV2(FactorRow row) {
+        byte[] payload = encodeFactorPayload(row.factors(), row.code(), row.asOf());
+        db.query(upsertFactorsV2Sql(db))
+            .bind("code", row.code())
+            .bind("as_of", row.asOf())
+            .bind("format_version", FactorCompactCodec.FORMAT_VERSION)
+            .bind("payload", payload)
+            .bind("available_count", row.availableCount())
+            .bind("factor_count", row.factors().size())
+            .execute();
+    }
+
+    /** Map&lt;名, 值&gt; → 紧凑 payload（名称经 catalog 映射为 id）。 */
+    private byte[] encodeFactorPayload(Map<String, Double> factors, String code, LocalDate asOf) {
+        var byId = new HashMap<Integer, Double>(Math.max(4, factors.size() * 2));
+        for (var e : factors.entrySet()) {
+            byId.put(factorCatalog.idOf(e.getKey()), e.getValue());
+        }
+        try {
+            return FactorCompactCodec.encode(byId);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("因子编码失败 " + code + "@" + asOf + ": "
+                + e.getMessage(), e);
+        }
+    }
+
     /** 批量写入因子 — 预计算完成后批量刷入。使用 JDBC batch 加速。 */
-    public void upsertFactorsBatch(List<FactorRow> rows) {
+    private void upsertFactorsBatchInternal(List<FactorRow> rows) {
         if (rows.isEmpty()) return;
         // 分块过闸：块间让出写权，避免长批量把短期写（版本键/单日快照）堵到分钟级
         WriteGate.shared().writeChunked(rows, WriteGate.DEFAULT_CHUNK, chunk -> {
             try {
-                db.batch(upsertFactorsSql(db))
-                    .rowsNamed(chunk.stream().map(r -> {
-                        Map<String, Object> m = new java.util.LinkedHashMap<>();
-                        m.put("code", r.code()); m.put("as_of", r.asOf());
-                        m.put("factors_json", serializeFactorMap(r.factors()));
-                        m.put("available_count", r.availableCount());
-                        return m;
-                    }).toList())
-                    .execute();
+                if (writeMode != WriteMode.V2) {
+                    db.batch(upsertFactorsSql(db))
+                        .rowsNamed(chunk.stream().map(r -> {
+                            Map<String, Object> m = new java.util.LinkedHashMap<>();
+                            m.put("code", r.code()); m.put("as_of", r.asOf());
+                            m.put("factors_json", serializeFactorMap(r.factors()));
+                            m.put("available_count", r.availableCount());
+                            return m;
+                        }).toList())
+                        .execute();
+                }
+                if (writeMode != WriteMode.JSON) {
+                    db.batch(upsertFactorsV2Sql(db))
+                        .rowsNamed(chunk.stream().map(r -> {
+                            Map<String, Object> m = new java.util.LinkedHashMap<>();
+                            m.put("code", r.code()); m.put("as_of", r.asOf());
+                            m.put("format_version", FactorCompactCodec.FORMAT_VERSION);
+                            m.put("payload", encodeFactorPayload(r.factors(), r.code(), r.asOf()));
+                            m.put("available_count", r.availableCount());
+                            m.put("factor_count", r.factors().size());
+                            return m;
+                        }).toList())
+                        .execute();
+                }
             } catch (Exception e) {
-                LOG.error("batch upsert failed ({} rows): {}", chunk.size(), e.getMessage(), e);
-                // 回退到逐条写入（同线程内重入写闸）
-                for (FactorRow r : chunk) upsertFactors(r.code(), r.asOf(), r.factors(), r.availableCount());
+                LOG.error("batch upsert failed ({} rows, mode={}/{}): {}",
+                    chunk.size(), readMode, writeMode, e.getMessage(), e);
+                // 回退到逐条写入（同线程内重入写闸）；编码错误会在逐条路径上再次显式抛出
+                for (FactorRow r : chunk) persistFactorRow(r, null);
             }
         });
     }
@@ -175,29 +362,48 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     // 技术指标独立表 — 与策略因子互不影响
     // ═══════════════════════════════════════════════════════════════
 
-    /** 技术指标批量写入。幂等，相同主键覆盖。 */
-    public void upsertTechBatch(List<TechRow> rows) {
+    /** 技术指标批量写入。幂等，相同主键覆盖。按写模式落 v2 和/或旧表。 */
+    private void upsertTechBatchInternal(List<TechRow> rows) {
         if (rows.isEmpty()) return;
         WriteGate.shared().writeChunked(rows, WriteGate.DEFAULT_CHUNK, chunk -> {
             try {
-                db.batch(upsertTechSql(db))
-                    .rowsNamed(chunk.stream().map(r -> {
-                        Map<String, Object> m = new java.util.LinkedHashMap<>();
-                        m.put("code", r.code()); m.put("as_of", r.asOf());
-                        m.put("indicators_json", r.indicatorsJson());
-                        return m;
-                    }).toList())
-                    .execute();
+                if (writeMode != WriteMode.V2) {
+                    db.batch(upsertTechSql(db))
+                        .rowsNamed(chunk.stream().map(r -> {
+                            Map<String, Object> m = new java.util.LinkedHashMap<>();
+                            m.put("code", r.code()); m.put("as_of", r.asOf());
+                            m.put("indicators_json", r.indicatorsJson());
+                            return m;
+                        }).toList())
+                        .execute();
+                }
+                if (writeMode != WriteMode.JSON) {
+                    db.batch(upsertTechV2Sql(db))
+                        .rowsNamed(chunk.stream().map(r -> {
+                            Map<String, Object> m = new java.util.LinkedHashMap<>();
+                            m.put("code", r.code()); m.put("as_of", r.asOf());
+                            m.put("format_version", FactorCompactCodec.FORMAT_VERSION);
+                            m.put("payload", encodeTechPayload(r.indicatorsJson(), r.code(), r.asOf()));
+                            return m;
+                        }).toList())
+                        .execute();
+                }
             } catch (Exception e) {
-                LOG.error("batch upsert tech failed ({} rows): {}", chunk.size(), e.getMessage(), e);
-                for (TechRow r : chunk) upsertTech(r.code(), r.asOf(), r.indicatorsJson());
+                LOG.error("batch upsert tech failed ({} rows, mode={}/{}): {}",
+                    chunk.size(), readMode, writeMode, e.getMessage(), e);
+                for (TechRow r : chunk) persistTechRow(r.code(), r.asOf(), r.indicatorsJson());
             }
         });
     }
 
     /** 单行写入技术指标。 */
-    public void upsertTech(String code, LocalDate asOf, String indicatorsJson) {
-        WriteGate.shared().write(() -> upsertTechLocked(code, asOf, indicatorsJson));
+    private void upsertTechInternal(String code, LocalDate asOf, String indicatorsJson) {
+        WriteGate.shared().write(() -> persistTechRow(code, asOf, indicatorsJson));
+    }
+
+    private void persistTechRow(String code, LocalDate asOf, String indicatorsJson) {
+        if (writeMode != WriteMode.V2) upsertTechLocked(code, asOf, indicatorsJson);
+        if (writeMode != WriteMode.JSON) upsertTechV2(code, asOf, indicatorsJson);
     }
 
     private void upsertTechLocked(String code, LocalDate asOf, String indicatorsJson) {
@@ -208,22 +414,75 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
             .execute();
     }
 
-    /** 查询某日全部技术指标（回测读取用）。 */
-    public Map<String, Map<String, Double>> getAllTechForDate(LocalDate asOf) {
+    private void upsertTechV2(String code, LocalDate asOf, String indicatorsJson) {
+        db.query(upsertTechV2Sql(db))
+            .bind("code", code)
+            .bind("as_of", asOf)
+            .bind("format_version", FactorCompactCodec.FORMAT_VERSION)
+            .bind("payload", encodeTechPayload(indicatorsJson, code, asOf))
+            .execute();
+    }
+
+    /** 技术指标用同一编解码（kind='tech' 的 catalog）。 */
+    private byte[] encodeTechPayload(String indicatorsJson, String code, LocalDate asOf) {
+        var map = deserializeFactorMap(indicatorsJson);
+        var byId = new HashMap<Integer, Double>(Math.max(4, map.size() * 2));
+        for (var e : map.entrySet()) {
+            byId.put(techCatalog.idOf(e.getKey()), e.getValue());
+        }
         try {
-            var rows = db.query("SELECT code, indicators_json AS indicatorsJson"
-                + " FROM tech_indicators WHERE as_of = :as_of")
-                .bind("as_of", asOf)
-                .list(TechRowEntity.class);
-            var result = new HashMap<String, Map<String, Double>>(rows.size());
-            for (var r : rows) {
-                var map = deserializeFactorMap(r.indicatorsJson());
-                if (!map.isEmpty()) result.put(r.code(), map);
+            return FactorCompactCodec.encode(byId);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("技术指标编码失败 " + code + "@" + asOf + ": "
+                + e.getMessage(), e);
+        }
+    }
+
+    /** 查询某日全部技术指标（回测读取用）。auto 模式下 v2 覆盖同 code 的旧行。 */
+    private Map<String, Map<String, Double>> getAllTechForDateInternal(LocalDate asOf) {
+        try {
+            var result = new HashMap<String, Map<String, Double>>();
+            var jsonCodes = new java.util.HashSet<String>();
+            if (readMode != ReadMode.V2) {
+                var rows = db.query("SELECT code, indicators_json AS indicatorsJson"
+                    + " FROM tech_indicators WHERE as_of = :as_of")
+                    .bind("as_of", asOf)
+                    .list(TechRowEntity.class);
+                for (var r : rows) {
+                    var map = deserializeFactorMap(r.indicatorsJson());
+                    if (!map.isEmpty()) result.put(r.code(), map);
+                    jsonCodes.add(r.code());   // 行存在即算可回落（空 map 也是旧行）
+                }
+            }
+            if (readMode != ReadMode.JSON) {
+                var rows = db.query("SELECT code, payload, format_version AS formatVersion"
+                    + " FROM tech_indicators_v2 WHERE as_of = :as_of")
+                    .bind("as_of", asOf)
+                    .list(Row.class);
+                for (var r : rows) {
+                    String code = r.asString("code");
+                    try {
+                        result.put(code, decodePayload(r.asBytes("payload"),
+                            r.asInt("formatVersion"), techCatalog, code + "@" + asOf + " tech"));
+                    } catch (RuntimeException e) {
+                        if (readMode == ReadMode.V2) throw e;
+                        if (!jsonCodes.contains(code)) {
+                            // 没有旧行可回落：静默跳过会让回测"少一只票"，必须抛
+                            throw new DataReadException("tech_indicators_v2:" + code + "@" + asOf,
+                                "v2 技术指标解码失败且没有旧 JSON 行可回落", e);
+                        }
+                        LOG.warn("v2 技术指标解码失败，回落到旧 JSON 行 {}@{}: {}", code, asOf, e.getMessage());
+                    }
+                }
+            }
+            if (archiveReadable()) {
+                archive.getAllTechForDate(asOf).forEach(result::putIfAbsent);
             }
             return result;
         } catch (RuntimeException e) {
             // 读失败 ≠ 该日没有技术指标（后者会让 MACD/RSI/BOLL 静默按中性参与评分）
             LOG.warn("getAllTechForDate failed {}: {}", asOf, e.getMessage());
+            if (e instanceof DataReadException dre) throw dre;
             throw new DataReadException("tech_indicators:" + asOf,
                 "读取技术指标失败", e);
         }
@@ -235,12 +494,12 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
      * <p>旧实现 DROP 后按内联 DDL 重建：那份 DDL 缺 V300 后来加的 {@code caliber} 列，
      * 于是"重置"顺手把表结构降级了。表结构归 {@code db/schema/factor}，这里不碰。
      */
-    @Override
-    public void truncateTech() {
+    private void truncateTechInternal() {
         // 过写闸：清表也是写，别的写路径都在闸内，这里曾是唯一例外
         WriteGate.shared().write(() -> {
             db.execute("DELETE FROM tech_indicators");
-            LOG.info("Truncated tech_indicators");
+            db.execute("DELETE FROM tech_indicators_v2");
+            LOG.info("Truncated tech_indicators (json + v2)");
         });
     }
 
@@ -251,75 +510,178 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     // 读取
     // ═══════════════════════════════════════════════════════════════
 
-    /** 读取某股票某日期的预计算因子。返回空 Map 表示无数据。 */
-    public Map<String, Double> getFactors(String code, LocalDate asOf) {
+    /**
+     * 读取某股票某日期的预计算因子。
+     *
+     * <p>auto：v2 行存在就**以它为准**（即使解码出来是空 map，也不回落旧 JSON ——
+     * 空 map 是一个合法的"无可用因子"结果，回落会把旧数据又带回来）；
+     * v2 行缺失才读旧 JSON 表。
+     */
+    private Map<String, Double> getFactorsInternal(String code, LocalDate asOf) {
         try {
-            return db.query(GET_FACTORS)
-                .bind("code", code)
-                .bind("as_of", asOf)
-                .one(String.class)
-                .map(PrecomputedFactorStore::deserializeFactorMap)
-                .orElse(Map.of());
+            // 活动库优先（读取期间可能正处在"已归档但活动行还没删"的中间态）
+            RuntimeException v2DecodeFailure = null;
+            if (readMode != ReadMode.JSON) {
+                var row = db.query("SELECT payload, format_version AS formatVersion "
+                        + "FROM precomputed_factors_v2 WHERE code = :code AND as_of = :as_of")
+                    .bind("code", code)
+                    .bind("as_of", asOf)
+                    .one(Row.class)
+                    .orElse(null);
+                if (row != null) {
+                    try {
+                        return decodePayload(row.asBytes("payload"), row.asInt("formatVersion"),
+                            factorCatalog, code + "@" + asOf);
+                    } catch (RuntimeException e) {
+                        if (readMode == ReadMode.V2) throw e;
+                        v2DecodeFailure = e;
+                        LOG.warn("v2 因子解码失败，尝试回落旧 JSON {}@{}: {}", code, asOf, e.getMessage());
+                    }
+                }
+            }
+            if (readMode != ReadMode.V2) {
+                var json = db.query(GET_FACTORS)
+                    .bind("code", code)
+                    .bind("as_of", asOf)
+                    .one(String.class);
+                if (json.isPresent()) return deserializeFactorMap(json.get());
+            }
+            // 活动库没有 → 按年份路由到只读归档（跨年回测逐日切换）
+            if (archiveReadable()) {
+                var archived = archive.findFactors(code, asOf);
+                if (archived.isPresent()) return archived.get();
+            }
+            if (v2DecodeFailure != null) {
+                throw new DataReadException("precomputed_factors_v2:" + code + "@" + asOf,
+                    "v2 因子解码失败且没有旧 JSON/归档行可回落", v2DecodeFailure);
+            }
+            return Map.of();
         } catch (RuntimeException e) {
             LOG.warn("getFactors failed {}@{}: {}", code, asOf, e.getMessage());
+            if (e instanceof DataReadException dre) throw dre;
             throw new DataReadException(
                 "precomputed_factors:" + code + "@" + asOf, "读取因子失败", e);
         }
     }
 
 
-    /** 一次查询获取某日全部股票的因子（回测评分用）。 */
-    public Map<String, Map<String, Double>> getAllFactorsForDate(LocalDate asOf) {
+    /** 一次查询获取某日全部股票的因子（回测评分用）。auto 模式下 v2 覆盖同 code 的旧行。 */
+    private Map<String, Map<String, Double>> getAllFactorsForDateInternal(LocalDate asOf) {
         try {
-            var rows = db.query(
-                "SELECT code, factors_json AS factorsJson FROM precomputed_factors WHERE as_of = :as_of")
-                .bind("as_of", asOf)
-                .list(FactorRowEntity.class);
-            var result = new HashMap<String, Map<String, Double>>(rows.size());
-            int emptyCount = 0;
-            for (var r : rows) {
-                var factors = deserializeFactorMap(r.factorsJson());
-                if (factors.isEmpty() && r.factorsJson() != null && !r.factorsJson().isBlank()) {
-                    emptyCount++;
-                    if (emptyCount <= 5) {
-                        LOG.warn("getAllFactorsForDate: empty factors for {}@{}, jsonLen={}",
-                            r.code(), asOf, r.factorsJson().length());
+            var result = new HashMap<String, Map<String, Double>>();
+            if (readMode != ReadMode.V2) {
+                var rows = db.query(
+                    "SELECT code, factors_json AS factorsJson FROM precomputed_factors WHERE as_of = :as_of")
+                    .bind("as_of", asOf)
+                    .list(FactorRowEntity.class);
+                int emptyCount = 0;
+                for (var r : rows) {
+                    var factors = deserializeFactorMap(r.factorsJson());
+                    if (factors.isEmpty() && r.factorsJson() != null && !r.factorsJson().isBlank()) {
+                        emptyCount++;
+                        if (emptyCount <= 5) {
+                            LOG.warn("getAllFactorsForDate: empty factors for {}@{}, jsonLen={}",
+                                r.code(), asOf, r.factorsJson().length());
+                        }
+                    }
+                    result.put(r.code(), factors);
+                }
+                if (emptyCount > 0) {
+                    LOG.warn("getAllFactorsForDate: {}/{} stocks have empty factors for {}",
+                        emptyCount, rows.size(), asOf);
+                }
+            }
+            if (readMode != ReadMode.JSON) {
+                var rows = db.query("SELECT code, payload, format_version AS formatVersion "
+                        + "FROM precomputed_factors_v2 WHERE as_of = :as_of")
+                    .bind("as_of", asOf)
+                    .list(Row.class);
+                for (var r : rows) {
+                    String code = r.asString("code");
+                    try {
+                        result.put(code, decodePayload(r.asBytes("payload"),
+                            r.asInt("formatVersion"), factorCatalog, code + "@" + asOf));
+                    } catch (RuntimeException e) {
+                        if (readMode == ReadMode.V2) throw e;
+                        if (!result.containsKey(code)) {
+                            // 没有旧 JSON 行可回落：静默跳过会让回测"少一只票"，必须抛
+                            throw new DataReadException("precomputed_factors_v2:" + code + "@" + asOf,
+                                "v2 因子解码失败且没有旧 JSON 行可回落", e);
+                        }
+                        LOG.warn("v2 因子解码失败，回落到旧 JSON 行 {}@{}: {}", code, asOf, e.getMessage());
                     }
                 }
-                result.put(r.code(), factors);
             }
-            if (emptyCount > 0) {
-                LOG.warn("getAllFactorsForDate: {}/{} stocks have empty factors for {}",
-                    emptyCount, rows.size(), asOf);
+            if (archiveReadable()) {
+                // 活动库优先：同 code 以活动库为准（归档只补活动库没有的）
+                archive.getAllFactorsForDate(asOf).forEach(result::putIfAbsent);
             }
             return result;
         } catch (RuntimeException e) {
             // 回测把"读失败"当"该日无因子"会直接改变选股结果，必须抛
             LOG.warn("getAllFactorsForDate failed {}: {}", asOf, e.getMessage());
+            if (e instanceof DataReadException dre) throw dre;
             throw new DataReadException("precomputed_factors:" + asOf,
                 "读取全市场因子失败", e);
         }
     }
 
-    /** 获取预计算覆盖的所有日期。 */
-    public List<LocalDate> availableDates() {
-        return db.query("SELECT DISTINCT as_of FROM precomputed_factors ORDER BY as_of")
-            .list(LocalDate.class);
+    /** 获取预计算覆盖的所有日期（auto 模式取两表并集）。 */
+    private List<LocalDate> availableDatesInternal() {
+        String sql = switch (readMode) {
+            case JSON -> "SELECT DISTINCT as_of FROM precomputed_factors ORDER BY as_of";
+            case V2 -> "SELECT DISTINCT as_of FROM precomputed_factors_v2 ORDER BY as_of";
+            case AUTO -> "SELECT DISTINCT as_of FROM ("
+                + "SELECT as_of FROM precomputed_factors UNION "
+                + "SELECT as_of FROM precomputed_factors_v2) ORDER BY as_of";
+        };
+        var dates = db.query(sql).list(LocalDate.class);
+        if (!archiveReadable()) return dates;
+        var union = new java.util.TreeSet<>(dates);
+        union.addAll(archive.availableDates());
+        return List.copyOf(union);
     }
 
     /** 获取预计算最新覆盖日期（L2 边界），用于增量缺口检测。
-     *  <p>查询 {@code precomputed_factors} 表的 {@code MAX(as_of)}，
-     *  代表预计算已覆盖到哪一天。与 K 线文件最新日期（L1 边界）对比即可判断缺口。
+     *  <p>auto 模式下取两表的 MAX(as_of)（迁移期间 v2 可能比旧表新，反之亦然）。
      *  @return 最新覆盖日期，表为空时返回 empty */
-    public Optional<LocalDate> latestAvailableDate() {
-        return db.query("SELECT MAX(as_of) FROM precomputed_factors")
-            .one(LocalDate.class);
+    private Optional<LocalDate> latestAvailableDateInternal() {
+        String sql = switch (readMode) {
+            case JSON -> "SELECT MAX(as_of) FROM precomputed_factors";
+            case V2 -> "SELECT MAX(as_of) FROM precomputed_factors_v2";
+            case AUTO -> "SELECT MAX(d) FROM ("
+                + "SELECT MAX(as_of) AS d FROM precomputed_factors UNION ALL "
+                + "SELECT MAX(as_of) AS d FROM precomputed_factors_v2)";
+        };
+        var active = db.query(sql).one(LocalDate.class);
+        if (active.isPresent()) return active;
+        return archiveReadable() ? archive.latestAvailableDate() : active;
     }
 
-    /** 统计预计算总行数。 */
-    public long totalFactorCount() {
-        return db.query("SELECT COUNT(*) FROM precomputed_factors")
-            .one(Long.class).orElse(0L);
+    /** 统计预计算总行数（auto 模式按 (code, as_of) 去重，新旧混存不会双倍计数）。 */
+    private long totalFactorCountInternal() {
+        String sql = switch (readMode) {
+            case JSON -> "SELECT COUNT(*) FROM precomputed_factors";
+            case V2 -> "SELECT COUNT(*) FROM precomputed_factors_v2";
+            case AUTO -> "SELECT COUNT(*) FROM ("
+                + "SELECT code, as_of FROM precomputed_factors UNION "
+                + "SELECT code, as_of FROM precomputed_factors_v2)";
+        };
+        long active = db.query(sql).one(Long.class).orElse(0L);
+        if (!archiveReadable()) return active;
+        // 已归档年份用 manifest 行数；仍留在活动库的年份不重复计（覆盖"归档完成但活动行未删"的中间态）
+        var activeYears = new HashSet<Integer>();
+        for (String table : List.of("precomputed_factors", "precomputed_factors_v2")) {
+            for (String y : db.query("SELECT DISTINCT substr(as_of, 1, 4) AS y FROM " + table + " ORDER BY y")
+                .list(String.class)) {
+                if (y != null && !y.isBlank()) activeYears.add(Integer.parseInt(y));
+            }
+        }
+        long archived = 0;
+        for (var p : archive.partitions()) {
+            if (!activeYears.contains(p.year())) archived += p.rows();
+        }
+        return active + archived;
     }
 
 
@@ -332,14 +694,36 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
      * {@code POST /api/precompute/reset} 之后，后续所有因子写入都撞
      * "no such table: precomputed_factors" —— 运维动作把库变成了不可用状态。
      */
-    @Override
-    public void truncateAll() {
-        // 过写闸：这是最危险的一条写路径（一次清两张表），却在 2026-11-10 之前完全绕过了闸
+    private void truncateAllInternal() {
+        // 过写闸：这是最危险的一条写路径（一次清四张表），却在 2026-11-10 之前完全绕过了闸。
+        // catalog 保留：名称↔id 的对应关系与数据无关，清掉只会让下次写入重新分配。
         WriteGate.shared().write(() -> {
             db.execute("DELETE FROM precomputed_factors");
+            db.execute("DELETE FROM precomputed_factors_v2");
             db.execute("DELETE FROM tech_indicators");
-            LOG.info("Reset all precomputed tables (rows cleared, schema kept)");
+            db.execute("DELETE FROM tech_indicators_v2");
+            LOG.info("Reset all precomputed tables (rows cleared, schema/catalog kept)");
         });
+    }
+
+    /** v2 payload → Map&lt;名, 值&gt;（名称经 catalog 解析；未登记的 id 视为数据损坏）。 */
+    private static Map<String, Double> decodePayload(byte[] payload, Integer formatVersion,
+                                                     FactorKeyCatalog catalog, String what) {
+        int version = formatVersion == null ? -1 : formatVersion;
+        if (version != FactorCompactCodec.FORMAT_VERSION) {
+            throw new IllegalArgumentException("不支持的 payload 版本 " + version + "（" + what + "）");
+        }
+        var byId = FactorCompactCodec.decode(payload);
+        var out = new HashMap<String, Double>(Math.max(4, byId.size() * 2));
+        for (var e : byId.entrySet()) {
+            String name = catalog.resolveName(e.getKey());
+            if (name == null) {
+                throw new IllegalArgumentException("payload 含 catalog 未登记的 id="
+                    + e.getKey() + "（" + what + "）");
+            }
+            out.put(name, e.getValue());
+        }
+        return out;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -370,7 +754,8 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
         return sb.toString();
     }
 
-    static Map<String, Double> deserializeFactorMap(String json) {
+    /** 旧 JSON → Map（迁移工具/校验也用它，保证与读路径同一套解析语义）。 */
+    public static Map<String, Double> deserializeFactorMap(String json) {
         if (json == null || json.isBlank()) return Map.of();
         String trimmed = json.trim();
         if (trimmed.length() <= 2) return Map.of();
@@ -498,4 +883,131 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     public record FactorRowEntity(String code, String factorsJson) {}
 
 
+
+    // ═══════════════════════════════════════════════════════════════
+    // 读写闸包装 —— 归档维护持有写锁期间，store 的读写全部等待
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 写入一只股票一个交易日的因子快照（幂等）。 */
+    public void upsertFactors(String code, LocalDate asOf,
+                              Map<String, Double> factors, int availableCount) {
+        FactorStoreAccess.lockRead();
+        try {
+            upsertFactorsInternal(code, asOf, factors, availableCount);
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    /** 批量写入因子。 */
+    @Override
+    public void upsertFactorsBatch(List<FactorRow> rows) {
+        FactorStoreAccess.lockRead();
+        try {
+            upsertFactorsBatchInternal(rows);
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    /** 技术指标批量写入。 */
+    @Override
+    public void upsertTechBatch(List<TechRow> rows) {
+        FactorStoreAccess.lockRead();
+        try {
+            upsertTechBatchInternal(rows);
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    /** 单行写入技术指标。 */
+    public void upsertTech(String code, LocalDate asOf, String indicatorsJson) {
+        FactorStoreAccess.lockRead();
+        try {
+            upsertTechInternal(code, asOf, indicatorsJson);
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    @Override
+    public Map<String, Double> getFactors(String code, LocalDate asOf) {
+        FactorStoreAccess.lockRead();
+        try {
+            return getFactorsInternal(code, asOf);
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    @Override
+    public Map<String, Map<String, Double>> getAllFactorsForDate(LocalDate asOf) {
+        FactorStoreAccess.lockRead();
+        try {
+            return getAllFactorsForDateInternal(asOf);
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    @Override
+    public Map<String, Map<String, Double>> getAllTechForDate(LocalDate asOf) {
+        FactorStoreAccess.lockRead();
+        try {
+            return getAllTechForDateInternal(asOf);
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    @Override
+    public List<LocalDate> availableDates() {
+        FactorStoreAccess.lockRead();
+        try {
+            return availableDatesInternal();
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    @Override
+    public Optional<LocalDate> latestAvailableDate() {
+        FactorStoreAccess.lockRead();
+        try {
+            return latestAvailableDateInternal();
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    @Override
+    public long totalFactorCount() {
+        FactorStoreAccess.lockRead();
+        try {
+            return totalFactorCountInternal();
+        } finally {
+            FactorStoreAccess.unlockRead();
+        }
+    }
+
+    @Override
+    public void truncateAll() {
+        FactorStoreAccess.lockWrite();
+        try {
+            truncateAllInternal();
+        } finally {
+            FactorStoreAccess.unlockWrite();
+        }
+    }
+
+    @Override
+    public void truncateTech() {
+        FactorStoreAccess.lockWrite();
+        try {
+            truncateTechInternal();
+        } finally {
+            FactorStoreAccess.unlockWrite();
+        }
+    }
 }

@@ -2,6 +2,7 @@ package com.jujin.agent.market.derive;
 
 import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.market.normalize.MarketBarIngestor;
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.KlinePeriod;
 import org.junit.jupiter.api.Test;
@@ -41,7 +42,7 @@ class PeriodRebuildServiceTest {
         }
         store.upsert(daily, "600519", com.jujin.agent.storage.Market.CN, KlinePeriod.DAILY);
 
-        var service = new PeriodRebuildService(store);
+        var service = new PeriodRebuildService(store, new MarketBarIngestor(store));
         int written = service.rebuildOne("600519", LocalDate.of(2024, 1, 1),
             LocalDate.of(2024, 3, 31));
 
@@ -55,7 +56,7 @@ class PeriodRebuildServiceTest {
     @Test
     void noDailyDataIsNoOp() {
         var store = new KlineStore(dir);
-        assertEquals(0, new PeriodRebuildService(store)
+        assertEquals(0, new PeriodRebuildService(store, new MarketBarIngestor(store))
             .rebuildOne("600000", LocalDate.of(2024, 1, 1), LocalDate.of(2024, 3, 31)));
     }
 }

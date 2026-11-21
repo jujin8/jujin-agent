@@ -51,6 +51,40 @@ final class TuiHttp {
         }
     }
 
+    /** GET 保留状态码/错误体：setup 需要区分 404（不适用）与网络失败。 */
+    Result getWithStatus(String path, Duration timeout) {
+        try {
+            var b = request(path).timeout(timeout).GET();
+            var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            return new Result(resp.statusCode(), resp.body());
+        } catch (Exception e) {
+            return new Result(-1, null);
+        }
+    }
+
+    /** 发送 JSON 并保留状态码/错误体；timeout 由调用方决定（setup 测试可能 20~25s）。 */
+    Result sendJson(String method, String path, String body, Duration timeout) {
+        try {
+            var pub = body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body);
+            var b = request(path)
+                .timeout(timeout)
+                .header("Content-Type", "application/json")
+                .header("X-JJ-Command-Origin", "tui")
+                .header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+                .method(method, pub);
+            var resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            return new Result(resp.statusCode(), resp.body());
+        } catch (Exception e) {
+            String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            return new Result(-1, why);
+        }
+    }
+
+    record Result(int status, String body) {
+        boolean ok() { return status / 100 == 2; }
+    }
+
     /** 报告类读取与普通读取走同一条账户头路径；保留语义化别名。 */
     String getForAccount(String path) {
         return get(path);

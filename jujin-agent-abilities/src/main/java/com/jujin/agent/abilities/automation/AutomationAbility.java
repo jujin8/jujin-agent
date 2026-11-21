@@ -19,6 +19,11 @@ public final class AutomationAbility implements Ability {
         List<String> list(String accountId);
         boolean cancel(String accountId, String id);
 
+        /** 用户显式暂停：保留任务与历史，只是不再按 cron 触发；默认不支持，实现应覆盖。 */
+        default boolean pause(String accountId, String id) {
+            return false;
+        }
+
         /** 自动停用/手动暂停后的显式恢复；默认不支持，调度任务实现应覆盖。 */
         default boolean resume(String accountId, String id) {
             return false;
@@ -43,7 +48,8 @@ public final class AutomationAbility implements Ability {
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
         final String accountId = ctx.accountId();
-        return List.of(createTool(accountId), listTool(accountId), cancelTool(accountId));
+        return List.of(createTool(accountId), listTool(accountId), cancelTool(accountId),
+            pauseTool(accountId), resumeTool(accountId));
     }
 
     private Tool createTool(String accountId) {
@@ -127,6 +133,60 @@ public final class AutomationAbility implements Ability {
                 if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
                 if (schedules.cancel(accountId, id)) return ToolResult.ok("已取消 " + id);
                 return ToolResult.failed("没有这个任务：" + id);
+            }
+        };
+    }
+
+    private Tool pauseTool(String accountId) {
+        return new Tool() {
+            @Override public String name() { return "schedule_pause"; }
+            @Override public String description() {
+                return "暂停一条定时任务（按 id）：保留任务与历史，只是不再按 cron 触发；可用 schedule_resume 恢复。"
+                    + "写操作，需要确认；任务不存在或暂停失败会明确返回，不假装成功。";
+            }
+            @Override public String whenToUse() { return "用户说「先停一下那个定时任务/暂停提醒」时"; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "id", Map.of("type", "string", "description", "任务 id（从 schedule_list 拿）")),
+                    "required", List.of("id"));
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                String id = str(args.get("id"));
+                if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
+                if (schedules.pause(accountId, id)) {
+                    return ToolResult.ok("已暂停 " + id + "（不再按 cron 触发，任务与历史保留；"
+                        + "用 schedule_resume 恢复）");
+                }
+                return ToolResult.failed("没有这个任务或暂停失败：" + id + "（用 schedule_list 确认）。");
+            }
+        };
+    }
+
+    private Tool resumeTool(String accountId) {
+        return new Tool() {
+            @Override public String name() { return "schedule_resume"; }
+            @Override public String description() {
+                return "恢复一条已暂停/自动停用的定时任务（按 id）：重置连续失败计数并重新按 cron 排期。"
+                    + "写操作，需要确认；任务不存在或 cron 已无法排期会明确返回。";
+            }
+            @Override public String whenToUse() { return "用户说「恢复那个定时任务/继续提醒」时"; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "id", Map.of("type", "string", "description", "任务 id（从 schedule_list 拿）")),
+                    "required", List.of("id"));
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                String id = str(args.get("id"));
+                if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
+                if (schedules.resume(accountId, id)) {
+                    return ToolResult.ok("已恢复 " + id + "，已重新按 cron 排期。");
+                }
+                return ToolResult.failed("任务不存在或 cron 无法排期，未恢复：" + id
+                    + "（可先用 schedule_list 确认，或取消后重建）。");
             }
         };
     }

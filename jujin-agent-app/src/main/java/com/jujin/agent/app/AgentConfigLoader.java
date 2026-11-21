@@ -305,10 +305,10 @@ public final class AgentConfigLoader implements AppConfig {
      */
     private static Map<String, String> embeddedDefaults() {
         Map<String, String> embedded = new LinkedHashMap<>();
-        // 公开库（财务/因子）落在**公开根**：可重建、可多账户共享，不进私有根
+        // 主库 = reference（财报/事件/快照合并后的公开库）；落在**公开根**：可重建、可多账户共享
         embedded.put("freeway.db.url",
             StoragePaths.SQLITE_URL_PREFIX
-                + StoragePaths.dataDbFile(StoragePaths.DB_FUNDAMENTAL)
+                + StoragePaths.dataDbFile(StoragePaths.DB_REFERENCE)
                 + StoragePaths.SQLITE_URL_PARAMS);
         // SQLite 无用户名概念，但 PoolConfig 要求非空 —— 占位值（驱动忽略）
         embedded.put("freeway.db.username", StoragePaths.SQLITE_USER);

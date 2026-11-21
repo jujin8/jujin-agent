@@ -25,6 +25,7 @@ public final class TuiCompleter implements Completer {
         "/approvals", "/approve", "/deny", "/questions", "/use", "/new",
         "/brief", "/diag", "/bt", "/stop", "/continue", "/report", "/accuracy",
         "/backfill", "/calibrate", "/export", "/audit", "/model", "/data",
+        "/setup", "/data-backfill",
         "/status", "/history", "/run", "/run-cancel", "/watch", "/rewind", "/sched");
 
     private static final List<String> SCHEDULE_ID_COMMANDS =
@@ -99,6 +100,7 @@ public final class TuiCompleter implements Completer {
             case "/approvals", "/approve", "/deny" ->
                 options(List.of("approve", "deny", "approve-all", "all"), tail);
             case "/questions" -> options(List.of("answer", "withdraw"), tail);
+            case "/data-backfill" -> options(List.of("start", "stop"), tail);
             default -> List.of();
         };
     }

@@ -73,12 +73,14 @@ class StableStockInfoTest {
     private MarketDataGatewayImpl newService(StockInfoEnricher enricher) throws IOException {
         writeStocksIndex();
         var index = new StockInfoIndex(homeDir, offlineGateway());
+        var store = new KlineStore(homeDir);
         return new MarketDataGatewayImpl(
-            new KlineStore(homeDir),
+            store,
             new DataFeed(List.<SourceAdapter>of()),
             new TencentQuoteClient(),
             index,
-            enricher);
+            enricher,
+            new com.jujin.agent.market.normalize.MarketBarIngestor(store));
     }
 
     /** 有富化缓存时：getStockInfo 带行业/概念，getStockInfoStable 必须剥离。 */

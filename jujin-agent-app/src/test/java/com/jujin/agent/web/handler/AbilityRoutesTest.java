@@ -65,12 +65,13 @@ class AbilityRoutesTest {
         assertTrue(ctx.json.contains("\"mayNeedApproval\":false"), ctx.json);
     }
 
-    /** 回测能力是只读的，不该出现在审批清单里。 */
+    /** 回测里只有 `cancel_backtest` 是写操作，必须出现在审批清单；其余只读工具不进。 */
     @Test
-    void backtestNotInApprovalList() throws Exception {
+    void cancelBacktestIsTheOnlyApprovalTool() throws Exception {
         var ctx = new FakeCtx();
         new AbilityHandlers.ListAbilities(catalog()).handle(ctx.proxy());
-        assertTrue(ctx.json.contains("\"approvalRequired\":[]"), ctx.json);
+        assertTrue(ctx.json.contains("\"approvalRequired\":[\"cancel_backtest\"]"), ctx.json);
+        assertTrue(ctx.json.contains("\"sensitivity\":\"WRITE\""), ctx.json);
     }
 
     @Test

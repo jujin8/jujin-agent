@@ -27,6 +27,9 @@ public final class PrecomputeTasks {
     /**
      * 增量对齐：L1 数据采集完成后调用。
      *
+     * <p>factor 口径过期（迁移后）时 {@link FactorPrecomputeService#sync()} 会自行转全量；
+     * 已在跑则跳过，不会重复启动。
+     *
      * @return 人读结果（{@code synced from→to} / {@code skipped: …}）
      */
     public String sync() {

@@ -19,7 +19,7 @@ fail=0
 mapfile="scripts/deps-packages.txt"
 
 if [ ! -f "$mapfile" ]; then
-    echo "❌ 缺少 $mapfile（外部依赖 → 包前缀的登记表）"
+    echo "❌ 缺少 ${mapfile}（外部依赖 → 包前缀的登记表）"
     exit 1
 fi
 

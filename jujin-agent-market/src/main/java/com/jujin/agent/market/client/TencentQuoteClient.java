@@ -180,7 +180,7 @@ public final class TencentQuoteClient {
             .open(DataUtils.bd(f, 5)).high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))
             // 字段 37 是**万元**（实测：茅台 619953 万元 ↔ 换手0.34%×市值18163亿≈61.8亿）。
             // 在解析处一次性换成元，避免每个消费方各自猜单位（成交量已经踩过一次跨板块混用）。
-            .volume(lngSafe(f, 6)).amount(yuanWan(DataUtils.bd(f, 37)))
+            .volume(lngSafe(f, 6)).amount(DataUtils.bd(f, 37))  // 37 已是万元（GlobalQuote 统一万元）
             .pe(DataUtils.bd(f, 39)).pb(DataUtils.bd(f, 46))
             .totalValue(DataUtils.bd(f, 45)).circulateValue(DataUtils.bd(f, 44))
             .turnover(dblSafe(f, 38))
@@ -214,11 +214,6 @@ public final class TencentQuoteClient {
         String v = DataUtils.field(f, i);
         if (v.isEmpty()) return 0;
         try { return Double.parseDouble(v); } catch (NumberFormatException e) { return 0; }
-    }
-
-    /** 万元 → 元（null 透传）。 */
-    private static java.math.BigDecimal yuanWan(java.math.BigDecimal wan) {
-        return wan == null ? null : wan.multiply(java.math.BigDecimal.valueOf(10000));
     }
 
     /** Parse US/HK format (71-78 fields, same layout). */

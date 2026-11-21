@@ -23,7 +23,7 @@ cleanup() {
 trap cleanup EXIT
 
 if [ ! -f "$JAR" ]; then
-    echo "✗ 缺少 $JAR；先跑：mvn -pl jujin-agent-app -am package -DskipTests -DskipFrontend=true" >&2
+    echo "✗ 缺少 ${JAR}；先跑：mvn -pl jujin-agent-app -am package -DskipTests -DskipFrontend=true" >&2
     exit 2
 fi
 

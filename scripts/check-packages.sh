@@ -77,7 +77,7 @@ while read -r a b; do
     [ -z "$la" ] || [ -z "$lb" ] && continue
     # 允许"高层 → 低层"，禁止"低层 → 高层"（那意味着底层反过来认识上层）
     if [ "$la" -lt "$lb" ]; then
-        echo "❌ $a（层次 $la）依赖了上层的 $b（层次 $lb）—— 依赖方向反了"
+        echo "❌ ${a}（层次 ${la}）依赖了上层的 ${b}（层次 ${lb}）—— 依赖方向反了"
         fail=1
     fi
 done < "$tmp"

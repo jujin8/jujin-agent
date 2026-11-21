@@ -5,6 +5,7 @@
     <NMessageProvider>
       <div class="app" :class="{ 'light-mode': uiStore.isLight }">
         <AppHeader />
+        <SetupBanner />
         <NLayoutContent>
           <router-view v-slot="{ Component, route }">
             <keep-alive>
@@ -26,6 +27,7 @@ import { useUiStore } from './stores/ui'
 import { useNotificationStore } from './stores/notification'
 import { useMarketStore } from './stores/market'
 import AppHeader from './components/layout/AppHeader.vue'
+import SetupBanner from './components/layout/SetupBanner.vue'
 
 const uiStore = useUiStore()
 const notifStore = useNotificationStore()

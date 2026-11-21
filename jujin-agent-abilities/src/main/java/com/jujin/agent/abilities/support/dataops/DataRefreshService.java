@@ -1,6 +1,11 @@
 package com.jujin.agent.abilities.support.dataops;
 
 import com.jujin.agent.market.collect.DataCollector;
+import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.spi.SourceDescriptor;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -13,7 +18,7 @@ import java.util.Locale;
  * 按类别刷新公开数据 —— agent 的"动手"入口。
  *
  * <h2>为什么按类别分，而不是一个 collect()</h2>
- * 五个库的写入节奏完全不同（日频/季频/批量/事件/收盘一次），
+ * 四库布局的写入节奏完全不同（日频行情/季频财报与收盘快照/批量派生），
  * 合成一个入口的话，模型无法表达"我只要行情，别去刷新闻"。
  *
  * <p>**非 final**：测试用子类替换 {@code refreshResult} / {@code recomputeFactorsResult}，
@@ -29,6 +34,28 @@ import java.util.Locale;
 public class DataRefreshService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataRefreshService.class);
+
+    /**
+     * 刷新某个市场时要跳过的源：**按台账语义**排除非 LIVE（本地缓存/派生）与
+     * 未声明写该市场 KlineStore 的源。刷新只认"真正落库"，只看返回内容会把没落库的源
+     * 算成写入成功；这里不再写任何具体源名特例。
+     */
+    private java.util.Set<String> refreshSkipFor(Market market) {
+        var skip = new java.util.LinkedHashSet<String>();
+        for (var s : collector.sources()) {
+            if (s.mode() != SourceDescriptor.Mode.LIVE) {
+                skip.add(s.id());
+                continue;
+            }
+            if (!s.writeBackMarkets().contains(market)) skip.add(s.id());
+        }
+        return java.util.Set.copyOf(skip);
+    }
+
+    /** 本版行情刷新只承诺 CN；非 CN 直接拒绝（读取能力保留）。 */
+    private static boolean isCnOnly(java.util.Collection<Market> markets) {
+        return markets.stream().allMatch(m -> m == Market.CN);
+    }
 
     private final DataCollector collector;
     private final com.jujin.agent.quant.precompute.FactorPrecomputeService precompute;
@@ -51,13 +78,41 @@ public class DataRefreshService {
 
     /**
      * 结构化刷新：按 code 的循环统计成功/失败；非 quote 类别当前无法刷新 -> FAILED。
+     *
+     * <p>等价于 {@code refreshResult(kind, codes, maxAgeDays, RouteProfile.QUALITY)}。
      */
     public ToolResult refreshResult(String kind, List<String> codes, int maxAgeDays) {
+        return refreshResult(kind, codes, maxAgeDays, RouteProfile.QUALITY);
+    }
+
+    /**
+     * 带取源策略的结构化刷新。{@code profile} 只作用于 quote；其他类别仍如实返回未接通。
+     */
+    public ToolResult refreshResult(String kind, List<String> codes, int maxAgeDays,
+                                    RouteProfile profile) {
+        return refreshResult(kind, codes, maxAgeDays, profile, null);
+    }
+
+    /**
+     * 带取源策略 + 手工 source 覆盖的结构化刷新。
+     *
+     * <p>{@code source} 非空时只走这一个网络源：失败/0 根直接 FAILED，**不回落**；
+     * 与 profile 同时出现时 source 优先。其他类别不支持 source。
+     */
+    public ToolResult refreshResult(String kind, List<String> codes, int maxAgeDays,
+                                    RouteProfile profile, String source) {
         String k = kind == null ? "" : kind.strip().toLowerCase(Locale.ROOT);
+        String src = source == null ? "" : source.strip();
         long start = System.currentTimeMillis();
+        if (!src.isEmpty() && !"quote".equals(k)) {
+            return ToolResult.failed("source 只支持 kind=quote（收到 kind=" + kind
+                + "）：其他类别尚未接通按需刷新，不能用 source 强制。");
+        }
         try {
             return switch (k) {
-                case "quote" -> refreshQuoteResult(codes, maxAgeDays, start);
+                case "quote" -> src.isEmpty()
+                    ? refreshQuoteResult(codes, maxAgeDays, start, profile)
+                    : refreshQuoteWithSource(codes, maxAgeDays, start, profile, src);
                 case "fundamental" -> ToolResult.failed(
                     notWired("fundamental", "财报采集走财务链路（季频），当前未暴露为按需刷新"));
                 case "event" -> ToolResult.failed(
@@ -74,19 +129,33 @@ public class DataRefreshService {
         }
     }
 
-    private ToolResult refreshQuoteResult(List<String> codes, int maxAgeDays, long start) {
+    private ToolResult refreshQuoteResult(List<String> codes, int maxAgeDays, long start,
+                                          RouteProfile profile) {
+        RouteProfile p = RouteProfile.orDefault(profile);
         if (codes == null || codes.isEmpty()) {
-            int n = maxAgeDays > 0 ? collector.collectAllIfStale(maxAgeDays) : collector.collectAll();
-            return ToolResult.ok("行情全市场刷新完成：写入 " + n + " 根，耗时 " + secs(start) + "。"
-                + "\n注意：全市场采集不含指数；指数用 refresh_data(kind=quote) 之外的链路。");
+            return refreshQuoteAllMarket(maxAgeDays, p, start);
         }
-        var sb = new StringBuilder("行情按标的刷新：\n");
+        var nonCn = codes.stream().map(Market::detect).filter(m -> m != Market.CN)
+            .distinct().toList();
+        if (!nonCn.isEmpty()) {
+            return ToolResult.failed("本版行情刷新只支持 CN（收到 " + nonCn
+                + "）；HK/US 读取可用、写库暂停 —— 这是能力边界，不是网络无数据。");
+        }
+        var sb = new StringBuilder("行情按标的刷新（profile=" + p.wireName()
+            + "；已排除本地缓存/派生及不写该市场的源）：\n");
         int ok = 0, failed = 0;
         for (String code : codes) {
             try {
-                int n = collector.collectOne(code);
-                sb.append("  ").append(code).append(": ").append(n).append(" 根\n");
-                ok++;
+                int n = collector.collectOne(code, p, refreshSkipFor(Market.detect(code)));
+                if (n > 0) {
+                    sb.append("  ").append(code).append(": ").append(n).append(" 根\n");
+                    ok++;
+                } else {
+                    // 0 根就是没刷到：网络源无数据/失败，不能计成功（本地缓存已排除）。
+                    sb.append("  ").append(code)
+                      .append(": 0 根（网络源无数据，已排除本地缓存/派生）\n");
+                    failed++;
+                }
             } catch (Exception e) {
                 sb.append("  ").append(code).append(": 失败 — ").append(e.getMessage()).append('\n');
                 failed++;
@@ -95,6 +164,182 @@ public class DataRefreshService {
         sb.append("合计 ").append(ok).append(" 成功 / ").append(failed).append(" 失败，耗时 ")
           .append(secs(start)).append("。");
         return ToolResult.counts(sb.toString(), ok, failed);
+    }
+
+    /** 校验 source 并走强制单源刷新（失败不回落）。 */
+    private ToolResult refreshQuoteWithSource(List<String> codes, int maxAgeDays, long start,
+                                              RouteProfile profile, String source) {
+        var all = collector.sources();
+        DataFeed.SourceInfo info = null;
+        for (var s : all) {
+            if (s.id().equals(source)) { info = s; break; }
+        }
+        java.util.Set<Market> targetMarkets = codes == null || codes.isEmpty()
+            ? java.util.Set.of(Market.CN)
+            : codes.stream().map(Market::detect)
+                .collect(java.util.stream.Collectors.toSet());
+        if (!isCnOnly(targetMarkets)) {
+            return ToolResult.failed("本版行情刷新只支持 CN（收到 " + targetMarkets
+                + "）；HK/US 读取可用、写库暂停 —— 这是能力边界，不是网络无数据。");
+        }
+        if (info == null) {
+            return ToolResult.failed("未知 source: " + source + "。可用网络源: "
+                + availableNetworkIds(all, targetMarkets) + "（用 data_sources 查看完整台账）");
+        }
+        if (info.mode() != SourceDescriptor.Mode.LIVE) {
+            return ToolResult.failed("source=" + source + " 是 " + info.mode()
+                + " 源，不能用于刷新（本地缓存/派生数据不会请求上游）；"
+                + "请用 data_sources 查看可用网络源，或走普通采集。");
+        }
+        if (!info.available()) {
+            return ToolResult.failed("source=" + source
+                + " 当前不可用（凭证/配置缺失）；请用 data_sources 查看 available/authEnv。");
+        }
+        if (info.circuitOpen()) {
+            return ToolResult.failed("source=" + source
+                + " 已被熔断（连续失败）；请等待恢复探测或换一个可用网络源。");
+        }
+        if (!info.topics().contains(DataTopic.KLINE_DAILY)) {
+            return ToolResult.failed("source=" + source + " 不覆盖 KLINE_DAILY，不能用于行情刷新。");
+        }
+        // 写库市场校验对全市场与按 codes 都生效；只返回内容但不落库的源不算刷新成功。
+        for (var m : targetMarkets) {
+            if (!info.writeBackMarkets().contains(m)) {
+                return ToolResult.failed("source=" + source + " 不写 " + m
+                    + " 的 KlineStore，不能用于刷新（只返回内容但不落库的源不算刷新成功）。");
+            }
+        }
+        if (codes == null || codes.isEmpty()) {
+            if (!info.markets().contains(Market.CN)) {
+                return ToolResult.failed("source=" + source + " 不覆盖 CN 市场，不能用于全市场刷新。");
+            }
+            return refreshQuoteAllMarketWithSource(maxAgeDays, profile, start, source);
+        }
+        final DataFeed.SourceInfo resolved = info;
+        var unsupported = codes.stream()
+            .filter(c -> !resolved.markets().contains(Market.detect(c)))
+            .distinct().toList();
+        if (!unsupported.isEmpty()) {
+            return ToolResult.failed("source=" + source + " 不覆盖以下代码的市场: "
+                + String.join(", ", unsupported) + "；请换源或去掉 source。");
+        }
+        return refreshQuoteCodesWithSource(codes, profile, start, source);
+    }
+
+    private static String availableNetworkIds(java.util.List<DataFeed.SourceInfo> sources,
+                                              java.util.Set<Market> targetMarkets) {
+        var ids = sources.stream()
+            .filter(s -> s.mode() == SourceDescriptor.Mode.LIVE)
+            .filter(DataFeed.SourceInfo::available)
+            .filter(s -> !s.circuitOpen())
+            .filter(s -> s.topics().contains(DataTopic.KLINE_DAILY))
+            .filter(s -> s.writeBackMarkets().stream().anyMatch(targetMarkets::contains))
+            .map(DataFeed.SourceInfo::id)
+            .toList();
+        return ids.isEmpty() ? "(无)" : String.join(", ", ids);
+    }
+
+    private String sourceTail(String source, RouteProfile profile) {
+        if (profile == null) return "（source=" + source + "；强制单源，失败不回落）";
+        return "（source=" + source + "；source 优先，profile=" + profile.wireName() + " 未参与）";
+    }
+
+    private ToolResult refreshQuoteCodesWithSource(List<String> codes, RouteProfile profile,
+                                                   long start, String source) {
+        var sb = new StringBuilder("行情按标的刷新" + sourceTail(source, profile)
+            + "（已排除本地缓存及不写该市场的源）：\n");
+        int ok = 0, failed = 0;
+        for (String code : codes) {
+            try {
+                int n = collector.collectOne(code, RouteProfile.orDefault(profile),
+                    refreshSkipFor(Market.detect(code)), java.util.Set.of(source));
+                if (n > 0) {
+                    sb.append("  ").append(code).append(": ").append(n).append(" 根\n");
+                    ok++;
+                } else {
+                    sb.append("  ").append(code)
+                      .append(": 0 根（指定源无数据，不回落）\n");
+                    failed++;
+                }
+            } catch (Exception e) {
+                sb.append("  ").append(code).append(": 失败 — ").append(e.getMessage()).append('\n');
+                failed++;
+            }
+        }
+        sb.append("合计 ").append(ok).append(" 成功 / ").append(failed)
+          .append(" 失败，耗时 ").append(secs(start)).append("。");
+        return ToolResult.counts(sb.toString(), ok, failed);
+    }
+
+    private ToolResult refreshQuoteAllMarketWithSource(int maxAgeDays, RouteProfile profile,
+                                                       long start, String source) {
+        var p = RouteProfile.orDefault(profile);
+        var skip = refreshSkipFor(Market.CN);
+        var r = maxAgeDays > 0
+            ? collector.collectAllIfStaleResult(maxAgeDays, p, skip, java.util.Set.of(source))
+            : collector.collectAllResult(p, skip, java.util.Set.of(source));
+        String tail = sourceTail(source, profile);
+        String stats = "写入 " + r.bars() + " 根 / 成功 " + r.succeeded() + " 只 / 失败 "
+            + r.failed() + " 只 / 跳过 " + r.skipped() + " 只";
+        if (r.bars() > 0 && r.failed() > 0) {
+            return ToolResult.counts("行情全市场刷新部分完成" + tail + "：" + stats
+                + "，耗时 " + secs(start) + "。", r.succeeded(), r.failed());
+        }
+        if (r.bars() > 0) {
+            return ToolResult.ok("行情全市场刷新完成" + tail + "：" + stats
+                + "，耗时 " + secs(start) + "。");
+        }
+        if (r.skipped() > 0 && r.failed() == 0) {
+            return ToolResult.ok("没有需要刷新的标的：全部已是最新" + tail + "（跳过 "
+                + r.skipped() + " 只），耗时 " + secs(start) + "。");
+        }
+        if (r.total() == 0) {
+            return ToolResult.failed("行情全市场刷新失败" + tail
+                + "：股票列表尚未加载或为空，请先确认股票索引可用。");
+        }
+        return ToolResult.failed("强制单源 " + source + " 未取到数据" + tail
+            + "：写入 0 根 / 失败 " + r.failed() + " 只，耗时 " + secs(start) + "。"
+            + "\n按 source 语义不回落其他源；可换源或去掉 source 重试。");
+    }
+
+    /**
+     * 全市场 quote 刷新：按 CollectResult 区分「真刷新 / 部分失败 / 全部已最新 / 列表为空 / 网络无数据」。
+     *
+     * <p>关键：`max_age_days>0` 且全部新鲜时是正常 no-op，必须返回 OK（已是最新），
+     * 不能因为 bars=0 就报 FAILED —— refresh_data 在 STRUCTURED_TOOLS 里，假失败会被当成失败证据。
+     */
+    private ToolResult refreshQuoteAllMarket(int maxAgeDays, RouteProfile p, long start) {
+        var skip = refreshSkipFor(Market.CN);
+        var r = maxAgeDays > 0
+            ? collector.collectAllIfStaleResult(maxAgeDays, p, skip)
+            : collector.collectAllResult(p, skip);
+        String tail = "（profile=" + p.wireName()
+            + "；已排除本地缓存/派生及未声明写 CN 的源）";
+        String stats = "写入 " + r.bars() + " 根 / 成功 " + r.succeeded() + " 只 / 失败 "
+            + r.failed() + " 只 / 跳过 " + r.skipped() + " 只";
+
+        if (r.bars() > 0) {
+            if (r.failed() > 0) {
+                return ToolResult.counts("行情全市场刷新部分完成" + tail + "：" + stats
+                    + "，耗时 " + secs(start) + "。\n未取到数据的标的可稍后重试；全市场采集不含指数。",
+                    r.succeeded(), r.failed());
+            }
+            return ToolResult.ok("行情全市场刷新完成" + tail + "：" + stats
+                + "，耗时 " + secs(start) + "。\n全市场采集不含指数，指数走其它链路。");
+        }
+        if (r.skipped() > 0 && r.failed() == 0) {
+            return ToolResult.ok("没有需要刷新的标的：全部已是最新" + tail + "（跳过 "
+                + r.skipped() + " 只），耗时 " + secs(start) + "。");
+        }
+        if (r.total() == 0) {
+            return ToolResult.failed("行情全市场刷新失败" + tail
+                + "：股票列表尚未加载或为空，请先确认股票索引可用。");
+        }
+        // 0 根且确实尝试过标的（含"部分新鲜 + 部分失败"的混合场景）：如实报失败，不能只说已是最新。
+        String skippedNote = r.skipped() > 0 ? "跳过 " + r.skipped() + " 只新鲜标的 / " : "";
+        return ToolResult.failed("行情全市场刷新未取到数据" + tail + "：" + skippedNote
+            + "失败 " + r.failed() + " 只，耗时 " + secs(start) + "。"
+            + "\n网络源无数据/失败；不会用本地旧数据冒充刷新成功。");
     }
 
     private String notWired(String kind, String why) {

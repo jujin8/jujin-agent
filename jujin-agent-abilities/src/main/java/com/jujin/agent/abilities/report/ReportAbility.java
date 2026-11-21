@@ -44,7 +44,8 @@ public final class ReportAbility implements Ability {
     @Override public String whenToUse() { return "分析完成需要交付成文、或要一份收盘简报时"; }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
-        return List.of(dailyBriefing(ctx), writeReport(ctx.accountId()), saveReport(ctx.accountId()));
+        return List.of(dailyBriefing(ctx), writeReport(ctx.accountId()), saveReport(ctx.accountId()),
+            listReports(ctx.accountId()), readReport(ctx.accountId()));
     }
 
     // ── get_daily_briefing ──────────────────────────────────
@@ -175,6 +176,134 @@ public final class ReportAbility implements Ability {
                 }
             }
         };
+    }
+
+    // ── list_reports ────────────────────────────────────────
+
+    Tool listReports(String accountId) {
+        return new Tool() {
+            @Override public String name() { return "list_reports"; }
+            @Override public String description() {
+                return "列出当前账户已存档的报告（reportId/标题/是否进检索/创建时间，按时间倒序）。"
+                    + "只读；不分页，limit 默认 20、最大 50。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「我之前存过哪些报告」「找一下那份报告」时；先用它拿 reportId";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.DAILY;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "limit", Map.of("type", "integer", "description", "最多显示几条（默认 20，最大 50）")));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                int limit = args.get("limit") instanceof Number n ? n.intValue() : 20;
+                if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+                boolean clamped = limit > 50;
+                if (clamped) limit = 50;
+                List<ReportStore.ReportEntry> entries;
+                try {
+                    entries = reports.entries(accountId);
+                } catch (RuntimeException e) {
+                    return ToolResult.failed("读取报告索引失败：" + e.getMessage());
+                }
+                if (entries.isEmpty()) {
+                    return ToolResult.ok("当前账户还没有已存档的报告（write_report 生成、save_report 用户确认后才会出现）。");
+                }
+                int total = entries.size();
+                int show = Math.min(limit, total);
+                var sb = new StringBuilder("已存档报告：共 ").append(total).append(" 条")
+                    .append(total > show ? "，显示最近 " + show + " 条" : "")
+                    .append(clamped ? "（limit 超过 50 已截断）" : "").append("\n");
+                for (int i = 0; i < show; i++) {
+                    var e = entries.get(i);
+                    sb.append("- ").append(e.reportId()).append("｜").append(e.title())
+                        .append("｜").append(e.indexed() ? "已进检索" : "未进检索")
+                        .append("｜").append(e.createdAt()).append('\n');
+                }
+                return ToolResult.ok(sb.toString().trim());
+            }
+        };
+    }
+
+    // ── read_report ─────────────────────────────────────────
+
+    Tool readReport(String accountId) {
+        return new Tool() {
+            @Override public String name() { return "read_report"; }
+            @Override public String description() {
+                return "读取当前账户某份已存档报告的 Markdown 正文（只读，不落盘、不修改）。"
+                    + "\n\n正文过长会截断并明确标注；max_chars 默认 12000、最大 30000。"
+                    + "报告不存在或正文缺失时明确失败。";
+            }
+            @Override public String whenToUse() {
+                return "用户要「把那份报告发我/念一下/看看正文」，或要基于旧报告继续分析时";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.STATIC;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "reportId", Map.of("type", "string", "description", "list_reports 返回的 reportId"),
+                    "max_chars", Map.of("type", "integer",
+                        "description", "最多返回多少字符（默认 12000，最大 30000）")),
+                    "required", List.of("reportId"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return readReportResult(accountId, args);
+            }
+        };
+    }
+
+    private ToolResult readReportResult(String accountId, Map<String, Object> args) {
+        String id = args.get("reportId") == null ? null : String.valueOf(args.get("reportId")).strip();
+        if (id == null || id.isBlank()) return ToolResult.failed("缺少 reportId。");
+        int maxChars = args.get("max_chars") instanceof Number n ? n.intValue() : 12_000;
+        if (maxChars < 1) return ToolResult.failed("max_chars 必须 >= 1。");
+        boolean clamped = maxChars > 30_000;
+        if (clamped) maxChars = 30_000;
+
+        List<ReportStore.ReportEntry> entries;
+        try {
+            entries = reports.entries(accountId);
+        } catch (RuntimeException e) {
+            return ToolResult.failed("读取报告索引失败：" + e.getMessage());
+        }
+        var entry = entries.stream().filter(e -> e.reportId().equals(id)).findFirst().orElse(null);
+        if (entry == null) {
+            return ToolResult.failed("没有报告 reportId=" + id
+                + "（当前账户只有 " + entries.size() + " 份；用 list_reports 查看）。");
+        }
+        byte[] body;
+        try {
+            body = reports.bodyOf(accountId, entry.mdKey()).orElse(null);
+        } catch (RuntimeException e) {
+            return ToolResult.failed("读取报告正文失败：" + e.getMessage());
+        }
+        if (body == null || body.length == 0) {
+            return ToolResult.failed("报告正文缺失（reportId=" + id + "，mdKey=" + entry.mdKey()
+                + "）；索引还在但文件可能已被清理。");
+        }
+        String text = new String(body, java.nio.charset.StandardCharsets.UTF_8);
+        int total = text.length();
+        boolean truncated = total > maxChars;
+        String content = truncated ? text.substring(0, maxChars) : text;
+
+        var sb = new StringBuilder();
+        sb.append("报告：").append(entry.title()).append("（").append(entry.reportId()).append("）")
+            .append("｜创建 ").append(entry.createdAt())
+            .append("｜").append(entry.indexed() ? "已进检索" : "未进检索").append("\n");
+        sb.append("字符数：").append(total).append("\n\n");
+        sb.append(content);
+        if (truncated) {
+            sb.append("\n\n…（已截断：共 ").append(total).append(" 字符，仅显示前 ")
+                .append(maxChars).append("；可用 max_chars 最大 30000 继续读）");
+        }
+        if (clamped) sb.append("\n（max_chars 超过 30000 已截断）");
+        return ToolResult.ok(sb.toString());
     }
 
     // ── helpers ─────────────────────────────────────────────

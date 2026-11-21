@@ -50,6 +50,7 @@ public final class TuiMain {
     private final TuiBusyInput busy = new TuiBusyInput(this);
     private final TuiQueueFollow queueFollow = new TuiQueueFollow(this);
     private final TuiTurnStream turnStream = new TuiTurnStream(this);
+    private final TuiSetup setup = new TuiSetup(this);
 
     // 兼容测试直接调用；实现已移入 TuiApprovalController。
     void approvalsCommand(Terminal t, String args) {
@@ -504,6 +505,16 @@ public final class TuiMain {
     String postJsonForAccount(String path, String body) {
         return httpTools.postJsonForAccount(path, body);
     }
+
+    TuiHttp.Result getWithStatus(String path, Duration timeout) {
+        return httpTools.getWithStatus(path, timeout);
+    }
+
+    TuiHttp.Result sendJson(String method, String path, String body, Duration timeout) {
+        return httpTools.sendJson(method, path, body, timeout);
+    }
+
+    TuiSetup setup() { return setup; }
 
     /** 所有 TUI 请求都带账户头；否则 --account 只对报告生效。 */
     HttpRequest.Builder request(String path) {

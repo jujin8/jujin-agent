@@ -26,20 +26,28 @@ final class TuiCommands {
     /** 状态栏：**只在 IDLE 打一行**（不占固定行）。 */
     void printStatus(Terminal t) {
         String online = owner.healthy() ? "● 在线" : "○ 离线";
-        // 「LLM ✓」只能表示"服务端有 key 且能出请求"；/api/metrics/llm 不报总调用数，
-        // 所以这里如实显示：能连上就是 ?（未知），首轮跑过一次才知道。
-        // 宁可显示"未知"，也不要把"没调用过"画成"可用"（与数据侧同一纪律）。
+        // setup 状态自带 20s 缓存；默认不触发网络探测。不能用 /api/metrics/llm
+        // 的请求数冒充“已配置”，也不能每个提示符都打一次 setup status。
         String llm = "LLM ?";
-        try {
-            var resp = owner.get("/api/metrics/llm");
-            if (resp != null && resp.contains("\"requests\"")) {
-                var m = Pattern.compile("\"requests\":(\\d+)").matcher(resp);
-                llm = m.find() && Long.parseLong(m.group(1)) > 0 ? "LLM ✓" : "LLM ?（还没调过）";
-            }
-        } catch (Exception ignored) { }
+        String data = "";
+        var s = owner.setup().status(false);
+        if (s != null && s.available()) {
+            llm = !s.configured() ? "LLM ✗"
+                : "none".equals(s.attention()) ? "LLM ✓" : "LLM !（" + s.attention() + "）";
+            data = " · 数据 " + s.percent() + "%";
+        } else {
+            // cloud/旧后端没有 setup 接口：保留用量兜底。
+            try {
+                var resp = owner.get("/api/metrics/llm");
+                if (resp != null && resp.contains("\"requests\"")) {
+                    var m = Pattern.compile("\"requests\":(\\d+)").matcher(resp);
+                    llm = m.find() && Long.parseLong(m.group(1)) > 0 ? "LLM ✓" : "LLM ?（还没调过）";
+                }
+            } catch (Exception ignored) { }
+        }
         String session = owner.sessionId() == null ? "main" : owner.sessionId();
-        String title = String.format("%s · %s · %s · 会话 %s    ⏎ 发送  / 命令  Ctrl+C 中断",
-            online, owner.account(), llm, session);
+        String title = String.format("%s · %s · %s%s · 会话 %s    ⏎ 发送  / 命令  Ctrl+C 中断",
+            online, owner.account(), llm, data, session);
         t.writer().println("\u001b[2m" + title + "\u001b[0m");
         t.writer().flush();
     }

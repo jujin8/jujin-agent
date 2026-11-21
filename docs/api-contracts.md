@@ -24,7 +24,7 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 157, "modeled": 148, "unmodeled": 9 }
+{ "total": 160, "modeled": 151, "unmodeled": 9 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -36,10 +36,26 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 覆盖率由 `ApiContractCoverageTest` 钉住：已建模数量下降、契约指向不存在的路由、
 `$ref` 悬空都会让构建失败。
 
-## 已建模域（148 条）
+## 行情字段单位（自本版起）
+
+- `MarketQuote.volume` / `KlineBar.volume`：**手**
+- `MarketQuote.amount` / `KlineBar.amount`：**万元**
+- 价格：不复权真实价（读取时按复权因子前复权）
+
+单位已写进对应 schema 的 `description`（`docs/openapi.json` 由代码生成）。
+旧 `quote.db` 的成交额由 V101 一次性从元迁移到万元，并写入自证标记
+`quote.db.app_meta.amount_unit=wan`；标记缺失或量级不符时启动失败。
+
+数据源台账（`GET /api/data/sources`）的 `DataSourceInfo` 含 `writeBackMarkets`：
+该源会真正写入 KlineStore 的市场。本版只承诺 CN（Tencent / TickFlow = `["CN"]`），
+Sina/Yahoo 为空数组（只读源，HK/US 写库暂停）。
+
+## 已建模域（151 条）
 
 - 长任务：run 查询/取消、LLM 重放（提交/状态/CSV/取消）、quant 回测（提交/进度/结果/取消）。
 - 状态面：批量评分（状态 + 荐股）、预计算、数据回填（含窗口/断点）、周/月线重建。
+- 单机首启：`/api/setup/status`（默认零网络，`?probe=1` 才探测）与
+  `/api/setup/llm/test`（测试不落库、不返回上游 body）。
 - 对话/会话：同步/异步对话、会话列表/状态、审批（待办/决策）、问题（列表/回答/撤回）、消息级回退、对话历史。
 - 账本：统计（策略/周期桶 + 置信度校准）、待回填、角色命中率。
 - 诊断：完整诊断/最新/历史/趋势/重跑；历史行与分析师报告都有命名 schema。
@@ -81,10 +97,13 @@ docs/openapi.json（快照，OpenApiSnapshotTest 比对）
   （`web.dto.CommandViews`）；`NEEDS_APPROVAL`/`DENIED` 的 HTTP 映射（409/403）写进响应表，
   409 的确认体是 `CommandNeedsApproval`；
 - 监控：`/api/watch`、`/api/analysis/health`、`/api/health/all`、`/api/datafeed`、
-  `/api/analysis/stats`、`/api/strategy/health`、`/api/precompute/readiness|tech-status`、
-  `/api/pulse/{code}` —— `web.dto.MonitorViews`。`/api/datafeed` 的
-  `?detail=adapters` 不再改响应形状（主题与适配器一起返回），`adapterCount` 现在真的是
-  适配器数（旧值其实是主题数）；
+  `/api/data/sources`、`/api/analysis/stats`、`/api/strategy/health`、
+  `/api/precompute/readiness|tech-status`、`/api/pulse/{code}` —— `web.dto.MonitorViews`。
+  `/api/datafeed` 的 `?detail=adapters` 不再改响应形状（主题与适配器一起返回），
+  `adapterCount` 现在真的是适配器数（旧值其实是主题数）；
+  `/api/data/sources` 是只读运行时数据源台账：按注册顺序返回 `sources[]` 与可用 `profiles`，
+  支持 `topic` / `market` 过滤，过滤为空是 200 + 空数组、非法参数 400，
+  **不调用 healthCheck/fetch**，响应 `Cache-Control: no-store`；
 - 行情细节：US/HK 的 quote/batch/kline/watchlist、自选概览、自选保存、预警增删、
   跨股对比、组合查询/执行、多空情绪 —— `web.dto.MarketViews`。CN/US/HK 现在共用
   `MarketViews.Quote`/`Bar`（旧实现三家各写一遍序列化），行情可空字段统一输出 null；
@@ -136,6 +155,32 @@ mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.u
 ```
 
 4. review `docs/openapi.json` 的 diff —— 那份 diff 就是 API 变更单。
+
+## 本地客户端未直接使用的 API（保留口径）
+
+160 条本地 HTTP 路由是**公共/运维契约**，不等于 Web 全量消费。当前 Web、TUI 与
+`bin/` 脚本只覆盖其中一部分；以下路由**不按“零客户端引用 = 死路由”删除**：
+
+- **运维/观测**：`/api/health/all`、`/api/dag`、`/api/abilities*`、`/api/profile`、
+  `/api/scheduler/status`、`/api/scheduler/{id}/status`；
+- **数据运维**：`/api/data/collect|stats|freshness|readiness`、`/api/maintenance/*`、
+  `/api/precompute/readiness|tech-status|tech|reset*`；
+- **旧分析/监控**：`/api/analysis/latest|history|stats|batch/{market}|batch/status`、
+  `/api/analysis/{code}/latest|trend|rerun`、`/api/backtest/latest`、`/api/compare`、
+  `/api/strategy/*`、`/api/sectors/trend`、`/api/pulse/{code}`、`/api/sentiment/{market}`、
+  `/api/watchlist/overview/{market}`、`/api/ledger/roles`、`/api/metrics`、
+  `/api/metrics/debate|invalidation`、`DELETE /api/batch`；
+- **Agent/自动化 API**：`/api/alerts`、`/api/portfolio*`、`/api/playbook*`、
+  `/api/pm/{style}`、`/api/diagnosis-replay/*`、`/api/memory`（列表/删除）、
+  `/api/schedules`（创建/取消）；
+- **行情兼容封装**：`/api/quote/{code}`、`/api/us|hk/quote/{code}`、
+  `/api/us|hk/watchlist`。
+
+删除规则：只有同时满足“仓库内无调用、无 OpenAPI 公共承诺、无外部客户端契约”的路由
+才可删除。按当前证据，唯一明确的兼容候选是 US/HK watchlist 两个行情封装
+（可由 `/api/watchlist/{market}` + `/api/{market}/quotes/batch` 组合替代），
+但在确认外部契约前不删。`/api/data/collect` 与 scheduler collect 有重叠，
+但仍保留 `code`/`fundamentals` 独立 scope，不按重复路由处理。
 
 ## 仍未做的（P2-2 剩余）
 

@@ -42,8 +42,8 @@ class DataL0CheckTest {
     @Test
     void cleanDataPasses(@TempDir Path dir) {
         var dbs = dbs(dir);
-        // 100 手 × 100 股 × 均价 9.5 ≈ 95,000 元（单位正确）
-        new QuoteBars(dbs).upsert(List.of(bar(10.0, 10.0, 9.0, 10.0, 100L, 95_000)),
+        // 100 手 × 100 股 × 均价 9.5 ≈ 95,000 元 = 9.5 万元（单位正确）
+        new QuoteBars(dbs).upsert(List.of(bar(10.0, 10.0, 9.0, 10.0, 100L, 9.5)),
             "600519", Market.CN, "D", false);
         var report = new DataL0Check(dbs).check();
         assertTrue(report.ok(), report.summary());
@@ -54,7 +54,7 @@ class DataL0CheckTest {
     void brokenOhlcIsCaught(@TempDir Path dir) {
         var dbs = dbs(dir);
         // low=11 > close=10：明显不合理
-        new QuoteBars(dbs).upsert(List.of(bar(10.0, 12.0, 11.0, 10.0, 100L, 1_000_000)),
+        new QuoteBars(dbs).upsert(List.of(bar(10.0, 12.0, 11.0, 10.0, 100L, 10.0)),
             "600519", Market.CN, "D", false);
         var report = new DataL0Check(dbs).check();
         assertFalse(report.ok());
@@ -66,7 +66,7 @@ class DataL0CheckTest {
     void volumeUnitMismatchIsCaught(@TempDir Path dir) {
         var dbs = dbs(dir);
         var bars = new QuoteBars(dbs);
-        // 均价 10，量 1000，正确 amt 应 ≈ 1000×100×10 = 1e6；这里给 1e4（差 100 倍）
+        // 均价 10、量 1000 手，正确成交额 = 100 万元；这里给 10,000 万元（差 100 倍）
         bars.upsert(List.of(bar(10.0, 10.0, 10.0, 10.0, 1000L, 10_000)),
             "688008", Market.CN, "D", false);
         var report = new DataL0Check(dbs).check();
@@ -85,6 +85,20 @@ class DataL0CheckTest {
         var report = new DataL0Check(dbs).check();
         assertFalse(report.ok());
         assertEquals(1L, report.violations().get("复权: 累计因子倒退"), report.summary());
+    }
+
+    /** 指数点位是浮点合成值，千分之一级 h<max(o,c) 舍入差不能判成个股写坏。 */
+    @Test
+    void indexRoundingDoesNotFlagOhlc(@TempDir Path dir) {
+        var dbs = dbs(dir);
+        var bars = new QuoteBars(dbs);
+        bars.upsert(List.of(bar(10.0, 10.0, 9.0, 10.0, 100L, 9.5)),
+            "600519", Market.CN, "D", false);
+        // 真实 000016 的形态：high 2261.99 < open 2261.993（浮点舍入）
+        bars.upsert(List.of(bar(2261.993, 2261.99, 2202.21, 2227.952, 0L, 0)),
+            "000016", Market.CN, "D", true);
+        var report = new DataL0Check(dbs).check();
+        assertTrue(report.ok(), report.summary());
     }
 
     private static KLineBar bar(double o, double h, double l, double c, long v, double amt) {

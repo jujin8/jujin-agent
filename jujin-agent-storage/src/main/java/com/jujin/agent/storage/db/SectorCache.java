@@ -66,7 +66,7 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
     public void append(String source, String type, LocalDate date, List<SectorEntry> sectors) {
         if (sectors == null || sectors.isEmpty()) return;
         try {
-            var db = dbs.db(StoragePaths.DB_SNAPSHOT);
+            var db = dbs.db(StoragePaths.DB_REFERENCE);
             for (var e : sectors) {
                 db.query("INSERT INTO sector_snapshot "
                         + "(source, type, as_of, name, change_pct, stock_count, leader) "
@@ -118,7 +118,7 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
      */
     private List<SectorDay> queryAllCached(String source, String type) {
         try {
-            var rows = dbs.db(StoragePaths.DB_SNAPSHOT)
+            var rows = dbs.db(StoragePaths.DB_REFERENCE)
                 .query("SELECT as_of, name, change_pct, stock_count, leader FROM sector_snapshot "
                     + "WHERE source = :s AND type = :t ORDER BY as_of DESC")
                 .bind("s", source).bind("t", type)
@@ -146,7 +146,7 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
     /** 出现过的 (source, type) 组合（供逐对取最新快照）。 */
     public List<String[]> distinctSources() {
         try {
-            return dbs.db(StoragePaths.DB_SNAPSHOT)
+            return dbs.db(StoragePaths.DB_REFERENCE)
                 .query("SELECT DISTINCT source, type FROM sector_snapshot ORDER BY source, type")
                 .list(com.jujin.freeway.db.Row.class).stream()
                 .map(r -> new String[]{r.asString("source"), r.asString("type")})
@@ -160,7 +160,7 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
     /** 数据签名（供因子依赖指纹）：行数 + 最新日期，库变更即刻反映。 */
     public String signature() {
         try {
-            var r = dbs.db(StoragePaths.DB_SNAPSHOT)
+            var r = dbs.db(StoragePaths.DB_REFERENCE)
                 .query("SELECT COUNT(*) AS n, MAX(as_of) AS d FROM sector_snapshot")
                 .one(com.jujin.freeway.db.Row.class).orElse(null);
             return r == null ? "" : r.asLong("n") + "@" + r.asString("d");
@@ -174,7 +174,7 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
     /** 最新快照日期（聚合查询）。 */
     public Optional<LocalDate> latestDate(String source, String type) {
         try {
-            return dbs.db(StoragePaths.DB_SNAPSHOT)
+            return dbs.db(StoragePaths.DB_REFERENCE)
                 .query("SELECT MAX(as_of) AS d FROM sector_snapshot WHERE source = :s AND type = :t")
                 .bind("s", source).bind("t", type)
                 .one(com.jujin.freeway.db.Row.class)

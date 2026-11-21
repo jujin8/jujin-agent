@@ -58,8 +58,8 @@ import java.util.zip.CRC32;
  *   15   8  float64 open_price
  *   23   8  float64 high_price
  *   31   8  float64 low_price
- *   39   8  float64 amount
- *   47   8  int64   volume
+ *   39   8  float64 amount        （万元）
+ *   47   8  int64   volume        （手）
  * Tail:
  *   +0   4  int32   crc32 (整段数据含 header)
  * </pre>

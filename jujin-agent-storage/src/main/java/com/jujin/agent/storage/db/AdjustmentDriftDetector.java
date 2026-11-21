@@ -119,11 +119,6 @@ public final class AdjustmentDriftDetector {
             ? LIMIT_STAR : LIMIT_MAIN;
     }
 
-    /** 供日志/统计：返回失效股票数量。 */
-    public int countStale(Collection<String> codes) {
-        return detectStale(codes).size();
-    }
-
     /** 板块涨跌停描述（日志用）。 */
     public static String boardOf(String code) {
         return limitPct(code) >= 0.20 ? "创业/科创20%" : "主板10%";
