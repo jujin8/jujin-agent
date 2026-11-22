@@ -122,6 +122,10 @@ final class MarketWiring {
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);
+        // 调度器 collect/weekly-collect 通过容器取任务定义；漏绑时两个任务每次
+        // 都以 "No service registered" 失败，且启动不会报错（2026-11 实际踩过）。
+        b.bind(com.jujin.agent.market.collect.MarketCollectionTasks.class)
+            .to(com.jujin.agent.market.collect.MarketCollectionTasks.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
         b.bind(com.jujin.agent.market.derive.PeriodRebuildService.class)
             .to(com.jujin.agent.market.derive.PeriodRebuildService.class);

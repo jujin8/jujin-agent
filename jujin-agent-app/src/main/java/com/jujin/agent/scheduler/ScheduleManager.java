@@ -133,6 +133,9 @@ public final class ScheduleManager {
                 LOG.info("[{}] manual run starting", task.id);
                 task.action.run();
                 task.lastDurationMs = System.currentTimeMillis() - start;
+                // 成功路径也必须收口 TaskProgress：旧实现只在异常分支 end，
+                // 手动任务跑完后 /status 会永久显示 running=true。
+                TaskProgress.end(task.id, true, task.lastDurationMs, null);
                 LOG.info("[{}] manual run completed in {}ms", task.id, task.lastDurationMs);
             } catch (Exception e) {
                 task.lastOk = false;

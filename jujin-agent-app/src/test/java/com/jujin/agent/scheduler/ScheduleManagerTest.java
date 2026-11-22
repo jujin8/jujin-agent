@@ -44,6 +44,23 @@ class ScheduleManagerTest {
     }
 
     @Test
+    void runNowEndsProgressOnSuccess() throws Exception {
+        ScheduleManager m = new ScheduleManager();
+        var done = new java.util.concurrent.CountDownLatch(1);
+        m.register("progress-ok", "5 3 * * 1-5", done::countDown);
+        assertEquals("started", m.runNow("progress-ok").get("status"));
+        assertTrue(done.await(2, java.util.concurrent.TimeUnit.SECONDS));
+
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+        while (TaskProgress.snapshot("progress-ok").running() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        var snap = TaskProgress.snapshot("progress-ok");
+        assertFalse(snap.running(), "成功路径也必须 TaskProgress.end，否则 /status 永久 running");
+        assertTrue(snap.lastOk());
+    }
+
+    @Test
     void unknownTaskReportsError() {
         ScheduleManager m = new ScheduleManager();
         assertNotNull(m.runNow("nope").get("error"));

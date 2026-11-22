@@ -72,6 +72,10 @@ final class QuantWiring {
         b.bind(BacktestEngine.class).to(BacktestEngine.class);
         b.bind(BacktestSerializer.class).to(BacktestSerializer.class);
         b.bind(FactorPrecomputeService.class).to(FactorPrecomputeService.class);
+        // 调度器 collect 的 "precompute sync" 通过容器取任务定义；漏绑会让
+        // K 线采完后预计算同步静默失败（启动不会报错）。
+        b.bind(com.jujin.agent.quant.precompute.PrecomputeTasks.class)
+            .to(com.jujin.agent.quant.precompute.PrecomputeTasks.class);
         b.bind(TechPrecomputeService.class).to(TechPrecomputeService.class);
         b.bind(KlineMarketDataAccess.class).to(KlineMarketDataAccess.class);
         b.bind(ScoringSignalProviderFactory.class).to(ScoringSignalProviderFactory.class);

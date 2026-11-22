@@ -124,6 +124,22 @@ class ModuleAssemblyShapeTest {
     }
 
     /**
+     * 调度器的行情任务必须能从容器取到 —— 漏绑时任务每次运行才报错，
+     * 启动和装配测试都不会红（2026-11 的 collect/weekly-collect 实际踩过）。
+     */
+    @Test
+    void schedulerMarketTasksAreBound() {
+        try (var c = assemble()) {
+            assertNotNull(c.get(com.jujin.agent.market.collect.MarketCollectionTasks.class),
+                "MarketCollectionTasks 未注册：scheduler collect/weekly-collect 会全部失败");
+            assertNotNull(c.get(com.jujin.agent.quant.precompute.PrecomputeTasks.class),
+                "PrecomputeTasks 未注册：collect 的 precompute sync 会失败");
+            assertNotNull(c.get(com.jujin.agent.storage.maintenance.RetentionSweep.class),
+                "RetentionSweep 未注册：cleanup 会失败");
+        }
+    }
+
+    /**
      * 适配器顺序 = 降级优先级 —— 动了顺序等于静默换数据源。
      *
      * <p>头两条与 K 线前两条尤其关键：{@code TencentFqKLine} 在前是"前复权、

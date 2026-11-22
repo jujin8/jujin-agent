@@ -97,6 +97,9 @@ final class StorageWiring {
             .to(com.jujin.agent.storage.db.DataL0Check.class);
         b.bind(com.jujin.agent.storage.db.PayloadStore.class)
             .to(com.jujin.agent.storage.db.PayloadStore.class);
+        // 调度器 cleanup 通过容器取清理任务；漏绑会让每日清理静默失败。
+        b.bind(com.jujin.agent.storage.maintenance.RetentionSweep.class)
+            .to(com.jujin.agent.storage.maintenance.RetentionSweep.class);
         b.bind(com.jujin.agent.storage.db.QuoteBars.class)
             .to(com.jujin.agent.storage.db.QuoteBars.class);
         b.bind(KlineStore.class).to(KlineStore.class);
