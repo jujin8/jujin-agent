@@ -405,10 +405,9 @@
     },
     {
       "id": "post_debate_join",
-      "type": "parallel",
+      "type": "inclusive",
       "meta": {
-        "phase": "review",
-        "join": "shared"
+        "phase": "review"
       }
     },
     {
