@@ -1,5 +1,5 @@
 import { onUnmounted, reactive } from 'vue'
-import { emptyProgress, type DiagProgress } from '../utils/chatState'
+import { emptyProgress, type DiagProgress, type ToolStep } from '../utils/chatState'
 
 /**
  * 会话事件流（/api/sessions/{id}/events）—— 从 ChatView 抽出的订阅与归约。
@@ -20,6 +20,13 @@ export interface SessionStreamHandlers {
   onQuestion(data: any): void
   onQuestionAnswered(data: any): void
   onQuestionWithdrawn(data: any): void
+  // ── 本轮正文/生命周期（可选：老调用方不关心也能不传） ──
+  onTurnStarted?(data: any): void
+  onDelta?(data: any): void
+  onMessage?(data: any): void
+  onFinished?(data: any): void
+  onTurnState?(data: any): void
+  onStreamError?(): void
 }
 
 export function useSessionStream(handlers: SessionStreamHandlers) {
@@ -27,8 +34,12 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
 
   let source: EventSource | null = null
   let lastSeq = 0
+  let retryUsed = false
+  let stopped = false
 
   function stop() {
+    stopped = true
+    retryUsed = true // 关流后不再安排重连（start 会重新置 false）
     if (source) {
       source.close()
       source = null
@@ -40,31 +51,62 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
     lastSeq = 0
   }
 
-  function start(sessionId: string) {
+  /**
+   * 订阅会话事件流。
+   *
+   * @param afterSeq 从该 seq 之后开始读（默认 0 = 回放全部历史）。
+   *                 发起新一轮时必须传“当前最新 seq”，否则历史 message/model_delta/
+   *                 turn_state 会被当成本轮事件，造成串轮与提前收口。
+   */
+  function start(sessionId: string, afterSeq = 0) {
     stop()
     Object.assign(progress, emptyProgress())
+    lastSeq = Math.max(0, Number.isFinite(afterSeq) ? afterSeq : 0)
     progress.active = true
+    progress.startedAt = Date.now()
     progress.status = '思考中…'
+    retryUsed = false
+    stopped = false
+    open(sessionId)
+  }
 
+  /**
+   * 先订阅再 POST 时，首次会话的事件文件可能还没创建，EventSource 会 400。
+   * POST 完成后文件已存在，所以只做一次有界重连；仍失败才显示可读错误。
+   */
+  function open(sessionId: string) {
     const es = new EventSource(
       `/api/sessions/${encodeURIComponent(sessionId)}/events?after=${lastSeq}`)
     source = es
 
-    es.onmessage = (e) => {
+    const onAgentEvent = (e: MessageEvent) => {
+      retryUsed = false
       try {
         const env = JSON.parse(e.data)
         if (typeof env.seq === 'number') lastSeq = Math.max(lastSeq, env.seq)
         apply(env)
       } catch (_) { /* 单帧解析失败跳过，不断流 */ }
     }
+    // 后端 SSE 使用 `event: agent`；EventSource.onmessage 只收默认 message 事件，
+    // 必须显式监听命名事件，否则实时正文/工具进度一条都到不了。
+    es.addEventListener('agent', onAgentEvent)
+    es.onmessage = onAgentEvent
 
     es.onerror = () => {
-      // 后端没起来 / 断流：解锁输入并说清，而不是让页面永久卡住
-      if (!progress.active) return
-      progress.active = false
-      progress.status = '⚠️ 事件流中断（后端可能未启动）'
+      if (stopped || !progress.active) return
       es.close()
       source = null
+      if (!retryUsed) {
+        retryUsed = true
+        setTimeout(() => {
+          if (!stopped && progress.active) open(sessionId)
+        }, 400)
+        return
+      }
+      // 后端没起来 / 断流：解锁输入并说清，而不是让页面永久卡住。
+      progress.active = false
+      progress.status = '⚠️ 事件流中断（后端可能未启动）'
+      handlers.onStreamError?.()
     }
   }
 
@@ -92,30 +134,95 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
         }
         break
       }
+      case 'turn_started': {
+        const d = env.data || {}
+        progress.status = '已开始处理…'
+        handlers.onTurnStarted?.(d)
+        break
+      }
       case 'turn_state': {
-        const st = env.data?.state
-        if (st === 'RUNNING') progress.status = '运行中…'
-        else if (st === 'AWAITING_USER') {
+        const d = env.data || {}
+        const st = d.state
+        if (st === 'RUNNING') {
+          progress.status = '运行中…'
+          // 重连/历史回放后进度条也要恢复：RUNNING 是“这一轮正在跑”的唯一凭据。
+          progress.active = true
+          if (!(progress.startedAt > 0)) progress.startedAt = Date.now()
+        } else if (st === 'AWAITING_USER') {
           progress.status = '等待你的答复'
           progress.active = false
         } else if (st === 'IDLE') {
           progress.percent = 100
           progress.status = '完成'
           progress.active = false
+        } else if (st === 'INTERRUPTED') {
+          progress.status = '已中断'
+          progress.active = false
+        } else if (st === 'FAILED') {
+          progress.status = '执行失败'
+          progress.active = false
+        }
+        handlers.onTurnState?.(d)
+        break
+      }
+      case 'model_responded': {
+        const d = env.data || {}
+        if (d.hasText === true) progress.status = '整理答案…'
+        else if (Number(d.toolCalls) > 0) progress.status = '准备调用工具…'
+        else progress.status = '模型返回中…'
+        break
+      }
+      case 'model_delta': {
+        const d = env.data || {}
+        if (typeof d.text === 'string' && d.text.length > 0) {
+          progress.status = '正在回答…'
+          handlers.onDelta?.(d)
         }
         break
       }
       case 'tool_started': {
         const d = env.data || {}
-        if (d.tool && !progress.tools.some(t => t.name === d.tool)) {
-          progress.tools.push({ name: String(d.tool), status: 'running' })
+        if (d.tool) {
+          progress.tools.push({
+            name: String(d.tool),
+            status: 'running',
+            startedAt: Date.now(),
+          })
+          progress.status = `正在执行 ${d.tool}…`
         }
         break
       }
       case 'tool_finished': {
         const d = env.data || {}
-        const tool = progress.tools.find(t => t.name === d.tool)
-        if (tool) tool.status = d.ok === true ? 'ok' : 'failed'
+        if (d.tool) {
+          // 同名工具可能连续调用多次：更新“最近一条 running”，找不到就补一条已完成记录
+          // （重连/回放丢失 tool_started 时也不能丢这次调用）。
+          let tool: ToolStep | null = null
+          for (let i = progress.tools.length - 1; i >= 0; i--) {
+            const t = progress.tools[i]
+            if (t.name === d.tool && t.status === 'running') { tool = t; break }
+          }
+          if (!tool) {
+            tool = { name: String(d.tool), status: 'running', startedAt: Date.now() }
+            progress.tools.push(tool)
+          }
+          tool.status = d.ok === true ? 'ok' : 'failed'
+          const elapsed = Number(d.elapsedMs)
+          if (Number.isFinite(elapsed) && elapsed >= 0) tool.elapsedMs = elapsed
+          if (typeof d.error === 'string' && d.error.trim()) tool.error = d.error
+          progress.status = d.ok === true
+            ? `已完成 ${d.tool}，继续思考…`
+            : `${d.tool} 失败，模型正在处理…`
+        }
+        break
+      }
+      case 'message': {
+        handlers.onMessage?.(env.data || {})
+        break
+      }
+      case 'finished': {
+        progress.status = '收尾中…'
+        handlers.onFinished?.(env.data || {})
         break
       }
       case 'approval_requested':

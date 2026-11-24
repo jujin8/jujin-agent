@@ -112,7 +112,7 @@ public class ScoringSignalProvider implements SignalProvider {
      * 的 mtime —— 这些路径在 2026-11-06 五库分家后**已经不存在**（实查 {@code data/market/}
      * 只剩 {@code stocks.jsonl}）。于是指纹恒为常量：K 线/复权/财报怎么变都不会让评分缓存失效。
      *
-     * <p>现在直接取五个公开库的 mtime。其中 {@code factor.db} 必须包含：重算因子可以在
+     * <p>现在直接取三个公开库（quote/reference/factor）的 mtime。其中 {@code factor.db} 必须包含：重算因子可以在
      * {@code DATA_VERSION} 不变的情况下改变数值（2026-11-09 财报深度修复就是如此），
      * 不纳入就会静默复用旧评分。
      *
@@ -143,9 +143,7 @@ public class ScoringSignalProvider implements SignalProvider {
     private static final java.util.List<String> DATA_DBS = java.util.List.of(
         com.jujin.agent.storage.StoragePaths.DB_QUOTE,       // bars + adj_factor + 指数行
         com.jujin.agent.storage.StoragePaths.DB_FACTOR,      // 预计算因子/技术指标
-        com.jujin.agent.storage.StoragePaths.DB_FUNDAMENTAL, // 财报
-        com.jujin.agent.storage.StoragePaths.DB_EVENT,       // 新闻/公告
-        com.jujin.agent.storage.StoragePaths.DB_SNAPSHOT);   // 估值/两融/资金流/一致预期/板块
+        com.jujin.agent.storage.StoragePaths.DB_REFERENCE);  // 财报 + 新闻/公告 + 估值/两融/…（四库布局）
 
     /** 单文件修改时间（毫秒），不存在返回 0。 */
     private static long fileMtime(java.nio.file.Path file) {

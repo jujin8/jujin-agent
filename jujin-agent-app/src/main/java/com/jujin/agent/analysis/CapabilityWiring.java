@@ -245,7 +245,7 @@ final class CapabilityWiring {
         b.bind(com.jujin.agent.abilities.memory.MemoryReranker.class)
             .to(com.jujin.agent.abilities.memory.MemoryReranker.class);
         // 数据运维：让 agent **自己把数据补齐**（先查覆盖度，再按需刷新）
-        // 五个库分家之后，"该刷哪个、够不够用"是判断而非触发，所以进能力池而不是只留 HTTP 接口
+        // 公开库分家（quote/reference/factor）之后，"该刷哪个、够不够用"是判断而非触发，所以进能力池而不是只留 HTTP 接口
         b.bind(com.jujin.agent.abilities.support.briefing.DailyBriefing.class)
             .to(com.jujin.agent.abilities.support.briefing.DailyBriefing.class);
         b.bind(com.jujin.agent.abilities.support.dataops.DataCoverage.class)
@@ -262,6 +262,10 @@ final class CapabilityWiring {
                         .forEach((k, v) -> m.put(k, v.toMap()));
                     return m;
                 }));
+        // 因子年度归档维护：agent 工具 archive_factor 的后端（storage 侧实现，条件检查+写锁）
+        b.bind(com.jujin.agent.storage.maintenance.FactorArchiveMaintenance.class)
+            .to(com.jujin.agent.storage.maintenance.FactorArchiveMaintenance.class);
+        // L0 数据校验 DataL0Check 已由 ScheduledTasks 路径注册（容器可解析），这里不重复绑定
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.dataops.DataOpsAbility.class);
         // 用户定时任务：存储/触发在 app 侧，能力只认接口（abilities 不依赖 app）
@@ -289,7 +293,12 @@ final class CapabilityWiring {
             .to(com.jujin.agent.scheduler.ScheduleLoop.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.automation.AutomationAbility.class);
-        // 至此能力池 = 11 个能力（market/web/document/report/diagnosis/portfolio/backtest/
-        //                       profile/trackrecord/dataops/automation）
+        // 系统状态：模型健康（只读缓存，不主动联网、不输出密钥）
+        b.bind(com.jujin.agent.abilities.system.SystemAbility.class)
+            .to(com.jujin.agent.abilities.system.SystemAbility.class);
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
+            .addDeferred(com.jujin.agent.abilities.system.SystemAbility.class);
+        // 至此能力池 = 12 个能力（market/web/document/report/diagnosis/portfolio/backtest/
+        //                       profile/trackrecord/dataops/automation/system）
     }
 }

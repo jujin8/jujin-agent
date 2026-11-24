@@ -127,8 +127,16 @@ public final class LayoutMigration {
         }
 
         // 2) 程序（jar）→ 程序根/versions/<ver>/
-        moved += moveFileIfExists(privateRoot.resolve("bin/jujin-agent.jar"),
-            appRoot.resolve("versions/" + version + "/jujin-agent.jar"), appRoot);
+        //    如果当前进程正从 bin/jujin-agent.jar 运行，搬走它会让 ServiceLoader
+        //    继续按旧路径打开资源时 NoSuchFileException（全新 JJ_HOME 首启实测）。
+        //    当前 jar 保持原位；只迁移非运行中的旧 jar。
+        Path deployedJar = privateRoot.resolve("bin/jujin-agent.jar");
+        if (isRunningJar(deployedJar)) {
+            LOG.info("[layout] 当前正从 {} 运行，跳过 jar 版本目录搬迁", deployedJar);
+        } else {
+            moved += moveFileIfExists(deployedJar,
+                appRoot.resolve("versions/" + version + "/jujin-agent.jar"), appRoot);
+        }
 
         // 3) 账户数据（**最要紧，绝不覆盖**）
         moved += moveFileIfExists(privateRoot.resolve("accounts.json"),
@@ -310,7 +318,19 @@ public final class LayoutMigration {
         return base + child.getFileName();
     }
 
-    /** 单文件搬迁（不覆盖）。 */
+    /** 当前 JVM 的代码源是否就是这个 jar（解开符号链接比较，避免误判）。 */
+    private static boolean isRunningJar(Path candidate) {
+        if (candidate == null || !Files.isRegularFile(candidate)) return false;
+        try {
+            var url = LayoutMigration.class.getProtectionDomain().getCodeSource().getLocation();
+            if (url == null) return false;
+            Path running = Path.of(url.toURI());
+            return Files.isRegularFile(running) && Files.isSameFile(candidate, running);
+        } catch (RuntimeException | java.net.URISyntaxException | IOException e) {
+            return false;
+        }
+    }
+
     private static int moveFileIfExists(Path from, Path to, Path targetRoot) {
         if (!Files.isRegularFile(from)) return 0;
         if (Files.exists(to)) {

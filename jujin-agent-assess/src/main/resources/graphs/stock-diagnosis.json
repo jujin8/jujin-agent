@@ -405,10 +405,9 @@
     },
     {
       "id": "post_debate_join",
-      "type": "parallel",
+      "type": "inclusive",
       "meta": {
-        "phase": "review",
-        "join": "shared"
+        "phase": "review"
       }
     },
     {
@@ -421,10 +420,9 @@
     },
     {
       "id": "risk_join_0",
-      "type": "parallel",
+      "type": "inclusive",
       "meta": {
-        "phase": "risk",
-        "join": "shared"
+        "phase": "risk"
       }
     },
     {
@@ -437,10 +435,9 @@
     },
     {
       "id": "risk_join_1",
-      "type": "parallel",
+      "type": "inclusive",
       "meta": {
-        "phase": "risk",
-        "join": "shared"
+        "phase": "risk"
       }
     },
     {
@@ -455,10 +452,9 @@
     },
     {
       "id": "pre_pm_join",
-      "type": "parallel",
+      "type": "inclusive",
       "meta": {
-        "phase": "decision",
-        "join": "shared"
+        "phase": "decision"
       }
     }
   ],

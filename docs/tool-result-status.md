@@ -49,6 +49,39 @@
 | `add/remove_to_watchlist` | ✅ | CN 6 位代码逐项校验；无效代码计入 failed；部分成功 `PARTIAL`；移除“未在自选”是 no-op OK |
 | `deep_diagnosis` | ✅ | 覆盖完整 `OK`；覆盖不足/部分 code 失败 `PARTIAL`；全部降级/失败 `FAILED` |
 
+### 行情历史 / 财报 / 组合 / 预警 / 回测取消（P0 工具）
+
+| 工具 | 类型 | 状态 | 规则 |
+|---|---|---|---|
+| `get_price_history` | 只读 | ✅ | 有 K 线 `OK`；区间无数据/停牌 `OK` + 明确说明 + 已有最新日期；代码/日期/period/adjust 非法、limit<1 `FAILED`；limit>500 截断并在文本说明 |
+| `get_fundamentals` | 只读 | ✅ | 有财报 `OK`；无数据 `OK` + 明确说明；代码/日期/quarters 非法 `FAILED`；quarters>16 截断并说明；0 值必须标注“可能未披露” |
+| `list_holdings` | 只读 | ✅ | 空仓/有仓都 `OK`；行情取不到的持仓按成本价估算并在文本标注；组合端口缺失/读取失败 `FAILED` |
+| `record_trade` | 写（HITL） | ✅ | 成交 `OK`；现金不足/持仓不足（禁卖空）/缺行情且未给价/参数非法 `FAILED`，失败不落盘；输出必须写明“虚拟组合，不接券商” |
+| `list_alerts` | 只读 | ✅ | 空列表 `OK` + 明确说明；预警服务缺失 `FAILED` |
+| `create_price_alert` | 写（HITL） | ✅ | 创建/已存在相同预警 `OK`（幂等，不重复写）；target≤0 / direction 非法 / 代码非法 `FAILED` |
+| `cancel_price_alert` | 写（HITL） | ✅ | 按代码删除该账户全部预警，成功 `OK` + 条数；没有该代码预警 `FAILED`（不静默成功） |
+| `cancel_backtest` | 写（HITL） | ✅ | RUNNING → 已请求取消 `OK`（下一个交易日边界生效）；DONE/FAILED/CANCELLED → `OK` + 无需取消；runId 不存在/引擎缺失 `FAILED` |
+
+### 大盘 / 板块 / 报告读取 / 数据校验 / 定时暂停（P1 工具）
+
+| 工具 | 类型 | 状态 | 规则 |
+|---|---|---|---|
+| `get_market_overview` | 只读 | ✅ | 有指数 K 线 `OK`；单个指数缺失在文本明确标注（不用 0 代替）；全部缺失/日期早于数据 `FAILED`；limit>20 截断并说明 |
+| `get_sector_heat` | 只读 | ✅ | 有快照 `OK`（按涨跌幅降序）；无快照 `OK` + 明确说明；指定日期无历史快照时回退最新并注明；limit>50 截断 |
+| `list_reports` | 只读 | ✅ | 空列表 `OK` + 明确说明；索引读失败 `FAILED`；limit>50 截断 |
+| `read_report` | 只读 | ✅ | 报告不存在/正文缺失 `FAILED`；正文过长截断并标注；max_chars>30000 截断说明；按账户隔离 |
+| `data_quality_check` | 只读 | ✅ | 校验执行成功即 `OK`（违规是数据结论，写在每条规则里）；执行异常 `FAILED`；只读 quote/reference |
+| `schedule_pause` | 写（HITL） | ✅ | 暂停成功 `OK`；缺 id/任务不存在或暂停失败 `FAILED` |
+| `schedule_resume` | 写（HITL） | ✅ | 恢复成功 `OK`；缺 id/任务不存在/cron 无法排期 `FAILED` |
+
+### 批量报价 / 交易日历 / 模型健康（P2 工具）
+
+| 工具 | 类型 | 状态 | 规则 |
+|---|---|---|---|
+| `get_watchlist_quotes` | 只读 | ✅ | 有报价 `OK`；部分缺失在文本列明（不用 0 代替）；空自选/空 codes `OK` 明确说明；整批取不到或限流/网络异常 `FAILED`；无效代码在取数前拒绝；超过 50 截断并说明 |
+| `get_market_status` | 只读 | ✅ | 按本地交易日历输出是否交易日/上一/下一交易日；market 非法或日期格式错 `FAILED`；不判断盘中开闭市、不联网 |
+| `get_model_health` | 只读 | ✅ | 只读 60s 缓存：有缓存 `OK` + status/latency/detail；无缓存 `OK` + UNKNOWN（未探测），不主动联网；不输出密钥 |
+
 ### 只读 / 搜索（Phase 2c）
 
 | 工具 | 状态 | 规则 |
@@ -60,6 +93,7 @@
 | `doc_search` | ✅ | 0 命中 `OK`；索引读失败 / 未配置 `FAILED` |
 | `read_document` | ✅ | 成功 `OK`；文件名非法 / 格式不支持 / IO 失败 `FAILED` |
 | `get_daily_briefing` | ✅ | 有“本节跳过/取不到” → `PARTIAL`；完整 `OK` |
+| `data_sources` | ✅ | 过滤后为空 `OK`（空结果不是失败）；非法 topic/market `FAILED`；整个台账读不到/DataFeed 未注入 `FAILED`（单个源元数据坏只降级该项，不失败） |
 | `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `memory_read` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `run_result` / `portfolio_risk` | 默认 | 查询成功即 `OK`（空结果也 `OK`）；源异常由循环 `FAILED` |
 | `run_backtest` | ⏳ | 提交与完成是否分开待定；至少不能把“已提交”说成“已完成” |
 
@@ -94,7 +128,7 @@
 | `FAILED` | — | ✅ |
 | `NEEDS_APPROVAL` / `DENIED` | — | — |
 
-`STRUCTURED_TOOLS`（Phase 2a/2b/2c/2d 已迁的 19 个工具）只看 status，不再从文本猜
+`STRUCTURED_TOOLS`（Phase 2a/2b/2c/2d 与 P0/P1/P2 新增，共 38 个工具）只看 status，不再从文本猜
 "没有/未/失败"；未迁工具仍用工具结果文本兜底。旧的
 `check(answer, transcript, int toolFailures)` 入口已删除，调用方必须传 `toolRuns`；
 `toolFailures` 仍只作 UI/旧计数，不用于新判断。

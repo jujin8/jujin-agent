@@ -9,11 +9,12 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.storage.db.AdjFactorStore;
-import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.DataCategory;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.market.spi.SourceAdapter;
+import com.jujin.agent.market.spi.SourceDescriptor;
+import com.jujin.agent.market.normalize.MarketBarIngestor;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import org.slf4j.Logger;
@@ -46,19 +47,19 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
     private final EastMoneyDividendClient dividendClient;
     private final KLineAmountEnricher amountEnricher;
     private final AdjFactorStore adjFactorStore;
-    private final KlineStore klineStore;
+    private final MarketBarIngestor ingestor;
     private final SinaAdjFactorClient sinaClient;
     private static final LocalDate HIST_START = LocalDate.of(2015, 1, 1);
 
     @Inject
     public TencentFqKLineAdapter(TencentFqKLineClient client, EastMoneyDividendClient dividendClient,
                                  KLineAmountEnricher amountEnricher,
-                                 AdjFactorStore adjFactorStore, KlineStore klineStore,
+                                 AdjFactorStore adjFactorStore, MarketBarIngestor ingestor,
                                  SinaAdjFactorClient sinaClient) {
         this.client = client;
         this.dividendClient = dividendClient;
         this.amountEnricher = amountEnricher;
-        this.klineStore = klineStore;
+        this.ingestor = ingestor;
         this.adjFactorStore = adjFactorStore;
         this.sinaClient = sinaClient;
     }
@@ -66,6 +67,27 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
     @Override public String name() { return "tencent-fq-kline"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE_DAILY, DataTopic.KLINE_WEEKLY, DataTopic.KLINE_MONTHLY); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
+
+    /**
+     * CN 主源的静态口径声明 —— 回填/指数采集等写路径复用同一份声明，
+     * 避免"同一来源两套单位"。禁止在这些路径自造 descriptor。
+     */
+    public static SourceDescriptor rawDescriptor() {
+        return new SourceDescriptor("tencent-fq-kline", SourceDescriptor.Mode.LIVE,
+            SourceDescriptor.AsOfMode.STORAGE, SourceDescriptor.CostTier.FREE,
+            java.util.Set.of(Market.CN),
+            SourceDescriptor.PriceAdjustment.RAW,
+            SourceDescriptor.VolumeUnit.LOTS,
+            SourceDescriptor.AmountUnit.YUAN,
+            "CNY", null,
+            "CN K 线主源；不复权真实价（读取时前复权），经 MarketBarIngestor 写入 CN");
+    }
+
+    /** CN K 线首选源：存不复权真实价，读取时按因子前复权；唯一经 ingestor 写库的 CN 主源。 */
+    @Override
+    public SourceDescriptor descriptor() {
+        return rawDescriptor();
+    }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
@@ -84,10 +106,7 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
             ? amountEnricher.enrich(code, market, daily)
             : List.copyOf(daily);
 
-        if (klineStore != null) {
-            try { klineStore.upsert(enriched, code, market, KlinePeriod.DAILY); }
-            catch (Exception e) { /* best-effort persist */ }
-        }
+        persist(code, market, KlinePeriod.DAILY, enriched);
         refreshFactors(code, market, daily);
 
         return switch (topic) {
@@ -96,26 +115,34 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
                 DataUtils.formatKlineBars(enriched, "日K线", "腾讯真实价+东财成交额", 60)));
             case KLINE_WEEKLY -> {
                 var weekly = aggregate(enriched, true);
-                if (klineStore != null) {
-                    try { klineStore.upsert(weekly, code, market, KlinePeriod.WEEKLY); }
-                    catch (Exception e) { /* best-effort */ }
-                }
+                persist(code, market, KlinePeriod.WEEKLY, weekly);
                 yield List.of(new DataItem(DataCategory.MARKET, "weekly-kline",
                     "tencent-fq", 9, Instant.now(), code,
                     DataUtils.formatKlineBars(weekly, "周线", "腾讯真实价+东财成交额", 60)));
             }
             case KLINE_MONTHLY -> {
                 var monthly = aggregate(enriched, false);
-                if (klineStore != null) {
-                    try { klineStore.upsert(monthly, code, market, KlinePeriod.MONTHLY); }
-                    catch (Exception e) { /* best-effort */ }
-                }
+                persist(code, market, KlinePeriod.MONTHLY, monthly);
                 yield List.of(new DataItem(DataCategory.MARKET, "monthly-kline",
                     "tencent-fq", 9, Instant.now(), code,
                     DataUtils.formatKlineBars(monthly, "月线", "腾讯真实价+东财成交额", 60)));
             }
             default -> List.of();
         };
+    }
+
+    /**
+     * 统一写库：所有适配器（含本适配器）都经 {@link MarketBarIngestor} 归一化后落 KlineStore。
+     * 失败只记 warn，不阻断本次取数（数据可由下次采集补齐）。
+     */
+    private void persist(String code, Market market, KlinePeriod period,
+                         java.util.List<? extends KLineBar> bars) {
+        if (ingestor == null || !descriptor().writeBackMarkets().contains(market)) return;
+        try {
+            ingestor.ingest(descriptor(), code, market, period, bars, "tencent-fq", java.time.Instant.now(), null);
+        } catch (Exception e) {
+            LOG.warn("K-line ingest rejected for {} {} {}: {}", code, market, period, e.getMessage());
+        }
     }
 
     /**
@@ -160,7 +187,8 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
     }
 
     /**
-     * 前复权日 K → 周/月 K 聚合（ISO 周口径，跨年正确处理）。
+     * 不复权日 K → 周/月 K 聚合（ISO 周口径，跨年正确处理）。
+     * 注：本版仍在适配器内聚合后经 ingestor 归一化；后续统一改为从 CanonicalBar 集中派生。
      * 成交额按周期求和（保留东财真实 amount，估算值同样求和），返回含真实 amount 的包装 bar。
      */
     static List<KLineBar> aggregate(List<? extends KLineBar> daily, boolean weekly) {

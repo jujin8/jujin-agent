@@ -59,7 +59,7 @@ public final class PortfolioCodec {
             "date", t.date(), "code", t.code(), "name", t.name(),
             "decision", t.decision().name(), "position", t.position(),
             "price", t.price().toString(), "shares", t.shares(),
-            "fee", t.fee().toString(), "reason", t.reason())).toList());
+            "fee", t.fee().toString(), "reason", t.reason() == null ? "" : t.reason())).toList());
         m.put("holdings", snapshot.holdings().stream().map(h -> Map.of(
             "code", h.code(), "name", h.name(), "shares", h.shares(),
             "costBasis", h.costBasis().toString())).toList());

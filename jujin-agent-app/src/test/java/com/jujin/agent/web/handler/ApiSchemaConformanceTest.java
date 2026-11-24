@@ -6,6 +6,9 @@ import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.db.FileRunStore;
 import com.jujin.agent.storage.model.PlaybookEntry;
 import com.jujin.agent.web.openapi.ApiContracts;
+import com.jujin.agent.market.spi.SourceDescriptor;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.web.openapi.Schema;
 import com.jujin.agent.web.support.RequestAccounts;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -31,17 +34,28 @@ class ApiSchemaConformanceTest {
 
     private static final class FakeCtx {
         final String pathValue;
+        final Map<String, String> query;
+        final Map<String, String> headers = new java.util.LinkedHashMap<>();
         Integer status;
         String json;
 
-        FakeCtx(String pathValue) { this.pathValue = pathValue; }
+        FakeCtx(String pathValue) { this(pathValue, Map.of()); }
+
+        FakeCtx(String pathValue, Map<String, String> query) {
+            this.pathValue = pathValue;
+            this.query = query;
+        }
 
         HttpExchange proxy() {
             return (HttpExchange) java.lang.reflect.Proxy.newProxyInstance(
                 HttpExchange.class.getClassLoader(), new Class<?>[]{HttpExchange.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "pathVar" -> Optional.ofNullable(pathValue);
-                    case "queryParam" -> Optional.empty();
+                    case "queryParam" -> Optional.ofNullable(query.get((String) a[0]));
+                    case "setHeader" -> {
+                        headers.put((String) a[0], (String) a[1]);
+                        yield null;
+                    }
                     case "sendJson" -> {
                         status = ((Number) a[0]).intValue();
                         json = JsonUtils.toJson(a[1]);
@@ -170,6 +184,120 @@ class ApiSchemaConformanceTest {
             validate("DataFeedInfo", JsonUtils.parseObject(ctx.json).toMap());
         } finally {
             feed.close();
+        }
+    }
+
+    @Test
+    void dataSourcesLedgerMatchesActualResponse() throws Exception {
+        var feed = new com.jujin.agent.market.service.DataFeed(List.of(
+            new LedgerAdapter("quote-a", java.util.Set.of(DataTopic.QUOTE),
+                java.util.Set.of(Market.CN),
+                new SourceDescriptor("provider-a", SourceDescriptor.Mode.LIVE,
+                    SourceDescriptor.AsOfMode.STORAGE, SourceDescriptor.CostTier.FREE_TIER,
+                    null, "免费额度源")),
+            new LedgerAdapter("fin-paid", java.util.Set.of(DataTopic.FINANCIALS),
+                java.util.Set.of(Market.US),
+                new SourceDescriptor("provider-b", SourceDescriptor.Mode.LIVE,
+                    SourceDescriptor.AsOfMode.NONE, SourceDescriptor.CostTier.PAID,
+                    "INFOWAY_API_KEY", "付费源"))));
+        try {
+            var ctx = new FakeCtx(null);
+            new SystemHandlers.DataSources(feed).handle(ctx.proxy());
+
+            assertEquals(200, ctx.status);
+            var body = JsonUtils.parseObject(ctx.json).toMap();
+            validate("DataSourceLedger", body);
+
+            var sources = (java.util.List<?>) body.get("sources");
+            assertEquals(2, sources.size(), "按注册顺序返回，不因过滤缺失");
+            assertEquals(java.util.List.of("quality", "speed", "cost", "local_first"),
+                body.get("profiles"));
+
+            var first = (java.util.Map<?, ?>) sources.get(0);
+            assertEquals("quote-a", first.get("id"));
+            assertEquals(0, first.get("registrationOrder"));
+            assertEquals("FREE_TIER", first.get("costTier"));
+            assertEquals("STORAGE", first.get("asOf"));
+            assertEquals("no-store", ctx.headers.get("Cache-Control"));
+
+            assertEquals(0, LedgerAdapter.fetchCalls, "台账端点不能触发任何 adapter fetch");
+        } finally {
+            feed.close();
+        }
+    }
+
+    @Test
+    void dataSourcesLedgerFiltersByTopicAndMarket() throws Exception {
+        var feed = new com.jujin.agent.market.service.DataFeed(List.of(
+            new LedgerAdapter("quote-a", java.util.Set.of(DataTopic.QUOTE),
+                java.util.Set.of(Market.CN),
+                new SourceDescriptor("provider-a", SourceDescriptor.Mode.LIVE,
+                    SourceDescriptor.AsOfMode.NONE, null, "")),
+            new LedgerAdapter("fin-paid", java.util.Set.of(DataTopic.FINANCIALS),
+                java.util.Set.of(Market.US),
+                new SourceDescriptor("provider-b", SourceDescriptor.Mode.LIVE,
+                    SourceDescriptor.AsOfMode.NONE, null, ""))));
+        try {
+            var byTopic = new FakeCtx(null, java.util.Map.of("topic", "QUOTE"));
+            new SystemHandlers.DataSources(feed).handle(byTopic.proxy());
+            assertEquals(200, byTopic.status);
+            assertEquals(1, ((java.util.List<?>) JsonUtils.parseObject(byTopic.json)
+                .toMap().get("sources")).size());
+
+            var byMarket = new FakeCtx(null, java.util.Map.of("market", "us"));
+            new SystemHandlers.DataSources(feed).handle(byMarket.proxy());
+            assertEquals(200, byMarket.status);
+            var mSources = (java.util.List<?>) JsonUtils.parseObject(byMarket.json)
+                .toMap().get("sources");
+            assertEquals(1, mSources.size());
+            assertEquals("fin-paid", ((java.util.Map<?, ?>) mSources.get(0)).get("id"));
+
+            var empty = new FakeCtx(null, java.util.Map.of("topic", "MARGIN"));
+            new SystemHandlers.DataSources(feed).handle(empty.proxy());
+            assertEquals(200, empty.status, "空结果仍是 200");
+            assertEquals(0, ((java.util.List<?>) JsonUtils.parseObject(empty.json)
+                .toMap().get("sources")).size());
+
+            var badTopic = new FakeCtx(null, java.util.Map.of("topic", "NOPE"));
+            var ex = assertThrows(com.jujin.agent.web.support.ApiException.class,
+                () -> new SystemHandlers.DataSources(feed).handle(badTopic.proxy()));
+            assertEquals(400, ex.status());
+            assertTrue(ex.getMessage().contains("QUOTE"), ex.getMessage());
+
+            var badMarket = new FakeCtx(null, java.util.Map.of("market", "JP"));
+            var ex2 = assertThrows(com.jujin.agent.web.support.ApiException.class,
+                () -> new SystemHandlers.DataSources(feed).handle(badMarket.proxy()));
+            assertEquals(400, ex2.status());
+        } finally {
+            feed.close();
+        }
+    }
+
+    /** 最小台账适配器：只提供元数据，fetch 一次都不应发生。 */
+    private static final class LedgerAdapter
+            implements com.jujin.agent.market.spi.SourceAdapter {
+        static int fetchCalls;
+        private final String name;
+        private final java.util.Set<DataTopic> topics;
+        private final java.util.Set<Market> markets;
+        private final SourceDescriptor descriptor;
+
+        LedgerAdapter(String name, java.util.Set<DataTopic> topics,
+                      java.util.Set<Market> markets, SourceDescriptor descriptor) {
+            this.name = name;
+            this.topics = topics;
+            this.markets = markets;
+            this.descriptor = descriptor;
+        }
+
+        @Override public String name() { return name; }
+        @Override public java.util.Set<DataTopic> topics() { return topics; }
+        @Override public java.util.Set<Market> markets() { return markets; }
+        @Override public SourceDescriptor descriptor() { return descriptor; }
+        @Override public java.util.List<com.jujin.agent.storage.model.DataItem> fetch(
+                DataTopic topic, String code, Market market) {
+            fetchCalls++;
+            return java.util.List.of();
         }
     }
 

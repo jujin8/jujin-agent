@@ -61,17 +61,21 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
     private final TencentQuoteClient quoteClient;
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
+    /** 派生 K 线写库入口（已标准化为手/万元，禁止绕过）。 */
+    private final com.jujin.agent.market.normalize.MarketBarIngestor ingestor;
 
     public MarketDataGatewayImpl(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
                        @Inject StockInfoIndex stockInfoIndex,
-                       @Inject StockInfoEnricher stockInfoEnricher) {
+                       @Inject StockInfoEnricher stockInfoEnricher,
+                       @Inject com.jujin.agent.market.normalize.MarketBarIngestor ingestor) {
         this.klineStore = klineStore;
         this.dataFeed = dataFeed;
         this.quoteClient = quoteClient;
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
+        this.ingestor = ingestor;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -143,7 +147,9 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
         KlinePeriod period = switch (periodName.toUpperCase()) {
             case "WEEKLY" -> KlinePeriod.WEEKLY;
             case "MONTHLY" -> KlinePeriod.MONTHLY;
-            default -> KlinePeriod.DAILY;
+            case "DAILY" -> KlinePeriod.DAILY;
+            // 存储编码 D/W/M 走统一解析；未知值仍回退日线（保持旧行为）
+            default -> KlinePeriod.ofCode(periodName);
         };
         return getKLine(stock, period, 250, Freshness.RECENT);
     }
@@ -236,11 +242,13 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
                     if (period == KlinePeriod.WEEKLY) {
                         var w = TechnicalSummary.computeWeekly(daily);
                         if (w != null && !w.bars().isEmpty())
-                            return klineStore.upsert(w.bars(), code, market, period);
+                            return ingestor.ingestDerived("gateway-derived", code, market,
+                                period, w.bars(), java.time.Instant.now(), null);
                     } else {
                         var m = TechnicalSummary.computeMonthly(daily);
                         if (m != null && !m.bars().isEmpty())
-                            return klineStore.upsert(m.bars(), code, market, period);
+                            return ingestor.ingestDerived("gateway-derived", code, market,
+                                period, m.bars(), java.time.Instant.now(), null);
                     }
                 }
             } catch (Exception e) {

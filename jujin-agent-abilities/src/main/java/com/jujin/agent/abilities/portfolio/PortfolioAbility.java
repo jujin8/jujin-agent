@@ -69,7 +69,193 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx);
         var m = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
-        return java.util.List.of(portfolioRisk(a, m), holdingReview(a, m));
+        return java.util.List.of(portfolioRisk(a, m), holdingReview(a, m),
+            listHoldings(a, m), recordTrade(a, m));
+    }
+
+    // ── list_holdings ───────────────────────────────────────
+
+    Tool listHoldings(AccountContext account, Market market) {
+        return new Tool() {
+            @Override public String name() { return "list_holdings"; }
+            @Override public String description() {
+                return "列出当前账户的虚拟组合持仓：现金、总资产、每只的代码/名称/股数/成本/最新价/市值/浮盈亏。"
+                    + "只读，不修改组合。行情取不到的持仓按成本价估算并在输出里标明。";
+            }
+            @Override public String whenToUse() { return "用户问「我持有什么/现在值多少/赚了没」时"; }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.READ;
+            }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.REALTIME;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of());
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return renderHoldings(account, market);
+            }
+        };
+    }
+
+    private ToolResult renderHoldings(AccountContext account, Market market) {
+        if (portfolio == null) return ToolResult.failed("组合端口未注入，无法读取持仓。");
+        var state = portfolio.state(account.accountId());
+        if (state == null) return ToolResult.failed("读取持仓失败：组合状态不可用。");
+        var sb = new StringBuilder("账户 ").append(account.accountName()).append(" 的虚拟组合：\n");
+        sb.append("现金：").append(state.cash().setScale(2, java.math.RoundingMode.HALF_UP)).append(" 元\n");
+        if (state.holdings().isEmpty()) {
+            sb.append("当前没有持仓。");
+            return ToolResult.ok(sb.toString());
+        }
+        var estimated = new ArrayList<String>();
+        double holdingsValue = 0;
+        sb.append("\n持仓：\n");
+        for (var h : state.holdings()) {
+            double price = priceOf(h.code(), h.costBasis(), market, estimated);
+            double marketValue = price * h.shares();
+            holdingsValue += marketValue;
+            double pnl = (price - h.costBasis().doubleValue()) * h.shares();
+            sb.append("- ").append(h.code()).append(" ").append(h.name())
+                .append("｜").append(h.shares()).append(" 股")
+                .append("｜成本 ").append(h.costBasis().stripTrailingZeros().toPlainString())
+                .append("｜最新 ").append(String.format(java.util.Locale.ROOT, "%.2f", price))
+                .append("｜市值 ").append(String.format(java.util.Locale.ROOT, "%.2f", marketValue))
+                .append("｜浮盈亏 ").append(String.format(java.util.Locale.ROOT, "%+.2f", pnl))
+                .append('\n');
+        }
+        double total = state.cash().doubleValue() + holdingsValue;
+        sb.append("总资产（现金+按现价持仓）：").append(String.format(java.util.Locale.ROOT, "%.2f", total)).append(" 元");
+        if (!estimated.isEmpty()) {
+            sb.append("\n⚠ 行情不可用、按成本价估算的持仓：").append(String.join(", ", estimated));
+        }
+        return ToolResult.ok(sb.toString());
+    }
+
+    // ── record_trade ────────────────────────────────────────
+
+    Tool recordTrade(AccountContext account, Market market) {
+        return new Tool() {
+            @Override public String name() { return "record_trade"; }
+            @Override public String description() {
+                return "在**虚拟组合**里手工记一笔买入/卖出（不接券商、不产生真实委托）："
+                    + "校验现金/持仓（禁卖空/超卖），费用按 A 股模型，落盘到当前账户组合。"
+                    + "写操作：会修改账户组合并需要确认。价格缺省时用当前行情；失败不落盘。";
+            }
+            @Override public String whenToUse() {
+                return "用户明确要求「记一笔买入/卖出」「把持仓改成…」且理解这是模拟记账时";
+            }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.WRITE;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "code", Map.of("type", "string", "description", "股票代码，如 600519"),
+                    "side", Map.of("type", "string", "enum", List.of("BUY", "SELL"),
+                        "description", "BUY 买入 / SELL 卖出"),
+                    "shares", Map.of("type", "integer", "description", "股数（正整数）"),
+                    "price", Map.of("type", "number",
+                        "description", "成交价（可选；缺省用最新行情）"),
+                    "name", Map.of("type", "string", "description", "名称（可选；缺省从股票索引取）"),
+                    "reason", Map.of("type", "string", "description", "备注（可选）")),
+                    "required", List.of("code", "side", "shares"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return recordTradeResult(account, args);
+            }
+        };
+    }
+
+    private ToolResult recordTradeResult(AccountContext account, Map<String, Object> args) {
+        if (portfolio == null) return ToolResult.failed("组合端口未注入，无法记账。");
+        String code = text(args.get("code"));
+        if (code == null) return ToolResult.failed("缺少 code。");
+        PortfolioPort.Side side;
+        try {
+            side = PortfolioPort.Side.valueOf(String.valueOf(args.get("side")).strip().toUpperCase(java.util.Locale.ROOT));
+        } catch (RuntimeException e) {
+            return ToolResult.failed("side 必须是 BUY 或 SELL。");
+        }
+        if (!(args.get("shares") instanceof Number n) || n.intValue() <= 0) {
+            return ToolResult.failed("shares 必须是正整数。");
+        }
+        int shares = ((Number) args.get("shares")).intValue();
+        BigDecimal price = decimal(args.get("price"));
+        if (price != null && price.signum() <= 0) return ToolResult.failed("price 必须 > 0。");
+
+        Market m = Market.detect(code);
+        String name = text(args.get("name"));
+        if (name == null && index != null) {
+            try {
+                var identity = index.getIdentity(code);
+                if (identity != null && identity.name() != null && !identity.name().isBlank()) {
+                    name = identity.name();
+                }
+            } catch (RuntimeException ignored) {
+                // 名称只是展示，取不到就用代码；不能因为索引/网络失败挡住记账
+            }
+        }
+        if (name == null) name = code;
+
+        if (price == null) {
+            if (quotes == null) return ToolResult.failed("缺少 price，且行情客户端未注入。");
+            try {
+                var q = quotes.fetchOne(StockIdentity.of(code, m));
+                if (q == null || q.curPrice() == null || q.curPrice().signum() <= 0) {
+                    return ToolResult.failed("未取到 " + code + " 的行情，无法确定成交价；请显式提供 price。");
+                }
+                price = q.curPrice();
+            } catch (Exception e) {
+                return ToolResult.failed("取行情失败（" + e.getMessage() + "）；请显式提供 price。");
+            }
+        }
+
+        int before = heldShares(account.accountId(), code);
+        try {
+            var trade = portfolio.recordTrade(account.accountId(), code, name, side, shares, price, m,
+                text(args.get("reason")));
+            if (trade == null) return ToolResult.failed("记账未成交（组合返回空）。");
+            var after = portfolio.state(account.accountId());
+            int afterShares = after == null ? 0 : after.holdings().stream()
+                .filter(h -> h.code().equals(code)).mapToInt(PortfolioService.Holding::shares).sum();
+            var sb = new StringBuilder("已记账（虚拟组合，不接券商）：\n");
+            sb.append(side == PortfolioPort.Side.BUY ? "买入 " : "卖出 ")
+                .append(code).append(" ").append(name).append("：").append(shares).append(" 股 @ ")
+                .append(price.stripTrailingZeros().toPlainString()).append("\n");
+            sb.append("费用：").append(trade.fee().toPlainString()).append(" 元\n");
+            sb.append("持仓：").append(before).append(" → ").append(afterShares).append(" 股\n");
+            if (after != null) {
+                sb.append("现金余额：").append(after.cash().setScale(2, java.math.RoundingMode.HALF_UP)).append(" 元");
+            }
+            return ToolResult.ok(sb.toString());
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed("记账失败（未落盘）：" + e.getMessage());
+        } catch (RuntimeException e) {
+            return ToolResult.failed("记账失败：" + e.getMessage());
+        }
+    }
+
+    private int heldShares(String accountId, String code) {
+        var state = portfolio.state(accountId);
+        if (state == null) return 0;
+        return state.holdings().stream().filter(h -> h.code().equals(code))
+            .mapToInt(PortfolioService.Holding::shares).sum();
+    }
+
+    private static String text(Object v) {
+        if (v == null) return null;
+        String s = String.valueOf(v).strip();
+        return s.isEmpty() ? null : s;
+    }
+
+    private static BigDecimal decimal(Object v) {
+        if (v == null) return null;
+        if (v instanceof Number n) return BigDecimal.valueOf(n.doubleValue());
+        try {
+            return new BigDecimal(String.valueOf(v).strip());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     // ── portfolio_risk ──────────────────────────────────────

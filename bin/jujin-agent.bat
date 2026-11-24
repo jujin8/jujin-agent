@@ -7,15 +7,17 @@ rem   jujin-agent.bat start 9090   指定端口
 rem   jujin-agent.bat build        增量构建并部署 jar
 rem   jujin-agent.bat rebuild      clean 全量构建并部署 jar
 rem 部署 jar:  %USERPROFILE%\.jujin-agent\bin\jujin-agent.jar
-rem PID/端口:  %USERPROFILE%\.jujin-agent\runtime\agent.pid (格式: PID:PORT)
+rem 启动器 PID/端口: %USERPROFILE%\.jujin-agent\runtime\agent.launcher.pid (PID:PORT)
 
 chcp.com 65001 >nul
 setlocal enabledelayedexpansion
 set APP_DIR=%~dp0..
 set DATA_DIR=%USERPROFILE%\.jujin-agent
 set JAR=%DATA_DIR%\bin\jujin-agent.jar
+set CLI_JAR=%DATA_DIR%\bin\jujin-agent-cli.jar
 set SRC_JAR=%APP_DIR%\jujin-agent-app\target\jujin-agent.jar
-set PID_FILE=%DATA_DIR%\runtime\agent.pid
+set SRC_CLI_JAR=
+set LAUNCHER_PID_FILE=%DATA_DIR%\runtime\agent.launcher.pid
 set PORT_FILE=%DATA_DIR%\runtime\agent.port
 set LOG_DIR=%DATA_DIR%\logs
 set STDOUT=%LOG_DIR%\stdout.log
@@ -55,8 +57,8 @@ exit /b 0
 rem ── 工具 ──────────────────────────────────────────
 
 :running
-if not exist "%PID_FILE%" exit /b 1
-set /p RUNRAW=<"%PID_FILE%"
+if not exist "%LAUNCHER_PID_FILE%" exit /b 1
+set /p RUNRAW=<"%LAUNCHER_PID_FILE%"
 for /f "tokens=1 delims=:" %%p in ("%RUNRAW%") do set RUNPID=%%p
 tasklist /FI "PID eq %RUNPID%" 2>nul | findstr /B "%RUNPID%" >nul 2>&1
 exit /b %errorlevel%
@@ -79,6 +81,14 @@ rem ── 构建 ────────────────────�
 :deploy_jar
 if not exist "%DATA_DIR%\bin" md "%DATA_DIR%\bin"
 copy /y "%SRC_JAR%" "%JAR%" >nul
+set SRC_CLI_JAR=
+for /f "delims=" %%J in ('dir /b /o-d "%APP_DIR%\jujin-agent-cli\target\jujin-agent-cli-*.jar" 2^>nul ^| findstr /V /I "sources javadoc original"') do if not defined SRC_CLI_JAR set "SRC_CLI_JAR=%APP_DIR%\jujin-agent-cli\target\%%J"
+if defined SRC_CLI_JAR (
+    copy /y "%SRC_CLI_JAR%" "%CLI_JAR%" >nul
+    echo TUI jar 已部署到 %CLI_JAR%
+) else (
+    echo WARN: 未找到 jujin-agent-cli 产物，TUI 不可用
+)
 echo jar 已部署到 %JAR%
 exit /b 0
 
@@ -91,9 +101,9 @@ if "%SRC_TIME%"=="%JAR_TIME%" (
     exit /b 0
 )
 :build_run
-echo 构建 jujin-agent ...
+echo 构建 jujin-agent + TUI ...
 pushd "%APP_DIR%"
-call mvn -pl jujin-agent-app package -DskipTests -q
+call mvn -pl jujin-agent-app,jujin-agent-cli package -DskipTests -q
 set RC=%errorlevel%
 popd
 if not "%RC%"=="0" (
@@ -118,6 +128,11 @@ exit /b 0
 
 rem ── 启停 ──────────────────────────────────────────
 
+:setup_hint
+echo Web UI: http://127.0.0.1:%PORT%
+echo 首次使用请打开 http://127.0.0.1:%PORT%/setup（或 tui.bat 后输入 /setup）
+exit /b 0
+
 :cmd_start
 set PORT=8080
 if not "%1"=="" set PORT=%1
@@ -127,6 +142,7 @@ if not errorlevel 1 (
     call :health
     if not errorlevel 1 (
         echo jujin-agent 已在运行
+        call :setup_hint
         exit /b 0
     )
 )
@@ -136,6 +152,7 @@ if not exist "%JAR%" (
 )
 if exist "%DATA_DIR%\store\fundamentals.lock.db" del "%DATA_DIR%\store\fundamentals.lock.db"
 if not exist "%LOG_DIR%" md "%LOG_DIR%"
+if not exist "%DATA_DIR%\runtime" md "%DATA_DIR%\runtime"
 
 echo 启动 jujin-agent ^(端口 %PORT%^) ...
 start "" /b java -Dfreeway.http.server.port=%PORT% -jar "%JAR%" > "%STDOUT%" 2>&1
@@ -160,12 +177,13 @@ if "%PORT%"=="0" (
 
 rem 取 Java 进程 PID（启动批处理 PID 不可靠，用 java 命令行匹配）
 for /f "tokens=2 delims=," %%p in ('tasklist /FI "IMAGENAME eq java.exe" /FO CSV /NH ^| findstr /I "java.exe"') do set JPID=%%p
-echo %JPID%:%PORT%> "%PID_FILE%"
+echo %JPID%:%PORT%> "%LAUNCHER_PID_FILE%"
 
 for /L %%i in (1,1,30) do (
     call :health
     if not errorlevel 1 (
         echo 完成 -^> http://localhost:%PORT%
+        call :setup_hint
         exit /b 0
     )
     timeout /t 1 /nobreak >nul
@@ -177,10 +195,10 @@ exit /b 1
 call :running
 if errorlevel 1 (
     echo jujin-agent 未运行
-    del "%PID_FILE%" "%PORT_FILE%" 2>nul
+    del "%LAUNCHER_PID_FILE%" "%PORT_FILE%" 2>nul
     exit /b 0
 )
-set /p STOPRAW=<"%PID_FILE%"
+set /p STOPRAW=<"%LAUNCHER_PID_FILE%"
 for /f "tokens=1 delims=:" %%p in ("%STOPRAW%") do set STOPPID=%%p
 echo 停止 jujin-agent ^(PID %STOPPID%^) ...
 taskkill /PID %STOPPID% >nul 2>&1
@@ -188,14 +206,14 @@ for /L %%i in (1,1,15) do (
     call :running
     if errorlevel 1 (
         echo 完成
-        del "%PID_FILE%" "%PORT_FILE%" 2>nul
+        del "%LAUNCHER_PID_FILE%" "%PORT_FILE%" 2>nul
         exit /b 0
     )
     timeout /t 1 /nobreak >nul
 )
 echo 强制终止 ...
 taskkill /PID %STOPPID% /F >nul 2>&1
-del "%PID_FILE%" "%PORT_FILE%" 2>nul
+del "%LAUNCHER_PID_FILE%" "%PORT_FILE%" 2>nul
 echo 完成
 exit /b 0
 
@@ -208,7 +226,7 @@ exit /b 0
 :cmd_status
 call :running
 if not errorlevel 1 (
-    set /p STATRAW=<"%PID_FILE%"
+    set /p STATRAW=<"%LAUNCHER_PID_FILE%"
     for /f "tokens=1,2 delims=:" %%p in ("%STATRAW%") do set SPID=%%p & set SPORT=%%q
     echo jujin-agent 运行中 ^| PID: !SPID! ^| 端口: !SPORT!
     call :health

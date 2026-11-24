@@ -69,7 +69,7 @@ class ToolDeclarationsTest {
     }
 
     /**
-     * **审批清单**：只有这 5 个会遇到"要不要问用户"。
+     * **审批清单**：只有这些会遇到"要不要问用户"。
      *
      * <p>这条断言的价值：清单一旦变化（新增写盘工具忘了声明、或把只读工具误标成写），
      * 这里会第一时间失败 —— 而不是等用户发现"它居然自己存了文件"。
@@ -78,8 +78,11 @@ class ToolDeclarationsTest {
     void sideEffectingListIsExactlyThese(@TempDir Path homeDir) {
         assertEquals(List.of(
                 "add_to_watchlist",
+                "cancel_price_alert",
+                "create_price_alert",
                 "memory_forget",
                 "memory_write",
+                "record_trade",
                 "remove_from_watchlist",
                 "save_report",
                 "web_fetch",
@@ -90,9 +93,10 @@ class ToolDeclarationsTest {
     @Test
     void sensitivitySplitIsAsDeclared(@TempDir Path homeDir) {
         var reg = all(homeDir);
-        assertEquals(List.of("add_to_watchlist", "memory_forget", "memory_write",
-                "remove_from_watchlist", "save_report"),
-            reg.namesBySensitivity(Sensitivity.WRITE), "写本地持久状态的五个");
+        assertEquals(List.of("add_to_watchlist", "cancel_price_alert", "create_price_alert",
+                "memory_forget", "memory_write", "record_trade", "remove_from_watchlist",
+                "save_report"),
+            reg.namesBySensitivity(Sensitivity.WRITE), "写本地持久状态的八个");
         assertEquals(List.of("web_fetch", "web_search"),
             reg.namesBySensitivity(Sensitivity.NETWORK), "外发请求的两个");
         assertTrue(reg.namesBySensitivity(Sensitivity.READ).size() >= 8, "其余都是只读");

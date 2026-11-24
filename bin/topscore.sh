@@ -40,7 +40,7 @@ for x in d.get('scores', []):
 # 只给分数不给理由的名单不可行动。
 show_aigu() {
     local mode="${1:-current}"
-    echo "===== aigu 实际可买清单（模式: $mode）====="
+    echo "===== aigu 实际可买清单（模式: ${mode}）====="
     curl -s "http://localhost:$PORT/api/selection/aigu?limit=10&mode=$mode" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
@@ -60,7 +60,7 @@ for i, x in enumerate(sel, 1):
         x.get('bearStrike', 0), x.get('roadmapStage', 0), x.get('fundamentalScore', 0),
         x.get('aiguBase', 0), x.get('aiguBear', 0), x.get('aiguStrike', 0)))
 "
-    echo "===== aigu TOP10（综合分排名 + 形态判定，模式: $mode）====="
+    echo "===== aigu TOP10（综合分排名 + 形态判定，模式: ${mode}）====="
     curl -s "http://localhost:$PORT/api/batch/scores?topN=10&strategy=aigu" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)

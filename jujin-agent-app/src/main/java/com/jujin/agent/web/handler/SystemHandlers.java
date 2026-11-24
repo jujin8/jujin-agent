@@ -25,6 +25,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.storage.model.DataTopic;
 
 import static com.jujin.agent.web.support.ApiSupport.intParam;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
@@ -141,6 +142,73 @@ public final class SystemHandlers {
             return raw instanceof List<?> list
                 ? list.stream().map(String::valueOf).toList() : List.of();
         }
+    }
+
+    /**
+     * `GET /api/data/sources` —— 运行时数据源台账（只读）。
+     *
+     * <p>与 `/api/datafeed` 的区别：按**注册顺序**返回扁平数组，字段用台账语义
+     * （available / circuitOpen / routingEnabled / costTier / asOf / briefError），
+     * 不带 legacy 的 enabled；`/api/datafeed` 形状保持不变。
+     *
+     * <p>**不触发任何上游请求**：只读 `DataFeed.sources()` 的内存快照，不调 healthCheck/fetch。
+     * 过滤后为空是 200 + 空数组（空结果不是错误）；非法 topic/market 是 400。
+     */
+    public static final class DataSources implements RouteHandler {
+        private final DataFeed dataFeed;
+        public DataSources(@Inject DataFeed dataFeed) { this.dataFeed = dataFeed; }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            // 先设缓存头：400 的非法参数响应也不能被缓存。
+            ctx.setHeader("Cache-Control", "no-store");
+            DataTopic topic = topicParam(queryParam(ctx, "topic"));
+            Market market = marketParam(queryParam(ctx, "market"));
+            var sources = dataFeed.sources().stream()
+                .filter(s -> topic == null || s.topics().contains(topic))
+                .filter(s -> market == null || s.markets().contains(market))
+                .map(SystemHandlers::toDataSourceInfo)
+                .toList();
+            ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.DataSourceLedger(
+                com.jujin.agent.market.service.RouteProfile.names(), sources));
+        }
+
+        /** 空/null → 不过滤；未知值 → 400 并列出允许值。 */
+        private static DataTopic topicParam(String raw) {
+            if (raw == null || raw.isBlank()) return null;
+            try {
+                return DataTopic.valueOf(raw.strip().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw badRequest("无效 topic: " + raw + "（可选: "
+                    + String.join(", ", java.util.Arrays.stream(DataTopic.values())
+                        .map(Enum::name).toList()) + "）");
+            }
+        }
+
+        /** 空/null → 不过滤；未知值 → 400。 */
+        private static Market marketParam(String raw) {
+            if (raw == null || raw.isBlank()) return null;
+            try {
+                return Market.valueOf(raw.strip().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw badRequest("无效市场: " + raw + "（可选 CN/US/HK）");
+            }
+        }
+    }
+
+    /** DataFeed 台账条目 → HTTP DTO（时间转 ISO 字符串，错误只给脱敏摘要）。 */
+    private static com.jujin.agent.web.dto.MonitorViews.DataSourceInfo toDataSourceInfo(
+            DataFeed.SourceInfo s) {
+        return new com.jujin.agent.web.dto.MonitorViews.DataSourceInfo(
+            s.id(), s.provider(), s.mode().name(), s.asOf().name(), s.costTier().name(),
+            s.topics().stream().map(Enum::name).sorted().toList(),
+            s.markets().stream().map(Enum::name).sorted().toList(),
+            // 本版写库市场（CN-only）；空集 = 只读源（HK/US 写库暂停）
+            s.writeBackMarkets().stream().map(Enum::name).sorted().toList(),
+            s.registrationOrder(), s.available(), s.circuitOpen(), s.routingEnabled(),
+            s.consecutiveFailures(), s.successCount(), s.failureCount(),
+            s.lastSuccess() == null ? null : s.lastSuccess().toString(),
+            s.lastFailure() == null ? null : s.lastFailure().toString(),
+            s.lastLatencyMs(), s.briefError(), s.authEnv(), s.notes());
     }
 
     /** Health check — GET /api/analysis/health */

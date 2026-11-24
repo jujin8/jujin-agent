@@ -74,7 +74,8 @@ class PrefixStabilityTest {
             new PortfolioAbility(null, null, null, null, fakePort()),
             new BacktestAbility(List.of()),
             new ProfileAbility(null),
-            new com.jujin.agent.abilities.trackrecord.TrackRecordAbility(null));
+            new com.jujin.agent.abilities.trackrecord.TrackRecordAbility(null),
+            new com.jujin.agent.abilities.system.SystemAbility());
         return new AbilityCatalog(all);
     }
 
@@ -100,6 +101,7 @@ class PrefixStabilityTest {
         assertEquals(List.of(
             // backtest
             "list_strategies", "get_backtest_capacity", "run_backtest", "get_backtest_result",
+            "cancel_backtest",
             // diagnosis
             "deep_diagnosis", "get_diagnosis_timing",
             // document
@@ -107,13 +109,18 @@ class PrefixStabilityTest {
             // market
             "get_quote", "search_news", "search_stock",
             "list_watchlist", "add_to_watchlist", "remove_from_watchlist",
+            "get_price_history", "get_fundamentals", "list_alerts", "create_price_alert",
+            "cancel_price_alert", "get_market_overview", "get_sector_heat",
+            "get_watchlist_quotes", "get_market_status",
             // portfolio
-            "portfolio_risk", "holding_review",
+            "portfolio_risk", "holding_review", "list_holdings", "record_trade",
             // profile
             "get_profile", "setup_profile",
             // report（daily_briefing 放最前：它是日报场景的首选入口）
-            "get_daily_briefing", "write_report", "save_report",
-            // trackrecord（按能力 id 升序：report < trackrecord < web）
+            "get_daily_briefing", "write_report", "save_report", "list_reports", "read_report",
+            // system
+            "get_model_health",
+            // trackrecord（按能力 id 升序：report < system < trackrecord < web）
             "get_track_record",
             // web
             "web_fetch", "doc_search", "web_search"),

@@ -229,7 +229,8 @@ const quoteColumns = computed<DataTableColumns>(() => {
     { title: '最低', key: 'low', width: 64, render: (r: any) => r.low?.toFixed?.(2) ?? '-' },
     { title: '成交额', key: 'amount', width: 72, align: 'right', render: (r: any) => {
       const v = r.amount; if (v == null) return '-'
-      return (+v/1e8).toFixed(1)+'亿'
+      // amount 统一为万元（GlobalQuote / QuoteView）：万元 ÷ 1e4 = 亿元
+      return (+v/1e4).toFixed(1)+'亿'
     }},
   ]
   return [

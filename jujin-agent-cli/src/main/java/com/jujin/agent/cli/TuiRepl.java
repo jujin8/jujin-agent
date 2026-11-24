@@ -45,6 +45,7 @@ final class TuiRepl {
                 .completer(owner.completer())
                 .build();
 
+            owner.setup().printHint(terminal);
             owner.printStatus(terminal);
             owner.printPendingOnStart(terminal);
             while (true) {
@@ -99,6 +100,8 @@ final class TuiRepl {
                       /export [source] 导出准确率报告（Markdown 文件）
                       /audit [origin] [status] [limit] [offset] 命令审计（可翻页）
                       /model           LLM 用量与缓存命中
+                      /setup           连接大模型（首启向导，key 不回显）
+                      /data-backfill [start|stop] 市场数据回填进度/开始/暂停
                       /data            渠道限流与压力
                       /status [id]     会话状态（默认当前会话）
                       /history [id]    对话历史、turnId 与回退点
@@ -133,6 +136,11 @@ final class TuiRepl {
             case "/export" -> owner.exportAccuracyReport(t, p.length > 1 ? p[1].strip() : null);
             case "/audit" -> owner.printAudit(t, p.length > 1 ? p[1].strip() : null);
             case "/model" -> owner.printLlm(t);
+            case "/setup" -> owner.setup().run(t, (label, secret) ->
+                reader == null ? null
+                    : secret ? reader.readLine(label, '*') : reader.readLine(label));
+            case "/data-backfill" -> owner.setup().dataBackfill(t,
+                p.length > 1 ? p[1].strip() : "");
             case "/data" -> owner.printDataCoverage(t);
             case "/sessions" -> owner.sessions().printSessions(t);
             case "/approvals" -> owner.approvals().approvalsCommand(t,

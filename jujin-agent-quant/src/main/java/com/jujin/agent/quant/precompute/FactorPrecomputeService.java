@@ -19,6 +19,10 @@ import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.FactorRow;
 import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.port.CaliberPort;
+import com.jujin.agent.storage.port.FactorCaliber;
+import com.jujin.agent.storage.port.QuoteUnits;
 import com.jujin.agent.storage.port.FactorStorePort;
 import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.agent.storage.port.MarginRecord;
@@ -101,6 +105,7 @@ public final class FactorPrecomputeService {
     private final KlineReadPort klineStore;
     private final FundamentalPort finDataStore;
     private final FactorStorePort store;
+    private final CaliberPort caliberStore;
     private final MarketSnapshotPort marketStore;
     private final SectorHeatService sectorHeatService;
     private final MarketContextPrecomputer marketContext;
@@ -116,6 +121,7 @@ public final class FactorPrecomputeService {
                                     KlineReadPort klineStore,
                                     FundamentalPort finDataStore,
                                     FactorStorePort store,
+                                    CaliberPort caliberStore,
                                     MarketSnapshotPort marketStore,
                                     SectorHeatService sectorHeatService,
                                     TechPrecomputeService techPrecomputeService,
@@ -128,6 +134,7 @@ public final class FactorPrecomputeService {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.store = store;
+        this.caliberStore = caliberStore;
         this.marketStore = marketStore;
         this.sectorHeatService = sectorHeatService;
         this.marketContext = new MarketContextPrecomputer(klineStore, marketStore, sectorHeatService);
@@ -166,13 +173,30 @@ public final class FactorPrecomputeService {
      * @param to   截止日期（含）
      */
     public void precomputeAll(LocalDate from, LocalDate to) {
-        tracker.claim("预计算");
-        tracker.start("all", from, to);
-        long t0 = System.currentTimeMillis();
-        LOG.info("=== FactorPrecomputeService: precomputing [{}, {}] ===", from, to);
+        // 上游口径守卫：quote 侧没确认万元就不能算因子，更不能把结果标成"当前口径"。
+        requireQuoteWan();
 
-        sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
+        // 口径过期（例如成交额元→万元迁移后）：旧因子不能继续用 —— 清库后从最早历史全量重算。
+        String caliber = caliberStore == null
+            ? FactorCaliber.CURRENT : caliberStore.caliber(StoragePaths.DB_FACTOR, FactorCaliber.KEY);
+        boolean stale = FactorCaliber.isStale(caliber);
+
+        // **先抢运行锁再清库**：并发时后到者必须原样退出；先 truncate 再报"正在运行"
+        // 会把正在跑的那一批依赖的数据清掉。
+        tracker.claim("预计算");
         try {
+            if (stale) {
+                LOG.warn("因子口径过期（{} ≠ {}）：清空 factor.db 并从 1990-01-01 全量重算",
+                    caliber, FactorCaliber.CURRENT);
+                store.truncateAll();
+                from = LocalDate.of(1990, 1, 1);
+            }
+            tracker.start("all", from, to);
+            long t0 = System.currentTimeMillis();
+            LOG.info("=== FactorPrecomputeService: precomputing [{}, {}] ===", from, to);
+
+            sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
+
             // 就绪检查（不阻断，只报告）
             var report = checkReadiness(from, to);
             if (!report.ready()) {
@@ -201,6 +225,19 @@ public final class FactorPrecomputeService {
 
             long elapsed = System.currentTimeMillis() - t0;
             long count = store.totalFactorCount();
+            if (caliberStore != null) {
+                // 写 CURRENT = 宣称"这批因子与当前行情口径一致"。quote 侧没有万元标记时
+                // 绝不能写 —— 否则迁移失败/半完成的库会被永久当成最新口径。
+                String quoteUnits = caliberStore.caliber(StoragePaths.DB_QUOTE, QuoteUnits.KEY);
+                if (QuoteUnits.isWan(quoteUnits)) {
+                    caliberStore.putCaliber(StoragePaths.DB_FACTOR, FactorCaliber.KEY,
+                        FactorCaliber.CURRENT);
+                } else {
+                    LOG.error("quote 成交额标记不是 {}（amount_unit={}）：本次预计算结果**不写回**"
+                            + "当前口径，等待修复后重跑（宁可保持过期，也不能掩盖口径错误）",
+                        QuoteUnits.WAN, quoteUnits);
+                }
+            }
             tracker.phase("done");
             tracker.persistProgress();
             LOG.info("=== FactorPrecomputeService: done ({} rows, {}ms) ===", count, elapsed);
@@ -217,6 +254,14 @@ public final class FactorPrecomputeService {
      * 不清除已有数据（假设旧数据完好）。
      */
     public void precomputeIncremental(LocalDate from, LocalDate to) {
+        // 纵深防御：增量同样要求 quote 已确认万元口径（调用方可能绕过 precomputeAll 的守卫）。
+        requireQuoteWan();
+        String caliber = caliberStore == null
+            ? FactorCaliber.CURRENT : caliberStore.caliber(StoragePaths.DB_FACTOR, FactorCaliber.KEY);
+        if (FactorCaliber.isStale(caliber)) {
+            throw new IllegalStateException(
+                "因子口径已过期（" + caliber + "），不允许增量：请执行一次全量预计算（会清库重算）。");
+        }
         tracker.claim("预计算");
         tracker.start("incremental", from, to);
         long t0 = System.currentTimeMillis();
@@ -244,6 +289,22 @@ public final class FactorPrecomputeService {
             throw e;
         } finally {
             releaseRunningLock();
+        }
+    }
+
+    /**
+     * 上游口径守卫：quote.db 必须确认成交额为万元（V101 写下的自证标记）才允许预计算。
+     *
+     * <p>没有标记时**在清库之前**就失败：否则会先清掉 factor.db、算完再发现不能
+     * 写 CURRENT，白白丢数据且下一轮还会重算。
+     */
+    private void requireQuoteWan() {
+        if (caliberStore == null) return;
+        String units = caliberStore.caliber(StoragePaths.DB_QUOTE, QuoteUnits.KEY);
+        if (!QuoteUnits.isWan(units)) {
+            throw new IllegalStateException("quote 成交额单位未确认（amount_unit=" + units
+                + "，期望 " + QuoteUnits.WAN + "）：拒绝预计算与写口径标记。"
+                + "请先确认 quote.db 已应用 V101（元→万元）且带自证标记");
         }
     }
 
@@ -411,7 +472,7 @@ public final class FactorPrecomputeService {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 增量同步：检测 L1→L2 缺口，触发增量预计算。
+     * 增量同步：口径守卫 → 检测 L1→L2 缺口 → 触发增量预计算。
      *
      * <h3>数据层级</h3>
      * <ul>
@@ -428,15 +489,36 @@ public final class FactorPrecomputeService {
      *   <li>L1 > L2 → 存在缺口，L2+1 天到 L1 为待补范围</li>
      * </ol>
      *
+     * <h3>口径守卫（迁移后自愈）</h3>
+     * factor.db 的 {@code caliber:factors} 不是当前口径时（例如成交额元→万元迁移后），
+     * 旧因子整体作废：本方法**直接触发一次全量预计算**（清库 + 从 1990-01-01 重算 +
+     * 成功后写回 CURRENT），而不是走增量（会把万元成交额接在元口径的历史上）或只报错。
+     * 沿用全局 running 锁：已有预计算在跑时只报告"全量重算进行中"，不重复启动。
+     *
      * <h3>初始化 vs 增量</h3>
-     * L2 为空时不自动触发全量预计算（那是另一条路径：{@code POST /api/precompute/factor}）。
-     * 本方法只负责"L2 已有数据，追上 L1 进度"的增量场景。
+     * L2 为空（且口径已是最新）时不自动触发全量预计算（那是另一条路径：
+     * {@code POST /api/precompute/factor}）。本方法只负责"L2 已有数据，追上 L1 进度"的增量场景。
      *
      * <p>同步执行（不额外开线程），调用者应放在合适的上下文里（如 15:30 collect 任务末尾）。
      *
      * @return 同步结果，包含是否执行、起止日期、描述信息
      */
     public SyncResult sync() {
+        // ── Step 0: 口径守卫 —— 迁移后旧因子必须整体重算 ──
+        String caliber;
+        try {
+            caliber = caliberStore == null
+                ? FactorCaliber.CURRENT
+                : caliberStore.caliber(StoragePaths.DB_FACTOR, FactorCaliber.KEY);
+        } catch (RuntimeException e) {
+            // 读口径失败 ≠ 过期：调度链要拿到可读结果，不能以异常结束、更不能据此清库。
+            LOG.error("读取因子口径失败，本次 sync 跳过: {}", e.getMessage());
+            return new SyncResult(false, null, null, "读取口径失败: " + e.getMessage());
+        }
+        if (FactorCaliber.isStale(caliber)) {
+            return syncStaleCaliber(caliber);
+        }
+
         // ── Step 1: L2 边界 — precomputed_factors 最新日期 ──
         var l2Latest = store.latestAvailableDate();
         if (l2Latest.isEmpty()) {
@@ -445,14 +527,7 @@ public final class FactorPrecomputeService {
         }
 
         // ── Step 2: L1 边界 — 全量 A 股 K 线文件最新日期（只读文件尾部 4 字节，极快） ──
-        var allCodes = stockInfoIndex.allCnCodes();
-        LocalDate l1Latest = null;
-        for (String code : allCodes) {
-            var d = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
-            if (d.isPresent() && (l1Latest == null || d.get().isAfter(l1Latest))) {
-                l1Latest = d.get();
-            }
-        }
+        LocalDate l1Latest = latestL1Date();
         if (l1Latest == null) {
             return new SyncResult(false, null, null, "L1 K 线数据为空，请先采集基础数据");
         }
@@ -478,10 +553,58 @@ public final class FactorPrecomputeService {
     }
 
     /**
+     * 口径过期时的自愈：全量重算（清库 + 1990-01-01 起算）。
+     *
+     * <p>不重复启动：{@link #isRunning()} 与 {@code tracker.claim} 的 CAS 两道检查；
+     * 已经在跑（无论全量还是增量）就只报告"进行中"，让调用方下一轮再看。
+     */
+    private SyncResult syncStaleCaliber(String caliber) {
+        if (isRunning()) {
+            LOG.info("因子口径过期（{}），但预计算正在运行中；本次 sync 跳过", caliber);
+            return new SyncResult(false, null, null, "因子全量重算进行中，本次跳过");
+        }
+        LocalDate l1Latest = latestL1Date();
+        if (l1Latest == null) {
+            return new SyncResult(false, null, null,
+                "L1 K 线数据为空，请先采集基础数据（口径 " + caliber + " 待全量重算）");
+        }
+
+        LocalDate from = LocalDate.of(1990, 1, 1);
+        LocalDate to = l1Latest;
+        LOG.warn("因子口径过期（{} ≠ {}）：sync 触发全量重算 [{}, {}]（会清库）",
+            caliber, FactorCaliber.CURRENT, from, to);
+        try {
+            precomputeAll(from, to);
+            LOG.info("口径过期全量重算完成: {} → {}", from, to);
+            return new SyncResult(true, from, to, "口径过期（" + caliber + "），已全量重算");
+        } catch (RuntimeException e) {
+            // claim() 与上面的 isRunning() 之间被并发批次抢占 —— 不是失败，别误报
+            if (e.getMessage() != null && e.getMessage().contains("正在运行中")) {
+                LOG.info("全量重算已被其它任务启动: {}", e.getMessage());
+                return new SyncResult(false, null, null, "因子全量重算进行中，本次跳过");
+            }
+            LOG.error("口径过期全量重算失败 — {}", e.getMessage(), e);
+            return new SyncResult(false, from, to, "全量重算失败: " + e.getMessage());
+        }
+    }
+
+    /** L1 边界 — 全量 A 股 K 线最新日期（只读文件尾部 4 字节，极快）。 */
+    private LocalDate latestL1Date() {
+        LocalDate l1Latest = null;
+        for (String code : stockInfoIndex.allCnCodes()) {
+            var d = klineStore.latestDate(code, Market.CN, KlinePeriod.DAILY);
+            if (d.isPresent() && (l1Latest == null || d.get().isAfter(l1Latest))) {
+                l1Latest = d.get();
+            }
+        }
+        return l1Latest;
+    }
+
+    /**
      * 增量同步结果。
      * @param synced  是否实际执行了预计算
      * @param from    补算起始日期（synced=false 时为 null）
      * @param to      补算截止日期（synced=false 时为 null）
-     * @param message 描述信息（已是最新 / 同步完成 / 错误原因） */
+     * @param message 描述信息（已是最新 / 同步完成 / 口径过期已全量重算 / 全量重算进行中 / 错误原因） */
     public record SyncResult(boolean synced, LocalDate from, LocalDate to, String message) {}
 }

@@ -97,7 +97,7 @@ class ScoringSignalProviderTest {
      */
     @Test
     void dataFingerprintTracksDatabaseFiles(@TempDir Path dir) throws Exception {
-        var dbs = List.of("quote.db", "factor.db", "fundamental.db", "event.db", "snapshot.db");
+        var dbs = List.of("quote.db", "factor.db", "reference.db");   // 四库布局
         for (var db : dbs) Files.writeString(dir.resolve(db), "x");
 
         var base = ScoringSignalProvider.dataFingerprint(dir, "sector-a");

@@ -16,6 +16,10 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 启动 banner 打印 `LLM: enabled` 即表示 key 已被识别。其余配置项均有默认值,按需覆盖。
 
+单机版也可以完全不设环境变量：启动后打开 `http://127.0.0.1:8080/setup`，
+按向导「测试连接 → 保存并开始使用」写入**当前账户**的模型/网关/密钥（见 3.2），
+保存后立即生效、无需重启。
+
 ---
 
 ## 配置项清单
@@ -134,6 +138,9 @@ OpenAI 兼容地址。
 > `AGENT_BILLING_MODEL` 计价模型、`ModelVersion` 观测文件；一次长跑中途改账户模型会从下一次
 > 调用起生效（这是“立即生效”的代价）。
 >
+> **首启向导**：`/setup` 的保存动作等价于本节「当前账户」作用域（`scope=account`），
+> 只写当前账户的模型/网关/密钥，不覆盖 Global；测试连接不落库、不返回上游 body。
+>
 > 回放/回测使用 `_replay` 账户，**不绑定任何账户配置** → 用 Global key 与 Global 模型/网关，
 > 不消耗用户额度。
 >
@@ -146,7 +153,7 @@ OpenAI 兼容地址。
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `data.backfill.floor-date` | 历史回填地板日期（再早不拉） | `2015-01-01` |
+| `data.backfill.floor-date` | 历史回填地板日期（再早不拉） | `2018-01-01` |
 | `data.backfill.window-days` | 每个窗口的日历天数（近→远分段） | `730` |
 | `data.backfill.throttle-ms` | 逐股票节流 | `200` |
 | `data.backfill.parallelism` | 窗口内并发股票数（1–8） | `4` |
@@ -157,6 +164,20 @@ OpenAI 兼容地址。
 > 窗口的 cursor 继续。窗口内没有历史（未上市/长期停牌）记为 `skipped`，不计失败。
 > 周/月线由本地 raw 日线派生，不再单独请求数据源。单只股票深拉用
 > `refresh_data(kind=quote, codes=[...])`；窗口化回填只跑全市场。
+>
+> **本版行情刷新只承诺 CN**：HK/US 读取可用，但写库暂停；非 CN codes 会直接失败。
+> 写库口径统一：不复权真实价 / 成交量手 / 成交额万元（旧 `quote.db` 由 V101 一次性迁移到万元；
+> 迁移会把 factor 口径标记为过期：下一次**全量**预计算会清库重算，增量预计算会被拒绝直到全量完成；
+> 每日采集末尾的 `sync()` 看到口径过期会**直接触发全量重算**（不会只报错等周末任务），
+> 已有预计算在跑时只报告“全量重算进行中”，不重复启动）。
+>
+> **refresh_data 的取源参数（仅 quote）**：
+> `profile` 可选 `quality`（默认，并行多源合并）/ `speed`（按实测延迟）/ `cost`（免费优先）/
+> `local_first`（本地优先；刷新时本地缓存已排除，实际在网络源间排序）。
+> 刷新只认**会真正写入 KlineStore 的源**（如 CN 用 tencent-fq-kline），本地缓存与不写库的源不参与。
+> 需要强制单源时传 `source`：失败/0 根直接失败、不回落；与 profile 同时传时 source 优先；
+> 来源 id 用 `data_sources` 查（只读台账），本地缓存/派生源不可用。
+> `max_age_days>0` 且全部已是最新时返回“已是最新”（OK，正常 no-op），不是失败。
 >
 > 前端「数据」页显示状态、当前窗口、已写入/无历史/失败和暂停按钮。
 > 企业版默认不自动启动，由运维通过 `POST /api/data/backfill` 在目标副本触发；
@@ -187,15 +208,43 @@ OpenAI 兼容地址。
 **运行期只用 SQLite，且 URL 不由用户配置**——库文件位置由代码按三个根算出来，
 配错 URL 等于让数据落到错的地方，所以不给配。要改位置就改根：`JJ_HOME`（私有根）、
 `JJ_DATA`（公开数据根）。完整布局见 `STORAGE.md`。
+单机发行包的 `<安装目录>/data` 为空时，显式 `JJ_DATA` 仍然优先（空目录不会挡住它），
+适合用测试数据根跑 agent。
 
 | 库 | 位置 | 装什么 |
 |---|---|---|
 | `quote.db` | 公开数据根 | K 线（全历史不复权）、复权因子、市场上下文、每日票池 |
-| `fundamental.db` | 公开数据根 | 季频财报；**同时是 freeway 主库**（`freeway.db.url` 指向它） |
-| `factor.db` | 公开数据根 | 预计算因子、技术指标（体量最大） |
-| `event.db` | 公开数据根 | 新闻、公告（滚动 250 日） |
-| `snapshot.db` | 公开数据根 | 估值、两融、资金流、一致预期、板块快照 |
+| `reference.db` | 公开数据根 | 财报、新闻/公告、估值/两融/资金流/一致预期/板块快照；**同时是 freeway 主库**（`freeway.db.url` 指向它） |
+| `factor.db` | 公开数据根 | 预计算因子、技术指标（体量最大；v2 紧凑表与旧 JSON 表双读） |
 | `account.db` | 私有根 `accounts/<id>/` | 决策账本、归因、日程、playbook（**按账户分区**） |
+
+> 四库布局 = account + quote + reference + factor。旧 `fundamental.db`/`event.db`/`snapshot.db`
+> 若仍存在且没有 `reference.db`，启动会**直接失败**并提示用 `scripts/migrate-four-db.sh` 迁移副本。
+>
+> **因子按年归档**：`factor.db` 是活动库，只保留最近 `factor.archive.keep-years`（默认 2，含当前年）
+> 年；更早年份在 `<data>/factor-archive/factor-YYYY.db`（只读分区，仅 v2 表 + catalog），
+> 由 `manifest.json` 登记。读按 `as_of` 年份路由、活动库优先；写只写活动库。
+> 轮转入口：`scripts/archive-factor-db.sh --source <factor.db> --target-dir <新目录> [--keep-years=2]`
+> （副本上执行）。归档成功后会删除活动库里该年份的旧 JSON 与 v2 行；随后脚本**默认继续清理活动库
+> keep-years 年份的旧 JSON 并 VACUUM**（只删"已有 v2 对应"的行，失败不删），活动库从 ~9.7GB 降到 ~0.7GB。
+> 显式保留回滚数据用 `--keep-active-json`。
+> **清理后 `factor.store.read=json` 不适用于已归档/已清理年份**；`auto`（默认）/`v2` 正常。
+> 回滚依据是原库/副本本身，不依赖活动库里的旧 JSON。
+> 手工瘦身（不归档）可用 `FactorCompactTool --purge-json --vacuum`：先全量校验，再只删"已有 v2 对应"的 JSON 行。
+
+> **agent 工具 `archive_factor`**（dataops 能力）：对话里可触发的因子归档维护。
+> 默认 `dry_run=true` 只检查并说明会不会归档/为什么不动；`dry_run=false`（WRITE，会请求确认）
+> 才在同一活动库上执行归档 → 清理旧年份 JSON/v2 → VACUUM，期间持有因子库进程级写锁
+> （store 读写等待），失败不删活动行。条件不满足时维持现状并说明原因：只有旧 JSON 没 v2
+> （先 compact）、预计算运行中、写入进行中、磁盘不足、清单损坏、没有早于保留窗口的年份。
+> 归档成功后再次调用会 no-op。参数：`dry_run`（默认 true）、`keep_years`（默认
+> `factor.archive.keep-years`）。
+>
+> **因子的紧凑存储（v2）**：`precomputed_factors_v2` / `tech_indicators_v2` 与旧 JSON 表并存。
+> 配置 `factor.store.write=v2|json|both`（**默认 `v2`**：四库/迁移后布局的"干净"状态；
+> `json` 只保留给旧库/回滚，显式配置 json 且库中已有 v2/归档时会 WARN 体积退化）与
+> `factor.store.read=auto|json|v2`（默认 `auto`：v2 优先、缺失回落 JSON）。
+> 把副本转成 v2 用 `scripts/compact-factor-db.sh --source <factor.db> --target <副本> --verify`。
 
 **URL 参数固定**（`StoragePaths.sqliteUrl()`）：`journal_mode=WAL`（读写并发）、
 `busy_timeout=5000`（写锁冲突等 5s 而非立刻 SQLITE_BUSY）、`synchronous=NORMAL`

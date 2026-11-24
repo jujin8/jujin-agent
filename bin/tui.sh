@@ -3,6 +3,7 @@
 #
 #   ./bin/tui.sh                  # 用当前 agent 端口（没有就按 8080，并自动启动）
 #   ./bin/tui.sh 9090             # 指定端口
+#   ./bin/tui.sh --base http://127.0.0.1:9090  # 指定服务地址（可远端）
 #   ./bin/tui.sh --session main   # 指定初始会话
 #   ./bin/tui.sh --account local  # 指定本地账户
 #   ./bin/tui.sh --no-start       # 只连接，不替你启动服务
@@ -14,28 +15,35 @@
 set -e
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-JAR_DEPLOYED="$HOME/.jujin-agent/bin/jujin-agent.jar"
+DATA_DIR="${JJ_HOME:-$HOME/.jujin-agent}"
+JAR_DEPLOYED="$DATA_DIR/bin/jujin-agent-cli.jar"
 # target 产物：直接 glob，不调 mvn（启动脚本不该因为 mvn 慢/离线而卡住）
-JAR_TARGET="$(ls -t "$APP_DIR"/jujin-agent-app/target/jujin-agent-app-*.jar 2>/dev/null | grep -v -e sources -e javadoc | head -1)"
-PORT_FILE="$HOME/.jujin-agent/runtime/agent.port"
-PID_FILE="$HOME/.jujin-agent/runtime/agent.pid"
+# 必须是 **CLI shaded jar**：app jar 里没有 TuiMain（app 刻意不依赖 cli）。
+JAR_TARGET="$(ls -t "$APP_DIR"/jujin-agent-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
+    | grep -v -e sources -e javadoc -e original | head -1 || true)"
+PORT_FILE="$DATA_DIR/runtime/agent.port"
+PID_FILE="$DATA_DIR/runtime/agent.pid"
 
 PORT=""
+BASE=""
 AUTO_START=1
 ACCOUNT="${TUI_ACCOUNT:-${JUJIN_ACCOUNT:-local}}"
 SESSION="${TUI_SESSION:-main}"
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-start) AUTO_START=0; shift ;;
+        --base)
+            [ $# -ge 2 ] || { echo "缺少 --base 的值" >&2; exit 2; }
+            BASE="$2"; shift 2 ;;
         --account)
             [ $# -ge 2 ] || { echo "缺少 --account 的值" >&2; exit 2; }
             ACCOUNT="$2"; shift 2 ;;
         --session)
             [ $# -ge 2 ] || { echo "缺少 --session 的值" >&2; exit 2; }
             SESSION="$2"; shift 2 ;;
-        -h|--help)  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         [0-9]*)     PORT="$1"; shift ;;
-        *)          echo "未知参数: $1（用法见 --help）" >&2; exit 2 ;;
+        *)          echo "未知参数: ${1}（用法见 --help）" >&2; exit 2 ;;
     esac
 done
 
@@ -61,13 +69,19 @@ PORT="${PORT:-8080}"
 # jar 选择：优先用部署的那份（与正在跑的 agent 同版本）
 JAR="$JAR_DEPLOYED"
 if [ ! -f "$JAR" ]; then
-    if [ -f "$JAR_TARGET" ]; then
+    if [ -n "$JAR_TARGET" ] && [ -f "$JAR_TARGET" ]; then
         JAR="$JAR_TARGET"
-        echo "提示: 未找到部署 jar，使用 target 构建产物"
+        echo "提示: 未找到部署的 TUI jar，使用 target 构建产物"
     else
-        echo "未找到 jar —— 先执行: bin/jujin-agent.sh build" >&2
+        echo "未找到 TUI jar —— 先执行: bin/jujin-agent.sh build" >&2
         exit 1
     fi
+fi
+
+if [ -n "$BASE" ]; then
+    # 显式远端/自定义地址：不探测本机端口，也不替用户启动本机服务。
+    exec java -cp "$JAR" com.jujin.agent.cli.TuiMain \
+        --base "$BASE" --account "$ACCOUNT" --session "$SESSION"
 fi
 
 if [ -n "${TUI_API_URL:-}" ]; then
@@ -93,6 +107,7 @@ if ! healthy; then
         exit 1
     fi
     echo "已就绪 ✓"
+    echo "首次使用：在 TUI 输入 /setup（Web: http://127.0.0.1:$PORT/setup）"
 fi
 
 # 真终端才进 TUI；管道/重定向场景给可读提示（避免看起来像卡住）

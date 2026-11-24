@@ -8,6 +8,7 @@ import com.jujin.agent.storage.model.DataCategory;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.market.spi.SourceAdapter;
+import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,6 +58,13 @@ public final class DabanAdapter implements SourceAdapter {
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.LIMIT_UP, DataTopic.HOT_STOCKS); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
 
+    /** 日期参数已接入；实际历史回放覆盖取决于上游，尚未验证到位。 */
+    @Override
+    public SourceDescriptor descriptor() {
+        return new SourceDescriptor(name(), SourceDescriptor.Mode.LIVE, SourceDescriptor.AsOfMode.ADAPTER, null,
+            "打板/热点数据；日期参数已接入，实际回放覆盖待验证");
+    }
+
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
         return fetch(topic, code, market, null);
@@ -101,36 +109,54 @@ public final class DabanAdapter implements SourceAdapter {
                     items.add(new DataItem(DataCategory.MARKET, "limit-up-yzt", "eastmoney", 7, now, code, DabanClient.formatYesterdayZTPool(yzt)));
                 if (sent != null)
                     items.add(new DataItem(DataCategory.MARKET, "limit-up-sentiment", "eastmoney", 7, now, code, DabanClient.formatSentiment(sent)));
+                else if (asOfDate != null) {
+                    // 历史回放时上游 sentiment 不可回放；用本地缓存里 <= asOf 的最近一条快照兜底，
+                    // 来源标注为 limit-up-cache，避免与实时 eastmoney 数据混淆。
+                    try {
+                        var cached = limitUpCache.queryRecent(1, asOfDate);
+                        if (!cached.isEmpty()) {
+                            items.add(new DataItem(DataCategory.MARKET, "limit-up-sentiment",
+                                "limit-up-cache", 7, now, code,
+                                formatCachedSentiment(cached.get(cached.size() - 1))));
+                        }
+                    } catch (Exception e) {
+                        LOG.debug("LimitUpCache read failed: {}", e.getMessage());
+                    }
+                }
                 if (!ths.isEmpty())
                     items.add(new DataItem(DataCategory.CONTEXT, "limit-up-reason", "10jqka", 6, now, code, DabanClient.formatThsLimitUp(ths)));
 
                 // ── 持久化结构化快照到 LimitUpCache（供回测/precompute 使用）──
-                try {
-                    var snapDate = asOfDate != null ? asOfDate : LocalDate.now();
-                    var industryCount = new LinkedHashMap<String, Integer>();
-                    var ladder = new LinkedHashMap<Integer, Integer>();
-                    for (var s : zt) {
-                        if (!s.industry().isBlank()) industryCount.merge(s.industry(), 1, Integer::sum);
-                        int days = Math.max(1, s.limitDays());
-                        ladder.merge(days, 1, Integer::sum);
+                // **只在实时路径写**：asOf 回放时上游失败会落一个 ztCount=0 的快照，
+                // 而历史缓存之后不会补正 —— 宁可这次不写，也不要写进一份假数据。
+                if (asOfDate == null) {
+                    try {
+                        var snapDate = LocalDate.now();
+                        var industryCount = new LinkedHashMap<String, Integer>();
+                        var ladder = new LinkedHashMap<Integer, Integer>();
+                        for (var s : zt) {
+                            if (!s.industry().isBlank()) industryCount.merge(s.industry(), 1, Integer::sum);
+                            int days = Math.max(1, s.limitDays());
+                            ladder.merge(days, 1, Integer::sum);
+                        }
+                        var reasonCount = new LinkedHashMap<String, Integer>();
+                        for (var r : ths) {
+                            if (r.reason() != null && !r.reason().isBlank())
+                                reasonCount.merge(r.reason(), 1, Integer::sum);
+                        }
+                        var topThemes = reasonCount.entrySet().stream()
+                            .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                            .limit(3)
+                            .map(java.util.Map.Entry::getKey)
+                            .toList();
+                        double br = sent != null ? sent.breakRate() : 0;
+                        int mh = sent != null ? sent.maxHeight() : 0;
+                        var snap = new LimitUpCache.Snapshot(snapDate, zt.size(), zb.size(), dt.size(),
+                            br, mh, ladder, industryCount, topThemes);
+                        limitUpCache.append(snap);
+                    } catch (Exception e) {
+                        LOG.debug("LimitUpCache write failed: {}", e.getMessage());
                     }
-                    var reasonCount = new LinkedHashMap<String, Integer>();
-                    for (var r : ths) {
-                        if (r.reason() != null && !r.reason().isBlank())
-                            reasonCount.merge(r.reason(), 1, Integer::sum);
-                    }
-                    var topThemes = reasonCount.entrySet().stream()
-                        .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
-                        .limit(3)
-                        .map(java.util.Map.Entry::getKey)
-                        .toList();
-                    double br = sent != null ? sent.breakRate() : 0;
-                    int mh = sent != null ? sent.maxHeight() : 0;
-                    var snap = new LimitUpCache.Snapshot(snapDate, zt.size(), zb.size(), dt.size(),
-                        br, mh, ladder, industryCount, topThemes);
-                    limitUpCache.append(snap);
-                } catch (Exception e) {
-                    LOG.debug("LimitUpCache write failed: {}", e.getMessage());
                 }
             }
             case HOT_STOCKS -> {
@@ -153,5 +179,13 @@ public final class DabanAdapter implements SourceAdapter {
             default -> {}
         }
         return items;
+    }
+
+    /** 历史回放兜底：把本地缓存的打板情绪快照渲染成 LLM 文本（明确标注“本地缓存”）。 */
+    private static String formatCachedSentiment(LimitUpCache.Snapshot s) {
+        return String.format(
+            "🎯 打板情绪温度计 (%s, 本地缓存):\n  涨停%d 炸板%d(炸板率%.1f%%) 跌停%d 最高%d连板\n  连板梯队: %s",
+            s.date(), s.ztCount(), s.zbCount(), s.breakRate(),
+            s.dtCount(), s.maxHeight(), s.ladder());
     }
 }

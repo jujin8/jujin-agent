@@ -150,12 +150,20 @@ class AbilityHierarchyTest {
         assertEquals("market", reg.abilityOf("add_to_watchlist"));
     }
 
-    /** 回测能力的工具都是只读 —— 跑回测很贵但不改状态（成本与副作用是两件事）。 */
+    /**
+     * 回测里除了 `cancel_backtest` 都是只读 —— 跑回测很贵但不改状态（成本与副作用是两件事）；
+     * 取消会改任务状态，必须声明 WRITE 并进审批。
+     */
     @Test
-    void backtestToolsAreReadOnly(@TempDir Path homeDir) {
+    void backtestToolsExceptCancelAreReadOnly(@TempDir Path homeDir) {
         var reg = catalog(homeDir).registryFor(ctx());
         for (ToolSpec spec : reg.specs()) {
             if (!"backtest".equals(reg.abilityOf(spec.name()))) continue;
+            if ("cancel_backtest".equals(spec.name())) {
+                assertEquals(Sensitivity.WRITE, spec.sensitivity(), "cancel_backtest 改任务状态");
+                assertTrue(spec.mayNeedApproval(), "cancel_backtest 必须进审批清单");
+                continue;
+            }
             assertEquals(Sensitivity.READ, spec.sensitivity(), spec.name() + " 应只读");
         }
     }

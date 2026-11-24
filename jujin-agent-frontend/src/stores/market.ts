@@ -75,11 +75,6 @@ export const useMarketStore = defineStore('market', () => {
     signals.value = await api.get<ScreenSignal[]>(`${apiBase}/screen`)
   }
 
-  // ── Data collection ───────────────────────────────────
-  async function collectData() {
-    return await api.post<any>(`${apiBase}/scheduler/collect/run`)
-  }
-
   // ── Watchlist management ─────────────────────────────
   async function addToWatchlist(market: Market, code: string) {
     const current = await loadWatchlist(market)
@@ -120,7 +115,7 @@ export const useMarketStore = defineStore('market', () => {
 
   return {
     quotes, kline, signals, loading, activeMarket, selectedCode, searchResults,
-    loadWatchlist, fetchQuotes, fetchKLine, runScreener, collectData, switchMarket,
+    loadWatchlist, fetchQuotes, fetchKLine, runScreener, switchMarket,
     addToWatchlist, removeFromWatchlist, searchStocks,
   }
 })

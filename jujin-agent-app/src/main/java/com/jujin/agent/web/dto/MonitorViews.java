@@ -54,6 +54,25 @@ public final class MonitorViews {
     public record AdapterHealth(Boolean enabled, List<String> topics, List<String> markets,
                                 int failures, String lastFailure) {}
 
+    /**
+     * `GET /api/data/sources`：运行时数据源台账（只读，不触发上游请求）。
+     *
+     * <p>与 `/api/datafeed` 的区别：这里按**注册顺序**返回扁平数组，字段是台账语义
+     * （available / circuitOpen / routingEnabled / costTier / asOf / briefError），
+     * 不再带 legacy 的 `enabled`；`/api/datafeed` 形状保持不变。
+     */
+    public record DataSourceLedger(List<String> profiles, List<DataSourceInfo> sources) {}
+
+    /** 台账里的单个数据源；时间字段是 ISO-8601 字符串，错误只给脱敏摘要。 */
+    public record DataSourceInfo(String id, String provider, String mode, String asOf,
+                                 String costTier, List<String> topics, List<String> markets,
+                                 List<String> writeBackMarkets,
+                                 int registrationOrder, boolean available, boolean circuitOpen,
+                                 boolean routingEnabled, int consecutiveFailures,
+                                 int successCount, int failureCount,
+                                 String lastSuccess, String lastFailure, Long lastLatencyMs,
+                                 String briefError, String authEnv, String notes) {}
+
     // ── 自检 / 进度 ─────────────────────────────────────────
 
     /** `GET /api/strategy/health?mode=quick|full`：策略插件自检结果按 id 索引。 */

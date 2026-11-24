@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 五个公开库的**覆盖度与新鲜度** —— agent 判断"数据够不够用"的唯一入口。
+ * 四库布局（quote / reference / factor）的**覆盖度与新鲜度** —— agent 判断"数据够不够用"的唯一入口。
  *
  * <h2>为什么不做成"是否存在"的布尔</h2>
  * "有没有数据"几乎总是 true（表建好了、几行数据也算有）。真正要回答的是：
@@ -46,6 +46,8 @@ public final class DataCoverage {
                 quote.codes(), quote.rows(), quote.latest(),
                 tradingDaysBehind(quote.latest(), today)));
         }
+        sb.append("  本版行情写库/刷新只承诺 CN：HK/US 读取可用，但写库暂停"
+            + "（refresh_data 传 HK/US 会直接失败，不是网络无数据）。\n");
 
         // ── fundamental：财报 ──
         sb.append("\n【fundamental 财报】");
@@ -63,8 +65,10 @@ public final class DataCoverage {
         sb.append("\n【snapshot 估值/两融/板块】");
         appendCount(sb, Dataset.SNAPSHOT, "as_of");
 
-        sb.append("\n提示：只有一个库为空时，只需 refresh_data 那一类；"
-            + "行情落后会影响「因子/诊断/回测」，优先补行情再重算因子。");
+        sb.append("\n提示：行情空/落后用 refresh_data(kind=quote) 或等待后台回填；"
+            + "基本面/事件/因子/快照空不能靠 refresh_data 刷新，应等待采集或调用"
+            + "recompute_factors / 预计算。行情落后会影响「因子/诊断/回测」，"
+            + "优先补行情再重算因子，不要把缺数据说成「没有风险/没有消息」。");
         return sb.toString();
     }
 

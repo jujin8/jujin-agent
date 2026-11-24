@@ -7,6 +7,7 @@ import com.jujin.agent.storage.model.DataCategory;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.market.spi.SourceAdapter;
+import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.Instant;
@@ -30,6 +31,13 @@ public final class DbKLineAdapter implements SourceAdapter {
     @Override public String name() { return NAME; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE_DAILY); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
+
+    /** 本地缓存源：数据已在 KlineStore 里，回测按 asOf 直接从存储读取。 */
+    @Override
+    public SourceDescriptor descriptor() {
+        return new SourceDescriptor(name(), SourceDescriptor.Mode.LOCAL_CACHE, SourceDescriptor.AsOfMode.STORAGE, null,
+            "本地 K 线库；回测按 asOf 从存储读取，适配器本身不回放实时源");
+    }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {

@@ -530,6 +530,37 @@ export interface DataFreshness {
   today: string;
 }
 
+/** 运行时台账条目：静态描述 + 健康度；误差字段是脱敏摘要，时间字段是 ISO-8601 */
+export interface DataSourceInfo {
+  id: string;
+  provider: string;
+  mode: string;
+  asOf: string;
+  costTier: string;
+  topics: string[];
+  markets: string[];
+  writeBackMarkets: string[];
+  registrationOrder: number;
+  available: boolean;
+  circuitOpen: boolean;
+  routingEnabled: boolean;
+  consecutiveFailures: number;
+  successCount: number;
+  failureCount: number;
+  lastSuccess?: string | null;
+  lastFailure?: string | null;
+  lastLatencyMs?: number | null;
+  briefError: string;
+  authEnv?: string | null;
+  notes: string;
+}
+
+/** profiles 是可用路由策略；sources 按注册顺序排列（registrationOrder 从 0 起） */
+export interface DataSourceLedger {
+  profiles: string[];
+  sources: DataSourceInfo[];
+}
+
 /** DataStats */
 export interface DataStats {
   code: string;
@@ -887,7 +918,7 @@ export interface MarketOverviewRow {
   error?: string | null;
 }
 
-/** 行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null */
+/** 行情：缺失字段为 null（源相关），停牌/无成交时 volume 也是 null；volume=手、amount=万元（全仓统一口径） */
 export interface MarketQuote {
   code: string;
   name: string;
@@ -1874,6 +1905,86 @@ export interface SettingsKeysBody {
   scope?: string;
   values?: Record<string, string>;
   clear?: string[];
+}
+
+/** SetupBackfill */
+export interface SetupBackfill {
+  status: string;
+  running: boolean;
+  percent: number;
+  currentWindow?: string | null;
+  updatedAt?: string | null;
+}
+
+/** SetupCheck */
+export interface SetupCheck {
+  tier: string;
+  model: string;
+  ok: boolean;
+  httpStatus: number;
+  latencyMs: number;
+  finishReason?: string | null;
+  errorKind?: string | null;
+  message: string;
+}
+
+/** SetupData */
+export interface SetupData {
+  backfill: SetupBackfill;
+  quote: SetupQuote;
+  stockIndexCodes: number;
+}
+
+/** SetupHealth */
+export interface SetupHealth {
+  status: string;
+  latencyMs: number;
+  detail: string;
+}
+
+/** configured 只等于当前生效 key 非空（与 LlmGateFilter 同源）；health/verified/attention 是建议性信息，不阻塞聊天 */
+export interface SetupLlm {
+  configured: boolean;
+  keySource: string;
+  baseUrl: string;
+  backupConfigured: boolean;
+  fastModel: string;
+  deepModel: string;
+  health: SetupHealth;
+  verified: Record<string, boolean>;
+  attention: string;
+}
+
+/** baseUrl 与当前生效网关不同时必须同时带 apiKey；空 key = 只测当前网关 */
+export interface SetupLlmTestBody {
+  baseUrl?: string;
+  fastModel?: string;
+  deepModel?: string;
+  apiKey?: string;
+}
+
+/** SetupLlmTestResult */
+export interface SetupLlmTestResult {
+  ok: boolean;
+  checks: SetupCheck[];
+  message: string;
+}
+
+/** SetupQuote */
+export interface SetupQuote {
+  codes: number;
+  latest?: string | null;
+}
+
+/** SetupStatus */
+export interface SetupStatus {
+  available: boolean;
+  profile: string;
+  accountId: string | null;
+  llm: SetupLlm;
+  data: SetupData;
+  setupRequired: boolean;
+  nextStep: string;
 }
 
 /** SimDrift */

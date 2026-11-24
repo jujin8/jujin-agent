@@ -10,7 +10,8 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 
 /**
- * {@link DataCoveragePort} 的实现 —— 五个公开库各一条**覆盖统计**查询。
+ * {@link DataCoveragePort} 的实现 —— 四库布局下每个数据集一条**覆盖统计**查询
+ * （财报/事件/快照的历史 dataset 现在都落到 reference.db）。
  *
  * <p>SQL 集中在这里，是这次端口化的**主要收益**：此前同样的四条 SELECT 在
  * `abilities.DataCoverage` 与 `app.PreCondition` 各写一遍，表名散落两层，
@@ -37,13 +38,16 @@ public final class PublicDataCoverage implements DataCoveragePort {
             case QUOTE -> query(StoragePaths.DB_QUOTE, Dataset.QUOTE,
                 "SELECT COUNT(DISTINCT code) AS codes, COUNT(*) AS n, MAX(d) AS maxd "
                     + "FROM bars WHERE period = 'D' AND is_index = 0", true);
-            case FUNDAMENTAL -> query(StoragePaths.DB_FUNDAMENTAL, Dataset.FUNDAMENTAL,
+            case FUNDAMENTAL -> query(StoragePaths.DB_REFERENCE, Dataset.FUNDAMENTAL,
                 "SELECT COUNT(DISTINCT code) AS codes, COUNT(*) AS n, MAX(report_date) AS d FROM fin_data", false);
+            // v2 与旧 JSON 表并行存在：按 (code, as_of) 去重统计，切换写模式后覆盖度不会突然变 0
             case FACTOR -> query(StoragePaths.DB_FACTOR, Dataset.FACTOR,
-                "SELECT COUNT(DISTINCT code) AS codes, COUNT(*) AS n, MAX(as_of) AS d FROM precomputed_factors", false);
-            case EVENT -> query(StoragePaths.DB_EVENT, Dataset.EVENT,
+                "SELECT COUNT(DISTINCT code) AS codes, COUNT(*) AS n, MAX(as_of) AS d FROM ("
+                    + "SELECT code, as_of FROM precomputed_factors UNION "
+                    + "SELECT code, as_of FROM precomputed_factors_v2)", false);
+            case EVENT -> query(StoragePaths.DB_REFERENCE, Dataset.EVENT,
                 "SELECT COUNT(DISTINCT code) AS codes, COUNT(*) AS n, MAX(as_of) AS d FROM news", false);
-            case SNAPSHOT -> query(StoragePaths.DB_SNAPSHOT, Dataset.SNAPSHOT,
+            case SNAPSHOT -> query(StoragePaths.DB_REFERENCE, Dataset.SNAPSHOT,
                 "SELECT COUNT(DISTINCT code) AS codes, COUNT(*) AS n, MAX(as_of) AS d FROM valuation", false);
         };
     }

@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>freeway-parent</artifactId>
-        <version>2.0.0</version>
+        <version>2.0.1</version>
     </parent>
 
     <artifactId>jujin-agent</artifactId>
@@ -25,9 +25,11 @@
     </scm>
 
     <properties>
+        <!-- 单机分发包承诺 Java 25；构建字节码也钉死，避免换构建机静默降级。 -->
+        <maven.compiler.release>25</maven.compiler.release>
         <!-- 前端构建开关：-DskipFrontend=true 跳过 npm/vite（后端-only 迭代用） -->
         <skipFrontend>false</skipFrontend>
-        <freeway.version>2.0.0</freeway.version>
+        <freeway.version>2.0.1</freeway.version>
     </properties>
 
     <dependencyManagement>
@@ -130,7 +132,7 @@
         <module>jujin-agent-cli</module>
     </modules>
 
-    <!-- Freeway 2.0.0 正式版发布在 Maven Central release 仓库；
+    <!-- Freeway 2.0.1 正式版发布在 Maven Central release 仓库；
          不再依赖 snapshot，干净本地仓库可以直接构建，无需先安装 freeway-core。 -->
 
     <build>

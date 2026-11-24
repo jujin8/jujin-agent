@@ -1,6 +1,10 @@
 package com.jujin.agent.web.handler;
 
 import com.jujin.agent.app.settings.ApiKeyStore;
+import com.jujin.agent.app.setup.SetupVerificationCache;
+import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.assess.llm.LlmHealth;
+import com.jujin.agent.assess.llm.LlmHealthProbe;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.db.AccountDatabases;
@@ -174,5 +178,39 @@ class SettingsHandlersTest {
         assertFalse(Files.exists(config), "account 作用域不写 config.json");
         assertTrue(ctx.json.contains("\"value\":\"alpha-fast\""), ctx.json);
         assertTrue(ctx.json.contains("\"secret\":false"), ctx.json);
+    }
+
+    @Test
+    void accountSaveInvalidatesHealthAndOldVerificationDoesNotMatchNewKey() {
+        Path config = homeDir.resolve("config.json");
+        var databases = new AccountDatabases(homeDir.resolve("data"));
+        var store = new ApiKeyStore(config, k -> null, k -> null, k -> null,
+            new AccountSecretsStore(databases), new AccountSettingsStore(databases), false);
+        LlmClient client = (LlmClient) java.lang.reflect.Proxy.newProxyInstance(
+            LlmClient.class.getClassLoader(), new Class<?>[]{LlmClient.class},
+            (p, m, a) -> switch (m.getName()) {
+                case "health" -> new LlmHealth(LlmHealth.Status.READY, 200, 1, "ok");
+                case "modelId" -> "m";
+                case "providerId" -> "https://gw.example/v1";
+                case "toString" -> "FakeLlm";
+                case "hashCode" -> System.identityHashCode(p);
+                case "equals" -> p == a[0];
+                default -> null;
+            });
+        var probe = new LlmHealthProbe(client);
+        var verification = new SetupVerificationCache();
+        probe.check("alpha");
+        assertEquals(LlmHealth.Status.READY, probe.peek("alpha").status());
+        verification.record("alpha", "https://gw.example/v1", "f", "d", "old", "fast");
+
+        var ctx = new FakeCtx();
+        ctx.body = Map.of("scope", "account",
+            "values", Map.of("LLM_API_KEY", "new-key-123456"));
+        runAs("alpha", new SettingsHandlers.SaveKeys(store, probe), ctx);
+
+        assertEquals(200, ctx.status, ctx.json);
+        assertNull(probe.peek("alpha"), "保存账户 LLM 配置后旧 health 必须失效");
+        assertTrue(verification.verified("alpha", "https://gw.example/v1", "f", "d", "new-key-123456")
+            .isEmpty(), "旧 key 的验证结果不能匹配新 key");
     }
 }

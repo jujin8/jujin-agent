@@ -1,4 +1,4 @@
-# 重构进度与上下文（截至 2026-11-19）
+# 重构进度与上下文（截至 2026-11-21）
 
 > 这份文件的目的：**新开会话时先读它**，不必重新翻代码与历史。
 > 只保留当前基线、守卫边界、最近一轮、剩余与必须记住的约束；
@@ -182,7 +182,7 @@
   `jujin-agent-frontend/scripts/check-vue-styles.mjs`（接入 `npm run build` 与 Maven
   `frontend-style-guard`），非 scoped 样式里再出现 `:deep/:slotted` 直接构建失败；
 - P2-2 schema 层收口：`docs/openapi.json` 改为由路由表 + `ApiContracts` 生成，含
-  components/参数/请求体/响应/ErrorBody；156 条操作中 147 条已建模，其余 9 条全部是
+  components/参数/请求体/响应/ErrorBody；160 条操作中 151 条已建模，其余 9 条全部是
   非 JSON 路由（SSE/CSV/HTML/文本），按真实媒体类型输出；新增 OpenAPI 快照、覆盖率
   棘轮与 11 组真实响应一致性抽样；
   前端请求统一走 `src/api/client.ts`，响应类型由 `npm run gen:api` 从快照生成
@@ -409,6 +409,70 @@ provider 与 base URL 仍全局。
 - 单机 `data.warmup` 结束后自动启动 `kline_daily,periods,adjfactor`；cloud 默认关闭。
 - 前端新增 `/data` 状态页；路由 156→157。
 
+## 2.8 P0 agent 工具补齐（2026-11-21，已完成）
+
+用户确认要补的 8 个工具，全部带完整 schema/description/whenToUse/sensitivity；
+写工具走审批（`WRITE` + HITL），并加入 `ActionGrounding.STRUCTURED_TOOLS`（共 28）。
+
+| 工具 | 能力 | 语义要点 |
+|---|---|---|
+| `get_price_history` | market | qfq 走 `KlineReadPort.query`、raw 走 `queryRaw`；日/周/月；默认 120 根、上限 500（超限截断并说明）；停牌/无数据明确说明 + 已有数据最新日期；代码/日期/周期/复权校验 |
+| `get_fundamentals` | market | `FundamentalPort.queryHistory(code, asOf, 90, quarters)`，默认 8 期、上限 16；period_type 由报告期月份推断（标注“推断”）；无数据明确说明；源 0 值标注“可能未披露” |
+| `list_holdings` | portfolio | 当前账户现金/持仓/成本/最新价/市值/浮盈亏；行情不可用的持仓按成本价估算并标注 |
+| `record_trade` | portfolio | 虚拟组合手工记账（不接券商）；BUY/SELL、股数正整数、禁卖空/超卖、买入不得超现金、A 股费用模型；价格缺省用最新行情（取不到则明确失败）；失败不落盘；输出“虚拟组合，不接券商” |
+| `list_alerts` | market | 当前账户价格预警（代码/名称/目标价/方向/是否触发） |
+| `create_price_alert` | market | above/below + target>0；相同（代码+方向+目标价）幂等不重复写 |
+| `cancel_price_alert` | market | 按代码删除该账户全部预警；没有时明确失败，不静默成功 |
+| `cancel_backtest` | backtest | RUNNING → 请求取消（下一个交易日边界生效）；DONE/FAILED/CANCELLED → 无需取消；未知 runId 明确失败 |
+
+- 接线：`MarketAbility` 注入 `KlineReadPort`/`FundamentalPort`/`AlertService`（保留 4 参构造给旧测试）；
+  `PortfolioPort` 增加 `recordTrade` + `Side`，`PortfolioService` 共用 CAS/费用/FIFO/save；
+  `PortfolioCodec` 对 `reason=null` 兜底（此前会因 `Map.of` NPE 导致落盘失败）。
+- 测试：`MarketDataToolsTest`、`RecordTradeToolsTest`、`CancelBacktestTest`，并更新工具清单/
+  审批清单断言（`AbilityDeclarationsTest` 写工具 5→8，market 6→11，portfolio 2→4）。
+- 全部验证使用临时 `JJ_HOME/JJ_DATA` 与临时组合文件；真实数据根未触碰。
+
+## 2.9 P1 工具补齐（2026-11-21，已完成）
+
+在 P0 基础上新增 7 个工具（仍挂现有能力，不新增 Ability 层），全部有完整
+schema/description/whenToUse/sensitivity，并加入 `ActionGrounding.STRUCTURED_TOOLS`（共 35）。
+
+| 工具 | 能力 | 语义要点 |
+|---|---|---|
+| `get_market_overview` | market | 只读本地指数 K 线（000001/399001/399006，index 命名空间）；默认最新可用日、每指数最多 3 天（上限 20）；缺失指数明确标注、不用 0；不发网络请求 |
+| `get_sector_heat` | market | `SectorHeatService.getHeatMap()/getHeatMapAsOf(date)`；按涨跌幅排序、输出 rankPercentile/领涨；无快照明确说明；指定日期无历史快照时回退最新并注明 |
+| `list_reports` | report | `ReportStore.entries(accountId)`；reportId/title/indexed/createdAt；空列表明确；按账户隔离 |
+| `read_report` | report | `entries` 定位 + `bodyOf(accountId, mdKey)`；不存在/正文缺失明确失败；max_chars 默认 12000/上限 30000，截断标注 |
+| `data_quality_check` | dataops | 复用 `DataL0Check.check()`（与定时任务同一判据）；输出 summary + 每条规则违规数；只读 quote/reference |
+| `schedule_pause` | automation | `Schedules.pause` 新默认方法（`ScheduleService` 已实现并加 `@Override`）；不存在/失败明确 |
+| `schedule_resume` | automation | `Schedules.resume`；任务不存在/cron 无法排期明确 |
+
+- 接线：`MarketAbility` 增加 `SectorHeatService`（保留 7/4 参构造）；`DataOpsAbility` 增加
+  `DataL0Check`（保留 5/4 参构造）；`CapabilityWiring` 显式绑定 `DataL0Check`。
+- `refresh_data` 的 fundamental/event/snapshot 仍未接线（保持"未接线"行为，不新增虚假能力）。
+- 测试：`MarketDataToolsTest`（大盘三指数/缺指数/日期越界/limit 截断、板块空/有数据/回退/缺失服务）、
+  `ReportReadToolsTest`（空列表/list/read/截断/未知/正文缺失/账户隔离）、
+  `DataOpsAbilityTest`（全过/违规/未注入）、`AutomationAbilityTest`（pause/resume 成功/不存在/排期失败）；
+  更新工具清单与前缀黄金清单。
+- 全部验证使用临时 `JJ_HOME/JJ_DATA` 与临时库；真实数据根未触碰。
+
+## 2.10 P2 工具补齐（2026-11-21，已完成）
+
+新增 3 个工具（均 READ，不进审批），工具总数 62：
+
+| 工具 | 能力 | 语义要点 |
+|---|---|---|
+| `get_watchlist_quotes` | market | 默认当前账户自选批量报价；给 `codes` 时只查行情、**不改自选**（账户隔离）；最多 50 截断；缺失报价逐只列明、不用 0；整批取不到/限流/网络异常 FAILED |
+| `get_market_status` | market | `TradingCalendar.isTradingDay/adjustToLastTradingDay/adjustToNextTradingDay`；输出是否交易日/上一/下一交易日；market 可覆盖 CN/US/HK；不联网、不判断盘中开闭市；超出假日表覆盖区间给提示 |
+| `get_model_health` | system（新） | 只读 `LlmHealthProbe.peek(accountId)`（60s 缓存，不主动联网）；`LlmCredentialSource` 判断 configured；输出 status/latency/detail、fast/deep 模型与 baseUrl；**绝不输出密钥**；无缓存 = UNKNOWN（未探测） |
+
+- 接线：`MarketAbility` 新增两个工具（批量取数通过可注入的 `BatchQuotes` 便于离线测试）；
+  新增 `SystemAbility` 并加入能力池（CapabilityWiring）；`ActionGrounding.STRUCTURED_TOOLS` 38。
+- 测试：`MarketP2ToolsTest`（空自选/有票/显式 codes 不改自选/账户隔离/部分缺失/超 50 截断/
+  全缺失与限流失败/无效代码；交易日/周末/节假日/市场覆盖/表覆盖提示/非法输入）、
+  `SystemAbilityTest`（READY 缓存/未配置/无缓存 UNKNOWN/peek 不联网/不输出密钥/依赖缺失）。
+- 全部验证使用临时 `JJ_HOME/JJ_DATA`；真实数据根未触碰。
+
 ## 3. 剩余
 
 无必须项，也无"待做但排期"的项。
@@ -542,6 +606,19 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 
 ---
 
+
+## 4.x 单机首启闭环（2026-11-20）
+
+- 新增 `GET /api/setup/status`（默认零网络，`?probe=1` 才探测）与
+  `POST /api/setup/llm/test`（不落库、不记录 key、防密钥外带）；路由 157→159。
+- `setupRequired` 只镜像 LLM key 门禁；health/验证只做 `attention`，不阻塞聊天。
+- Web 新增 `/setup`、首启条、ChatView 设置引导；`ApiError` 保留后端 `help`。
+- TUI 新增 `/setup`、`/data-backfill`，状态栏使用 setup 缓存；Unix 启动器改用
+  `jujin-agent-cli` shaded jar（此前误用 app jar，TuiMain 根本不在里面）。
+- `DataBackfillService` 空股票索引写失败终态并清理陈旧本地 RUNNING；`search_stock`
+  区分“索引未加载”和“无匹配”。
+- 启动器打印 `/setup` 提示；`JJ_HOME` 与脚本状态目录统一。
+- 本轮不含安装器/自动更新；下一步再补安装包与开机启动。
 
 ## 5. 归档
 

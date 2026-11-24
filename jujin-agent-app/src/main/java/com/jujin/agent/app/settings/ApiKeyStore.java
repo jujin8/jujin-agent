@@ -350,7 +350,7 @@ public final class ApiKeyStore {
     // ── helpers ─────────────────────────────────────────────
 
     private static boolean isCloudProfile() {
-        return "cloud".equalsIgnoreCase(System.getProperty("agent.profile"));
+        return com.jujin.agent.runtime.config.LocalProfile.isCloud();
     }
 
     private static void requireKnown(String key) {

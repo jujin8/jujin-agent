@@ -25,6 +25,9 @@
         <b>全局</b>的行写入 <code>{{ keyStatus?.configPath || 'config.json' }}</code>，
         <b>重启后端后生效</b>。账户未配置时自动使用全局值。
         密钥只显示掩码；模型与网关显示明文，方便直接编辑。
+        <router-link to="/setup" style="margin-left:8px">
+          <NButton size="tiny" secondary>重新运行设置向导</NButton>
+        </router-link>
       </NAlert>
 
       <div v-if="accountFields.length" class="key-group">
@@ -95,12 +98,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { NAlert, NButton, NCard, NInput, NSpace, NSelect, NTag, useMessage } from 'naive-ui'
+import { useSetupStore } from '../stores/setup'
 import { useUiStore } from '../stores/ui'
 import { api } from '../api/client'
 import type { SettingKey, SettingKeys, SettingKeysSaved } from '../api/generated'
 import SiteRecipes from '../components/SiteRecipes.vue'
 
 const uiStore = useUiStore()
+const setupStore = useSetupStore()
 const message = useMessage()
 
 const mktOptions = [
@@ -178,6 +183,7 @@ async function saveKey(f: SettingKey): Promise<void> {
     })
     apply(saved)
     drafts[id] = ''
+    if (f.scope === 'account') await setupStore.load()
     message.success(f.scope === 'account' ? '已保存，立即生效' : '已保存，重启后端后生效')
   } catch (e: any) {
     message.error('保存失败：' + (e?.message || '网络错误'))
@@ -197,6 +203,7 @@ async function clearKey(f: SettingKey): Promise<void> {
       clear: [f.key],
     })
     apply(saved)
+    if (f.scope === 'account') await setupStore.load()
     message.success(f.scope === 'account'
       ? '已清除，本账户将使用全局值'
       : '已清除；若环境变量仍提供该值，会继续生效')

@@ -8,8 +8,12 @@ import java.nio.file.Path;
  * <h2>目录结构（按内容生命周期分层）</h2>
  * <pre>{@code
  * ~/.jujin-agent/                 # 私有根：config / accounts / sessions / runtime / outputs / logs
- * <JJ_DATA>/                      # 公开根：quote.db / fundamental.db / factor.db / event.db / snapshot.db
+ * <JJ_DATA>/                      # 公开根：quote.db / reference.db / factor.db（四库布局 = +账户库）
  * }</pre>
+ *
+ * <p>2026-11 起：原 fundamental.db / event.db / snapshot.db 合并为 {@code reference.db}
+ * （旧名字保留为 deprecated 别名）。旧数据根不会被自动迁移 —— 启动时若检测到旧库
+ * 且没有 reference.db，会硬失败并提示用 {@code scripts/migrate-four-db.sh} 在副本上迁移。
  *
  * <h2>分层说明</h2>
  * <table>
@@ -226,18 +230,49 @@ public final class StoragePaths {
 
     /** 日频行情（时序，全历史）：bars / adj_factor / market_context。 */
     public static final String DB_QUOTE = "quote.db";
-    /** 季频财报（全历史）：fin_data。 */
-    public static final String DB_FUNDAMENTAL = "fundamental.db";
-    /** 批量重算的派生值（全历史）：precomputed_factors / tech_indicators。 */
+    /**
+     * **参考数据**（2026-11 四库布局）：原 fundamental / event / snapshot 三库合并。
+     *
+     * <p>表：fin_data、news、announcements、valuation、margin、fundflow、consensus、
+     * sector_snapshot、sector_heat。合并理由：这三类都是"外部事实"，写入节奏慢、
+     * 保留期按日/季滚动，分开建库只多三份连接池与三套迁移账本。
+     *
+     * <p>reference 同时是 **freeway 主库**（{@code freeway.db.url} 指向它）。
+     */
+    public static final String DB_REFERENCE = "reference.db";
+    /**
+     * @deprecated 旧 5 库布局的名字；自四库布局起指向 {@link #DB_REFERENCE}。
+     *             保留是为了让大量既有调用方不必同时改（读到的表都在 reference 里）。
+     */
+    @Deprecated
+    public static final String DB_FUNDAMENTAL = DB_REFERENCE;
+    /** 批量重算的派生值（全历史）：precomputed_factors(_v2) / tech_indicators(_v2)。 */
     public static final String DB_FACTOR = "factor.db";
-    /** 事件流（滚动 250 日）：news / announcements。 */
-    public static final String DB_EVENT = "event.db";
-    /** 日频横截面快照（滚动 250 日）：valuation / margin / fundflow / consensus / sector_*。 */
-    public static final String DB_SNAPSHOT = "snapshot.db";
+    /** @deprecated 同 {@link #DB_FUNDAMENTAL}：事件表已并入 {@link #DB_REFERENCE}。 */
+    @Deprecated
+    public static final String DB_EVENT = DB_REFERENCE;
+    /** @deprecated 同 {@link #DB_FUNDAMENTAL}：快照表已并入 {@link #DB_REFERENCE}。 */
+    @Deprecated
+    public static final String DB_SNAPSHOT = DB_REFERENCE;
 
-    /** 五个公开库（顺序即启动引导顺序：先行情，后派生，最后滚动类）。 */
+    /** factor 历史年份归档目录（相对公开数据根）：{@code factor-archive/factor-YYYY.db} + manifest.json。 */
+    public static final String FACTOR_ARCHIVE_DIR = "factor-archive";
+
+    /** 旧布局的文件名 —— 只给"检测到旧数据根"的守卫与迁移工具用，现行写入不再产生。 */
+    public static final String LEGACY_DB_FUNDAMENTAL = "fundamental.db";
+    public static final String LEGACY_DB_EVENT = "event.db";
+    public static final String LEGACY_DB_SNAPSHOT = "snapshot.db";
+    public static final java.util.List<String> LEGACY_PUBLIC_DBS = java.util.List.of(
+        LEGACY_DB_FUNDAMENTAL, LEGACY_DB_EVENT, LEGACY_DB_SNAPSHOT);
+
+    /**
+     * 公开库（顺序即启动引导顺序：先行情，后参考数据，最后派生）。
+     *
+     * <p>账户库不在其中（私有根、按账户拆分，见 {@code AccountDatabases}）——
+     * 四库布局 = account + quote + reference + factor。
+     */
     public static final java.util.List<String> PUBLIC_DBS = java.util.List.of(
-        DB_QUOTE, DB_FUNDAMENTAL, DB_FACTOR, DB_EVENT, DB_SNAPSHOT);
+        DB_QUOTE, DB_REFERENCE, DB_FACTOR);
 
     /**
      * 公开数据根下的相对路径 —— **不建目录**（只拼路径）。
@@ -506,6 +541,16 @@ public final class StoragePaths {
     /** 由库文件路径拼出完整 SQLite URL。 */
     public static String sqliteUrl(Path dbFile) {
         return SQLITE_URL_PREFIX + dbFile + SQLITE_URL_PARAMS;
+    }
+
+    /**
+     * 不带 {@code journal_mode=WAL} 的 URL —— **归档分区专用**。
+     *
+     * <p>普通 URL 每次打开都会把库切回 WAL；归档是只读产物，必须保持自包含
+     * （DELETE 日志模式，没有 -wal/-shm）。这里只保留 busytimeout。
+     */
+    public static String sqliteUrlPlain(Path dbFile) {
+        return SQLITE_URL_PREFIX + dbFile + "?busy_timeout=5000";
     }
 
     // ═══════════════════════════════════════════════════════════

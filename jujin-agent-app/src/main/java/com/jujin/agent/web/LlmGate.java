@@ -1,8 +1,10 @@
 package com.jujin.agent.web;
 
+import com.jujin.agent.runtime.config.LocalProfile;
 import com.jujin.freeway.http.route.PathPattern;
 
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,11 +27,23 @@ public final class LlmGate {
     private LlmGate() {}
 
     /** 统一帮助文案 — 未配置 LLM 时的 503 响应体。 */
-    public static final Map<String, Object> HELP = Map.of(
-        "error", "LLM not configured",
-        "help", "请在「设置 → API 密钥」为当前账户填写 LLM_API_KEY、模型与网关"
-            + "（未填写时使用全局配置），或设置环境变量 LLM_API_KEY / LLM_BASE_URL / "
-            + "LLM_FAST_MODEL / LLM_DEEP_MODEL / LLM_BACKUP_URL");
+    public static final Map<String, Object> HELP = buildHelp();
+
+    private static Map<String, Object> buildHelp() {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("error", "LLM not configured");
+        // 稳定机器码：前端/客户端不应靠英文文案判断该走 setup 还是提示管理员。
+        m.put("code", "LLM_NOT_CONFIGURED");
+        if (LocalProfile.isLocal()) {
+            m.put("help", "请打开 /setup 完成模型设置（测试连接后保存到当前账户，立即生效）；"
+                + "也可以到「设置 → API 密钥」修改账户或全局配置");
+            m.put("setupUrl", "/setup");
+        } else {
+            m.put("help", "企业版由运维配置模型：请设置环境变量 LLM_API_KEY / LLM_BASE_URL / "
+                + "LLM_FAST_MODEL / LLM_DEEP_MODEL / LLM_BACKUP_URL，或联系管理员");
+        }
+        return Map.copyOf(m);
+    }
 
     /** 依赖模型的路径模板（由 addLlm 注册时收集）。 */
     private static volatile List<String> llmPaths = List.of();

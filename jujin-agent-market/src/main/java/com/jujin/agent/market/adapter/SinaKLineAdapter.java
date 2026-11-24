@@ -3,11 +3,11 @@ package com.jujin.agent.market.adapter;
 import com.jujin.agent.storage.DataUtils;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.client.UsKLineClient;
-import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.DataCategory;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.market.spi.SourceAdapter;
+import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,32 +19,35 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Fetches US K-line from Sina Finance. Also aggregates daily→weekly/monthly. Persists to KlineStore. */
+/** Fetches US K-line from Sina Finance. 本版 US 写库暂停（读取与聚合仍可用）。 */
 public final class SinaKLineAdapter implements SourceAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(SinaKLineAdapter.class);
 
     private final UsKLineClient client;
-    private final KlineStore klineStore;
 
     @Inject
-    public SinaKLineAdapter(UsKLineClient client, KlineStore klineStore) {
-        this.client = client; this.klineStore = klineStore;
+    public SinaKLineAdapter(UsKLineClient client) {
+        this.client = client;
     }
 
     @Override public String name() { return "sina-kline"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE_DAILY, DataTopic.KLINE_WEEKLY, DataTopic.KLINE_MONTHLY); }
     @Override public Set<Market> markets() { return Set.of(Market.US); }
 
+    /** 本版 US 写库暂停（writeBackMarkets 为空）；历史数据仍可由存储按 asOf 回放。 */
+    @Override
+    public SourceDescriptor descriptor() {
+        return new SourceDescriptor(name(), SourceDescriptor.Mode.LIVE,
+            SourceDescriptor.AsOfMode.STORAGE, SourceDescriptor.CostTier.FREE,
+            java.util.Set.of(), null,
+            "US K 线读取源；本版写库暂停（读取保留）");
+    }
+
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
         var daily = client.fetch(code, 250); // fetch more for aggregation
         if (daily.isEmpty()) return List.of();
-        // Persist daily K-line to local store
-        if (klineStore != null) {
-            try { klineStore.upsert(daily, code, Market.US); }
-            catch (Exception e) { LOG.warn("Failed to persist US K-line for {}: {}", code, e.getMessage()); }
-        }
         return switch (topic) {
             case KLINE_DAILY -> {
                 var content = DataUtils.formatKlineBars(daily, "日K线", "Sina Finance", 60);

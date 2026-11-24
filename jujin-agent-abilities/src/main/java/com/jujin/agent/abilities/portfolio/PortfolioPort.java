@@ -13,8 +13,21 @@ import java.math.BigDecimal;
  */
 public interface PortfolioPort {
 
+    /** 手动记账方向（与诊断驱动的 position% 是两条入口，但共用同一份费用/持仓/持久化）。 */
+    enum Side { BUY, SELL }
+
     PortfolioService.PortfolioState state(String accountId);
 
     PortfolioService.Trade execute(String accountId, DiagnosisResult result,
                                    BigDecimal currentPrice, Market market);
+
+    /**
+     * 手工记一笔虚拟组合交易（不接券商）。
+     *
+     * <p>规则与 {@link #execute} 相同并更严格：禁止卖空/超卖，买入不得超过现金，
+     * 费用沿用 A 股模型，CAS/并发保存不绕过。失败抛 {@link IllegalArgumentException}
+     * 且不落盘。
+     */
+    PortfolioService.Trade recordTrade(String accountId, String code, String name, Side side,
+                                       int shares, BigDecimal price, Market market, String reason);
 }

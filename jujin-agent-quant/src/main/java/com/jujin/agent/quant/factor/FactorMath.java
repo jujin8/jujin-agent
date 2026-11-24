@@ -691,9 +691,13 @@ static final class WindowStats {
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return null; }
     }
     /** 规模强度: log10 归一化, [10M=0, 1T=100]。 */
-    static double scaleIntensity(double amount) {
-        // 10M=7, 100M=8, 1B=9, 10B=10, 100B=11, 1T=12
-        double log10 = Math.log10(Math.max(amount, 1e7));
+    /**
+     * 营收规模强度 —— **输入单位是元**（annualRevenue），与行情成交额（万元）无关。
+     * 行情侧阈值/展示见 StockFactorCalculator/DefaultFilter/DailyBriefing。
+     */
+    static double scaleIntensity(double revenueYuan) {
+        // 10M=7, 100M=8, 1B=9, 10B=10, 100B=11, 1T=12（元）
+        double log10 = Math.log10(Math.max(revenueYuan, 1e7));
         return clamp((log10 - 7) / 5 * 100);
     }
     /**

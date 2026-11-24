@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 从**真实路由表 + ApiContracts** 生成 OpenAPI 文档，并与仓库里的快照比对。
  *
  * <h2>为什么是"生成 + 比对"而不是手写文档</h2>
- * 154 条路由 —— 手写文档必然与代码漂移，而且漂移时没有任何东西会红。
+ * 160 条路由 —— 手写文档必然与代码漂移，而且漂移时没有任何东西会红。
  * 现在 path/method/operationId 来自路由表，schema 来自 {@code ApiContracts}；
  * 改路由或 schema 不更新快照，构建就失败。
  *

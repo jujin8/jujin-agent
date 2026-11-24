@@ -155,7 +155,7 @@ final class StockFactorCalculator {
         return countBarsInRange(bars, asOf.minusDays(365), asOf) >= 60;
     }
 
-    /** 流动性门槛: 近20日均成交额 > 1000万。内存版，复用已加载 bars，零文件 IO。 */
+    /** 流动性门槛: 近20日均成交额 > 1000 万元（amt 单位为万元，阈值即 1000）。 */
     static boolean isLiquid(LocalDate asOf, List<KLineBar> bars) {
         int lo = lowerBound(bars, asOf.minusDays(40));
         int hi = upperBound(bars, asOf);
@@ -167,7 +167,7 @@ final class StockFactorCalculator {
             double a = amount != null ? amount.doubleValue() : 0;
             if (a > 0) { sum += a; n++; }
         }
-        return n >= 10 && sum / n > 10_000_000;
+        return n >= 10 && sum / n > 1_000;
     }
 
     /** bars（须按日期升序）中日期落在 [from, to] 内的数量。O(log n)。 */

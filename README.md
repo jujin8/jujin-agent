@@ -39,9 +39,9 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 | 程序根 | jar 所在目录 | **不可配** | 是 | 运行的那份代码 |
 | 公开数据根 | `<程序根>/data` | `JJ_DATA` | 是（重采） | 行情、财报、因子、事件、快照 |
 
-公开数据是 **5 个 SQLite 库**：`quote.db`（全历史不复权 K 线 + 复权因子，GB 级）、
-`fundamental.db`（季频财报）、`factor.db`（预计算因子与技术指标，十几 GB）、
-`event.db`（新闻 / 公告）、`snapshot.db`（估值 / 两融 / 资金流 / 板块快照）。
+公开数据是 **3 个 SQLite 库（四库布局 = +账户库）**：`quote.db`（全历史不复权 K 线 + 复权因子，GB 级）、
+`factor.db`（预计算因子与技术指标，十几 GB）、`reference.db`（财报 / 新闻公告 / 估值两融资金流 / 板块快照 ——
+原 `fundamental.db`/`event.db`/`snapshot.db` 已合并；旧数据根用 `scripts/migrate-four-db.sh` 在副本上迁移）。
 账户数据独立在私有根：`accounts/<id>/account.db`（决策账本、归因、排期）+ `sessions/<id>/events.jsonl`。
 
 启动第一行日志会把三个根的实际取值打出来，排查路径问题先看它：
@@ -58,7 +58,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 ## 构建与运行
 
 ```bash
-# Freeway 2.0.0 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
+# Freeway 2.0.1 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
 # 缓存齐全后可加 -o。
 # 后端-only 迭代（不构建前端）
 mvn -DskipFrontend=true verify           # 全量：编译 + 测试 + 五道架构断言（数量见输出）
@@ -124,6 +124,48 @@ Agent 只加载 freeway-cloud 的通用能力，不启用 Fleet 或服务注册�
 
 LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 `docs/configuration.md`。
 
+## 单机绿色分发包（local_dist）
+
+面向个人设备的免 Maven 包：uber-jar（内嵌前端）+ TUI jar + 启停脚本。
+
+```bash
+# 构建（可加 --with-runtime 用 jlink 打包 Java 25 运行时）
+scripts/build-local-dist.sh
+
+cd local_dist
+./bin/jujin-agent.sh start        # 默认读 config.json，未配置则 8080
+# 浏览器打开 http://127.0.0.1:8080/setup 配置模型
+./bin/tui.sh                      # 或 TUI：服务没跑会自动启动，输入 /setup
+```
+
+安装目录布局（整个 `local_dist` 可原地升级）：
+
+```
+local_dist/
+├── bin/    # jujin-agent.jar、jujin-agent-cli.jar、启停/TUI 脚本
+└── data/   # 公开数据（行情/财报/因子/事件/快照）
+```
+
+私有根固定 `~/.jujin-agent`（config/accounts/logs/outputs/runtime，`JJ_HOME` 可覆盖），
+不放进 `local_dist`。
+
+打包后一键校验完整闭环（启动 → setup 测连/保存 → 对话 → 工具调用 → 后台回填）：
+
+```bash
+cd local_dist
+./bin/e2e-check.sh
+# 使用已有行情库验证真实回填：
+./bin/e2e-check.sh --data ./data
+```
+
+- 公开数据根默认 `local_dist/data`；启动器优先用显式 `JJ_DATA`，其次已初始化的
+  `<安装目录>/data`，再其次旧包遗留的 `~/.jujin-agent/data`（`JJ_HOME`/`JJ_DATA` 可覆盖）。
+- 升级只替换 `bin/`（以及可选 `runtime/`），**不要删除 `data/` 和 `~/.jujin-agent`**。
+- `local_dist` 是构建产物，已在 `.gitignore`；不要在源码目录里把它当安装目录改。
+- CI 的 `package-local-dist.yml` 在手动触发或推 `v*` tag 时构建、跑 E2E、上传
+  `jujin-agent-local-dist-<version>.tar.gz` + SHA256。
+- 详细目录/升级说明见 [`docs/deployment.md`](docs/deployment.md)。
+
 ## 架构断言与质量门
 
 全部绑在 `mvn verify`，命中即构建失败：
@@ -159,7 +201,7 @@ LLM 配置（诊断必需）：`LLM_API_KEY` + `LLM_BASE_URL`。完整配置见 
 - `docs/cross-project-agent-mechanism-review.md` — Cindy / SolonCode / Solon-AI 机制审视与优先级（研究，未排期）
 - `deploy/nginx/README.md` — Nginx SSE 入口配置与验证
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）
-- `STORAGE.md` — 存储布局：三个根、五个公开库、私有根目录树
+- `STORAGE.md` — 存储布局：三个根、四库布局（account + quote + reference + factor）、私有根目录树
 - `scripts/*.sh` — 五道架构断言；另有质量门 `check-format.py` / `check-pom-versions.py` / `check-docs.py`（文档受控数字）。查法与误报边界见 `docs/refactor-state.md` 的「五道守卫」
 - `scripts/export-session-fixture.py` — 把真实会话导出成上下文压缩评测的 fixture（脱敏 + 自动挑事实候选）
 - `tools/llm-stub/LlmStub.java` — **可预期的模型端桩**：按剧本让某个角色拒答 / 429 / 5xx / 超时 / 慢响应 / 半截 JSON / 空响应 / 传输中断 / 先要工具 / 流式 SSE（`--fail none|429|5xx|timeout|slow|trunc|empty|empty-content|drop|tool-calls|sse`），其余返回合法 JSON。

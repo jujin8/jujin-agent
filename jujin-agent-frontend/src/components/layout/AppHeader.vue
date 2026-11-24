@@ -81,13 +81,15 @@ import { useMarketStore } from '../../stores/market'
 import { useDiagnosisStore } from '../../stores/diagnosis'
 import { useNotificationStore } from '../../stores/notification'
 import { useUiStore } from '../../stores/ui'
+import { useSetupStore } from '../../stores/setup'
 import { api } from '../../api/client'
-import type { DataFeedInfo } from '../../api/generated'
+import type { DataFeedInfo, SchedulerRunNow } from '../../api/generated'
 
 const marketStore = useMarketStore()
 const diagStore = useDiagnosisStore()
 const notifStore = useNotificationStore()
 const uiStore = useUiStore()
+const setupStore = useSetupStore()
 
 const diagCode = ref(marketStore.selectedCode || '600519')
 watch(() => marketStore.selectedCode, (v) => { if (v) diagCode.value = v })
@@ -107,15 +109,28 @@ const diagPlaceholder = computed(() =>
 
 async function goDiagnosis() {
   if (!diagCode.value) return
-  // 先检查 LLM 是否可用,避免 SSE 连上即失效
-  try {
-    const health = await api.get<{ llm?: string }>('/api/analysis/health')
-    if (health.llm !== 'configured') {
-      diagStore.diagnosis = { error: 'LLM 未配置', help: '请设置 DEEPSEEK_API_KEY 或 LLM_API_KEY 后重启' }
+  // 先看未门控的 setup 状态；/api/analysis/health 自己也在 LLM 白名单里，
+  // 无 key 时它先返回 503，预检反而永远拿不到“未配置”。
+  if (!setupStore.loaded) await setupStore.load()
+  if (setupStore.status) {
+    if (!setupStore.configured) {
+      diagStore.diagnosis = {
+        error: '模型未连接',
+        help: '请打开 /setup 完成模型设置；保存后立即生效，无需重启',
+      }
       return
     }
-  } catch (e) {
-    // 联网失败也试,后端可能自愈
+  } else {
+    // cloud/旧后端没有 setup 接口：保留旧的健康检查作为兜底。
+    try {
+      const health = await api.get<{ llm?: string }>('/api/analysis/health')
+      if (health.llm !== 'configured') {
+        diagStore.diagnosis = { error: 'LLM 未配置', help: '请检查模型配置后重试' }
+        return
+      }
+    } catch (e) {
+      // 联网失败也试,后端可能自愈
+    }
   }
   diagStore.runDiagnosis(diagCode.value, marketStore.activeMarket, diagMode.value, investStyle.value)
 }
@@ -140,14 +155,23 @@ function topicLabel(t: string) {
 
 function refresh() { marketStore.fetchQuotes() }
 async function collect() {
-  const data = await api.post<any>('/api/scheduler/collect/run')
-  if (data.status === 'skipped') {
-    alert('采集任务已在运行中')
-  } else if (data.status === 'ok') {
-    const secs = (data.durationMs / 1000).toFixed(1)
-    alert('采集完成 (' + secs + 's)')
-  } else {
-    alert('采集失败: ' + (data.error || '未知错误'))
+  try {
+    // 契约：started（已排队，带 runId/note）/ skipped（带 reason）/ 未知任务（HTTP 400，带 error）
+    const data = await api.post<SchedulerRunNow>('/api/scheduler/collect/run')
+    if (data.status === 'started') {
+      const lines = ['采集已启动']
+      if (data.runId) lines.push('runId: ' + data.runId)
+      if (data.note) lines.push(data.note)
+      lines.push('进度见 GET /api/scheduler/collect/status 或「数据」页')
+      alert(lines.join('\n'))
+    } else if (data.status === 'skipped') {
+      alert('未启动采集: ' + (data.reason || '未知原因'))
+    } else {
+      alert('采集失败: ' + (data.error || '未知错误'))
+    }
+  } catch (e) {
+    // 400 的 body 就是 RunNow（含 error），client 已把 error 提取成 ApiError.message
+    alert('采集失败: ' + (e instanceof Error && e.message ? e.message : '未知错误'))
   }
 }
 

@@ -7,6 +7,7 @@ import com.jujin.agent.runtime.identity.LlmAccountContext;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 带短 TTL 的 LLM 健康探测（**按账户缓存**）。
@@ -26,6 +27,11 @@ public final class LlmHealthProbe {
     /** 账户生效端点；null = 测试/无配置，缓存槽只按账户分。 */
     private final LlmSettingsSource settings;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+    /**
+     * 缓存纪元：invalidate 递增。探测在发网络请求前捕获，返回时若纪元已变，
+     * 绝不把旧结果写回（否则保存新 key 后，在途的旧探测会把 INVALID 再塞进来）。
+     */
+    private final AtomicLong generation = new AtomicLong();
 
     private record Cached(LlmHealth health, long atNanos) {}
 
@@ -55,6 +61,7 @@ public final class LlmHealthProbe {
             now = System.nanoTime();
             cached = cache.get(slot);
             if (fresh(cached, now)) return cached.health();
+            long epoch = generation.get();
             LlmHealth health;
             try (var ignored = LlmAccountContext.open(
                     accountId == null || accountId.isBlank() ? null : accountId)) {
@@ -62,13 +69,42 @@ public final class LlmHealthProbe {
             } catch (RuntimeException e) {
                 health = LlmHealth.unknown(e.getMessage());
             }
-            if (cache.size() > MAX_ENTRIES) {
-                long pruneAt = now;
-                cache.entrySet().removeIf(e -> !fresh(e.getValue(), pruneAt));
+            if (generation.get() == epoch) {
+                if (cache.size() > MAX_ENTRIES) {
+                    long pruneAt = now;
+                    cache.entrySet().removeIf(e -> !fresh(e.getValue(), pruneAt));
+                }
+                cache.put(slot, new Cached(health, now));
             }
-            cache.put(slot, new Cached(health, now));
             return health;
         }
+    }
+
+    /**
+     * 只读缓存，绝不发网络请求。
+     *
+     * @return 60s 内的缓存结果；没有/已过期返回 null（调用方显示 UNKNOWN）
+     */
+    public LlmHealth peek(String accountId) {
+        var cached = cache.get(slot(accountId));
+        return fresh(cached, System.nanoTime()) ? cached.health() : null;
+    }
+
+    /** 账户配置保存后清掉该账户的所有端点槽；不影响其他账户。 */
+    public void invalidate(String accountId) {
+        generation.incrementAndGet();
+        String account = accountId == null || accountId.isBlank() ? "" : accountId;
+        if (account.isEmpty()) {
+            cache.keySet().removeIf(String::isEmpty);
+        } else {
+            cache.keySet().removeIf(k -> k.equals(account) || k.startsWith(account + "|"));
+        }
+    }
+
+    /** 测试/配置重载：清空全部缓存。 */
+    public void invalidateAll() {
+        generation.incrementAndGet();
+        cache.clear();
     }
 
     /**

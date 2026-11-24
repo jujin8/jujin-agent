@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -93,6 +94,11 @@ public final class HkQuoteClient {
         return parseSina(norm, resp.body());
     }
 
+    /** 元 → 万元（GlobalQuote 统一万元口径）。 */
+    private static BigDecimal wan(BigDecimal yuan) {
+        return yuan == null ? null : yuan.divide(BigDecimal.valueOf(10_000));
+    }
+
     private GlobalQuote parseSina(String code, String body) {
         Matcher m = QUOTED.matcher(body);
         if (!m.find()) return null;
@@ -102,7 +108,7 @@ public final class HkQuoteClient {
             return GlobalQuote.builder(StockIdentity.of(code, Market.HK))
                 .name(field(f,1)).open(bd(f, 2)).lastClose(bd(f, 3))
                 .high(bd(f, 4)).low(bd(f, 5)).curPrice(bd(f, 6))
-                .changePct(bd(f, 8)).amount(bd(f, 11)).volume(lng(f, 12))
+                .changePct(bd(f, 8)).amount(wan(bd(f, 11))).volume(lng(f, 12))  // Sina 给元 → 万元
                 .source("sina").build();
         } catch (Exception e) { return null; }
     }

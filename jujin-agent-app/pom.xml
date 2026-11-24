@@ -120,6 +120,30 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- Vite 的 chunk 带内容 hash：只 copy 不清理会让上一轮的旧 hash 一直留在
+                 target/classes/frontend 里，最终打进 jar（同一个视图出现两份 assets）。
+                 在 frontend-build 之后、copy-frontend 之前清空该目录，保证每次构建只含本次产物。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>clean-stale-frontend</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>clean</goal></goals>
+                        <configuration>
+                            <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                            <filesets>
+                                <fileset>
+                                    <directory>${project.build.directory}/classes/frontend</directory>
+                                </fileset>
+                            </filesets>
+                            <skip>${skipFrontend}</skip>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-resources-plugin</artifactId>

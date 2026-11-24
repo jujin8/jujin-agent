@@ -51,8 +51,8 @@ public final class PayloadStore {
     private Database db(String table) {
         requireTable(table);
         return dbs.db(switch (table) {
-            case "news", "announcements" -> StoragePaths.DB_EVENT;
-            default -> StoragePaths.DB_SNAPSHOT;
+            case "news", "announcements" -> StoragePaths.DB_REFERENCE;
+            default -> StoragePaths.DB_REFERENCE;
         });
     }
 
@@ -116,11 +116,6 @@ public final class PayloadStore {
         } catch (Exception e) {
             return Integer.toHexString(payload.hashCode());
         }
-    }
-
-    /** 批量 upsert（同一 (code, asOf) 覆盖）。 */
-    public void upsertAll(String table, String code, LocalDate asOf, List<String> payloads) {
-        for (String p : payloads) upsert(table, code, asOf, p);
     }
 
     /** 取 `as_of <= asOf` 的行（按日期升序），保持与旧 JSONL 读取一致的顺序。 */

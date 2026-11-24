@@ -1,6 +1,7 @@
 package com.jujin.agent.web;
 
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,9 +38,16 @@ class LlmGateTest {
             "/api/backtest/run", "/api/backtest/progress", "/api/backtest/results",
             "/api/backtest/latest", "/api/diagnosis-replay/runs/r-abc",
             "/api/analysis/history", "/api/analysis/stats",
-            "/api/analysis/latest", "/api/analysis/batch/status", "/api/dag"}) {
+            "/api/analysis/latest", "/api/analysis/batch/status", "/api/dag",
+            "/api/setup/status", "/api/setup/llm/test"}) {
             assertFalse(LlmGate.isLlmPath(path), "常驻端点被误门控: " + path);
         }
+    }
+
+    @Test
+    void helpCarriesStableCodeAndLocalSetupUrl() {
+        assertEquals("LLM_NOT_CONFIGURED", LlmGate.HELP.get("code"));
+        assertEquals("/setup", LlmGate.HELP.get("setupUrl"));
     }
 
     @Test

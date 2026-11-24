@@ -106,7 +106,7 @@ public final class DailyBriefing {
      * 大盘：**走报价源，不走 bars**。
      *
      * <p>踩过：`bars` 里指数的 `amt` 是"成交量×价格"推算出来的（指数没有股本概念），
-     * 显示成"成交 634 万亿"。报价源里成交额是上游给的真值（万元口径，解析处已换成元）。
+     * 显示成"成交 634 万亿"。报价源的成交额统一为**万元**（GlobalQuote.amount），这里 /1e4 换成亿。
      */
     private void appendIndexes(StringBuilder sb, LocalDate day) {
         var symbols = INDEXES.stream().map(ix -> ix[0]).toList();
@@ -124,7 +124,7 @@ public final class DailyBriefing {
             String pct = q.changePct() != null
                 ? String.format(Locale.ROOT, " %+.2f%%", q.changePct().doubleValue()) : "";
             String amount = q.amount() != null && q.amount().doubleValue() > 0
-                ? String.format(Locale.ROOT, "（成交%.2f亿）", q.amount().doubleValue() / 1e8) : "";
+                ? String.format(Locale.ROOT, "（成交%.2f亿）", q.amount().doubleValue() / 1e4) : "";
             parts.add(ix[2] + " " + fmt(close) + pct + amount);
         }
         if (parts.isEmpty()) {
@@ -180,7 +180,7 @@ public final class DailyBriefing {
             extras.add("高" + fmt(q.high().doubleValue()) + " 低" + fmt(q.low().doubleValue()));
         }
         if (q.amount() != null && q.amount().doubleValue() > 0) {
-            extras.add("额" + String.format(Locale.ROOT, "%.2f亿", q.amount().doubleValue() / 1e8));
+            extras.add("额" + String.format(Locale.ROOT, "%.2f亿", q.amount().doubleValue() / 1e4));
         }
         if (q.turnover() > 0) {
             extras.add(String.format(Locale.ROOT, "换手%.2f%%", q.turnover()));

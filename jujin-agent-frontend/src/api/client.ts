@@ -16,13 +16,16 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly details?: unknown
+  /** 后端给的可操作指引（例如 LLM 未配置时的 /setup 提示）。 */
+  readonly help?: string
 
-  constructor(status: number, code: string, message: string, details?: unknown) {
+  constructor(status: number, code: string, message: string, details?: unknown, help?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.details = details
+    this.help = help
   }
 }
 
@@ -52,6 +55,7 @@ async function toApiError(res: Response): Promise<ApiError> {
   let code = 'http_' + res.status
   let message = ''
   let details: unknown
+  let help: string | undefined
   try {
     const data = JSON.parse(raw)
     // 后端 envelope：{ status, code, message, details }（旧端点也可能是 { error }）
@@ -60,11 +64,12 @@ async function toApiError(res: Response): Promise<ApiError> {
       // 框架 ErrorResponse.body() 先给 error，再兼容手写端点的 message
       message = String(data.error || data.message || '')
       details = data.details
+      help = typeof data.help === 'string' ? data.help : undefined
     }
   } catch {
     message = raw.trim().slice(0, 200)
   }
-  return new ApiError(res.status, code, message || 'HTTP ' + res.status, details)
+  return new ApiError(res.status, code, message || 'HTTP ' + res.status, details, help)
 }
 
 async function send<T>(method: string, path: string, body: unknown, opts?: RequestOptions): Promise<T> {

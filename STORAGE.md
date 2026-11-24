@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | 私有根 | `~/.jujin-agent` | `JJ_HOME` | **否** | 配置、账户库、会话、日志、产物 |
 | 程序根 | jar 所在目录 | **不可配** | 是（换一份即可） | 运行的那份代码 |
-| 公开数据根 | `<程序根>/data` | `JJ_DATA` | 是（重采） | 行情、财报、因子、事件、快照 |
+| 公开数据根 | `<程序根>/data`（单机包：`<安装目录>/data`） | `JJ_DATA` | 是（重采） | 行情、财报、因子、事件、快照 |
 
 启动第一行日志把决定说清楚，排查路径问题先看它：
 
@@ -34,11 +34,14 @@
 │       └── watchlist/cn.json
 ├── logs/                    agent.log、scheduler.log、backtest-<策略>-<runId>.log
 ├── outputs/                 backtest/（结果 + log.jsonl）、extract/（网页正文）、reports/
-├── market/stock_info.jsonl  行业/概念标签缓存（可重建）
-├── store/diagnosis/         诊断历史与记忆
-├── cache/  runtime/         可丢弃
+├── store/diagnosis/         诊断历史与记忆（不可丢）
+├── runtime/                 可丢弃
 └── tui_history/             TUI 输入历史
 ```
+
+旧版本可能遗留 `market/`、`cache/`、`diagnosis/` 等目录，早期单机包也用过私有根下的
+`bin/`；新安装不再创建这些目录（源码/uber-jar 部署的 `bin/` 只放 jar），程序也不会
+自动删除它们。
 
 **为什么固定不随版本改名**：改名会让「备份哪一棵树」变成一道追忆题；照旧文档改过名的机器
 会拿到一个空私有根，而账户库还躺在旧名字下。万一发现 `~/.jujin8`（曾计划的改名），
@@ -66,17 +69,42 @@
 **「已初始化」= 有 `.jujin-data-root` marker 或至少一个公开库文件。只有目录的空壳不算数** ——
 否则「数据根存在吗」永远为真，真实数据会被一个空目录挡在门外，然后触发重采。
 
-**从仓库跑 jar / `exec:java` 时程序根是构建目录**（`jujin-agent-app/target`），公开数据根就是
-`target/data` —— 必须显式 `JJ_DATA=<真实数据根>`。启动日志会给出 `APP_ROOT_IN_BUILD_DIR` 与
+单机绿色包的 `<安装目录>/data` 为空时，显式 `JJ_DATA` 仍然优先（空目录不会挡住
+`JJ_DATA`），适合用测试数据根跑 agent；启动器输出、`status`、`help` 都会说明
+这次数据根的来源。
+
+### 不同部署形态下的位置
+
+| 形态 | 程序根 | 公开数据根 |
+|---|---|---|
+| 单机绿色包 `local_dist` | `<安装目录>/bin`（jar 在这里） | `<安装目录>/data`（启动器显式设置 `JJ_DATA`） |
+| 源码 / uber-jar 部署（`~/.jujin-agent/bin/jujin-agent.jar`） | `~/.jujin-agent/bin` | `~/.jujin-agent/bin/data` |
+| 从仓库跑 jar / `exec:java` | `jujin-agent-app/target`（构建目录） | `target/data` —— 必须显式 `JJ_DATA=<真实数据根>` |
+
+单机绿色包把代码（`bin/`）和数据（`data/`）分开放，整个目录可原地升级：只替换
+`bin/`（及可选 `runtime/`），`data/` 与私有根 `~/.jujin-agent` 都保留。启动器解析数据根的
+优先级是：显式 `JJ_DATA` → 已初始化的 `<安装目录>/data` → 已初始化的
+`~/.jujin-agent/data`（旧包遗留）→ `<安装目录>/data`。所以旧包升级后不会突然看不见数据。
+
+**从仓库跑 jar / `exec:java` 时程序根是构建目录**，公开数据根就是
+`target/data` —— 启动日志会给出 `APP_ROOT_IN_BUILD_DIR` 与
 `DATA_ROOT_IGNORED` 两条警告，出现即表示 `JJ_DATA` 没生效。
 
 | 库 | 装什么 | 体量级 |
 |---|---|---|
-| `quote.db` | `bars`（全历史不复权）、`adj_factor`、`market_context`、`daily_universe` | GB |
-| `fundamental.db` | `fin_data`（季频财报） | 数十 MB |
-| `factor.db` | `precomputed_factors`、`tech_indicators`（批量重算的派生值） | 17.5 GB |
-| `event.db` | `news`、`announcements`（滚动 250 日） | 小 |
-| `snapshot.db` | `valuation`、`margin`、`fundflow`、`consensus`、`sector_snapshot`、`sector_heat` | 小 |
+| `quote.db` | `bars`（全历史不复权；volume=手、amt=万元）、`adj_factor`、`market_context`、`daily_universe` | GB |
+| `reference.db` | `fin_data`（季频财报）、`news`/`announcements`（滚动 250 日）、`valuation`/`margin`/`fundflow`/`consensus`/`sector_*`；**同时是 freeway 主库** | 数十 MB |
+| `factor.db` | `precomputed_factors`(+`_v2`)、`tech_indicators`(+`_v2`)、`factor_key_catalog`（批量重算的派生值；v2 为紧凑二进制，**默认写 v2**，json 仅旧库/回滚） | 17.5 GB |
+| `factor-archive/factor-YYYY.db` | **每年一个只读分区**（仅 v2 表 + catalog）+ `manifest.json` 清单；活动 `factor.db` 只保留最近 `factor.archive.keep-years`（默认 2）年 | 每年百 MB 级 |
+
+> factor 物理上是"活动库 + 按年归档分区"（逻辑仍是 1 个 factor 库）：读取按 `as_of` 年份路由，
+> 活动库优先；写路径只写活动库。手工轮转：`scripts/archive-factor-db.sh`（副本上 compact + archive + verify）。
+> 运行中也可让 agent 调 `archive_factor`（默认 dry_run 只检查；执行时持有因子库写锁，
+> 期间 store 读写等待；条件不满足则维持现状）。
+>
+> 2026-11 四库布局：原 `fundamental.db` / `event.db` / `snapshot.db` 已合并为 `reference.db`
+> （旧文件只用于"检测到旧布局就拒绝启动"）。整体布局 = **account + quote + reference + factor**。
+> 旧数据根请用 `scripts/migrate-four-db.sh` 在副本上迁移（源目录只读）。
 
 命名规矩：语义变了必须换名；库名精确等于内容；不与表名重复；单数、小写、无版本号；
 名字要能回答「删了会怎样」。

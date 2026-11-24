@@ -37,6 +37,24 @@ final class LlmRequestBuilder {
             Map.of("role", "user", "content", userMessage)), null);
     }
 
+    /**
+     * 最小连通性探针 —— **不带** tools / response_format / thinking。
+     *
+     * <p>setup 测试只关心网关能不能完成一次 chat；JSON mode 和工具 schema 是
+     * 额外能力，不支持它们的自建网关不应被误判为不可用。
+     */
+    String buildProbe(List<Map<String, Object>> messages, int maxTokens) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("messages", messages);
+        body.put("max_tokens", Math.max(1, maxTokens));
+        try {
+            return JsonUtils.toJson(body);
+        } catch (RuntimeException e) {
+            throw e;
+        }
+    }
+
     /** 组装 /chat/completions body — tools 为 null 时走 json_object 结构化输出。 */
     String buildWithTools(List<Map<String, Object>> messages, List<LlmClient.Tool> tools) {
         Map<String, Object> body = new LinkedHashMap<>();

@@ -1,6 +1,7 @@
 package com.jujin.agent.abilities.automation;
 
 import com.jujin.agent.runtime.core.ToolStatus;
+import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,8 @@ class AutomationAbilityTest {
     private static final class Fake implements AutomationAbility.Schedules {
         String createResult = "已创建：晨报（id=sch-1）";
         boolean cancel = true;
+        boolean pause = true;
+        boolean resume = true;
         String seenAccountId;
 
         @Override public String create(String accountId, String name, String prompt, String cron) {
@@ -31,6 +34,14 @@ class AutomationAbilityTest {
         @Override public boolean cancel(String accountId, String id) {
             seenAccountId = accountId;
             return cancel;
+        }
+        @Override public boolean pause(String accountId, String id) {
+            seenAccountId = accountId;
+            return pause;
+        }
+        @Override public boolean resume(String accountId, String id) {
+            seenAccountId = accountId;
+            return resume;
         }
     }
 
@@ -87,5 +98,49 @@ class AutomationAbilityTest {
             cancel.invoke(Map.of("id", "sch-nope")).status());
         fake.cancel = true;
         assertEquals(ToolStatus.OK, cancel.invoke(Map.of("id", "sch-1")).status());
+    }
+
+    // ── schedule_pause / schedule_resume ─────────────────────
+
+    @Test
+    void pause_successMissingAndFailureAreDistinguished() throws Exception {
+        var fake = new Fake();
+        var pause = tools(fake).get("schedule_pause");
+
+        assertEquals(ToolStatus.FAILED, pause.invoke(Map.of()).status(), "缺 id 必须失败");
+        assertEquals(ToolStatus.FAILED, pause.invoke(Map.of("id", "  ")).status());
+
+        fake.pause = false;
+        var missing = pause.invoke(Map.of("id", "sch-nope"));
+        assertEquals(ToolStatus.FAILED, missing.status(), missing.text());
+        assertTrue(missing.text().contains("没有这个任务或暂停失败"), missing.text());
+
+        fake.pause = true;
+        var ok = pause.invoke(Map.of("id", "sch-1"));
+        assertEquals(ToolStatus.OK, ok.status(), ok.text());
+        assertTrue(ok.text().contains("已暂停"), ok.text());
+        assertTrue(ok.text().contains("schedule_resume"), "要告诉用户如何恢复: " + ok.text());
+        assertEquals("local", fake.seenAccountId, "暂停必须用 AbilityContext 的账户");
+        assertEquals(Sensitivity.WRITE, pause.sensitivity(), "暂停改状态，必须进审批");
+    }
+
+    @Test
+    void resume_successMissingAndCronFailureAreDistinguished() throws Exception {
+        var fake = new Fake();
+        var resume = tools(fake).get("schedule_resume");
+
+        assertEquals(ToolStatus.FAILED, resume.invoke(Map.of()).status(), "缺 id 必须失败");
+
+        fake.resume = false;
+        var missing = resume.invoke(Map.of("id", "sch-nope"));
+        assertEquals(ToolStatus.FAILED, missing.status(), missing.text());
+        assertTrue(missing.text().contains("无法排期"), "要说明 cron 无法排期这一可能: " + missing.text());
+
+        fake.resume = true;
+        var ok = resume.invoke(Map.of("id", "sch-1"));
+        assertEquals(ToolStatus.OK, ok.status(), ok.text());
+        assertTrue(ok.text().contains("已恢复"), ok.text());
+        assertEquals("local", fake.seenAccountId);
+        assertEquals(Sensitivity.WRITE, resume.sensitivity());
     }
 }

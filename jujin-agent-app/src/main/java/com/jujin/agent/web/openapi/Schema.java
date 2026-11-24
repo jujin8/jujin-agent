@@ -48,5 +48,5 @@ public sealed interface Schema {
     record Any(String description) implements Schema {}
 
     /** 可空：OpenAPI 3.1 用 anyOf + type:null 表达（type 单值不再隐含可空）。 */
-    record Nullable(Schema inner) implements Schema {}
+    record Nullable(Schema inner, String description) implements Schema {}
 }

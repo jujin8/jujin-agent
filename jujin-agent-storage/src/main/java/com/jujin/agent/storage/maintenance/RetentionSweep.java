@@ -90,7 +90,7 @@ public final class RetentionSweep {
      * 因此只在超阈值时提示人工/定时 VACUUM（H2 时代的 SHUTDOWN COMPACT 已随 H2 一并移除）。
      */
     private List<String> bloatedDbs() {
-        // 查**公开数据根**下的五个库（PUBLIC_DBS 是唯一清单；旧实现写死 store/*.db，
+        // 查**公开数据根**下的公开库（PUBLIC_DBS 是唯一清单；旧实现写死 store/*.db，
         // 五库分家后那两个文件根本不存在，检查永远不触发）
         var out = new java.util.ArrayList<String>();
         for (var dbFile : StoragePaths.PUBLIC_DBS) {

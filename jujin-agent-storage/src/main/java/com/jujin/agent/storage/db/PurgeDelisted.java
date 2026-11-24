@@ -21,7 +21,7 @@ import java.util.Map;
  * 是市场事实。
  *
  * <h2>清什么</h2>
- * 五个库里所有带 {@code code} 的表都清（无 code 的表如 {@code market_context} 不动）；
+ * 三个公开库（quote/reference/factor）里所有带 {@code code} 的表都清（无 code 的表如 {@code market_context} 不动）；
  * 同时从名录 {@code market/stocks.jsonl} 里移除，避免下次全量采集又拉回来。
  *
  * <h2>代价（要知道再决定）</h2>
@@ -43,11 +43,14 @@ public final class PurgeDelisted {
 
     static {
         TABLES.put(StoragePaths.DB_QUOTE, List.of("bars", "adj_factor", "daily_universe"));
-        TABLES.put(StoragePaths.DB_FUNDAMENTAL, List.of("fin_data"));
-        TABLES.put(StoragePaths.DB_FACTOR, List.of("precomputed_factors", "tech_indicators"));
-        TABLES.put(StoragePaths.DB_EVENT, List.of("news", "announcements"));
-        TABLES.put(StoragePaths.DB_SNAPSHOT, List.of("valuation", "margin", "fundflow",
+        // 四库布局：原 fundamental/event/snapshot 的表都在 reference.db；
+        // 合并成一个 key（否则三次 put 会互相覆盖，静默漏删两张表）。
+        TABLES.put(StoragePaths.DB_REFERENCE, List.of(
+            "fin_data", "news", "announcements", "valuation", "margin", "fundflow",
             "consensus", "sector_snapshot"));
+        TABLES.put(StoragePaths.DB_FACTOR, List.of(
+            "precomputed_factors", "precomputed_factors_v2",
+            "tech_indicators", "tech_indicators_v2"));
     }
 
     private final PublicDatabases dbs;

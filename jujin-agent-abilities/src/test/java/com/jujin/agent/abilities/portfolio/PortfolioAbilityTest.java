@@ -46,10 +46,10 @@ class PortfolioAbilityTest {
     }
 
     @Test
-    void registersBothTools() throws Exception {
+    void registersPortfolioTools() throws Exception {
         var reg = new ToolRegistry();
         reg.registerAll(bare(failing()).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
-        assertEquals(List.of("portfolio_risk", "holding_review"),
+        assertEquals(List.of("portfolio_risk", "holding_review", "list_holdings", "record_trade"),
             reg.specs().stream().map(ToolSpec::name).toList());
     }
 

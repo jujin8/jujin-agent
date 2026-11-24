@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.extension.Contribution;
 
 /**
- * 统一 HTTP 层 — 全仓唯一的 Route 注册点（157 条端点 / 148 个唯一路径）。
+ * 统一 HTTP 层 — 全仓唯一的 Route 注册点（160 条端点 / 151 个唯一路径）。
  *
  * <p>数字不再写"约"：这类注释一旦漂移就没人信，而不写准数又等于没写。
  * 改动路由时请同步这里（{@code Route.get/post/put/delete(} 的出现次数即条数）。
@@ -65,6 +65,9 @@ public final class HttpModule implements ModuleEx {
         // 设置页：密钥录入（写 config.json，重启生效；响应只回掩码）
         r.add(Route.get("/api/settings/keys", SettingsHandlers.ListKeys.class));
         r.add(Route.put("/api/settings/keys", SettingsHandlers.SaveKeys.class));
+        // 单机首启向导（local + loopback；cloud/非环回 handler 返回 404）
+        r.add(Route.get("/api/setup/status", SetupHandlers.Status.class));
+        r.add(Route.post("/api/setup/llm/test", SetupHandlers.LlmTest.class));
 
         r.add(Route.get("/api/sites", SiteHandlers.ListSites.class));
         r.add(Route.put("/api/sites/{id}", SiteHandlers.SaveSite.class));
@@ -123,6 +126,8 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/health/all", SystemHandlers.FullHealth.class));
         // DataFeed 健康（纯 DataFeed 读，无 LLM 依赖）
         r.add(Route.get("/api/datafeed", SystemHandlers.DataFeedInfo.class));
+        // 数据源台账（只读快照：不调 healthCheck，不触发上游请求）
+        r.add(Route.get("/api/data/sources", SystemHandlers.DataSources.class));
         // Sentiment / Pulse / Watchlist overview
         r.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
         r.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));

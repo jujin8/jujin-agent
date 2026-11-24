@@ -62,6 +62,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '数据准备' },
   },
   {
+    path: '/data/sources',
+    name: 'DataSources',
+    component: () => import('../views/DataSourcesView.vue'),
+    meta: { title: '数据源台账' },
+  },
+  {
     path: '/monitor',
     name: 'Metrics',
     component: () => import('../views/MetricsView.vue'),
@@ -72,6 +78,12 @@ const routes: RouteRecordRaw[] = [
     name: 'Settings',
     component: () => import('../views/SettingsView.vue'),
     meta: { title: '设置' },
+  },
+  {
+    path: '/setup',
+    name: 'Setup',
+    component: () => import('../views/SetupView.vue'),
+    meta: { title: '连接模型' },
   },
   {
     path: '/:pathMatch(.*)*',
