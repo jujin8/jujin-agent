@@ -204,7 +204,7 @@ cli 只经 HTTP 访问后端
 
 ### 诊断与回测
 
-- 诊断 DAG：`graphs/stock-diagnosis.json`，共 46 节点（31 activity / 9 parallel / 4 exclusive / start·end 各 1），activity 含 light 专属的 assumptions_light；light/full 的可达子图由 mode 路由；7 位分析师。
+- 诊断 DAG：`graphs/stock-diagnosis.json`，共 46 节点（31 activity / 5 parallel / 4 exclusive / start·end 各 1），另有 4 个 inclusive 汇合；activity 含 light 专属的 assumptions_light；light/full 的可达子图由 mode 路由；7 位分析师。
   PM 终判 5 档 + 仓位硬上限 + 置信度；`confidence=0` 是未知，不是 0%。
 - 决策账本 `quality/coverage/quality_reason`：失败/降级/未知不进胜率与校准；
   未回填不是 0% 收益。
