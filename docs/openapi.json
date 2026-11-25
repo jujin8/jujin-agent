@@ -7892,6 +7892,51 @@
           "consecutiveDays"
         ]
       },
+      "AiguRuleView": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "strength": {
+            "type": "number"
+          },
+          "stopLoss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exitExisting": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "invalidation": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "action",
+          "channel",
+          "strength",
+          "exitExisting",
+          "reason",
+          "invalidation"
+        ],
+        "description": "规则引擎决策；批量评分接口为 null"
+      },
       "AiguSelection": {
         "type": "object",
         "properties": {
@@ -7934,10 +7979,25 @@
               }
             ]
           },
+          "ruleEngine": {
+            "type": "string"
+          },
+          "gateApplied": {
+            "type": "boolean"
+          },
           "considered": {
             "type": "integer"
           },
           "passed": {
+            "type": "integer"
+          },
+          "avoided": {
+            "type": "integer"
+          },
+          "watching": {
+            "type": "integer"
+          },
+          "dataSkipped": {
             "type": "integer"
           },
           "selected": {
@@ -7957,12 +8017,17 @@
           "date",
           "gate",
           "weakZone",
+          "ruleEngine",
+          "gateApplied",
           "considered",
           "passed",
+          "avoided",
+          "watching",
+          "dataSkipped",
           "selected",
           "rejected"
         ],
-        "description": "gate=生效门槛；contextDate/timingScore/drawdown60d 为 null 表示当日无市场上下文"
+        "description": "规则优先选股；gate 仅兼容展示，gateApplied=false 表示旧 aiguScore 门槛未参与过滤"
       },
       "Alert": {
         "type": "object",
@@ -13992,6 +14057,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "aiguRule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiguRuleView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14018,7 +14093,7 @@
           "aiguPattern",
           "aiguFail"
         ],
-        "description": "评分 + 艾古形态判定；aiguFail 为空表示五条件全部满足"
+        "description": "评分 + 艾古规则决策；aiguRule 为规则优先选股结果，批量评分接口为 null"
       },
       "ScreenSignal": {
         "type": "object",

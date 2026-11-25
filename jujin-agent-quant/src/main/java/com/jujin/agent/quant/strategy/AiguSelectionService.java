@@ -1,59 +1,70 @@
 package com.jujin.agent.quant.strategy;
 
+import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.contract.UniverseFilter;
+import com.jujin.agent.quant.factor.AiguAction;
+import com.jujin.agent.quant.factor.AiguChannel;
+import com.jujin.agent.quant.factor.AiguDecision;
+import com.jujin.agent.quant.factor.AiguRuleEngine;
+import com.jujin.agent.quant.score.BatchScoringService;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.StockIdentity;
+import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.port.MarketContextRow;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.jujin.agent.quant.contract.StockScore;
-import com.jujin.agent.quant.contract.GateContext;
-import com.jujin.agent.quant.score.BatchScoringService;
-import com.jujin.agent.storage.port.MarketSnapshotPort;
+import java.util.stream.Collectors;
 
 /**
- * 艾古选股 — 把<b>实际买入条件</b>（{@link AiguPattern} 五条件合取）并入选股输出。
+ * 艾古选股 —— <b>规则优先</b>：先扫全市场跑 R1–R8，再排序；不再用
+ * {@code aiguScore≥50} 做前置门槛。
  *
- * <p>问题：{@code /api/batch/scores?strategy=aigu} 过去只按 {@code aiguScore ≥ 50} 过滤，
- * 给的是<b>分数排名</b>，不是"策略会买的名单"——两者差着逆击/空头/路线图/基本面四道闸。
- * 只给分数不给理由的名单是不可行动的：用户无法判断该买哪只、为什么这只没进名单。
+ * <p>旧实现是“评分优先”：{@code queryScores(..., "aigu")} 先按 aiguScore 过滤，
+ * 再做五条件；R2 一票通过但综合分不高的股票会被系统性漏掉。现在评分只做
+ * 同通道内的 tie-breaker/展示，缺失评分也不会漏掉规则买点。
  *
- * <p>本服务给出两份清单：
- * <ul>
- *   <li><b>selected</b> — 五条件合取<b>全部通过</b>者（策略真正会买的形态标的），
- *       按策略排序（与回测同一路径）取前 N；</li>
- *   <li><b>rejected</b> — 分数最高但<b>没过形态闸</b>者，逐条给出未满足的条件名
- *       （"多头逆击""空头杀伤"…）——直接回答"为什么这只没被选中"。</li>
- * </ul>
+ * <p>排序：R5 &gt; R2 &gt; R4 &gt; R3 &gt; R6 &gt; R7；同通道按 signal strength，
+ * 再按 aiguScore，再按代码。R1/风险否决只进 rejected，不买；R8 只观察。
  *
- * <p>门槛随市场状态变化：弱势区（基准 60 日回撤 &gt; 15% 或择时分 &lt; 35）门槛
- * <b>不降反升</b>（50 → 55），与回测 {@code AiguStrategy.assess} 完全同口径。
- *
- * <p><b>口径说明</b>：本服务给的是<b>候选池</b>，不含"已持仓"排除与实际下单
- * （回测里由 PortfolioConstruction 处理）——持仓信息不在评分服务这一层。
+ * <p><b>边界</b>：本服务只出候选清单，不含持仓排除与实际下单；交易层后续
+ * 必须复用 {@link AiguRuleEngine}，避免选股/回测两套口径。
  */
 public final class AiguSelectionService {
 
     private final BatchScoringService batchService;
     private final MarketSnapshotPort marketStore;
+    private final StockInfoIndex stockInfo;
+    private final KlineReadPort klineStore;
 
     @Inject
-    public AiguSelectionService(BatchScoringService batchService, MarketSnapshotPort marketStore) {
+    public AiguSelectionService(BatchScoringService batchService,
+                                MarketSnapshotPort marketStore,
+                                StockInfoIndex stockInfo,
+                                KlineReadPort klineStore) {
         this.batchService = batchService;
         this.marketStore = marketStore;
+        this.stockInfo = stockInfo;
+        this.klineStore = klineStore;
+    }
+
+    /** 测试扫描逻辑用：只依赖 K 线端口。 */
+    AiguSelectionService(KlineReadPort klineStore) {
+        this(null, null, null, klineStore);
     }
 
     /**
-     * 门槛上下文 — 弱势区判定依据、生效门槛、数据日期。
-     *
-     * @param date         请求的评分日期
-     * @param weakZone     是否弱势区
-     * @param gate         生效门槛（常态 50 / 弱势区 55）
-     * @param contextDate  市场上下文的实际日期（缺当日上下文时为最近的前置日期，可为 null）
-     * @param timingScore  择时分（可为 null = 无市场上下文）
-     * @param drawdown60d  基准 60 日回撤（可为 null = 无市场上下文）
+     * 门槛上下文 — 继续保留给 API 兼容/展示，但规则优先选股**不再用它过滤**。
      */
     public record GateContext(LocalDate date, boolean weakZone, double gate,
                               LocalDate contextDate, Double timingScore, Double drawdown60d) {
@@ -68,13 +79,17 @@ public final class AiguSelectionService {
         }
     }
 
-    /**
-     * 选股条目 — 评分快照 + 未满足的买入条件（空列表 = 形态通过）。
-     */
-    public record Entry(StockScore score, List<String> failed) {
+    /** 扫描得到的一只候选：身份、可选评分、规则决策。 */
+    public record Candidate(StockIdentity identity, StockScore score, AiguDecision decision) {}
+
+    /** 选股条目 — 决策与未买入原因。 */
+    public record Entry(String code, String name, StockScore score,
+                        AiguDecision decision, List<String> failed) {
         public Map<String, Object> toJson() {
             var m = score.toJson();
-            m.put("aiguPattern", failed.isEmpty());
+            m.put("code", code);
+            m.put("name", name);
+            m.put("aiguPattern", decision.action() == AiguAction.BUY);
             m.put("aiguFail", failed);
             return m;
         }
@@ -83,11 +98,15 @@ public final class AiguSelectionService {
     /**
      * 选股结果。
      *
-     * @param considered 参与筛选的股票数（aiguScore ≥ 50 的候选池）
-     * @param passed     五条件合取全部通过的股票数
+     * @param considered 通过 ST 过滤后参与扫描的数量（含 dataSkipped）
+     * @param passed     BUY 总数（不受 limit 截断）
+     * @param avoided    AVOID 数（R1/风险否决）
+     * @param watching   WATCH 数（R8）
+     * @param dataSkipped K 线不足/停牌/非次新短历史等跳过数
      */
     public record AiguSelection(LocalDate date, GateContext gate,
-                                int considered, int passed,
+                                int considered, int passed, int avoided, int watching,
+                                int dataSkipped,
                                 List<Entry> selected, List<Entry> rejected) {
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
@@ -97,17 +116,24 @@ public final class AiguSelectionService {
             m.put("contextDate", gate.contextDate() != null ? gate.contextDate().toString() : null);
             m.put("timingScore", gate.timingScore());
             m.put("drawdown60d", gate.drawdown60d());
+            m.put("ruleEngine", "aigu-r1-r8-v1");
+            m.put("gateApplied", false);
             m.put("considered", considered);
             m.put("passed", passed);
+            m.put("avoided", avoided);
+            m.put("watching", watching);
+            m.put("dataSkipped", dataSkipped);
             m.put("selected", selected.stream().map(Entry::toJson).toList());
             m.put("rejected", rejected.stream().map(Entry::toJson).toList());
             return m;
         }
     }
 
+    /** 扫描结果：候选 + 被数据/宇宙条件跳过的数量。 */
+    record ScanResult(List<Candidate> candidates, int dataSkipped) {}
+
     /**
-     * 某日生效门槛 — 优先当日市场上下文；缺当日则取最近一个 ≤ 当日；
-     * 全缺时按常态门槛（50）处理并把 contextDate 留空（不假装有依据）。
+     * 某日生效门槛 — 仅保留给 API 兼容/展示；不再参与规则优先选股过滤。
      */
     public GateContext gateFor(LocalDate date) {
         MarketContextRow ctx = marketStore.getMarketContext(date).orElse(null);
@@ -130,39 +156,168 @@ public final class AiguSelectionService {
     }
 
     /**
-     * 实际可买清单 — 五条件合取通过者 + 分数最高但被闸门拦下者（附原因）。
-     *
-     * @param limit 清单长度（selected 与 rejected 各取前 limit）
+     * 规则优先选股：全市场扫描 R1–R8，评分只做 tie-breaker。
      */
     public AiguSelection select(LocalDate date, int limit) {
-        // strategy="aigu"：aiguScore≥50 预筛 + 按 aigu 排序（与回测同一路径）。
-        // 预筛不会误杀——形态门槛最低也是 50。
-        var scores = batchService.queryScores(date, 0, "aigu");
-        return assemble(date, scores, limit, gateFor(date));
+        // 关键：strategy=null，不做 aiguScore≥50 过滤；评分仅用于展示/排序。
+        var scoreMap = batchService.queryScores(date, 0, null).stream()
+            .collect(Collectors.toMap(StockScore::code, s -> s, (a, b) -> a));
+        var scan = scanCandidates(date, stockInfo.allCn(), scoreMap);
+        return assemble(date, scan.candidates(), limit, gateFor(date), scan.dataSkipped());
     }
 
     /**
-     * 组装清单（纯逻辑，便于单测）。
+     * 扫描候选（包可见，便于用 fake KlineReadPort 测试）。
      *
-     * @param scores 已按策略排名的候选（分数降序）
+     * <p>用已加载的 500 日 bars 做宇宙判断，避免 DefaultFilter 再查 365/40 日：
+     * 常规股要求 ≥60 根、最近有交易、近 20 日均额 &gt;1000 万；次新股按
+     * 2–60 个交易日走 R6 路径，不套用 60 日 {@code isTradeable}。
      */
-    public static AiguSelection assemble(LocalDate date, List<StockScore> scores, int limit,
-                                         GateContext gate) {
-        var selected = new ArrayList<Entry>();
-        var rejected = new ArrayList<Entry>();
-        int passed = 0;
-        for (var s : scores) {
-            var failed = AiguPattern.failures(s, gate.gate());
-            if (failed.isEmpty()) {
-                passed++;
-                if (selected.size() < limit) {
-                    selected.add(new Entry(s, List.of()));
-                }
-            } else if (rejected.size() < limit) {
-                rejected.add(new Entry(s, failed));
+    ScanResult scanCandidates(LocalDate date, List<StockIdentity> identities,
+                              Map<String, StockScore> scores) {
+        var out = new ArrayList<Candidate>();
+        int dataSkipped = 0;
+        var filter = UniverseFilter.defaultFilter();
+        for (var id : identities) {
+            var name = id.name();
+            if (name == null || name.isBlank() || filter.isStStock(name)) continue;
+
+            var bars = klineStore.query(id.code(), Market.CN, KlinePeriod.DAILY,
+                date.minusDays(500), date);
+            if (bars == null || bars.isEmpty()) {
+                dataSkipped++;
+                continue;
+            }
+            int listed = listedTradingDays(id.code(), date, bars);
+            if (!eligible(bars, date, listed)) {
+                dataSkipped++;
+                continue;
+            }
+            var decision = AiguRuleEngine.decide(bars, listed);
+            var score = scores.get(id.code());
+            out.add(new Candidate(id, score != null ? score : zeroScore(id), decision));
+        }
+        return new ScanResult(List.copyOf(out), dataSkipped);
+    }
+
+    /**
+     * 上市交易日数：bars &gt;60 视为老股（返回 -1，R6 不激活）；bars ≤60 时用
+     * 最早 K 线确认是否真的次新股，防止“数据缺失的短历史”被误判成 IPO。
+     */
+    private int listedTradingDays(String code, LocalDate date, List<KLineBar> bars) {
+        if (bars.size() > 60) return -1;
+        var earliest = klineStore.earliestDate(code, Market.CN, KlinePeriod.DAILY);
+        if (earliest.isEmpty()) return -1;
+        // 用最早 K 线判断“是不是真的次新股”；真正上市天数用 bars.size()
+        //（bars 是交易日序列，比按自然日折算更贴近 R6 的上市交易日口径）。
+        int calendarTrading = TradingCalendar.tradingDaysBetween(earliest.get(), date);
+        if (calendarTrading > 60) return -1;
+        return bars.size();
+    }
+
+    private boolean eligible(List<KLineBar> bars, LocalDate date, int listed) {
+        var last = bars.get(bars.size() - 1).date();
+        if (last.isBefore(date.minusDays(10))) return false;
+
+        // 次新股：2–60 个交易日；不套用 60 日 isTradeable，也不要求 20 日流动性。
+        if (listed >= 2 && listed <= 60) return true;
+
+        // 常规股：至少 60 根 K 线 + 近 20 日均成交额 >1000 万元（amount 单位为万元）。
+        if (bars.size() < 60) return false;
+        double sum = 0;
+        int n = 0;
+        int found = 0;
+        for (int i = bars.size() - 1; i >= 0 && found < 20; i--) {
+            var b = bars.get(i);
+            if (b.date().isAfter(date)) continue;
+            found++;
+            double amount = b.amount() != null ? b.amount().doubleValue() : 0;
+            if (amount > 0) {
+                sum += amount;
+                n++;
             }
         }
-        return new AiguSelection(date, gate, scores.size(), passed,
-            List.copyOf(selected), List.copyOf(rejected));
+        return found >= 20 && n >= 10 && sum / n > 1000;
+    }
+
+    /**
+     * 纯组装：selected 只收 BUY；rejected 收 AVOID/WATCH，不收 NONE；
+     * limit 只截断清单，不截断 passed。
+     */
+    public static AiguSelection assemble(LocalDate date, List<Candidate> candidates,
+                                         int limit, GateContext gate, int dataSkipped) {
+        int cap = Math.max(0, limit);
+        var buys = candidates.stream()
+            .filter(c -> c.decision().action() == AiguAction.BUY)
+            .sorted(BUY_ORDER)
+            .toList();
+        var rejected = candidates.stream()
+            .filter(c -> c.decision().action() == AiguAction.AVOID
+                || c.decision().action() == AiguAction.WATCH)
+            .sorted(REJECT_ORDER)
+            .toList();
+        int avoided = (int) candidates.stream()
+            .filter(c -> c.decision().action() == AiguAction.AVOID).count();
+        int watching = (int) candidates.stream()
+            .filter(c -> c.decision().action() == AiguAction.WATCH).count();
+        return new AiguSelection(date, gate, candidates.size() + dataSkipped,
+            buys.size(), avoided, watching, dataSkipped,
+            buys.stream().limit(cap).map(AiguSelectionService::entry).toList(),
+            rejected.stream().limit(cap).map(AiguSelectionService::entry).toList());
+    }
+
+    /** 兼容旧测试/调用方的两参入口：默认没有数据跳过。 */
+    public static AiguSelection assemble(LocalDate date, List<Candidate> candidates,
+                                         int limit, GateContext gate) {
+        return assemble(date, candidates, limit, gate, 0);
+    }
+
+    private static Entry entry(Candidate c) {
+        List<String> failed = c.decision().action() == AiguAction.BUY
+            ? List.of() : List.of(c.decision().reason());
+        var score = c.score() != null ? c.score() : zeroScore(c.identity());
+        return new Entry(c.identity().code(), c.identity().name(),
+            score, c.decision(), failed);
+    }
+
+    private static StockScore zeroScore(StockIdentity id) {
+        return new StockScore(id.code(), id.name(), "",
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            50, 0, 0, 0, 0, 0, 0);
+    }
+
+    private static final Comparator<Candidate> BUY_ORDER =
+        Comparator.comparingInt((Candidate c) -> channelRank(c.decision().channel()))
+            .thenComparing(Comparator.comparingDouble(
+                (Candidate c) -> c.decision().strength()).reversed())
+            .thenComparing(Comparator.comparingDouble(
+                (Candidate c) -> c.score() != null ? c.score().aiguScore() : 0).reversed())
+            .thenComparing(c -> c.identity().code());
+
+    private static final Comparator<Candidate> REJECT_ORDER =
+        Comparator.comparingInt((Candidate c) -> rejectRank(c.decision()))
+            .thenComparing(Comparator.comparingDouble(
+                (Candidate c) -> c.decision().strength()).reversed())
+            .thenComparing(Comparator.comparingDouble(
+                (Candidate c) -> c.score() != null ? c.score().aiguScore() : 0).reversed())
+            .thenComparing(c -> c.identity().code());
+
+    private static int channelRank(AiguChannel channel) {
+        return switch (channel) {
+            case R5 -> 1;
+            case R2 -> 2;
+            case R4 -> 3;
+            case R3 -> 4;
+            case R6 -> 5;
+            case R7 -> 6;
+            default -> 99;
+        };
+    }
+
+    private static int rejectRank(AiguDecision d) {
+        if (d.action() == AiguAction.AVOID && d.channel() == AiguChannel.R1) return 0;
+        if (d.action() == AiguAction.AVOID) return 1;
+        if (d.action() == AiguAction.WATCH) return 2;
+        return 3;
     }
 }

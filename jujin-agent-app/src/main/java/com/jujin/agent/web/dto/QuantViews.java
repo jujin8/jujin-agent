@@ -28,17 +28,25 @@ public final class QuantViews {
                               double bearStrike, double counterStrike, double consolZone,
                               double aiguBase, double aiguBear, double aiguStrike,
                               double aiguPullback,
-                              boolean aiguPattern, List<String> aiguFail) {}
+                              boolean aiguPattern, List<String> aiguFail,
+                              AiguRuleView aiguRule) {}
+
+    /** 规则引擎决策视图；批量评分接口为 null。 */
+    public record AiguRuleView(String action, String channel, double strength,
+                               Double stopLoss, boolean exitExisting,
+                               String reason, List<String> invalidation) {}
 
     /** `GET /api/batch/scores`：某日评分明细 + 当日门槛。 */
     public record BatchScores(String date, int count, String strategy,
                               double aiguGate, boolean aiguWeakZone,
                               List<ScoredStock> scores) {}
 
-    /** `GET /api/selection/aigu`：实际可买清单（通过的 + 被门槛拦下的）。 */
+    /** `GET /api/selection/aigu`：规则优先的可买清单 + 风险/观察清单。 */
     public record AiguSelection(String date, double gate, boolean weakZone,
                                 String contextDate, Double timingScore, Double drawdown60d,
-                                int considered, int passed,
+                                String ruleEngine, boolean gateApplied,
+                                int considered, int passed, int avoided, int watching,
+                                int dataSkipped,
                                 List<ScoredStock> selected, List<ScoredStock> rejected) {}
 
     /** 四策略综合分（保留 1 位小数）。 */

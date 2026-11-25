@@ -72,11 +72,11 @@ public final class AnalysisBatchScoresHandlers {
     }
 
     /**
-     * GET /api/selection/aigu — 艾古实际可买清单。
+     * GET /api/selection/aigu — 艾古规则优先选股。
      *
-     * <p>把策略的<b>实际买入条件</b>并入选股：
-     * {@code selected} = 形态全过的候选（策略真会买的），
-     * {@code rejected} = 分数最高但被闸门拦下的（附未满足条件名）。
+     * <p>先扫全市场跑 R1–R8，再排序；{@code selected} = BUY，
+     * {@code rejected} = AVOID/WATCH（附原因）。旧的 {@code gate}/{@code weakZone}
+     * 仅作兼容展示，{@code gateApplied=false} 表示不再用 aiguScore≥50 过滤。
      */
     public static final class AiguSelection implements RouteHandler {
         private final AiguSelectionService selection;
@@ -95,9 +95,11 @@ public final class AnalysisBatchScoresHandlers {
                 sel.date().toString(), gate.gate(), gate.weakZone(),
                 gate.contextDate() == null ? null : gate.contextDate().toString(),
                 gate.timingScore(), gate.drawdown60d(),
-                sel.considered(), sel.passed(),
-                sel.selected().stream().map(e -> scoreView(e.score(), e.failed())).toList(),
-                sel.rejected().stream().map(e -> scoreView(e.score(), e.failed())).toList()));
+                "aigu-r1-r8-v1", false,
+                sel.considered(), sel.passed(), sel.avoided(), sel.watching(),
+                sel.dataSkipped(),
+                sel.selected().stream().map(AnalysisBatchScoresHandlers::selectionView).toList(),
+                sel.rejected().stream().map(AnalysisBatchScoresHandlers::selectionView).toList()));
         }
     }
 
@@ -228,6 +230,24 @@ public final class AnalysisBatchScoresHandlers {
             s.valuationScore(), s.roadmapStage(),
             s.bearStrike(), s.counterStrike(), s.consolZone(),
             s.aiguBase(), s.aiguBear(), s.aiguStrike(), s.aiguPullback(),
-            failed.isEmpty(), failed);
+            failed.isEmpty(), failed, null);
+    }
+
+    static com.jujin.agent.web.dto.QuantViews.ScoredStock selectionView(
+            AiguSelectionService.Entry e) {
+        var d = e.decision();
+        var s = e.score();
+        return new com.jujin.agent.web.dto.QuantViews.ScoredStock(
+            e.code(), e.name(), s.industry(),
+            s.techScore(), s.fundamentalScore(), s.sentimentScore(), s.flowScore(),
+            s.valueScore(), s.momentumScore(), s.garpScore(), s.aiguScore(),
+            s.valuationScore(), s.roadmapStage(),
+            s.bearStrike(), s.counterStrike(), s.consolZone(),
+            s.aiguBase(), s.aiguBear(), s.aiguStrike(), s.aiguPullback(),
+            d.action() == com.jujin.agent.quant.factor.AiguAction.BUY, e.failed(),
+            new com.jujin.agent.web.dto.QuantViews.AiguRuleView(
+                d.action().name(), d.channel().name(), d.strength(),
+                d.hasStopLoss() ? d.stopLoss() : null,
+                d.exitExisting(), d.reason(), d.invalidation()));
     }
 }
