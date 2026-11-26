@@ -7,15 +7,25 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.TradingCalendar;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyDef;
+import com.jujin.agent.quant.factor.AiguAnalyzer;
+import com.jujin.agent.quant.factor.AiguAssessment;
+import com.jujin.agent.quant.factor.AiguR1Policy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import com.jujin.agent.quant.contract.ExitReason;
 import com.jujin.agent.quant.contract.DateContext;
 import com.jujin.agent.quant.contract.Intent;
+import com.jujin.agent.quant.contract.Position;
 import com.jujin.agent.quant.contract.TradingStrategy;
 
 public final class AiguStrategy implements TradingStrategy {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AiguStrategy.class);
 
     /**
      * 空头逆击即时退出阈值。
@@ -98,14 +108,98 @@ public final class AiguStrategy implements TradingStrategy {
     // "选股给的名单"两套口径漂移。阈值标定（2026-09-28 全市场 4978 只实测分位数）
     // 见该类 javadoc。
 
-    private final TradeParams tp;
-    private final TimingPolicy timing;
+    /** Phase 2 否决项组合：单项消融 + 2/3 与 3/3 集体确认。 */
+    public enum VetoMode {
+        OFF, R1, INTRADAY, SUPPLY,
+        /** 任一条件成立即否决（旧的全开语义）。 */
+        ALL,
+        /** 三项中至少两项成立才否决。 */
+        MAJORITY,
+        /** 三项全部成立才否决。 */
+        ALL3;
 
-    public AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
-        this.tp = tradeParams; this.timing = timingPolicy;
+        static VetoMode parse(String raw) {
+            if (raw == null) return OFF;
+            return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+                case "r1" -> R1;
+                case "intraday", "shadow", "upper_shadow" -> INTRADAY;
+                case "supply" -> SUPPLY;
+                case "all", "any" -> ALL;
+                case "2of3", "majority", "two_of_three" -> MAJORITY;
+                case "3of3", "all3", "three_of_three" -> ALL3;
+                default -> OFF;
+            };
+        }
     }
 
-    public AiguStrategy() { this(StrategyParams.aigu().trade(), StrategyParams.aigu().timing()); }
+    /** 实验模式文件：每轮回测构造策略时读取，改文件即可切换，无需重启。 */
+    private static final String VETO_MODE_FILE_PROP = "jujin.aigu.veto.modeFile";
+    private static final String VETO_MODE_PROP = "jujin.aigu.veto.mode";
+    /** 实验 B：入场结构低点硬止损，默认关闭。 */
+    private static final String STOP_LOSS_PROP = "jujin.aigu.stoploss";
+    private static final double STOP_LOSS_BUFFER = 0.01;
+    /**
+     * R1 选股端：R1 + 供给/长上影 → 禁止新买；默认关闭。
+     *
+     * <p><b>退出端不做任何 R1 动作</b>（2026-11-26 B 决策）。两窗口归因显示
+     * R1 退出（清仓/减半）的净效果被组合路径主导：旧版完整 R1 在 2022 赢
+     * 33pp、2024 输 14.8pp；融合版反过来（2022 输 26pp、2024 赢 5.6pp）。
+     * 两版都没有通过 minimax，因此 R1 只保留选股端的 NO_BUY，卖出完全交给
+     * 既有的移动止盈 / 阶梯止盈 / 空头逆击 / 放量下跌 / 路线图 / AIGU 反转。
+     *
+     * <p><b>选股端单独回测（2026-11-26）也没有通过：</b>2022 窗口 +2.00%
+     * （基线 +11.00%，-9.0pp），2024 窗口 +15.72%（与基线逐笔一致）。
+     * 2022 的回退来自 2025-07-30：R1+供给/长上影 拦下光线传媒后，买入循环
+     * 顺延补入天士力（跑输基准 36pp），占住槽位 13 个月，错过达利凯普
+     * （同期超额 +33pp）。被拦候选 60 日超额中位：2022 -0.7%、2024 -3.9%，
+     * 信号方向不差，但补位与槽位路径决定结果。开关因此保持默认关闭。
+     */
+    private static final String R1_BUY_PROP = "jujin.aigu.r1buy";
+
+    private final TradeParams tp;
+    private final TimingPolicy timing;
+    private final VetoMode vetoMode;
+    private final boolean stopLossEnabled = Boolean.getBoolean(STOP_LOSS_PROP);
+    private final boolean r1BuyEnabled = Boolean.getBoolean(R1_BUY_PROP);
+
+    public AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
+                        boolean vetoEnabled) {
+        this(tradeParams, timingPolicy,
+            vetoEnabled ? VetoMode.ALL : VetoMode.OFF);
+    }
+
+    AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
+                 VetoMode vetoMode) {
+        this.tp = tradeParams; this.timing = timingPolicy;
+        this.vetoMode = vetoMode == null ? VetoMode.OFF : vetoMode;
+    }
+
+    public AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
+        this(tradeParams, timingPolicy, configuredVetoMode());
+    }
+
+    public AiguStrategy() {
+        this(StrategyParams.aigu().trade(), StrategyParams.aigu().timing(),
+            configuredVetoMode());
+    }
+
+    /**
+     * 否决模式来源：实验文件 > 系统属性 > 旧布尔开关。
+     * 默认 OFF；文件不存在/内容非法也回落 OFF，绝不影响生产默认行为。
+     */
+    private static VetoMode configuredVetoMode() {
+        String file = System.getProperty(VETO_MODE_FILE_PROP, "");
+        if (!file.isBlank()) {
+            try {
+                return VetoMode.parse(Files.readString(Path.of(file)));
+            } catch (Exception ignored) {
+                return VetoMode.OFF;
+            }
+        }
+        String mode = System.getProperty(VETO_MODE_PROP, "");
+        if (!mode.isBlank()) return VetoMode.parse(mode);
+        return Boolean.getBoolean("jujin.aigu.veto") ? VetoMode.ALL : VetoMode.OFF;
+    }
 
     @Override public StrategyDef definition() { return StrategyDef.AIGU; }
 
@@ -136,6 +230,18 @@ public final class AiguStrategy implements TradingStrategy {
         for (var pos : ctx.holdings()) {
             int days = TradingCalendar.tradingDaysBetween(pos.entryDate(), ctx.date());
             var score = scoreMap.get(pos.code());
+
+            // 实验 B：跌破入场结构低点 → 硬止损；默认关闭。
+            if (stopLossEnabled) {
+                double entryLow = entryStructureLow(ctx, pos);
+                if (Double.isFinite(entryLow)
+                    && pos.currentPrice() <= entryLow * (1 - STOP_LOSS_BUFFER)) {
+                    intent.sell(pos, ExitReason.SIGNAL_REVERSAL,
+                        String.format("结构止损：现价%.2f 跌破入场结构低点%.2f",
+                            pos.currentPrice(), entryLow));
+                    continue;
+                }
+            }
 
             // ── 即时退出: 空头逆击命中（优先级最高，不等评分刷新）──
             if (score != null && score.bearStrike() >= BEAR_EXIT) {
@@ -186,11 +292,81 @@ public final class AiguStrategy implements TradingStrategy {
             if (intent.buys.size() >= targetCount * 2) break;
             if (held.contains(s.code())) continue;
             if (!AiguPattern.matches(s, gate)) continue;  // 多条件谓词，必须全表扫
+            if (r1BuyEnabled) {
+                // R1 只做选股端：单独 WARN 不硬禁买；R1 + 供给/长上影才 NO_BUY。
+                var a = aiguAssessment(ctx, s.code());
+                var d = AiguR1Policy.screen(a);
+                if (d.blockBuy()) {
+                    // 归因用：记录被拦下的候选（只影响日志，不影响行为）。
+                    LOG.info("R1_NOBUY {} {} {} {}", ctx.date(), s.code(), s.name(), d.reason());
+                    continue;
+                }
+            } else if (vetoed(ctx, s.code())) {
+                continue;
+            }
             intent.buy(s, String.format("艾古%.0f 阶段%.0f 逆击%.0f 空头%.0f",
                 s.aiguScore(), s.roadmapStage(), s.counterStrike(), s.bearStrike()));
         }
 
         return intent;
+    }
+
+    /**
+     * Phase 2 否决：只对已经通过五条件的买入候选做减法，不改卖出/门控。
+     * 用日线代理检查 R1、长上影/收盘低位/假突破、上方供给。
+     * 模式可拆分，便于逐项 A/B 定位回退来源。
+     */
+    private boolean vetoed(DateContext ctx, String code) {
+        if (vetoMode == VetoMode.OFF) return false;
+        var a = aiguAssessment(ctx, code);
+        if (a == null) return false;
+        var s = a.signals();
+        boolean r1 = s.r1BearishCongestion().active();
+        boolean intraday = s.intradayVeto().active();
+        boolean supply = s.supplyVeto().active();
+        int hits = (r1 ? 1 : 0) + (intraday ? 1 : 0) + (supply ? 1 : 0);
+        return switch (vetoMode) {
+            case R1 -> r1;
+            case INTRADAY -> intraday;
+            case SUPPLY -> supply;
+            case ALL -> hits >= 1;
+            case MAJORITY -> hits >= 2;
+            case ALL3 -> hits == 3;
+            case OFF -> false;
+        };
+    }
+
+    /**
+     * 入场结构低点：入场日及之前 2 根 K 线的最低 low。
+     *
+     * <p>不保存 entry channel，也不做未来数据；只用 entryDate 当日及之前的数据。
+     * 找不到入场附近 K 线时返回 NaN，不触发止损。
+     */
+    private double entryStructureLow(DateContext ctx, Position pos) {
+        var fallback = ctx.snapshot().fallback();
+        if (fallback == null) return Double.NaN;
+        var bars = fallback.historyBars(pos.code(), ctx.snapshot().market(),
+            pos.entryDate().minusDays(10), pos.entryDate());
+        if (bars == null || bars.isEmpty()) return Double.NaN;
+        double low = Double.POSITIVE_INFINITY;
+        int taken = 0;
+        for (int i = bars.size() - 1; i >= 0 && taken < 3; i--) {
+            var b = bars.get(i);
+            if (b.date().isAfter(pos.entryDate())) continue;
+            low = Math.min(low, b.low().doubleValue());
+            taken++;
+        }
+        return taken == 0 ? Double.NaN : low;
+    }
+
+    /** 读持仓股票截至当日的艾古评估；数据不足/无 fallback 返回 null。 */
+    private AiguAssessment aiguAssessment(DateContext ctx, String code) {
+        var fallback = ctx.snapshot().fallback();
+        if (fallback == null) return null;
+        var bars = fallback.historyBars(code, ctx.snapshot().market(),
+            ctx.date().minusDays(500), ctx.date());
+        if (bars == null || bars.size() < 60) return null;
+        return AiguAnalyzer.analyze(bars, -1);
     }
 
     /**
@@ -201,7 +377,7 @@ public final class AiguStrategy implements TradingStrategy {
      *   <li>当日跌幅 = (今日收盘 - 昨日收盘) / 昨日收盘</li>
      *   <li>20 日均量 = 前 20 个交易日（不含今天）的平均成交量</li>
      * </ul>
-     * 如果跌幅 ≥ 5% 且 成交量 ≥ 2 倍均量，判定为放量下跌，返回 true。
+     * 如果跌幅 ≥ 7% 且 成交量 ≥ 2.5 倍均量，判定为放量下跌，返回 true。
      *
      * <p><strong>浮盈保护</strong>：只有当持仓浮盈 < 5% 时才触发。如果持仓已经有
      * 较大浮盈，放量下跌更可能是洗盘而非趋势反转，不应卖出。
