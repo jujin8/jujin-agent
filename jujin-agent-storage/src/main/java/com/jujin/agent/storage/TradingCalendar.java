@@ -24,6 +24,29 @@ public final class TradingCalendar {
     // 2026-10-19 修复：补 2021 整年（预计算起点 2021-01-01 曾把 18 个休市日当交易日写入因子行）；
     //   补 2026-02-23（春节连休尾，周一）；删 2026-04-07（指数 K 线实证为交易日，旧表误标休市致回测跳日）。
     private static final Set<LocalDate> CN_HOLIDAYS = Set.of(
+        // 2016–2017：为 2016-2018 样本外回测补。与 2018+ 同法——用 000905 指数 K 线反推：
+        // 这 33 个工作日没有 bar ⇒ 交易所休市（缺表会把春节等长假误判为交易日，回测向快照库
+        // 要节假日数据而硬失败）。
+        // 2016（17 天）
+        LocalDate.of(2016, 1, 1),
+        LocalDate.of(2016, 2, 8), LocalDate.of(2016, 2, 9), LocalDate.of(2016, 2, 10),
+        LocalDate.of(2016, 2, 11), LocalDate.of(2016, 2, 12),   // 春节
+        LocalDate.of(2016, 4, 4),                               // 清明
+        LocalDate.of(2016, 5, 2),                               // 五一
+        LocalDate.of(2016, 6, 9), LocalDate.of(2016, 6, 10),    // 端午
+        LocalDate.of(2016, 9, 15), LocalDate.of(2016, 9, 16),   // 中秋
+        LocalDate.of(2016, 10, 3), LocalDate.of(2016, 10, 4), LocalDate.of(2016, 10, 5),
+        LocalDate.of(2016, 10, 6), LocalDate.of(2016, 10, 7),   // 国庆
+        // 2017（16 天）
+        LocalDate.of(2017, 1, 2),
+        LocalDate.of(2017, 1, 27), LocalDate.of(2017, 1, 30), LocalDate.of(2017, 1, 31),
+        LocalDate.of(2017, 2, 1), LocalDate.of(2017, 2, 2),     // 春节
+        LocalDate.of(2017, 4, 3), LocalDate.of(2017, 4, 4),     // 清明
+        LocalDate.of(2017, 5, 1),                               // 五一
+        LocalDate.of(2017, 5, 29), LocalDate.of(2017, 5, 30),   // 端午
+        LocalDate.of(2017, 10, 2), LocalDate.of(2017, 10, 3), LocalDate.of(2017, 10, 4),
+        LocalDate.of(2017, 10, 5), LocalDate.of(2017, 10, 6),   // 国庆
+
         // 2018–2020：为把因子/技术指标的回测起点前推到 2018-01-01 而补。
         // **来源不是手抄公告，而是指数 K 线反推**：000300 在这些工作日没有 bar ⇒ 交易所休市；
         // 同时反向核对过 bars 表在这 53 个日期上一条记录都没有（数据本身是干净的）。
