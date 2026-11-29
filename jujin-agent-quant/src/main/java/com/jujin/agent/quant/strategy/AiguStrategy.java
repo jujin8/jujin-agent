@@ -13,8 +13,6 @@ import com.jujin.agent.quant.factor.AiguR1Policy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import com.jujin.agent.quant.contract.ExitReason;
@@ -108,34 +106,7 @@ public final class AiguStrategy implements TradingStrategy {
     // "选股给的名单"两套口径漂移。阈值标定（2026-09-28 全市场 4978 只实测分位数）
     // 见该类 javadoc。
 
-    /** Phase 2 否决项组合：单项消融 + 2/3 与 3/3 集体确认。 */
-    public enum VetoMode {
-        OFF, R1, INTRADAY, SUPPLY,
-        /** 任一条件成立即否决（旧的全开语义）。 */
-        ALL,
-        /** 三项中至少两项成立才否决。 */
-        MAJORITY,
-        /** 三项全部成立才否决。 */
-        ALL3;
-
-        static VetoMode parse(String raw) {
-            if (raw == null) return OFF;
-            return switch (raw.strip().toLowerCase(Locale.ROOT)) {
-                case "r1" -> R1;
-                case "intraday", "shadow", "upper_shadow" -> INTRADAY;
-                case "supply" -> SUPPLY;
-                case "all", "any" -> ALL;
-                case "2of3", "majority", "two_of_three" -> MAJORITY;
-                case "3of3", "all3", "three_of_three" -> ALL3;
-                default -> OFF;
-            };
-        }
-    }
-
-    /** 实验模式文件：每轮回测构造策略时读取，改文件即可切换，无需重启。 */
-    private static final String VETO_MODE_FILE_PROP = "jujin.aigu.veto.modeFile";
-    private static final String VETO_MODE_PROP = "jujin.aigu.veto.mode";
-    /** 实验 B：入场结构低点硬止损，默认关闭。 */
+    /** 实验：入场结构低点硬止损，默认关闭。 */
     private static final String STOP_LOSS_PROP = "jujin.aigu.stoploss";
     private static final double STOP_LOSS_BUFFER = 0.01;
     /**
@@ -158,47 +129,15 @@ public final class AiguStrategy implements TradingStrategy {
 
     private final TradeParams tp;
     private final TimingPolicy timing;
-    private final VetoMode vetoMode;
     private final boolean stopLossEnabled = Boolean.getBoolean(STOP_LOSS_PROP);
     private final boolean r1BuyEnabled = Boolean.getBoolean(R1_BUY_PROP);
 
-    public AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
-                        boolean vetoEnabled) {
-        this(tradeParams, timingPolicy,
-            vetoEnabled ? VetoMode.ALL : VetoMode.OFF);
-    }
-
-    AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
-                 VetoMode vetoMode) {
-        this.tp = tradeParams; this.timing = timingPolicy;
-        this.vetoMode = vetoMode == null ? VetoMode.OFF : vetoMode;
-    }
-
     public AiguStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
-        this(tradeParams, timingPolicy, configuredVetoMode());
+        this.tp = tradeParams; this.timing = timingPolicy;
     }
 
     public AiguStrategy() {
-        this(StrategyParams.aigu().trade(), StrategyParams.aigu().timing(),
-            configuredVetoMode());
-    }
-
-    /**
-     * 否决模式来源：实验文件 > 系统属性 > 旧布尔开关。
-     * 默认 OFF；文件不存在/内容非法也回落 OFF，绝不影响生产默认行为。
-     */
-    private static VetoMode configuredVetoMode() {
-        String file = System.getProperty(VETO_MODE_FILE_PROP, "");
-        if (!file.isBlank()) {
-            try {
-                return VetoMode.parse(Files.readString(Path.of(file)));
-            } catch (Exception ignored) {
-                return VetoMode.OFF;
-            }
-        }
-        String mode = System.getProperty(VETO_MODE_PROP, "");
-        if (!mode.isBlank()) return VetoMode.parse(mode);
-        return Boolean.getBoolean("jujin.aigu.veto") ? VetoMode.ALL : VetoMode.OFF;
+        this(StrategyParams.aigu().trade(), StrategyParams.aigu().timing());
     }
 
     @Override public StrategyDef definition() { return StrategyDef.AIGU; }
@@ -301,39 +240,12 @@ public final class AiguStrategy implements TradingStrategy {
                     LOG.info("R1_NOBUY {} {} {} {}", ctx.date(), s.code(), s.name(), d.reason());
                     continue;
                 }
-            } else if (vetoed(ctx, s.code())) {
-                continue;
             }
             intent.buy(s, String.format("艾古%.0f 阶段%.0f 逆击%.0f 空头%.0f",
                 s.aiguScore(), s.roadmapStage(), s.counterStrike(), s.bearStrike()));
         }
 
         return intent;
-    }
-
-    /**
-     * Phase 2 否决：只对已经通过五条件的买入候选做减法，不改卖出/门控。
-     * 用日线代理检查 R1、长上影/收盘低位/假突破、上方供给。
-     * 模式可拆分，便于逐项 A/B 定位回退来源。
-     */
-    private boolean vetoed(DateContext ctx, String code) {
-        if (vetoMode == VetoMode.OFF) return false;
-        var a = aiguAssessment(ctx, code);
-        if (a == null) return false;
-        var s = a.signals();
-        boolean r1 = s.r1BearishCongestion().active();
-        boolean intraday = s.intradayVeto().active();
-        boolean supply = s.supplyVeto().active();
-        int hits = (r1 ? 1 : 0) + (intraday ? 1 : 0) + (supply ? 1 : 0);
-        return switch (vetoMode) {
-            case R1 -> r1;
-            case INTRADAY -> intraday;
-            case SUPPLY -> supply;
-            case ALL -> hits >= 1;
-            case MAJORITY -> hits >= 2;
-            case ALL3 -> hits == 3;
-            case OFF -> false;
-        };
     }
 
     /**
