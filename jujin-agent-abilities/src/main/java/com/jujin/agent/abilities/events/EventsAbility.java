@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.events;
 
+import com.jujin.agent.abilities.events.EventImpactCalculator.EventInput;
+
 import com.jujin.agent.market.collect.EventBackfillService;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.runtime.core.CostTier;
@@ -10,7 +12,10 @@ import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.storage.DatedLine;
+import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.db.AnnouncementsCache;
 import com.jujin.agent.storage.db.NewsCache;
 import com.jujin.agent.storage.db.PayloadStore;
@@ -52,11 +57,12 @@ public final class EventsAbility implements Ability {
 
     private final EventSource source;
     private final StockInfoIndex stockIndex;
+    private final KlineReadPort klines;
 
     @Inject
     public EventsAbility(AnnouncementsCache announcements, NewsCache news,
                          PayloadStore payloads, EventBackfillService backfill,
-                         StockInfoIndex stockIndex) {
+                         StockInfoIndex stockIndex, KlineReadPort klines) {
         this(new EventSource() {
             @Override public PayloadStore.Coverage coverage(String table) {
                 return payloads == null ? new PayloadStore.Coverage(0, 0, null, null)
@@ -80,12 +86,17 @@ public final class EventsAbility implements Ability {
                 if (backfill == null) throw new IllegalStateException("事件回填服务未注入");
                 return backfill.start(o);
             }
-        }, stockIndex);
+        }, stockIndex, klines);
     }
 
     EventsAbility(EventSource source, StockInfoIndex stockIndex) {
+        this(source, stockIndex, null);
+    }
+
+    EventsAbility(EventSource source, StockInfoIndex stockIndex, KlineReadPort klines) {
         this.source = source;
         this.stockIndex = stockIndex;
+        this.klines = klines;
     }
 
     @Override public String id() { return "events"; }
@@ -99,7 +110,8 @@ public final class EventsAbility implements Ability {
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
-        return List.of(stockEventsTool(market), eventCoverageTool(), refreshEventsTool());
+        return List.of(stockEventsTool(market), eventImpactTool(market),
+            eventCoverageTool(), refreshEventsTool());
     }
 
     // ── stock_events ───────────────────────────────────────
@@ -215,6 +227,207 @@ public final class EventsAbility implements Ability {
         sb.append("\n说明：公告来自巨潮资讯，新闻来自东方财富；按发布日期倒序；"
             + "本地缓存覆盖取决于采集进度，未采到不代表没有事件。");
         return ToolResult.ok(sb.toString().trim());
+    }
+
+    // ── event_impact ───────────────────────────────────────
+
+    Tool eventImpactTool(Market market) {
+        return new Tool() {
+            @Override public String name() { return "event_impact"; }
+            @Override public String description() {
+                return "事件影响回看：把本地公告/新闻按标题分类，统计事件后 5/20/60 个交易日的收益、"
+                    + "相对 000905 的 20 日超额、20 日胜率与 MAE，并列出最近事件的实际结果。"
+                    + "\n\n**口径**：事件日收盘入场；周末/停牌顺延到下一根 K 线，顺延超过 10 个自然日不评估；"
+                    + "分类是按标题关键词的启发式，可能误分；没有足够未来行情的事件不计入统计。"
+                    + "只支持 CN。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「立案/分红/减持这些公告出来后涨跌如何」「事件后表现」时；"
+                    + "只看事件列表用 stock_events";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public CostTier costTier() { return CostTier.FREE; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.of(
+                    "code", Map.of("type", "string", "description", "6 位 A 股代码"),
+                    "days", Map.of("type", "integer",
+                        "description", "事件回看自然日（默认 365，最大 730）"),
+                    "kind", Map.of("type", "string",
+                        "enum", List.of("all", "announcement", "news"),
+                        "description", "事件类型（默认 all）"),
+                    "category", Map.of("type", "string",
+                        "description", "只看某类，如「监管」「分红」「业绩」（标题关键词分类，可选）"),
+                    "limit", Map.of("type", "integer",
+                        "description", "明细最多列最近几条（默认 15，最大 50）")),
+                    List.of("code"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runEventImpact(market, args);
+            }
+        };
+    }
+
+    ToolResult runEventImpact(Market market, Map<String, Object> args) {
+        if (market != Market.CN) {
+            return ToolResult.failed("event_impact 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        if (klines == null) {
+            return ToolResult.failed("K 线读取未就绪（KlineReadPort 未注入），无法做事件影响回看。");
+        }
+        String code = normalizeCode(args.get("code"));
+        if (code == null) return ToolResult.failed("code 必须是 6 位 A 股代码（如 600519）。");
+        int days = intArg(args, "days", 365);
+        if (days < 1) return ToolResult.failed("days 必须 >= 1。");
+        if (days > 730) days = 730;
+        int limit = intArg(args, "limit", 15);
+        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+        if (limit > 50) limit = 50;
+        String kind = text(args.get("kind"));
+        if (kind == null) kind = "all";
+        kind = kind.toLowerCase(Locale.ROOT);
+        if (!List.of("all", "announcement", "news").contains(kind)) {
+            return ToolResult.failed("kind 必须是 all、announcement 或 news。");
+        }
+        boolean includeAnn = !kind.equals("news");
+        boolean includeNews = !kind.equals("announcement");
+        String categoryFilter = text(args.get("category"));
+
+        LocalDate asOf = LocalDate.now();
+        LocalDate since = asOf.minusDays(days);
+        List<EventInput> inputs;
+        try {
+            inputs = loadInputs(code, since, asOf, includeAnn, includeNews);
+        } catch (RuntimeException e) {
+            return ToolResult.failed("读取事件失败：" + msg(e));
+        }
+        if (categoryFilter != null) {
+            String q = categoryFilter.strip();
+            inputs = inputs.stream()
+                .filter(e -> e.category().contains(q) || e.title().contains(q))
+                .toList();
+        }
+        if (inputs.isEmpty()) {
+            return ToolResult.ok("本地在 " + since + " ~ " + asOf + " 没有可回看的" + code
+                + " 事件（" + (categoryFilter == null ? "公告/新闻" : "类别「" + categoryFilter + "」")
+                + "）。用 event_coverage 看覆盖度。");
+        }
+
+        List<KLineBar> bars;
+        List<KLineBar> bench;
+        try {
+            bars = klines.query(code, Market.CN, since.minusDays(10), asOf.plusDays(120));
+            bench = klines.queryIndex("000905", Market.CN, KlinePeriod.DAILY,
+                since.minusDays(10), asOf.plusDays(120));
+        } catch (RuntimeException e) {
+            return ToolResult.failed("读取行情失败：" + msg(e));
+        }
+        if (bars == null || bars.isEmpty()) {
+            return ToolResult.failed("没有 " + code + " 的日线数据，无法回看事件影响。");
+        }
+
+        var result = EventImpactCalculator.compute(inputs, bars, bench);
+        if (result.outcomes().isEmpty()) {
+            return ToolResult.ok("找到 " + inputs.size() + " 条事件，但都缺少可评估的未来行情"
+                + "（事件太近或长期停牌），暂不能计算事件影响。");
+        }
+
+        var sb = new StringBuilder();
+        sb.append("事件影响回看：").append(code).append(' ').append(nameOf(code))
+            .append("（").append(since).append(" ~ ").append(asOf)
+            .append("，事件 ").append(inputs.size())
+            .append(" 条，可评估 ").append(result.outcomes().size()).append(" 条）\n");
+        sb.append("\n分类汇总（20 日胜率为准；收益=事件日收盘→第 N 个交易日收盘）：\n");
+        sb.append("类别｜20日样本｜5日｜20日｜60日｜20日超额｜20日胜率｜MAE20\n");
+        appendImpactRow(sb, result.overall());
+        for (var st : result.byCategory()) {
+            if (!st.category().equals("全部")) appendImpactRow(sb, st);
+        }
+
+        sb.append("\n事件明细（最近 ").append(Math.min(limit, result.outcomes().size()))
+            .append(" 条）：\n");
+        int show = Math.min(limit, result.outcomes().size());
+        for (int i = 0; i < show; i++) {
+            var o = result.outcomes().get(i);
+            sb.append(o.event().date()).append(" [").append(o.event().kind())
+                .append('/').append(o.event().category()).append("] ")
+                .append(shorten(o.event().title())).append('\n');
+            sb.append("  5日 ").append(pct(o.fwd5()))
+                .append("｜20日 ").append(pct(o.fwd20()))
+                .append("（超额 ").append(pct(o.excess20())).append("）")
+                .append("｜60日 ").append(pct(o.fwd60()))
+                .append("｜MAE20 ").append(pct(o.mae20())).append('\n');
+        }
+        if (result.outcomes().size() > show) {
+            sb.append("…另有 ").append(result.outcomes().size() - show).append(" 条未展示。\n");
+        }
+        sb.append("\n说明：事件日收盘入场；周末/停牌顺延到下一根 K 线，顺延超过 10 个自然日不评估；"
+            + "收益未计费用；超额基准 000905；分类按标题关键词启发式，可能误分；"
+            + "样本少时结论不稳健。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    private static void appendImpactRow(StringBuilder sb, EventImpactCalculator.Stats s) {
+        sb.append(s.category()).append("｜").append(s.samples())
+            .append("｜").append(pct(s.mean5()))
+            .append("｜").append(pct(s.mean20()))
+            .append("｜").append(pct(s.mean60()))
+            .append("｜").append(pct(s.meanExcess20()))
+            .append("｜").append(rate(s.winRate()))
+            .append("｜").append(pct(s.meanMae20()))
+            .append('\n');
+    }
+
+    private List<EventInput> loadInputs(String code, LocalDate since, LocalDate asOf,
+                                        boolean includeAnn, boolean includeNews) {
+        var out = new ArrayList<EventInput>();
+        if (includeAnn) {
+            for (var a : source.announcements(code, since, asOf)) {
+                out.add(new EventInput(a.date(), "公告", a.title(), classify(a.title(), true)));
+            }
+        }
+        if (includeNews) {
+            for (var n : source.news(code)) {
+                if (n.date() == null || n.date().isBefore(since) || n.date().isAfter(asOf)) continue;
+                String content = n.content() == null ? "" : n.content();
+                int sep = content.indexOf(" — ");
+                String title = sep > 0 ? content.substring(0, sep) : content;
+                out.add(new EventInput(n.date(), "新闻", title, classify(title, false)));
+            }
+        }
+        var unique = new java.util.LinkedHashMap<String, EventInput>();
+        for (var e : out) unique.putIfAbsent(e.kind() + "|" + e.date() + "|" + e.title(), e);
+        return new ArrayList<>(unique.values());
+    }
+
+    /** 标题关键词分类 —— 只做粗分，工具输出会注明“启发式、可能误分”。 */
+    private static String classify(String title, boolean announcement) {
+        String t = title == null ? "" : title;
+        if (has(t, "立案", "调查", "处罚", "监管", "问询", "警示", "退市", "风险")) return "监管风险";
+        if (has(t, "减持", "质押", "解押", "冻结")) return "股东减持/质押";
+        if (has(t, "增持", "回购")) return "增持回购";
+        if (has(t, "分红", "利润分配", "派息")) return "分红";
+        if (has(t, "业绩", "年报", "季报", "预告", "快报", "营收", "净利", "亏损", "扭亏")) return "业绩";
+        if (has(t, "重组", "并购", "收购", "资产", "股权转让")) return "并购重组";
+        if (has(t, "合同", "中标", "订单", "签署")) return "订单合同";
+        if (has(t, "诉讼", "仲裁")) return "诉讼仲裁";
+        if (has(t, "停牌", "复牌")) return "停牌复牌";
+        if (has(t, "股东会", "董事会", "监事会", "股东大会")) return "公司治理";
+        return announcement ? "其他公告" : "其他新闻";
+    }
+
+    private static boolean has(String text, String... keys) {
+        for (String k : keys) if (text.contains(k)) return true;
+        return false;
+    }
+
+    private static String pct(Double v) {
+        return v == null || !Double.isFinite(v)
+            ? "—" : String.format(Locale.ROOT, "%+.1f%%", v * 100);
+    }
+
+    private static String rate(double v) {
+        return Double.isFinite(v) ? String.format(Locale.ROOT, "%.1f%%", v * 100) : "—";
     }
 
     // ── event_coverage ─────────────────────────────────────
@@ -367,6 +580,12 @@ public final class EventsAbility implements Ability {
         } catch (DateTimeParseException e) {
             throw new IllegalArgumentException("日期格式必须是 YYYY-MM-DD（收到 " + s + "）。");
         }
+    }
+
+    static String text(Object v) {
+        if (v == null) return null;
+        String s = String.valueOf(v).strip();
+        return s.isEmpty() ? null : s;
     }
 
     static int intArg(Map<String, Object> args, String key, int def) {

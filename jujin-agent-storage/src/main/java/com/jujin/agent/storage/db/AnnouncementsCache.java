@@ -41,6 +41,7 @@ public final class AnnouncementsCache implements com.jujin.agent.storage.port.An
     /** Append announcements for a stock. */
     public void append(String code, List<Announcement> announcements, LocalDate fetchDate) {
         if (announcements == null || announcements.isEmpty()) return;
+        var byDate = new java.util.LinkedHashMap<LocalDate, List<String>>();
         for (var a : announcements) {
             // 公告的 as_of 用**公告日**而不是采集日：事件时间线/回测按发布日取数，
             // 用采集日会把 6 月的公告记到 11 月（旧实现就丢了这个字段）。
@@ -49,8 +50,9 @@ public final class AnnouncementsCache implements com.jujin.agent.storage.port.An
                 + "\",\"title\":\"" + escape(a.title())
                 + "\",\"type\":\"" + escape(a.typeName())
                 + "\",\"pdf\":\"" + escape(a.pdfUrl() != null ? a.pdfUrl() : "") + "\"}";
-            store.upsert("announcements", code, d, line);
+            byDate.computeIfAbsent(d, k -> new ArrayList<>()).add(line);
         }
+        byDate.forEach((d, lines) -> store.upsertBatch("announcements", code, d, lines));
     }
 
     /** 查询 as-of 日及之前的公告。 */

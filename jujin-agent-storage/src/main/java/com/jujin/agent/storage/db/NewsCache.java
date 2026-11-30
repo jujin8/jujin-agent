@@ -40,18 +40,15 @@ public final class NewsCache implements com.jujin.agent.storage.port.NewsPort {
     public void append(String code, List<NewsArticle> articles, LocalDate fetchDate) {
         if (articles.isEmpty()) return;
 
-        var sb = new StringBuilder();
+        var lines = new ArrayList<String>();
         for (var a : articles) {
             if (a.date() == null) continue;
-            sb.append("{\"date\":\"").append(escape(a.date().toString()))
-              .append("\",\"title\":\"").append(escape(a.title()))
-              .append("\",\"text\":\"").append(escape(a.summary()))
-              .append("\"}\n");
+            lines.add("{\"date\":\"" + escape(a.date().toString())
+                + "\",\"title\":\"" + escape(a.title())
+                + "\",\"text\":\"" + escape(a.summary()) + "\"}");
         }
-        // 一次 append = 一个 (code, fetchDate) 批：同一日期重采会**覆盖**而不是堆行
-        for (String line : sb.toString().split("\n")) {
-            if (!line.isBlank()) store.upsert("news", code, fetchDate, line);
-        }
+        // 一次 append = 一个 (code, fetchDate) 批：同一日期重采会覆盖；批量写入避免逐条提交。
+        store.upsertBatch("news", code, fetchDate, lines);
     }
 
     /** 查询 as-of 日及之前发布的新闻。 */

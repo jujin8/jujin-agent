@@ -118,6 +118,47 @@ public final class PayloadStore {
         }
     }
 
+    /**
+     * 批量 upsert 多行事件表（news/announcements）—— 一条多行 INSERT，避免每条新闻一次提交。
+     *
+     * <p>单条 {@link #upsert} 在新闻回填里是瓶颈：一只票 10 条新闻 = 10 次 SQLite 提交，
+     * 5000 只就是 5 万次。这里按主键 id 去重，一条语句写入一批。
+     */
+    public void upsertBatch(String table, String code, LocalDate asOf, List<String> payloads) {
+        requireTable(table);
+        if (payloads == null || payloads.isEmpty()) return;
+        if (!isMultiRowTable(table)) {
+            for (String p : payloads) upsert(table, code, asOf, p);
+            return;
+        }
+        final int CHUNK = 80;
+        try {
+            for (int start = 0; start < payloads.size(); start += CHUNK) {
+                int end = Math.min(payloads.size(), start + CHUNK);
+                var sql = new StringBuilder("INSERT INTO " + table
+                    + " (code, as_of, id, payload) VALUES ");
+                for (int i = start; i < end; i++) {
+                    if (i > start) sql.append(',');
+                    int k = i - start;
+                    sql.append("(:code, :a, :id").append(k).append(", :p").append(k).append(')');
+                }
+                sql.append(" ON CONFLICT (code, as_of, id) DO UPDATE SET payload = excluded.payload");
+                var q = db(table).query(sql.toString()).bind("code", code)
+                    .bind("a", asOf.toString());
+                for (int i = start; i < end; i++) {
+                    String payload = payloads.get(i);
+                    int k = i - start;
+                    q = q.bind("id" + k, digest(payload)).bind("p" + k, payload);
+                }
+                q.execute();
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("[payload] 批量写入 {} {}@{} 失败: {}", table, code, asOf, e.getMessage());
+            throw new DataReadException(table + ":" + code,
+                "批量写入 " + table + " 失败", e);
+        }
+    }
+
     /** 取 `as_of <= asOf` 的行（按日期升序），保持与旧 JSONL 读取一致的顺序。 */
     public List<Row> queryAsOf(String table, String code, LocalDate asOf) {
         requireTable(table);
