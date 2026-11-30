@@ -7,7 +7,12 @@ import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.MarketCapPort;
+import com.jujin.agent.storage.port.SectorPerfPort;
+import com.jujin.agent.storage.port.StockClassificationPort;
+import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.risk.PortfolioRiskService;
+import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.tool.ToolResult;
@@ -43,21 +48,61 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     /** 体检最多看几只（每只一次 light 诊断 = 12 次 LLM 调用，5 只已是重操作）。 */
     public static final int MAX_REVIEW = 5;
 
+    /** 归因用的评分读取（测试可替换；生产包装 BatchScoringService）。 */
+    interface AttributionScores {
+        LocalDate latestDateOnOrBefore(LocalDate date);
+
+        List<StockScore> query(LocalDate date, int topN, String strategy);
+    }
+
     private final PortfolioPort portfolio;
     private final TencentQuoteClient quotes;
     private final StockInfoIndex index;
     private final KlineReadPort klines;
     private final com.jujin.agent.assess.engine.DiagnosisPort diagnosis;
+    private final StockClassificationPort classifications;
+    private final SectorPerfPort sectorPerf;
+    private final MarketCapPort marketCaps;
+    private final AttributionScores scores;
 
     @Inject
     public PortfolioAbility(PortfolioPort portfolio, TencentQuoteClient quotes,
                             StockInfoIndex index, KlineReadPort klines,
+                            com.jujin.agent.assess.engine.DiagnosisPort diagnosis,
+                            StockClassificationPort classifications, SectorPerfPort sectorPerf,
+                            MarketCapPort marketCaps, BatchScoringService batchScores) {
+        this(portfolio, quotes, index, klines, diagnosis, classifications, sectorPerf,
+            marketCaps, batchScores == null ? null : new AttributionScores() {
+                @Override public LocalDate latestDateOnOrBefore(LocalDate date) {
+                    return batchScores.latestScoreDateOnOrBefore(date);
+                }
+                @Override public List<StockScore> query(LocalDate date, int topN, String strategy) {
+                    return batchScores.queryScores(date, topN, strategy);
+                }
+            });
+    }
+
+    /** 兼容旧装配/测试：只有行情与诊断，不具备归因数据。 */
+    public PortfolioAbility(PortfolioPort portfolio, TencentQuoteClient quotes,
+                            StockInfoIndex index, KlineReadPort klines,
                             com.jujin.agent.assess.engine.DiagnosisPort diagnosis) {
+        this(portfolio, quotes, index, klines, diagnosis, null, null, null, (AttributionScores) null);
+    }
+
+    PortfolioAbility(PortfolioPort portfolio, TencentQuoteClient quotes,
+                     StockInfoIndex index, KlineReadPort klines,
+                     com.jujin.agent.assess.engine.DiagnosisPort diagnosis,
+                     StockClassificationPort classifications, SectorPerfPort sectorPerf,
+                     MarketCapPort marketCaps, AttributionScores scores) {
         this.portfolio = portfolio;
         this.quotes = quotes;
         this.index = index;
         this.klines = klines;
         this.diagnosis = diagnosis;
+        this.classifications = classifications;
+        this.sectorPerf = sectorPerf;
+        this.marketCaps = marketCaps;
+        this.scores = scores;
     }
 
     // ── Ability（能力层）────────────────────────────────────
@@ -70,7 +115,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         var a = com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx);
         var m = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
         return java.util.List.of(portfolioRisk(a, m), holdingReview(a, m),
-            listHoldings(a, m), recordTrade(a, m));
+            listHoldings(a, m), recordTrade(a, m), portfolioAttribution(a, m));
     }
 
     // ── list_holdings ───────────────────────────────────────
@@ -130,6 +175,291 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             sb.append("\n⚠ 行情不可用、按成本价估算的持仓：").append(String.join(", ", estimated));
         }
         return ToolResult.ok(sb.toString());
+    }
+
+    // ── portfolio_attribution ───────────────────────────────
+
+    Tool portfolioAttribution(AccountContext account, Market market) {
+        return new Tool() {
+            @Override public String name() { return "portfolio_attribution"; }
+            @Override public String description() {
+                return "组合级归因：按行业拆解当前持仓在窗口内的收益贡献（配置效应 + 选股效应），"
+                    + "并接上板块时间序列（行业收益/多窗口走势）与成分股评分（持仓 vs 行业）。"
+                    + "\n\n**口径**：基于**当前持仓**回溯，假设窗口内未调仓、现金不变；"
+                    + "不是交易级归因，不能回答「每次买卖各赚多少」。"
+                    + "行业收益来自 daily_universe 逐日序列（与 sector_trend 同源），基准为全市场同行业成分。"
+                    + "\n\n**输入**：当前账户持仓；只支持 CN。"
+                    + "\n\n**注意**：无行情/窗口不足的持仓会被跳过并在输出中计数。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「这段时间我的收益主要来自哪些行业/选股还是配置」时；"
+                    + "只看风险用 portfolio_risk，逐票诊断用 holding_review";
+            }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.READ;
+            }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.DAILY;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "date", Map.of("type", "string",
+                        "description", "分析截止日 YYYY-MM-DD（可选，默认最近完整交易日）"),
+                    "window", Map.of("type", "integer",
+                        "description", "回看交易日数（默认 20，范围 1–60）"),
+                    "weighting", Map.of("type", "string",
+                        "enum", List.of("equal", "mcap"),
+                        "description", "基准行业收益的加权方式（默认 mcap；缺市值回退 equal）"),
+                    "top", Map.of("type", "integer",
+                        "description", "展示前 N 个持仓行业（默认 8，最大 30）"),
+                    "includeTrend", Map.of("type", "boolean",
+                        "description", "是否附持仓行业的 5/20/60 日走势（默认 true）")));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runAttribution(account, market, args);
+            }
+        };
+    }
+
+    private ToolResult runAttribution(AccountContext account, Market market,
+                                      Map<String, Object> args) {
+        if (market != Market.CN) {
+            return ToolResult.failed("portfolio_attribution 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        if (portfolio == null) return ToolResult.failed("组合端口未注入，无法读取持仓。");
+        if (sectorPerf == null || classifications == null) {
+            return ToolResult.failed("板块归因数据未就绪（SectorPerfPort/StockClassificationPort 未注入）。");
+        }
+        var state = portfolio.state(account.accountId());
+        if (state == null) return ToolResult.failed("读取持仓失败：组合状态不可用。");
+        if (state.holdings().isEmpty()) {
+            return ToolResult.ok("账户 " + account.accountName()
+                + " 当前没有持仓（现金 " + money(state.cash().doubleValue())
+                + " 元），无法做组合归因。先用 record_trade 记入持仓，或等有持仓后再看。");
+        }
+
+        LocalDate date;
+        try {
+            date = parseDateArg(args.get("date"));
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed(e.getMessage());
+        }
+        if (date != null && date.isAfter(LocalDate.now())) {
+            return ToolResult.failed("date 不能晚于今天。");
+        }
+        int window = intArg(args, "window", 20);
+        if (window < 1) return ToolResult.failed("window 必须 >= 1。");
+        if (window > 60) window = 60;
+        String weightingRaw = text(args.get("weighting"));
+        boolean mcap = weightingRaw == null || "mcap".equalsIgnoreCase(weightingRaw);
+        if (weightingRaw != null && !"equal".equalsIgnoreCase(weightingRaw) && !mcap) {
+            return ToolResult.failed("weighting 必须是 equal 或 mcap。");
+        }
+        int top = intArg(args, "top", 8);
+        if (top < 1) return ToolResult.failed("top 必须 >= 1。");
+        if (top > 30) top = 30;
+        boolean includeTrend = boolArg(args, "includeTrend", true);
+
+        var historyOpt = sectorPerf.history(date, window);
+        if (historyOpt.isEmpty() || historyOpt.get().days() < 1) {
+            return ToolResult.failed("没有足够的行情快照（daily_universe 至少需要 2 个完整交易日）。");
+        }
+        var history = historyOpt.get();
+        LocalDate end = history.dates().get(history.days() - 1);
+
+        var capsInfo = marketCaps == null ? null : marketCaps.marketCaps(end).orElse(null);
+        boolean capsFallback = mcap && (capsInfo == null || capsInfo.byCode().isEmpty());
+        boolean useMcap = mcap && !capsFallback;
+        var caps = useMcap ? capsInfo.byCode() : Map.<String, Double>of();
+
+        var scoreByCode = new LinkedHashMap<String, StockScore>();
+        LocalDate scoreDate = null;
+        if (scores != null) {
+            scoreDate = scores.latestDateOnOrBefore(end);
+            if (scoreDate != null) {
+                for (var s : scores.query(scoreDate, 0, null)) scoreByCode.put(s.code(), s);
+            }
+        }
+
+        var inputs = new ArrayList<PortfolioAttributionCalculator.HoldingInput>();
+        for (var h : state.holdings()) {
+            String industry = industryOf(h.code(), market);
+            if (industry == null || industry.isBlank()) industry = "未分类";
+            Double endPrice = lastClose(h.code(), market, end);
+            inputs.add(new PortfolioAttributionCalculator.HoldingInput(
+                h.code(), h.name(), h.shares(), endPrice == null ? 0 : endPrice, industry));
+        }
+
+        var result = PortfolioAttributionCalculator.compute(inputs,
+            state.cash().doubleValue(), history, classifications, caps, useMcap,
+            scoreByCode, new int[]{5, 20, 60});
+
+        String weightLabel = useMcap ? "市值加权" : "等权";
+        var sb = new StringBuilder();
+        sb.append("组合归因（账户 ").append(account.accountName()).append("｜")
+            .append(result.start()).append(" ~ ").append(result.end())
+            .append("｜").append(result.days()).append(" 个交易日）\n");
+        sb.append("期初资产 ").append(money(result.startTotal()))
+            .append("｜期末 ").append(money(result.endTotal()))
+            .append("｜组合收益 ").append(pctS(result.portfolioReturn())).append('\n');
+        sb.append("基准（全市场").append(weightLabel).append("）")
+            .append(pctS(result.benchmarkReturn()));
+        if (Double.isFinite(result.benchmarkReturn())) {
+            sb.append("｜超额 ").append(pctS(result.portfolioReturn() - result.benchmarkReturn()));
+        }
+        sb.append('\n');
+        sb.append("现金 ").append(pctPlain(result.cashWeight()))
+            .append("｜持仓 ").append(state.holdings().size()).append(" 只")
+            .append("｜有行情 ").append(state.holdings().size() - result.skipped())
+            .append("｜跳过 ").append(result.skipped()).append('\n');
+
+        var withHoldings = result.industries().stream()
+            .filter(i -> i.holdings() > 0).toList();
+        var without = result.industries().stream()
+            .filter(i -> i.holdings() == 0).toList();
+        int show = Math.min(top, withHoldings.size());
+        sb.append("\n行业拆解（按贡献降序，展示 ").append(show).append(" 个持仓行业）：\n");
+        sb.append("行业｜组合权重｜基准权重｜行业收益｜配置效应｜选股效应｜贡献｜持仓aigu｜行业aigu\n");
+        for (int i = 0; i < show; i++) {
+            var r = withHoldings.get(i);
+            sb.append(r.industry())
+                .append("｜").append(pctPlain(r.pWeight()))
+                .append("｜").append(pctPlain(r.bWeight()))
+                .append("｜").append(pctS(r.pReturn()))
+                .append("｜").append(pctS(r.allocation()))
+                .append("｜").append(pctS(r.selection()))
+                .append("｜").append(pctS(r.contribution()))
+                .append("｜").append(scoreCol(r.pAigu()))
+                .append("｜").append(scoreCol(r.bAigu()))
+                .append('\n');
+        }
+        if (withHoldings.size() > show) {
+            double rest = 0;
+            for (int i = show; i < withHoldings.size(); i++) rest += withHoldings.get(i).contribution();
+            sb.append("…另有 ").append(withHoldings.size() - show)
+                .append(" 个持仓行业未展示，贡献合计 ").append(pctS(rest)).append('\n');
+        }
+        double otherAllocation = 0;
+        if (!without.isEmpty()) {
+            for (var r : without) otherAllocation += r.allocation();
+            sb.append("其余 ").append(without.size())
+                .append(" 个无持仓行业的配置效应合计 ").append(pctS(otherAllocation)).append('\n');
+        }
+        double totalContribution = 0;
+        for (var r : result.industries()) totalContribution += r.contribution();
+        sb.append("归因合计：贡献 ").append(pctS(totalContribution))
+            .append("（组合收益 ").append(pctS(result.portfolioReturn())).append("）\n");
+
+        var topHoldings = result.holdings().stream().limit(Math.min(5, top)).toList();
+        if (!topHoldings.isEmpty()) {
+            sb.append("\n个股贡献（前 ").append(topHoldings.size()).append("）：\n");
+            for (var h : topHoldings) {
+                sb.append(h.code()).append(' ').append(h.name()).append(' ').append(h.industry())
+                    .append("｜权重 ").append(pctPlain(h.weight()))
+                    .append("｜收益 ").append(pctS(h.returnPct()))
+                    .append("｜贡献 ").append(pctS(h.contribution()))
+                    .append("｜aigu ").append(scoreCol(h.aigu()))
+                    .append('\n');
+            }
+        }
+
+        if (includeTrend && !result.trends().isEmpty()) {
+            sb.append("\n行业走势（持仓行业，基准 ").append(weightLabel).append("）：\n");
+            int n = 0;
+            for (var t : result.trends()) {
+                if (n++ >= 5) break;
+                sb.append(t.industry()).append("：");
+                boolean first = true;
+                for (var e : t.returns().entrySet()) {
+                    if (!first) sb.append("｜");
+                    first = false;
+                    sb.append(e.getKey()).append("日 ").append(pctS(e.getValue()));
+                    if (e.getKey() == result.days() && t.rank() > 0) {
+                        sb.append("（同类 ").append(t.rank()).append('/').append(t.peers()).append("）");
+                    }
+                }
+                sb.append('\n');
+            }
+        }
+
+        sb.append("\n说明：基于当前持仓回溯（假设窗口内未调仓、现金不变），不是交易级归因；")
+            .append("行业收益来自 daily_universe 逐日序列（与 sector_trend 同源），基准为全市场同行业成分")
+            .append(useMcap ? "、按总市值加权" : "、等权")
+            .append("；");
+        if (scoreDate == null) {
+            sb.append("该日期前没有批量评分，评分列显示 —；");
+        } else {
+            sb.append("评分为 ").append(scoreDate).append(" 的批量结果（不晚于分析日）；");
+        }
+        if (capsFallback) sb.append("市值数据不可用，基准已回退等权；");
+        if (result.skipped() > 0) {
+            sb.append("跳过的 ").append(result.skipped()).append(" 只持仓在窗口内缺少完整行情；");
+        }
+        sb.append("配置效应=(组合权重−基准权重)×基准收益，选股效应=组合权重×(组合收益−基准收益)。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    private Double lastClose(String code, Market market, LocalDate end) {
+        try {
+            var bars = klines.query(code, market, end.minusDays(15), end);
+            for (int i = bars.size() - 1; i >= 0; i--) {
+                var c = bars.get(i).close();
+                if (c != null && c.signum() > 0) return c.doubleValue();
+            }
+        } catch (Exception e) {
+            LOG.debug("归因取收盘价失败 {}: {}", code, e.getMessage());
+        }
+        return null;
+    }
+
+    private static LocalDate parseDateArg(Object raw) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).strip();
+        if (s.isEmpty()) return null;
+        try {
+            return LocalDate.parse(s);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("日期格式必须是 YYYY-MM-DD（收到 " + s + "）。");
+        }
+    }
+
+    private static int intArg(Map<String, Object> args, String key, int def) {
+        Object v = args.get(key);
+        if (v instanceof Number n) return n.intValue();
+        if (v != null) {
+            try { return Integer.parseInt(String.valueOf(v).strip()); }
+            catch (NumberFormatException ignored) { /* fall through */ }
+        }
+        return def;
+    }
+
+    private static boolean boolArg(Map<String, Object> args, String key, boolean def) {
+        Object v = args.get(key);
+        if (v == null) return def;
+        if (v instanceof Boolean b) return b;
+        return switch (String.valueOf(v).strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "true", "1", "yes" -> true;
+            case "false", "0", "no" -> false;
+            default -> def;
+        };
+    }
+
+    private static String pctS(double v) {
+        return Double.isFinite(v)
+            ? String.format(java.util.Locale.ROOT, "%+.2f%%", v * 100) : "—";
+    }
+
+    private static String pctPlain(double v) {
+        return Double.isFinite(v)
+            ? String.format(java.util.Locale.ROOT, "%.1f%%", v * 100) : "—";
+    }
+
+    private static String money(double v) {
+        return String.format(java.util.Locale.ROOT, "%,.2f", v);
+    }
+
+    private static String scoreCol(double v) {
+        return v > 0 ? String.format(java.util.Locale.ROOT, "%.1f", v) : "—";
     }
 
     // ── record_trade ────────────────────────────────────────
@@ -333,6 +663,12 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     }
 
     private String industryOf(String code, Market market) {
+        if (classifications != null) {
+            var m = classifications.of(code).orElse(null);
+            if (m != null && m.industry() != null && !m.industry().isBlank()) {
+                return m.industry();
+            }
+        }
         try {
             var info = index.getCore(StockIdentity.of(code, market));
             return info == null ? null : info.industry();

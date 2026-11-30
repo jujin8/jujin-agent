@@ -101,7 +101,7 @@ class PrefixStabilityTest {
         assertEquals(List.of(
             // backtest
             "list_strategies", "get_backtest_capacity", "run_backtest", "get_backtest_result",
-            "cancel_backtest",
+            "cancel_backtest", "stock_event_study",
             // diagnosis
             "deep_diagnosis", "get_diagnosis_timing",
             // document
@@ -114,6 +114,7 @@ class PrefixStabilityTest {
             "get_watchlist_quotes", "get_market_status",
             // portfolio
             "portfolio_risk", "holding_review", "list_holdings", "record_trade",
+            "portfolio_attribution",
             // profile
             "get_profile", "setup_profile",
             // report（daily_briefing 放最前：它是日报场景的首选入口）
