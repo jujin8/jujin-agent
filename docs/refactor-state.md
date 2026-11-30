@@ -760,8 +760,10 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   - `SectorEventResearch`：单板块汇总 + 按类别板块排行；
   - `EventInputLoader`：公告/新闻读取、去重、官方类型优先的分类口径；
   - `EventText`：HTML 清洗与截断。
-- `SelectionAbility` 1808→1273 行：`StockScreener` 承接 `screen_stocks` 的条件筛选、
-  `codes` 批量评分查询与 `sector_stocks` 成分排序；能力只保留工具声明与路由。
+- `SelectionAbility` 1808→661 行：`StockScreener` 承接 `screen_stocks` 的条件筛选、
+  `codes` 批量评分查询与 `sector_stocks` 成分排序；`SectorOverviewService` 承接板块排行/
+  画像/估值分布，`SectorTrendService` 承接逐日序列与同类排名；`SectorMetrics` 统一窗口、
+  加权基线、格式化与择时参数。能力只保留工具声明与路由。
 - 工具名、schema、输出口径不变；`SelectionAbilityTest`、`EventsAbilityTest`、
   `PrefixStabilityTest`、`ModuleAssemblyShapeTest` 全绿。
 - 全量 `mvn verify`（无排除）通过。

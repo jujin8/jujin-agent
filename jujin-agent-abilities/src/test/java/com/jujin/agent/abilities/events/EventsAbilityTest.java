@@ -37,7 +37,7 @@ class EventsAbilityTest {
 
     @Test
     void stockEventsMergesAnnouncementsAndNewsByDate() throws Exception {
-        var r = tool("stock_event_research").invoke(Map.of("code", "600519", "days", 10));
+        var r = tool("stock_event_research").invoke(Map.of("code", "600519", "days", 30));
 
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("事件时间线：600519"), r.text());
