@@ -139,7 +139,7 @@ public final class CninfoClient {
                     ? PDF_BASE + adjunctUrl : null;
 
                 results.add(new Announcement(id, secCode, secName,
-                    title != null ? title : "",
+                    title != null ? stripHtml(title) : "",
                     typeName != null ? typeName : "",
                     date, pdfUrl));
             }
@@ -147,6 +147,11 @@ public final class CninfoClient {
             LOG.warn("Failed to parse cninfo response: {}", e.getMessage());
         }
         return results;
+    }
+
+    /** 巨潮 isHLtitle=true 会返回 <em> 高亮；入库前去掉标签。 */
+    static String stripHtml(String s) {
+        return s == null ? "" : s.replaceAll("<[^>]+>", "").strip();
     }
 
     /** Format announcements as LLM-friendly text block. */

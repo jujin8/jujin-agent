@@ -180,7 +180,7 @@ public final class EventsAbility implements Ability {
         if (includeAnnouncements) {
             try {
                 for (var a : source.announcements(code, since, asOf)) {
-                    events.add(new Event(a.date(), "公告", a.title(),
+                    events.add(new Event(a.date(), "公告", clean(a.title()),
                         a.type() == null || a.type().isBlank() ? "" : a.type()));
                 }
             } catch (RuntimeException e) {
@@ -392,7 +392,8 @@ public final class EventsAbility implements Ability {
         var out = new ArrayList<EventInput>();
         if (includeAnn) {
             for (var a : source.announcements(code, since, asOf)) {
-                out.add(new EventInput(a.date(), "公告", a.title(), classify(a.title(), true)));
+                out.add(new EventInput(a.date(), "公告", clean(a.title()),
+                    classify(a.title(), true)));
             }
         }
         if (includeNews) {
@@ -401,7 +402,7 @@ public final class EventsAbility implements Ability {
                 String content = n.content() == null ? "" : n.content();
                 int sep = content.indexOf(" — ");
                 String title = sep > 0 ? content.substring(0, sep) : content;
-                out.add(new EventInput(n.date(), "新闻", title, classify(title, false)));
+                out.add(new EventInput(n.date(), "新闻", clean(title), classify(title, false)));
             }
         }
         var unique = new java.util.LinkedHashMap<String, EventInput>();
@@ -743,8 +744,12 @@ public final class EventsAbility implements Ability {
         return code;
     }
 
+    private static String clean(String s) {
+        return s == null ? "" : s.replaceAll("<[^>]+>", "").strip();
+    }
+
     private static String shorten(String s) {
-        String one = s.replace('\n', ' ').replaceAll("\\s+", " ").strip();
+        String one = clean(s).replace('\n', ' ').replaceAll("\\s+", " ").strip();
         return one.length() <= 160 ? one : one.substring(0, 157) + "…";
     }
 
