@@ -53,17 +53,23 @@ final class EventImpactCalculator {
                 outcomes.add(new Outcome(e, f5, f20, f60, exc20, mae20));
             }
         }
-        outcomes.sort(Comparator.comparing((Outcome o) -> o.event().date()).reversed()
+        return summarize(outcomes);
+    }
+
+    /** 多个股票的事件结果合并汇总（行业/概念聚合用）。 */
+    static Result summarize(List<Outcome> outcomes) {
+        var sorted = new ArrayList<>(outcomes);
+        sorted.sort(Comparator.comparing((Outcome o) -> o.event().date()).reversed()
             .thenComparing(o -> o.event().kind()));
         var byCat = new LinkedHashMap<String, List<Outcome>>();
-        for (var o : outcomes) {
+        for (var o : sorted) {
             byCat.computeIfAbsent(o.event().category(), k -> new ArrayList<>()).add(o);
         }
         var stats = new ArrayList<Stats>();
         for (var e : byCat.entrySet()) stats.add(stats(e.getKey(), e.getValue()));
         stats.sort(Comparator.comparingInt(Stats::samples).reversed()
             .thenComparing(Stats::category));
-        return new Result(List.copyOf(outcomes), List.copyOf(stats), stats("全部", outcomes));
+        return new Result(List.copyOf(sorted), List.copyOf(stats), stats("全部", sorted));
     }
 
     private static Double forward(List<KLineBar> bars, int idx, int h) {

@@ -25,7 +25,8 @@ class EventsAbilityTest {
     @Test
     void declaresThreeToolsWithWriteOnlyOnRefresh() {
         var tools = ability().toolsFor(AbilityContext.local("CN"));
-        assertEquals(List.of("stock_events", "event_impact", "event_coverage", "refresh_events"),
+        assertEquals(List.of("stock_events", "event_impact", "sector_event_impact",
+                "event_coverage", "refresh_events"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
             assertEquals(t.name().equals("refresh_events") ? Sensitivity.WRITE : Sensitivity.READ,
@@ -71,6 +72,23 @@ class EventsAbilityTest {
     }
 
     @Test
+    void sectorImpactAggregatesMemberEvents() throws Exception {
+        var fake = new FakeSource();
+        var ability = new EventsAbility(fake, null, fakeKlines(), classification());
+        var r = ability.toolsFor(AbilityContext.local("CN")).stream()
+            .filter(t -> t.name().equals("sector_event_impact")).findFirst().orElseThrow()
+            .invoke(Map.of("kind", "industry", "name", "白酒", "days", 365,
+                "eventKind", "announcement", "limit", 5));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("行业事件影响：白酒"), r.text());
+        assertTrue(r.text().contains("分类汇总"), r.text());
+        assertTrue(r.text().contains("分红"), r.text());
+        assertTrue(r.text().contains("600519"), r.text());
+        assertTrue(r.text().contains("000858"), r.text());
+    }
+
+    @Test
     void emptyTimelineSuggestsCoverageCheck() throws Exception {
         var fake = new FakeSource();
         fake.announcements = List.of();
@@ -89,6 +107,100 @@ class EventsAbilityTest {
     private static Tool tool(String name) {
         return ability().toolsFor(AbilityContext.local("CN")).stream()
             .filter(t -> t.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static com.jujin.agent.storage.port.StockClassificationPort classification() {
+        var c = new FakeClassification();
+        c.add("600519", "贵州茅台", "白酒");
+        c.add("000858", "五粮液", "白酒");
+        return c;
+    }
+
+    private static com.jujin.agent.storage.port.KlineReadPort fakeKlines() {
+        var bars = new java.util.ArrayList<com.jujin.agent.storage.KLineBar>();
+        var d0 = LocalDate.of(2026, 1, 1);
+        for (int i = 0; i < 450; i++) {
+            double close = 100 + i * 0.1;
+            var c = java.math.BigDecimal.valueOf(close);
+            final LocalDate d = d0.plusDays(i);
+            bars.add(new com.jujin.agent.storage.KLineBar() {
+                @Override public LocalDate date() { return d; }
+                @Override public java.math.BigDecimal open() { return c; }
+                @Override public java.math.BigDecimal high() { return c; }
+                @Override public java.math.BigDecimal low() { return c; }
+                @Override public java.math.BigDecimal close() { return c; }
+                @Override public long volume() { return 1000; }
+            });
+        }
+        return new com.jujin.agent.storage.port.KlineReadPort() {
+            @Override public List<com.jujin.agent.storage.KLineBar> query(String code,
+                    com.jujin.agent.storage.Market market,
+                    com.jujin.agent.storage.model.KlinePeriod period,
+                    LocalDate from, LocalDate to) {
+                return bars;
+            }
+            @Override public List<com.jujin.agent.storage.KLineBar> queryRaw(String code,
+                    com.jujin.agent.storage.Market market,
+                    com.jujin.agent.storage.model.KlinePeriod period,
+                    LocalDate from, LocalDate to) {
+                return bars;
+            }
+            @Override public List<com.jujin.agent.storage.KLineBar> queryIndex(String code,
+                    com.jujin.agent.storage.Market market,
+                    com.jujin.agent.storage.model.KlinePeriod period,
+                    LocalDate from, LocalDate to) {
+                return bars;
+            }
+            @Override public java.util.Optional<LocalDate> latestDate(String code,
+                    com.jujin.agent.storage.Market market,
+                    com.jujin.agent.storage.model.KlinePeriod period) {
+                return java.util.Optional.of(bars.get(bars.size() - 1).date());
+            }
+            @Override public java.util.Optional<LocalDate> earliestDate(String code,
+                    com.jujin.agent.storage.Market market,
+                    com.jujin.agent.storage.model.KlinePeriod period) {
+                return java.util.Optional.of(bars.get(0).date());
+            }
+            @Override public long count(String code, com.jujin.agent.storage.Market market,
+                                        com.jujin.agent.storage.model.KlinePeriod period) {
+                return bars.size();
+            }
+        };
+    }
+
+    private static final class FakeClassification
+            implements com.jujin.agent.storage.port.StockClassificationPort {
+        private final java.util.Map<String, Member> byCode = new java.util.LinkedHashMap<>();
+        private final java.util.Map<String, List<Member>> industries = new java.util.LinkedHashMap<>();
+
+        void add(String code, String name, String industry) {
+            var m = new Member(code, name, industry);
+            byCode.put(code, m);
+            industries.computeIfAbsent(industry, k -> new java.util.ArrayList<>()).add(m);
+        }
+
+        @Override public boolean isEmpty() { return byCode.isEmpty(); }
+        @Override public int size() { return byCode.size(); }
+        @Override public List<Sector> sectors(Kind kind) {
+            if (kind == Kind.CONCEPT) return List.of();
+            var out = new java.util.ArrayList<Sector>();
+            industries.forEach((k, v) -> out.add(new Sector(k, v.size())));
+            return out;
+        }
+        @Override public List<Sector> search(Kind kind, String query, int limit) {
+            return sectors(kind);
+        }
+        @Override public List<Member> match(Kind kind, String query) {
+            return kind == Kind.INDUSTRY ? industries.getOrDefault(query, List.of()) : List.of();
+        }
+        @Override public java.util.Set<String> codes(Kind kind, String query) {
+            var out = new java.util.LinkedHashSet<String>();
+            for (var m : match(kind, query)) out.add(m.code());
+            return out;
+        }
+        @Override public java.util.Optional<Member> of(String code) {
+            return java.util.Optional.ofNullable(byCode.get(code));
+        }
     }
 
     private static final class FakeSource implements EventsAbility.EventSource {
