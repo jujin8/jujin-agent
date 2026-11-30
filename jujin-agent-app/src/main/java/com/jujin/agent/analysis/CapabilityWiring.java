@@ -165,6 +165,8 @@ final class CapabilityWiring {
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.market.MarketAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
+            .addDeferred(com.jujin.agent.abilities.selection.SelectionAbility.class);
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.web.WebAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.document.DocumentAbility.class);

@@ -89,6 +89,30 @@ public final class BatchScoringService {
         return plugins != null && plugins.stream().anyMatch(p -> p.id().equals(canonical));
     }
 
+    /**
+     * 最近一次有 {@code scores.jsonl} 的日期；没有返回 null。
+     *
+     * <p>给 agent 的 batch_score 工具做默认日期 —— 让"查评分"不必先知道哪天跑过批量评分。
+     * 只读目录，不触发评分，也不猜"今天应该有"。
+     */
+    public LocalDate latestScoreDate() {
+        Path dir = homeDir.resolve("outputs/batch");
+        if (!Files.isDirectory(dir)) return null;
+        try (var stream = Files.list(dir)) {
+            return stream
+                .filter(Files::isDirectory)
+                .map(p -> p.getFileName().toString())
+                .filter(n -> n.matches("\\d{4}-\\d{2}-\\d{2}"))
+                .map(LocalDate::parse)
+                .filter(d -> Files.exists(scoresFile(d)))
+                .max(Comparator.naturalOrder())
+                .orElse(null);
+        } catch (IOException e) {
+            LOG.warn("Failed to list batch score dates: {}", e.getMessage());
+            return null;
+        }
+    }
+
     /** 取消运行中的批量评分。 */
     public void cancel() {
         cancelled = true;
