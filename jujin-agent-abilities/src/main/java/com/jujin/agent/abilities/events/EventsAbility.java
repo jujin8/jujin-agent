@@ -695,9 +695,9 @@ public final class EventsAbility implements Ability {
         if (days > 730) days = 730;
         int minSamples = intArg(args, "minSamples", 3);
         if (minSamples < 1) return ToolResult.failed("minSamples 必须 >= 1。");
-        int maxStocks = intArg(args, "maxStocks", 3000);
+        int maxStocks = intArg(args, "maxStocks", 6000);
         if (maxStocks < 1) return ToolResult.failed("maxStocks 必须 >= 1。");
-        if (maxStocks > 6000) maxStocks = 6000;
+        if (maxStocks > 8000) maxStocks = 8000;
         int limit = intArg(args, "limit", 10);
         if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
         if (limit > 30) limit = 30;
