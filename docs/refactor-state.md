@@ -620,6 +620,23 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 启动器打印 `/setup` 提示；`JJ_HOME` 与脚本状态目录统一。
 - 本轮不含安装器/自动更新；下一步再补安装包与开机启动。
 
+## 4.y 板块/组合工具与 cloud 数据同步（2026-11-30）
+
+- 已落地：`aigu_selection` / `batch_score` / `screen_stocks` / `list_sectors` / `sector_stocks` /
+  `sector_overview` / `sector_trend` / `portfolio_attribution`；行业/概念反向索引、
+  板块多窗口与时间序列、市值加权、行业中性、组合 Brinson 归因；工具 70→71。
+- 2026-11-30 补资金与预期：`get_fund_flow` / `get_margin` / `get_consensus`（capital 能力），
+  读 reference.db 的 `fundflow`/`margin`/`consensus`；工具 71→74。
+- 数据位置：公开市场数据仍是 **SQLite + JSONL**（`quote.db` 的 `bars`/`daily_universe`、
+  `reference.db` 的 `valuation`、`market/stock_info.jsonl`、`outputs/batch/*/scores.jsonl`）；
+  组合持仓 local 走 JSON、cloud 走 PG。本轮没有新增表、迁移或双写。
+- **TODO（cloud）**：BFF + agent 的 cloud 版需要把公开市场数据同步到 PG
+  （至少 `bars`/`daily_universe`、`valuation`、`stock_info`/`stocks`、批量评分）；
+  读端口（`MarketSnapshotPort`/`SectorPerfPort`/`MarketCapPort`/`StockClassificationPort`）
+  保持不变，换 PG 实现即可。完成前 cloud 必须能读到同一份公开数据根，否则板块/归因工具
+  会明确报“快照不足/分类为空/无评分”，不会静默返回空结果。
+- 顺序约定：先把 local 版 agent 补完整，再做 cloud 版兼容。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
