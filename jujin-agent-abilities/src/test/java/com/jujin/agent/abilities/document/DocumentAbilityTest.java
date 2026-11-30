@@ -16,7 +16,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 投喂链路：list → read → 物化 → 可被 doc_search 检索。 */
+/** 投喂链路：不带 name 列举 → 带 name 读取 → 物化 → 可被 doc_search 检索。 */
 class DocumentAbilityTest {
 
     private static com.jujin.agent.runtime.tool.AbilityContext ctx(AccountContext account) {
@@ -80,7 +80,7 @@ class DocumentAbilityTest {
 
     @Test
     void emptyInbox_saysSo(@TempDir Path homeDir) {
-        String out = reg(homeDir, AccountContext.local()).invoke("list_inbox", Map.of()).text();
+        String out = reg(homeDir, AccountContext.local()).invoke("read_document", Map.of()).text();
         assertTrue(out.contains("空的"), out);
     }
 
@@ -90,7 +90,7 @@ class DocumentAbilityTest {
         inbox.put(AccountContext.LOCAL_ID, "研报.md", "内容".getBytes(StandardCharsets.UTF_8));
         inbox.put(AccountContext.LOCAL_ID, "年报.pdf", new byte[]{0x25, 0x50});
 
-        String out = reg(homeDir, AccountContext.local()).invoke("list_inbox", Map.of()).text();
+        String out = reg(homeDir, AccountContext.local()).invoke("read_document", Map.of()).text();
         assertTrue(out.contains("研报.md"), out);
         assertTrue(out.contains("年报.pdf"), out);
         assertTrue(out.contains("格式暂不支持"), "不支持的要标出来: " + out);
@@ -123,7 +123,7 @@ class DocumentAbilityTest {
             pdfWithText("PDF body text"));
 
         var tools = regWithPdf(homeDir, AccountContext.local());
-        String list = tools.invoke("list_inbox", Map.of()).text();
+        String list = tools.invoke("read_document", Map.of()).text();
         assertFalse(list.contains("格式暂不支持"), "PDFBox 到位后 PDF 应算支持: " + list);
 
         assertEquals(ToolStatus.OK,
@@ -169,7 +169,7 @@ class DocumentAbilityTest {
         assertEquals(ToolStatus.FAILED, r.invoke("read_document", Map.of("name", "不存在.md")).status());
         String out = r.invoke("read_document", Map.of("name", "不存在.md")).text();
         assertTrue(out.contains("没有这个文件"), out);
-        assertTrue(out.contains("list_inbox"), "要提示先列举: " + out);
+        assertTrue(out.contains("不传 name"), "要提示先列举: " + out);
     }
 
     @Test

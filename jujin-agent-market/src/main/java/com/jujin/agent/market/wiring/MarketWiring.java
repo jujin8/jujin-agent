@@ -136,6 +136,7 @@ final class MarketWiring {
         b.bind(com.jujin.agent.storage.port.NewsPort.class).to(c -> c.get(NewsCache.class));
 
         b.bind(FundFlowCache.class).to(FundFlowCache.class);
+        b.bind(com.jujin.agent.storage.port.FundFlowPort.class).to(c -> c.get(FundFlowCache.class));
         b.bind(SectorCache.class).to(SectorCache.class);
         b.bind(com.jujin.agent.storage.port.SectorPort.class).to(c -> c.get(SectorCache.class));
         b.bind(AnnouncementsCache.class).to(AnnouncementsCache.class);

@@ -223,7 +223,7 @@ public final class TuiRenderer {
                     + (issues.isEmpty() ? "" : "（" + oneLine(joinHead(issues, 2)) + "）")
                     + "；回答已附脚注");
             }
-            case "run_status" -> {
+            case "run_status", "get_task_status" -> {
                 String id = strOr(data, "runId", strOr(data, "id", "?"));
                 String status = strOr(data, "status", "");
                 long progress = num(data, "progress");
@@ -234,7 +234,7 @@ public final class TuiRenderer {
                 if (!summary.isBlank()) sb.append("：").append(oneLine(summary));
                 return line(sb.toString());
             }
-            case "run_result" -> {
+            case "run_result", "get_task_result" -> {
                 String id = strOr(data, "runId", strOr(data, "id", "?"));
                 long offset = num(data, "offset");
                 long next = num(data, "nextOffset");

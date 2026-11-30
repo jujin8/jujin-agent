@@ -15,7 +15,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * `cancel_backtest` 的**状态区分**：运行中 → 请求取消；已结束 → 无需取消；
+ * `cancel_task` 的**状态区分**：运行中 → 请求取消；已结束 → 无需取消；
  * 不存在 → 明确报找不到。取消只在下一个交易日边界生效，文案必须说清。
  *
  * <p>回测引擎本身的取消语义由 quant 模块测试保证；这里通过反射往服务的 runs 表
@@ -36,7 +36,7 @@ class CancelBacktestTest {
 
     private static Tool tool(BacktestAbility ability) {
         return ability.toolsFor(AbilityContext.local("CN")).stream()
-            .filter(t -> t.name().equals("cancel_backtest"))
+            .filter(t -> t.name().equals("cancel_task"))
             .findFirst().orElseThrow();
     }
 
@@ -57,7 +57,7 @@ class CancelBacktestTest {
     @Test
     void isDeclaredAsWriteTool() {
         var spec = tool(ability(service())).spec();
-        assertEquals("cancel_backtest", spec.name());
+        assertEquals("cancel_task", spec.name());
         assertEquals(Sensitivity.WRITE, spec.sensitivity(), "取消是写操作，需要确认");
         assertNotNull(spec.whenToUse());
         assertTrue(spec.modelDescription().contains("交易日"),
@@ -69,7 +69,7 @@ class CancelBacktestTest {
     void unknownRunIdIsExplicit() throws Exception {
         var r = tool(ability(service())).invoke(Map.of("runId", "bt-nope"));
         assertEquals(ToolStatus.FAILED, r.status());
-        assertTrue(r.text().contains("找不到回测"), r.text());
+        assertTrue(r.text().contains("找不到任务"), r.text());
     }
 
     @Test
@@ -80,10 +80,10 @@ class CancelBacktestTest {
     }
 
     @Test
-    void missingEngineSaysDeploymentIssue() throws Exception {
+    void missingEngineAndTaskIsExplicit() throws Exception {
         var r = tool(ability(null)).invoke(Map.of("runId", "bt-1"));
         assertEquals(ToolStatus.FAILED, r.status());
-        assertTrue(r.text().contains("回测引擎未就绪"), r.text());
+        assertTrue(r.text().contains("找不到任务"), r.text());
     }
 
     @Test
@@ -118,7 +118,7 @@ class CancelBacktestTest {
     @Test
     void cancelIsRegistered() {
         var reg = new ToolRegistry().registerAll(ability(service()).toolsFor(AbilityContext.local("CN")));
-        assertTrue(reg.has("cancel_backtest"));
-        assertTrue(reg.sideEffectingNames().contains("cancel_backtest"));
+        assertTrue(reg.has("cancel_task"));
+        assertTrue(reg.sideEffectingNames().contains("cancel_task"));
     }
 }

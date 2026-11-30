@@ -60,7 +60,7 @@ public interface Tool {
      * <p>这里曾经默认 {@code READ}，理由写的是"默认假设无害，强制作者显式声明"——
      * 但默认值恰恰是作者忘声明时生效的那个，于是"强制"从未发生：新工具一行不写就
      * 拿到了免审批。改默认后真正的只读工具必须自己写出来（当前 3 个：
-     * list_strategies / get_backtest_capacity / get_profile）。
+     * list_strategies / get_profile）。
      *
      * <p>三种审批策略下的效果：permissive 不受影响（本地单用户默认）；
      * 交互式 hitl 会就写操作问一次；unattended **拒绝**未经登记为可无人值守的写操作。

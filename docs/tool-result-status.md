@@ -37,7 +37,7 @@
 | `schedule_cancel` | 写 | ✅ | 缺 id / 不存在 `FAILED`；取消成功 `OK` |
 | `save_report` | 写 | ✅ | `IOException` `FAILED`；存档成功 `OK` |
 | `write_report` | 生成（不落盘） | · | 默认 `OK`；异常由循环置 `FAILED` |
-| `run_cancel` | 写 | ✅ | 缺参 / 格式错 / run 不存在 / 取消失败 `FAILED`；成功 `OK` |
+| `cancel_task` | 写（HITL） | ✅ | 缺参 / 格式错 / 任务不存在 / 取消失败 `FAILED`；成功 `OK`；回测与 full 深挖共用 |
 
 ### 批量 / 多子操作（Phase 2b）
 
@@ -60,25 +60,21 @@
 | `list_alerts` | 只读 | ✅ | 空列表 `OK` + 明确说明；预警服务缺失 `FAILED` |
 | `create_price_alert` | 写（HITL） | ✅ | 创建/已存在相同预警 `OK`（幂等，不重复写）；target≤0 / direction 非法 / 代码非法 `FAILED` |
 | `cancel_price_alert` | 写（HITL） | ✅ | 按代码删除该账户全部预警，成功 `OK` + 条数；没有该代码预警 `FAILED`（不静默成功） |
-| `cancel_backtest` | 写（HITL） | ✅ | RUNNING → 已请求取消 `OK`（下一个交易日边界生效）；DONE/FAILED/CANCELLED → `OK` + 无需取消；runId 不存在/引擎缺失 `FAILED` |
 
 ### 大盘 / 板块 / 报告读取 / 数据校验 / 定时暂停（P1 工具）
 
 | 工具 | 类型 | 状态 | 规则 |
 |---|---|---|---|
 | `get_market_overview` | 只读 | ✅ | 有指数 K 线 `OK`；单个指数缺失在文本明确标注（不用 0 代替）；全部缺失/日期早于数据 `FAILED`；limit>20 截断并说明 |
-| `get_sector_heat` | 只读 | ✅ | 有快照 `OK`（按涨跌幅降序）；无快照 `OK` + 明确说明；指定日期无历史快照时回退最新并注明；limit>50 截断 |
-| `list_reports` | 只读 | ✅ | 空列表 `OK` + 明确说明；索引读失败 `FAILED`；limit>50 截断 |
-| `read_report` | 只读 | ✅ | 报告不存在/正文缺失 `FAILED`；正文过长截断并标注；max_chars>30000 截断说明；按账户隔离 |
+| `read_report` | 只读 | ✅ | 不传 reportId 列出报告（空列表 `OK` 明确；limit>50 截断）；传 reportId 时正文缺失 `FAILED`；正文过长截断并标注；maxChars>30000 截断说明；按账户隔离 |
 | `data_quality_check` | 只读 | ✅ | 校验执行成功即 `OK`（违规是数据结论，写在每条规则里）；执行异常 `FAILED`；只读 quote/reference |
-| `schedule_pause` | 写（HITL） | ✅ | 暂停成功 `OK`；缺 id/任务不存在或暂停失败 `FAILED` |
-| `schedule_resume` | 写（HITL） | ✅ | 恢复成功 `OK`；缺 id/任务不存在/cron 无法排期 `FAILED` |
+| `schedule_set_enabled` | 写（HITL） | ✅ | 暂停/恢复成功 `OK`；缺 id/enabled、任务不存在、暂停失败或 cron 无法排期 `FAILED` |
 
 ### 批量报价 / 交易日历 / 模型健康（P2 工具）
 
 | 工具 | 类型 | 状态 | 规则 |
 |---|---|---|---|
-| `get_watchlist_quotes` | 只读 | ✅ | 有报价 `OK`；部分缺失在文本列明（不用 0 代替）；空自选/空 codes `OK` 明确说明；整批取不到或限流/网络异常 `FAILED`；无效代码在取数前拒绝；超过 50 截断并说明 |
+| `get_quotes` | 只读 | ✅ | 单只：取不到行情 `FAILED`；批量/自选：有报价 `OK`；部分缺失在文本列明（不用 0 代替）；空自选/空 codes `OK` 明确说明；整批取不到或限流/网络异常 `FAILED`；无效代码在取数前拒绝；超过 50 截断并说明 |
 | `get_market_status` | 只读 | ✅ | 按本地交易日历输出是否交易日/上一/下一交易日；market 非法或日期格式错 `FAILED`；不判断盘中开闭市、不联网 |
 | `get_model_health` | 只读 | ✅ | 只读 60s 缓存：有缓存 `OK` + status/latency/detail；无缓存 `OK` + UNKNOWN（未探测），不主动联网；不输出密钥 |
 
@@ -86,15 +82,15 @@
 
 | 工具 | 状态 | 规则 |
 |---|---|---|
-| `get_quote` | ✅ | 取不到行情（代码不存在/源不可用）`FAILED` |
+| `get_quotes`（单只） | ✅ | 取不到行情（代码不存在/源不可用）`FAILED` |
 | `search_news` / `search_stock` | ✅ | 0 结果 `OK`；源异常由循环 `FAILED` |
 | `web_search` | ✅ | 0 结果 `OK`；provider 鉴权/限流/超时 `FAILED`；未配置时新闻源成功 `OK`，兜底也失败 `FAILED` |
 | `web_fetch` | ✅ | 成功 `OK`；SSRF 拒绝 / 空正文 / 超时 / 鉴权 / 限流 / 未配置 `FAILED` |
 | `doc_search` | ✅ | 0 命中 `OK`；索引读失败 / 未配置 `FAILED` |
-| `read_document` | ✅ | 成功 `OK`；文件名非法 / 格式不支持 / IO 失败 `FAILED` |
+| `read_document` | ✅ | 不传 name 列出投喂箱 `OK`；传 name 成功 `OK`；文件名非法 / 格式不支持 / IO 失败 `FAILED` |
 | `get_daily_briefing` | ✅ | 有“本节跳过/取不到” → `PARTIAL`；完整 `OK` |
 | `data_sources` | ✅ | 过滤后为空 `OK`（空结果不是失败）；非法 topic/market `FAILED`；整个台账读不到/DataFeed 未注入 `FAILED`（单个源元数据坏只降级该项，不失败） |
-| `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `memory_read` / `data_coverage` / `data_update_status` / `list_inbox` / `list_strategies` / `get_backtest_capacity` / `get_backtest_result` / `get_diagnosis_timing` / `get_track_record` / `run_status` / `run_result` / `portfolio_risk` | 默认 | 查询成功即 `OK`（空结果也 `OK`）；源异常由循环 `FAILED` |
+| `get_profile` / `list_watchlist` / `schedule_list` / `memory_search` / `memory_read` / `data_status` / `list_strategies`（含回测能力边界） / `get_task_status` / `get_task_result` / `get_diagnosis_timing` / `get_track_record` / `portfolio_risk` | 默认 | 查询成功即 `OK`（空结果也 `OK`）；源异常由循环 `FAILED` |
 | `run_backtest` | ⏳ | 提交与完成是否分开待定；至少不能把“已提交”说成“已完成” |
 
 ## 迁移与守卫顺序
@@ -140,7 +136,7 @@
 
 | 声明 | 需要的工具证据 |
 |---|---|
-| `未知/非法的股票代码`、`未取到 … 行情` | `get_quote` / `search_stock` / `refresh_data` 结果里有未知/非法/未取到/失败 |
+| `未知/非法的股票代码`、`未取到 … 行情` | `get_quotes` / `search_stock` / `refresh_data` 结果里有未知/非法/未取到/失败 |
 | `抓取被拒绝`、`只允许公网`、`内网拒绝` | `web_fetch` / `web_search` 结果里有拒绝/只允许公网/内网 |
 | `抓取失败（网络/超时）`、`正文为空`、`抓取通道未就绪` | 结果里有抓取失败/超时/网络/正文为空/未就绪（不能拿拒绝顶替） |
 | `抓取成功`、`已抓取到`、`正文可疑` | `web_fetch` 结果里有成功页面标记 `[E#]` / 字符数 / 正文可疑 |
@@ -151,31 +147,31 @@
 | `匹配 N 条记忆`、`找到 N 条记忆`、`没有匹配…记忆`、`没有任何长期记忆` | `memory_search` 对应结果 |
 | `没有这个任务`、`任务不存在`、`未知的任务 id`、`没有找到该任务` | `schedule_cancel` / `schedule_list` 对应结果 |
 | `已创建：…（id=sch-…）`、`下次触发`、`cron 无法解析`、`没有创建任何任务` | `schedule_create` 对应结果 |
-| `格式暂不支持`、`无法读取`、`读取失败`、`没有这个文件` | `read_document` / `list_inbox` 对应结果 |
+| `格式暂不支持`、`无法读取`、`读取失败`、`没有这个文件` | `read_document` 对应结果 |
 | `在本地语料中找到 N 条`、`本地语料为空`、`没有命中` | `doc_search` 对应结果 |
 | `报告已存档`、`文件已写入`、`Markdown/HTML` | `save_report` 对应结果 |
 | `已读取文件`、`读取成功`、`文件内容如下` | `read_document` 对应结果 |
 | `存档失败`、`保存失败`、`文件写入失败` | `save_report` 对应结果 |
 | `刷新失败`、`重算失败` | `refresh_data` / `recompute_factors` 对应结果 |
-| `现价`、`涨跌幅`、`成交额`、`PE/PB` | `get_quote` / `get_daily_briefing` 对应结果 |
+| `现价`、`涨跌幅`、`成交额`、`PE/PB` | `get_quotes` / `get_daily_briefing` 对应结果 |
 | `匹配结果：`、`没有匹配…的股票` | `search_stock` |
 | `近期相关新闻`、`暂无相关新闻` | `search_news` |
 | `自选 N 只`、`自选是空的` | `list_watchlist` |
 | `投资画像（账户：`、`未设置投资画像` | `get_profile` |
-| `数据覆盖度：` | `data_coverage` |
-| `任务状态：`、`还没有任何任务运行记录` | `data_update_status` |
+| `数据覆盖度：` | `data_status(view=coverage)` |
+| `任务状态：`、`还没有任何任务运行记录` | `data_status(view=refresh)` |
 | `可用策略 N 个`、`未发现任何策略插件` | `list_strategies` |
-| `回测能力边界：` | `get_backtest_capacity` |
+| `回测能力边界：` | `list_strategies`（附在策略列表后） |
 | `回测已提交`、`回测未提交：`、`未知策略：` | `run_backtest` |
-| `找不到回测`、`回测完成：`、`回测失败：` | `get_backtest_result` |
+| `找不到任务`、`回测完成：`、`回测失败：` | `get_task_status` |
 | `组合风险（账户：`、`没有持仓，组合风险无从谈起` | `portfolio_risk` |
 | `持仓体检（账户：`、`没有持仓，无需体检`、`体检了 N 只` | `holding_review` |
 | `每日股票简报`、`收盘复盘`、`【大盘】`、`本节跳过` | `get_daily_briefing` |
 | `报告已生成（未存档）`、`reportId：` | `write_report` |
 | `最近一次诊断：`、`还没有节点归因记录` | `get_diagnosis_timing` |
 | `已结算决策：`、`还没有可复盘的数据` | `get_track_record` |
-| `run …（`、`没有这个 run` | `run_status` |
-| `投喂箱里有 N 个文件`、`投喂箱是空的` | `list_inbox` |
+| `run …（`、`没有这个 run`、`找不到任务` | `get_task_status` |
+| `投喂箱里有 N 个文件`、`投喂箱是空的` | `read_document`（不传 name） |
 
 > 仓库当前**没有** todo 管理或 shell/命令执行工具：`已创建待办/待办已完成`、
 > `命令执行成功/失败`、`命令输出`、`退出码` 这类声明没有可对应工具，直接提示
@@ -229,6 +225,6 @@
   - `degraded=true`（6/7 失败，PM 明说没资格判断）、0/7 有效、异常、null → 失败。
 - 多 code：全完整 `OK`；有可用结果但部分覆盖不足/部分失败 `PARTIAL`；全部失败 `FAILED`。
 - `full` 档：提交 run 成功计成功；部分提交失败 `PARTIAL`；无 run 服务/全部提交失败 `FAILED`。
-  “已提交”不等于“已完成”，结论仍要 `run_status` 查；完整正文用 `run_result` 分页取，
+  “已提交”不等于“已完成”，结论仍要 `get_task_status` 查；完整正文用 `get_task_result` 分页取，
 摘要/分页片段都不是“没有风险”或“已给出结论”的替身。
 - 摘要会打印“分析覆盖：N/7 位分析师有效”；降级结果额外标注“不构成决策建议”。

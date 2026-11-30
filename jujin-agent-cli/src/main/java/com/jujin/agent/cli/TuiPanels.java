@@ -132,7 +132,7 @@ public final class TuiPanels {
             String error = str(r, "error");
             if (error != null && !error.isBlank()) out.add("  错误 " + cut(oneLine(error), 180));
             if (Boolean.TRUE.equals(r.getBoolean("terminal"))) {
-                out.add("  （已结束；完整正文用 run_result 工具按 offset 分页取）");
+                out.add("  （已结束；完整正文用 get_task_result 工具按 offset 分页取）");
             } else {
                 out.add("  → /run-cancel " + (id == null ? "<runId>" : id) + " 可取消");
             }

@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 投喂箱工具 —— `list_inbox` 与 `read_document`。
+ * 投喂箱工具 —— `read_document`（不传 name 列举，传 name 读取）。
  *
  * <p>满足"给 agent 一份研报让它分析"，但**只认名字不认路径**：
  * 文件由用户经 TUI/HTTP 放进当前账户的 {@code inbox/}，agent 只能列举与读箱子里的东西。
@@ -52,7 +52,7 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
         this.ocr = ocr == null ? com.jujin.agent.content.docs.PdfOcrExtractor.UNAVAILABLE : ocr;
     }
 
-    /** 把两个工具注册进给定注册表（需要账户上下文）。 */
+    /** 投喂箱只暴露一个入口：不传 name 列举，传 name 读取。 */
     // ── Ability（能力层）────────────────────────────────────
     @Override public String id() { return "document"; }
     @Override public String name() { return "投喂文档"; }
@@ -61,44 +61,7 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
 
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx);
-        return java.util.List.of(listInbox(a), readDocument(a));
-    }
-
-    // ── list_inbox ──────────────────────────────────────────
-
-    Tool listInbox(AccountContext account) {
-        return new Tool() {
-            @Override public String name() { return "list_inbox"; }
-            @Override public String description() {
-                return "列出用户投喂给你的文件（当前账户的收件箱）。用户说「我刚发的那份」「我上传的报告」时，先用它确认到底有哪些文件。";
-            }
-            @Override public String whenToUse() { return "用户说「我刚发的那份/我上传的报告」，先确认有哪些文件"; }
-            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of());
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
-                return ToolResult.ok(invokeText(args));
-            }
-
-            private String invokeText(Map<String, Object> args) {
-                var items = inbox.listFor(account);
-                if (items.isEmpty()) {
-                    return "投喂箱是空的（账户：" + account.accountName()
-                        + "）。用户需要先把文件放进收件箱。";
-                }
-                var sb = new StringBuilder("投喂箱里有 " + items.size() + " 个文件（账户："
-                    + account.accountName() + "）：\n");
-                for (var it : items) {
-                    sb.append("- ").append(it.name())
-                        .append("  ").append(humanSize(it.size()))
-                        .append(DocumentExtractor.isSupported(it.name(), pdf) ? "" : "  [格式暂不支持抽取]")
-                        .append("\n");
-                }
-                sb.append("\n用 read_document 读取其中某一个（传文件名，不要传路径）。");
-                return sb.toString();
-            }
-        };
+        return java.util.List.of(readDocument(a));
     }
 
     // ── read_document ───────────────────────────────────────
@@ -107,26 +70,30 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
         return new Tool() {
             @Override public String name() { return "read_document"; }
             @Override public String description() {
-                return "读取用户投喂的文件正文（只接受文件名，不接受路径）。支持 txt/md/csv/json/html；"
-                    + "pdf 与 office 暂不可用（会明确告知）。读过的内容会进本地检索，以后能用 doc_search 搜到。";
+                return "读取用户投喂的文件正文（只接受文件名，不接受路径）。不传 name 时先列出投喂箱里的文件；"
+                    + "传 name 再读正文。支持 txt/md/csv/json/html 与文本型 PDF；扫描件 OCR 未接入时会明确告知，"
+                    + "不返回空正文。读过的内容会进本地检索，以后能用 doc_search 搜到。";
             }
-            @Override public String whenToUse() { return "已知投喂箱里的文件名，要读正文"; }
+            @Override public String whenToUse() {
+                return "用户说「我刚发的那份/我上传的报告」时先不传 name 列文件；已知文件名后传 name 读正文";
+            }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "name", Map.of("type", "string",
-                        "description", "投喂箱里的文件名（如 某券商研报.md），不要传路径")),
-                    "required", List.of("name"));
+                        "description", "投喂箱里的文件名（如 某券商研报.md），不要传路径；省略则列出投喂箱")));
             }
 
             @Override public ToolResult invoke(Map<String, Object> args) {
-                String name = String.valueOf(args.get("name")).trim();
+                Object rawName = args.get("name");
+                String name = rawName == null ? "" : String.valueOf(rawName).trim();
+                if (name.isEmpty()) return ToolResult.ok(listText(account));
                 byte[] bytes;
                 try {
                     bytes = inbox.read(account.accountId(), name);
                 } catch (IllegalArgumentException e) {
-                    // 名字非法/不存在 —— 原因回给模型，并提示先 list_inbox
-                    return ToolResult.failed(e.getMessage() + "（可先用 list_inbox 查看有哪些文件）");
+                    // 名字非法/不存在 —— 原因回给模型，并提示先不带 name 列文件
+                    return ToolResult.failed(e.getMessage() + "（可先不传 name 查看有哪些文件）");
                 } catch (java.io.IOException e) {
                     return ToolResult.failed("读取投喂箱失败：" + e.getMessage());
                 }
@@ -151,6 +118,24 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
                 return ToolResult.ok(sb.toString());
             }
         };
+    }
+
+    private String listText(AccountContext account) {
+        var items = inbox.listFor(account);
+        if (items.isEmpty()) {
+            return "投喂箱是空的（账户：" + account.accountName()
+                + "）。用户需要先把文件放进收件箱。";
+        }
+        var sb = new StringBuilder("投喂箱里有 " + items.size() + " 个文件（账户："
+            + account.accountName() + "）：\n");
+        for (var it : items) {
+            sb.append("- ").append(it.name())
+                .append("  ").append(humanSize(it.size()))
+                .append(DocumentExtractor.isSupported(it.name(), pdf) ? "" : "  [格式暂不支持抽取]")
+                .append("\n");
+        }
+        sb.append("\n用 read_document 读取其中某一个（传文件名，不要传路径）。");
+        return sb.toString();
     }
 
     private static String humanSize(long bytes) {

@@ -61,7 +61,7 @@ class MarketP2ToolsTest {
     private static Tool quotesTool(Path home, FakeBatch batch, String accountId) {
         var ability = new MarketAbility(null, null, null, new WatchlistStore(home));
         var account = new AccountContext(accountId, accountId, null, Market.CN);
-        return ability.watchlistQuotes(account, Market.CN, batch);
+        return ability.getQuotes(account, Market.CN, batch);
     }
 
     private static Tool statusTool(Path home) {
@@ -72,7 +72,7 @@ class MarketP2ToolsTest {
         new WatchlistStore(home).save(account, Market.CN, new LinkedHashSet<>(codes));
     }
 
-    // ── get_watchlist_quotes ───────────────────────────────
+    // ── get_quotes（批量/自选）────────────────────────────
 
     @Test
     void emptyWatchlistIsExplicitAndDoesNotFetch(@TempDir Path home) throws Exception {
@@ -228,9 +228,9 @@ class MarketP2ToolsTest {
         var ability = new MarketAbility(null, null, null, null);
         var reg = new ToolRegistry().registerAll(ability.toolsFor(
             com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
-        assertTrue(reg.has("get_watchlist_quotes"));
+        assertTrue(reg.has("get_quotes"));
         assertTrue(reg.has("get_market_status"));
-        assertFalse(reg.sideEffectingNames().contains("get_watchlist_quotes"));
+        assertFalse(reg.sideEffectingNames().contains("get_quotes"));
         assertFalse(reg.sideEffectingNames().contains("get_market_status"));
     }
 

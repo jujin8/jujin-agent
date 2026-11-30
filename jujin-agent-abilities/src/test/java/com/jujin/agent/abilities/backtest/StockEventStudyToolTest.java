@@ -34,6 +34,18 @@ class StockEventStudyToolTest {
     }
 
     @Test
+    void listStrategiesIncludesCapacityAndNoSeparateCapacityTool() throws Exception {
+        var ability = new BacktestAbility(List.of());
+        var tools = ability.toolsFor(AbilityContext.local("CN"));
+        assertFalse(tools.stream().anyMatch(t -> t.name().equals("get_backtest_capacity")));
+        var list = tools.stream().filter(t -> t.name().equals("list_strategies"))
+            .findFirst().orElseThrow().invoke(Map.of());
+        assertTrue(list.text().contains("未发现任何策略插件"), list.text());
+        assertTrue(list.text().contains("回测能力边界："), list.text());
+        assertTrue(list.text().contains("run_backtest"), list.text());
+    }
+
+    @Test
     void flatSeriesHasNoEventsButReportsWindow() throws Exception {
         var tool = tool(fakeKlines(series(70)));
         var r = tool.invoke(Map.of(
@@ -42,7 +54,7 @@ class StockEventStudyToolTest {
             "to", D0.plusDays(69).toString()));
 
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.OK, r.status(), r.text());
-        assertTrue(r.text().contains("单票事件研究：600519"), r.text());
+        assertTrue(r.text().contains("艾古信号研究：600519"), r.text());
         assertTrue(r.text().contains("可判定交易日 10"), r.text());
         assertTrue(r.text().contains("没有触发该事件"), r.text());
     }
@@ -58,7 +70,7 @@ class StockEventStudyToolTest {
     void rejectsNonCnUnknownEventAndBadCode() throws Exception {
         var cn = new BacktestAbility(List.of(), null, fakeKlines(series(70)), null);
         var us = cn.toolsFor(AbilityContext.local("US")).stream()
-            .filter(t -> t.name().equals("stock_event_study")).findFirst().orElseThrow();
+            .filter(t -> t.name().equals("aigu_signal_study")).findFirst().orElseThrow();
         var r = us.invoke(Map.of("code", "600519"));
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, r.status());
         assertTrue(r.text().contains("只支持 CN"), r.text());
@@ -78,7 +90,7 @@ class StockEventStudyToolTest {
     private static com.jujin.agent.runtime.tool.Tool tool(KlineReadPort klines) {
         return new BacktestAbility(List.of(), null, klines, null)
             .toolsFor(AbilityContext.local("CN")).stream()
-            .filter(t -> t.name().equals("stock_event_study")).findFirst().orElseThrow();
+            .filter(t -> t.name().equals("aigu_signal_study")).findFirst().orElseThrow();
     }
 
     private static KlineReadPort emptyKlines() {

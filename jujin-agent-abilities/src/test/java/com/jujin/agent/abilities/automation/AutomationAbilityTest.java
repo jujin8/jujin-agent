@@ -100,47 +100,48 @@ class AutomationAbilityTest {
         assertEquals(ToolStatus.OK, cancel.invoke(Map.of("id", "sch-1")).status());
     }
 
-    // ── schedule_pause / schedule_resume ─────────────────────
+    // ── schedule_set_enabled ─────────────────────────────────
 
     @Test
-    void pause_successMissingAndFailureAreDistinguished() throws Exception {
+    void setEnabledPauseSuccessMissingAndFailureAreDistinguished() throws Exception {
         var fake = new Fake();
-        var pause = tools(fake).get("schedule_pause");
+        var set = tools(fake).get("schedule_set_enabled");
 
-        assertEquals(ToolStatus.FAILED, pause.invoke(Map.of()).status(), "缺 id 必须失败");
-        assertEquals(ToolStatus.FAILED, pause.invoke(Map.of("id", "  ")).status());
+        assertEquals(ToolStatus.FAILED, set.invoke(Map.of()).status(), "缺 id 必须失败");
+        assertEquals(ToolStatus.FAILED, set.invoke(Map.of("id", "  ", "enabled", false)).status());
+        assertEquals(ToolStatus.FAILED, set.invoke(Map.of("id", "sch-1")).status(), "缺 enabled 必须失败");
 
         fake.pause = false;
-        var missing = pause.invoke(Map.of("id", "sch-nope"));
+        var missing = set.invoke(Map.of("id", "sch-nope", "enabled", false));
         assertEquals(ToolStatus.FAILED, missing.status(), missing.text());
         assertTrue(missing.text().contains("没有这个任务或暂停失败"), missing.text());
 
         fake.pause = true;
-        var ok = pause.invoke(Map.of("id", "sch-1"));
+        var ok = set.invoke(Map.of("id", "sch-1", "enabled", false));
         assertEquals(ToolStatus.OK, ok.status(), ok.text());
         assertTrue(ok.text().contains("已暂停"), ok.text());
-        assertTrue(ok.text().contains("schedule_resume"), "要告诉用户如何恢复: " + ok.text());
+        assertTrue(ok.text().contains("schedule_set_enabled(enabled=true)"), "要告诉用户如何恢复: " + ok.text());
         assertEquals("local", fake.seenAccountId, "暂停必须用 AbilityContext 的账户");
-        assertEquals(Sensitivity.WRITE, pause.sensitivity(), "暂停改状态，必须进审批");
+        assertEquals(Sensitivity.WRITE, set.sensitivity(), "暂停改状态，必须进审批");
     }
 
     @Test
-    void resume_successMissingAndCronFailureAreDistinguished() throws Exception {
+    void setEnabledResumeSuccessMissingAndCronFailureAreDistinguished() throws Exception {
         var fake = new Fake();
-        var resume = tools(fake).get("schedule_resume");
+        var set = tools(fake).get("schedule_set_enabled");
 
-        assertEquals(ToolStatus.FAILED, resume.invoke(Map.of()).status(), "缺 id 必须失败");
+        assertEquals(ToolStatus.FAILED, set.invoke(Map.of()).status(), "缺 id 必须失败");
 
         fake.resume = false;
-        var missing = resume.invoke(Map.of("id", "sch-nope"));
+        var missing = set.invoke(Map.of("id", "sch-nope", "enabled", true));
         assertEquals(ToolStatus.FAILED, missing.status(), missing.text());
         assertTrue(missing.text().contains("无法排期"), "要说明 cron 无法排期这一可能: " + missing.text());
 
         fake.resume = true;
-        var ok = resume.invoke(Map.of("id", "sch-1"));
+        var ok = set.invoke(Map.of("id", "sch-1", "enabled", true));
         assertEquals(ToolStatus.OK, ok.status(), ok.text());
         assertTrue(ok.text().contains("已恢复"), ok.text());
         assertEquals("local", fake.seenAccountId);
-        assertEquals(Sensitivity.WRITE, resume.sensitivity());
+        assertEquals(Sensitivity.WRITE, set.sensitivity());
     }
 }

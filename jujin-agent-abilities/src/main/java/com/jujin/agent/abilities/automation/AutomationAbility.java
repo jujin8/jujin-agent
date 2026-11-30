@@ -8,6 +8,7 @@ import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** 定时任务 —— 让用户说一句就有一条自动化。 */
@@ -49,7 +50,7 @@ public final class AutomationAbility implements Ability {
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
         final String accountId = ctx.accountId();
         return List.of(createTool(accountId), listTool(accountId), cancelTool(accountId),
-            pauseTool(accountId), resumeTool(accountId));
+            setEnabledTool(accountId));
     }
 
     private Tool createTool(String accountId) {
@@ -137,56 +138,53 @@ public final class AutomationAbility implements Ability {
         };
     }
 
-    private Tool pauseTool(String accountId) {
+    private Tool setEnabledTool(String accountId) {
         return new Tool() {
-            @Override public String name() { return "schedule_pause"; }
+            @Override public String name() { return "schedule_set_enabled"; }
             @Override public String description() {
-                return "暂停一条定时任务（按 id）：保留任务与历史，只是不再按 cron 触发；可用 schedule_resume 恢复。"
-                    + "写操作，需要确认；任务不存在或暂停失败会明确返回，不假装成功。";
+                return "启用或停用一条定时任务（按 id）：enabled=false 暂停，保留任务与历史，只是不再按 cron 触发；"
+                    + "enabled=true 恢复已暂停/自动停用的任务，重置连续失败计数并重新按 cron 排期。"
+                    + "\n\n写操作，需要确认；任务不存在、暂停失败或 cron 已无法排期都会明确返回，不假装成功。";
             }
-            @Override public String whenToUse() { return "用户说「先停一下那个定时任务/暂停提醒」时"; }
+            @Override public String whenToUse() {
+                return "用户说「先停一下那个定时任务/暂停提醒」时传 enabled=false；"
+                    + "说「恢复那个定时任务/继续提醒」时传 enabled=true";
+            }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
-                    "id", Map.of("type", "string", "description", "任务 id（从 schedule_list 拿）")),
-                    "required", List.of("id"));
+                    "id", Map.of("type", "string", "description", "任务 id（从 schedule_list 拿）"),
+                    "enabled", Map.of("type", "boolean",
+                        "description", "true=恢复并按 cron 重新排期；false=暂停，保留任务与历史")),
+                    "required", List.of("id", "enabled"));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
 
             @Override public ToolResult invoke(Map<String, Object> args) {
                 String id = str(args.get("id"));
                 if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
+                Object raw = args.get("enabled");
+                if (raw == null) return ToolResult.failed("要给 enabled（true=恢复，false=暂停）。");
+                boolean enabled;
+                if (raw instanceof Boolean b) {
+                    enabled = b;
+                } else {
+                    String v = String.valueOf(raw).strip().toLowerCase(Locale.ROOT);
+                    if (v.equals("true") || v.equals("1") || v.equals("yes")) enabled = true;
+                    else if (v.equals("false") || v.equals("0") || v.equals("no")) enabled = false;
+                    else return ToolResult.failed("enabled 必须是 true 或 false。");
+                }
+                if (enabled) {
+                    if (schedules.resume(accountId, id)) {
+                        return ToolResult.ok("已恢复 " + id + "，已重新按 cron 排期。");
+                    }
+                    return ToolResult.failed("任务不存在或 cron 无法排期，未恢复：" + id
+                        + "（可先用 schedule_list 确认，或取消后重建）。");
+                }
                 if (schedules.pause(accountId, id)) {
                     return ToolResult.ok("已暂停 " + id + "（不再按 cron 触发，任务与历史保留；"
-                        + "用 schedule_resume 恢复）");
+                        + "用 schedule_set_enabled(enabled=true) 恢复）");
                 }
                 return ToolResult.failed("没有这个任务或暂停失败：" + id + "（用 schedule_list 确认）。");
-            }
-        };
-    }
-
-    private Tool resumeTool(String accountId) {
-        return new Tool() {
-            @Override public String name() { return "schedule_resume"; }
-            @Override public String description() {
-                return "恢复一条已暂停/自动停用的定时任务（按 id）：重置连续失败计数并重新按 cron 排期。"
-                    + "写操作，需要确认；任务不存在或 cron 已无法排期会明确返回。";
-            }
-            @Override public String whenToUse() { return "用户说「恢复那个定时任务/继续提醒」时"; }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "id", Map.of("type", "string", "description", "任务 id（从 schedule_list 拿）")),
-                    "required", List.of("id"));
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
-
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                String id = str(args.get("id"));
-                if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
-                if (schedules.resume(accountId, id)) {
-                    return ToolResult.ok("已恢复 " + id + "，已重新按 cron 排期。");
-                }
-                return ToolResult.failed("任务不存在或 cron 无法排期，未恢复：" + id
-                    + "（可先用 schedule_list 确认，或取消后重建）。");
             }
         };
     }

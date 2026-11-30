@@ -84,13 +84,13 @@ class RunBacktestTest {
         assertTrue(out.contains("momentum"), "拒绝信息应列出 canonical 可选值: " + out);
     }
 
-    /** 提交形态：run_backtest 与 get_backtest_result 成对出现。 */
+    /** 提交形态：run_backtest 与 get_task_status 成对出现。 */
     @Test
     void exposesResultQueryTool() {
         var a = new BacktestAbility(List.of(momentum()));
         var names = a.toolsFor(AbilityContext.local("CN")).stream().map(Tool::name).toList();
         assertTrue(names.contains("run_backtest"));
-        assertTrue(names.contains("get_backtest_result"), "提交后必须能查: " + names);
+        assertTrue(names.contains("get_task_status"), "提交后必须能查: " + names);
     }
 
     /** 无效 runId 要明说句柄失效，而不是空结果。 */
@@ -123,8 +123,8 @@ class RunBacktestTest {
     void unknownRunIdIsExplicit() throws Exception {
         var a = new BacktestAbility(List.of(momentum()));
         var get = a.toolsFor(AbilityContext.local("CN")).stream()
-            .filter(t -> t.name().equals("get_backtest_result")).findFirst().orElseThrow();
+            .filter(t -> t.name().equals("get_task_status")).findFirst().orElseThrow();
         String out = get.invoke(Map.of("runId", "bt-999")).text();
-        assertTrue(out.contains("找不到回测"), out);
+        assertTrue(out.contains("找不到任务"), out);
     }
 }

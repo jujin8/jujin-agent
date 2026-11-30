@@ -37,7 +37,7 @@ import java.util.stream.Collectors;
  *
  * <h2>四条纪律（写进工具描述，因为模型靠描述决策）</h2>
  * <ol>
- *   <li><b>先查再刷</b>：`data_coverage` 是免费的，刷新可能几分钟 —— 先查</li>
+ *   <li><b>先查再刷</b>：`data_status(view=coverage)` 是免费的，刷新可能几分钟 —— 先查</li>
  *   <li><b>先看台账</b>：`data_sources` 只读、不发网络请求，能回答"有哪些源、谁在供数、
  *       健康吗" —— 不要逐个数据源去试 fetch</li>
  *   <li><b>只刷需要的</b>：单只票用 `scope=codes`，别动不动全市场</li>
@@ -92,8 +92,8 @@ public final class DataOpsAbility implements Ability {
     }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
-        return List.of(coverageTool(), sourcesTool(), refreshTool(), recomputeTool(),
-            archiveTool(), updateStatusTool(), dataQualityTool());
+        return List.of(dataStatusTool(), sourcesTool(), refreshTool(), recomputeTool(),
+            archiveTool(), dataQualityTool());
     }
 
     /**
@@ -242,29 +242,45 @@ public final class DataOpsAbility implements Ability {
         return java.util.Arrays.stream(Market.values()).map(Enum::name).toList();
     }
 
-    private Tool coverageTool() {
+    private Tool dataStatusTool() {
         return new Tool() {
-            @Override public String name() { return "data_coverage"; }
+            @Override public String name() { return "data_status"; }
             @Override public String description() {
-                return "数据覆盖度与新鲜度（四库布局：quote / reference / factor）：quote（行情）/ "
-                    + "fundamental（财报）/ factor（因子）/ event（新闻公告）/ snapshot（估值两融板块），"
-                    + "其中财报/事件/快照都已并入 reference.db。"
+                return "查看数据状态，两种视图："
+                    + "\n- `view=coverage`（默认）：四库布局（quote / reference / factor）的覆盖度与新鲜度："
+                    + "quote（行情）/ fundamental（财报）/ factor（因子）/ event（新闻公告）/ snapshot（估值两融板块），"
+                    + "每类是否有数据、覆盖到哪一天、多少标的、落后几个交易日。"
+                    + "\n- `view=refresh`：数据更新任务的进度：当前第几步、步名、已运行多久、上次结果；"
+                    + "可传 task 只看指定任务。"
                     + "\n\n**先调这个再决定要不要刷新** —— 它是纯读，不花时间也不花钱。"
-                    + "\n\n返回每类的：是否有数据、覆盖到哪一天、多少标的、落后几个交易日。";
+                    + "\n\n**纪律**：只报事实 —— 不提供「预计还需 X 分钟」，"
+                    + "因为各步耗时差两个数量级（预热 5 秒 vs 全市场 60 分钟），任何 ETA 都是编的。";
             }
             @Override public String whenToUse() {
-                return "任何时候想知道「数据够不够用」「为什么没数据」；分析个股之前也应该先看一眼";
+                return "想知道「数据够不够用」「为什么没数据」时用 coverage；"
+                    + "问「采集跑完了吗/卡住了吗/后台在干什么」时用 refresh";
             }
             @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of());
+                return Map.of("type", "object", "properties", Map.of(
+                    "view", Map.of("type", "string", "enum", List.of("coverage", "refresh"),
+                        "description", "coverage=覆盖度（默认）；refresh=更新任务进度"),
+                    "task", Map.of("type", "string",
+                        "description", "refresh 视图的任务 id（collect / weekly-collect / batch / reflect / cleanup）；不传=全部")));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
-                return ToolResult.ok(invokeText(args));
-            }
-
-            private String invokeText(Map<String, Object> args) {
-                return coverage.report();
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                String view = textArg(args, "view");
+                if (view == null) view = "coverage";
+                view = view.toLowerCase(Locale.ROOT);
+                if (view.equals("coverage")) {
+                    if (coverage == null) return ToolResult.failed("数据覆盖度服务未注入（裁剪/测试场景）。");
+                    return ToolResult.ok(coverage.report());
+                }
+                if (view.equals("refresh")) {
+                    if (status == null) return ToolResult.failed("数据更新状态服务未注入（裁剪/测试场景）。");
+                    return ToolResult.ok(status.report(textArg(args, "task")));
+                }
+                return ToolResult.failed("view 必须是 coverage 或 refresh。");
             }
         };
     }
@@ -291,7 +307,7 @@ public final class DataOpsAbility implements Ability {
                     + "其余类别仍走既有链路。";
             }
             @Override public String whenToUse() {
-                return "确认数据落后（data_coverage 显示的日期不够新）且用户要基于当前数据做判断时";
+                return "确认数据落后（data_status(view=coverage) 显示的日期不够新）且用户要基于当前数据做判断时";
             }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
@@ -300,7 +316,7 @@ public final class DataOpsAbility implements Ability {
                         "description", "要刷新哪一类"),
                     "codes", Map.of("type", "array", "items", Map.of("type", "string"),
                         "description", "只刷这几只（可选；不传=全市场，很慢）"),
-                    "max_age_days", Map.of("type", "integer",
+                    "maxAgeDays", Map.of("type", "integer",
                         "description", "只刷落后超过 N 天的（可选，默认 0=只要不是最新就刷）；全部已是最新时返回「已是最新」，这是正常无操作，不是失败"),
                     "profile", Map.of("type", "string", "enum", RouteProfile.names(),
                         "description", "quote 取源策略（可选，默认 quality）：quality / speed / cost / local_first"),
@@ -314,7 +330,8 @@ public final class DataOpsAbility implements Ability {
             @Override public ToolResult invoke(Map<String, Object> args) {
                 String kind = args.get("kind") == null ? "" : String.valueOf(args.get("kind")).strip();
                 List<String> codes = toStringList(args.get("codes"));
-                int maxAge = args.get("max_age_days") instanceof Number n ? n.intValue() : 0;
+                int maxAge = args.get("maxAgeDays") instanceof Number n ? n.intValue()
+                    : args.get("max_age_days") instanceof Number n ? n.intValue() : 0;
                 String profileRaw = textArg(args, "profile");
                 String source = textArg(args, "source");
                 RouteProfile profileArg;
@@ -370,7 +387,7 @@ public final class DataOpsAbility implements Ability {
 
     /** 进度查询：**回答"跑到哪了"，不编预计时间**。 */
     /**
-     * 因子年度归档维护 —— **写操作**：默认 dry_run 只检查；dry_run=false 会删活动库旧年份行并 VACUUM。
+     * 因子年度归档维护 —— **写操作**：默认 dryRun 只检查；dryRun=false 会删活动库旧年份行并 VACUUM。
      */
     private Tool archiveTool() {
         return new Tool() {
@@ -378,23 +395,23 @@ public final class DataOpsAbility implements Ability {
             @Override public String description() {
                 return "把 factor 活动库中早于保留窗口的年份归档为只读分区（factor-archive/factor-YYYY.db + manifest），"
                     + "并清理活动库这些年份的 JSON/v2 行、VACUUM 回收空间。"
-                    + "\n\n**写操作（HITL 会请求确认）**：只有 dry_run=false 才执行；默认 dry_run=true，"
+                    + "\n\n**写操作（HITL 会请求确认）**：只有 dryRun=false 才执行；默认 dryRun=true，"
                     + "只检查并说明会不会归档/为什么不动，不修改任何数据。"
                     + "\n\n条件不满足时一律维持现状并说明原因：活动库只有旧 JSON 没 v2（需先 compact）、"
                     + "因子预计算运行中、因子写入进行中、磁盘空间不足、归档目录/清单损坏、没有早于保留窗口的年份。"
                     + "\n\n成功后再次调用会 no-op（不会重复删行/重复计数）。"
                     + "清理后 factor.store.read=json 不适用于已归档年份（归档只有 v2）；auto/v2 正常。"
-                    + "\n参数：dry_run（默认 true）、keep_years（可选，默认 factor.archive.keep-years=2）。";
+                    + "\n参数：dryRun（默认 true）、keepYears（可选，默认 factor.archive.keep-years=2）。";
             }
             @Override public String whenToUse() {
                 return "用户要求「归档旧因子 / 缩小 factor.db / 释放磁盘」且明确确认要执行写操作时；"
-                    + "先用 dry_run 看会发生什么";
+                    + "先用 dryRun 看会发生什么";
             }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
-                    "dry_run", Map.of("type", "boolean",
+                    "dryRun", Map.of("type", "boolean",
                         "description", "默认 true：只检查不写；false 才执行归档/清理/VACUUM（会请求确认）"),
-                    "keep_years", Map.of("type", "integer",
+                    "keepYears", Map.of("type", "integer",
                         "description", "活动库保留年数（含当前年）；缺省读 factor.archive.keep-years，默认 2")));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
@@ -408,10 +425,12 @@ public final class DataOpsAbility implements Ability {
         if (archiveMaintenance == null) {
             return ToolResult.failed("因子归档维护不可用：服务未注入（裁剪/测试场景）。");
         }
-        boolean dryRun = boolArg(args, "dry_run", true);
-        Integer keepYears = intArg(args, "keep_years");
+        boolean dryRun = args.containsKey("dryRun")
+            ? boolArg(args, "dryRun", true) : boolArg(args, "dry_run", true);
+        Integer keepYears = intArg(args, "keepYears");
+        if (keepYears == null) keepYears = intArg(args, "keep_years");
         if (keepYears != null && keepYears < 1) {
-            return ToolResult.failed("keep_years 必须 >= 1（收到 " + keepYears + "）。");
+            return ToolResult.failed("keepYears 必须 >= 1（收到 " + keepYears + "）。");
         }
         FactorArchiveMaintenance.Report r;
         try {
@@ -421,8 +440,8 @@ public final class DataOpsAbility implements Ability {
             return ToolResult.failed("因子归档维护失败：" + e.getMessage());
         }
         String text = "【因子归档】状态=" + r.outcome()
-            + "，dry_run=" + r.dryRun()
-            + "，keep_years=" + r.keepYears()
+            + "，dryRun=" + r.dryRun()
+            + "，keepYears=" + r.keepYears()
             + "，活动年份=" + r.activeYears()
             + "，待归档=" + r.pendingYears()
             + "，本次已归档=" + r.archivedYears()
@@ -434,36 +453,6 @@ public final class DataOpsAbility implements Ability {
             case FAILED -> ToolResult.failed(text);
             case PARTIAL -> ToolResult.partial(text, r.archivedYears().size(), 1);
             default -> ToolResult.ok(text);
-        };
-    }
-
-    private Tool updateStatusTool() {
-        return new Tool() {
-            @Override public String name() { return "data_update_status"; }
-            @Override public String description() {
-                return "查询数据更新任务的进度：当前第几步、步名、已运行多久、上次结果。"
-                    + "\n\n**用途**：用户问「采集跑完了吗 / 卡住了吗 / 后台在干什么」时用它。"
-                    + "\n\n**纪律**：只报事实 —— 不提供「预计还需 X 分钟」，"
-                    + "因为各步耗时差两个数量级（预热 5 秒 vs 全市场 60 分钟），任何 ETA 都是编的。"
-                    + "\n\n不传 task 则返回全部任务。";
-            }
-            @Override public String whenToUse() {
-                return "用户问数据更新/采集/预计算跑到哪一步、完成没有、是不是卡住了时";
-            }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "task", Map.of("type", "string",
-                        "description", "任务 id（collect / weekly-collect / batch / reflect / cleanup）；不传=全部")));
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
-                return ToolResult.ok(invokeText(args));
-            }
-
-            private String invokeText(Map<String, Object> args) {
-                Object t = args.get("task");
-                return status.report(t == null ? null : String.valueOf(t));
-            }
         };
     }
 

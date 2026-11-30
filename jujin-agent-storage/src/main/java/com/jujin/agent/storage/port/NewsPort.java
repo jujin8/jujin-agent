@@ -1,6 +1,7 @@
 package com.jujin.agent.storage.port;
 
 
+import com.jujin.agent.storage.DatedLine;
 import com.jujin.agent.storage.model.NewsArticle;
 
 import java.time.LocalDate;
@@ -20,4 +21,7 @@ public interface NewsPort {
 
     /** 该股最近一条新闻的日期。 */
     Optional<LocalDate> latestDate(String code);
+
+    /** 该股全部新闻行（日期升序）；供事件时间线/事件研究一次加载。 */
+    List<DatedLine> queryAll(String code);
 }

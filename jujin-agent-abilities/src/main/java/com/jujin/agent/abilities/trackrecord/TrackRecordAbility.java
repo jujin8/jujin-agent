@@ -1,6 +1,11 @@
 package com.jujin.agent.abilities.trackrecord;
 
 import com.jujin.agent.judgment.LedgerStats;
+import com.jujin.agent.runtime.command.CommandBus;
+import com.jujin.agent.runtime.command.CommandDescriptor;
+import com.jujin.agent.runtime.command.CommandInvocation;
+import com.jujin.agent.runtime.command.CommandOrigin;
+import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -8,6 +13,7 @@ import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,23 +38,54 @@ import java.util.Map;
 public final class TrackRecordAbility implements Ability {
 
     private final LedgerStats stats;
+    /** 产品命令适配器；测试/裁剪场景可为 null。 */
+    private final CommandBus commands;
 
     @Inject
-    public TrackRecordAbility(LedgerStats stats) {
+    public TrackRecordAbility(LedgerStats stats, CommandBus commands) {
         this.stats = stats;
+        this.commands = commands;
+    }
+
+    /** 兼容旧测试：只暴露复盘工具。 */
+    public TrackRecordAbility(LedgerStats stats) {
+        this(stats, null);
     }
 
     @Override public String id() { return "trackrecord"; }
     @Override public String name() { return "决策复盘"; }
     @Override public String description() {
-        return "回顾历史判断的准确性：方向命中率、超额命中率、置信度校准。";
+        return "回顾历史判断的准确性（方向命中率、超额命中率、置信度校准），"
+            + "并提供账本回填/校准刷新/准确率导出等产品命令。";
     }
     @Override public String whenToUse() {
         return "用户问「你准不准 / 你的建议靠谱吗 / 之前那些判断后来怎么样 / 命中率多少」时";
     }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
-        return List.of(trackRecord(ctx));
+        var tools = new ArrayList<Tool>();
+        tools.add(trackRecord(ctx));
+        if (commands != null) {
+            for (var d : commands.descriptors()) tools.add(commandTool(d, ctx));
+        }
+        return List.copyOf(tools);
+    }
+
+    /** 产品命令与 Web/TUI 共用同一执行入口；审批仍走 Tool 的 Sensitivity。 */
+    private Tool commandTool(CommandDescriptor d, AbilityContext ctx) {
+        return new Tool() {
+            @Override public String name() { return d.id(); }
+            @Override public String description() { return d.description(); }
+            @Override public String whenToUse() { return d.whenToUse(); }
+            @Override public Map<String, Object> parametersSchema() { return d.parametersSchema(); }
+            @Override public Sensitivity sensitivity() { return d.sensitivity(); }
+            @Override public CostTier costTier() { return d.costTier(); }
+
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return commands.execute(new CommandInvocation(ctx, d.id(), args,
+                    CommandOrigin.AGENT, null)).toToolResult();
+            }
+        };
     }
 
     private Tool trackRecord(AbilityContext actx) {

@@ -2,6 +2,7 @@ package com.jujin.agent.storage.db;
 
 import com.jujin.agent.storage.DataReadException;
 import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.port.EventCoveragePort;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -32,7 +33,7 @@ import java.util.Set;
  *
  * <p>表名走白名单：这些表名要拼进 SQL，不允许外部传入任意字符串。
  */
-public final class PayloadStore {
+public final class PayloadStore implements EventCoveragePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PayloadStore.class);
 
@@ -239,20 +240,19 @@ public final class PayloadStore {
     }
 
     /** 表级覆盖度（行数/股票数/日期范围）—— 事件数据是否已铺到全市场。 */
-    public record Coverage(long rows, int codes, LocalDate minDate, LocalDate maxDate) {}
-
-    public Coverage coverage(String table) {
+    @Override
+    public EventCoveragePort.Coverage coverage(String table) {
         requireTable(table);
         try {
             var row = db(table).query("SELECT COUNT(*) AS n, COUNT(DISTINCT code) AS c, "
                     + "MIN(as_of) AS mn, MAX(as_of) AS mx FROM " + table)
                 .one(com.jujin.freeway.db.Row.class).orElse(null);
-            if (row == null) return new Coverage(0, 0, null, null);
+            if (row == null) return new EventCoveragePort.Coverage(0, 0, null, null);
             String mn = row.asString("mn");
             String mx = row.asString("mx");
             Long n = row.asLong("n");
             Long c = row.asLong("c");
-            return new Coverage(n == null ? 0 : n, c == null ? 0 : c.intValue(),
+            return new EventCoveragePort.Coverage(n == null ? 0 : n, c == null ? 0 : c.intValue(),
                 mn == null || mn.isBlank() ? null : LocalDate.parse(mn),
                 mx == null || mx.isBlank() ? null : LocalDate.parse(mx));
         } catch (RuntimeException e) {

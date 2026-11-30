@@ -671,7 +671,7 @@ cd local_dist
 | 健康/页面 | `✓ /healthz 200 /setup 200（SPA）` | 服务端和嵌入前端都能打开 |
 | 连接测试 | `✓ /api/setup/llm/test 双模型通过` | fast/deep 各完成一次最小 chat |
 | 保存/状态 | `✓ setup 已配置、已验证、备用网关已清空` | `configured/keySource=account/verified={fast,deep}/nextStep=READY/backupConfigured=false` |
-| 对话/工具 | `✓ 对话完成，data_coverage 工具已执行` | `/api/chat` 返回文本，fake 网关日志出现 `TOOL data_coverage` |
+| 对话/工具 | `✓ 对话完成，data_status 工具已执行` | `/api/chat` 返回文本，fake 网关日志出现 `TOOL data_status` |
 | 后台回填 | `✓ 后台回填 running: percent=... floor=... window=...` | 自动回填（或显式启动）进入 running，窗口按近→远 |
 | 暂停 | `✓ 回填已暂停` | `DELETE /api/data/backfill` 后 `running=false` |
 | 总结果 | `✅ local_dist 闭环 E2E 通过` | 全部步骤通过；默认清理临时目录 |
@@ -707,7 +707,7 @@ cd local_dist
 **对话/工具失败**
 
 - 503：setup 没有真正保存成功，或当前账户/全局 key 为空。
-- 回复没有“工具调用已执行”：看 `--keep` 的 `llm.log` 是否有 `TOOL data_coverage`；
+- 回复没有“工具调用已执行”：看 `--keep` 的 `llm.log` 是否有 `TOOL data_status`；
   没有说明模型没有发出工具调用，检查 fake 网关和请求里的 tools。
 - 回复里工具结果为空：种子数据根本来没有行情，属于正常；用 `--data` 可看到已有覆盖。
 

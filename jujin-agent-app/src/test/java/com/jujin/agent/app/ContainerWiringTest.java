@@ -152,15 +152,15 @@ class ContainerWiringTest {
             assertEquals(com.jujin.agent.runtime.run.RunStatus.SUCCEEDED,
                 runs.get(fresh.id()).orElseThrow().status());
 
-            // 6) 工具面接上了：DiagnosisAbility 能提供 run_status（说明 RunStore 注入成功）
-            var ability = app.get(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
+            // 6) 工具面接上了：长任务统一入口能拿到 RunStore（说明深挖查询注入成功）
+            var ability = app.get(com.jujin.agent.abilities.backtest.BacktestAbility.class);
             var toolNames = ability.toolsFor(new com.jujin.agent.runtime.tool.AbilityContext(
                     "local", "本地账户", "CN",
                     com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP))
                 .stream().map(com.jujin.agent.runtime.tool.Tool::name).toList();
-            assertTrue(toolNames.contains("run_status"), "工具清单应含 run_status: " + toolNames);
-            assertTrue(toolNames.contains("run_result"),
-                "工具清单应含 run_result（全文分页）: " + toolNames);
+            assertTrue(toolNames.contains("get_task_status"), "工具清单应含 get_task_status: " + toolNames);
+            assertTrue(toolNames.contains("get_task_result"),
+                "工具清单应含 get_task_result（全文分页）: " + toolNames);
         } finally {
             app.close();
         }

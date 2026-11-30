@@ -11,10 +11,6 @@ import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.FundamentalPort;
 import com.jujin.agent.storage.port.KlineReadPort;
-import com.jujin.agent.storage.port.SectorPort;
-import com.jujin.agent.storage.model.SectorDay;
-import com.jujin.agent.storage.model.SectorEntry;
-import com.jujin.agent.quant.factor.SectorHeatService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -117,28 +113,6 @@ class MarketDataToolsTest {
 
     private static ToolRegistry registry(MarketAbility ability) {
         return new ToolRegistry().registerAll(ability.toolsFor(AbilityContext.local("CN")));
-    }
-
-    /** 板块快照端口 fake：distinctSources + query 即 SectorHeatService 的全部输入。 */
-    static final class FakeSectorPort implements SectorPort {
-        List<String[]> sources = List.of();
-        List<SectorDay> days = List.of();
-
-        @Override public Optional<LocalDate> latestDate(String source, String type) {
-            return days.isEmpty() ? Optional.empty() : Optional.of(days.get(0).date());
-        }
-
-        @Override public List<SectorDay> query(String source, String type, LocalDate from, LocalDate to) {
-            return days;
-        }
-
-        @Override public List<String[]> distinctSources() {
-            return sources;
-        }
-
-        @Override public String signature() {
-            return days.size() + "@" + (days.isEmpty() ? "" : days.get(0).date());
-        }
     }
 
     private static KLineBar indexBar(LocalDate date, String close, String amountWan) {
@@ -390,7 +364,7 @@ class MarketDataToolsTest {
 
     private static MarketAbility overviewAbility(FakeKlines k, Path home) {
         return new MarketAbility(null, null, null, null, k, new FakeFundamentals(),
-            new AlertService(home), null);
+            new AlertService(home));
     }
 
     @Test
@@ -460,74 +434,5 @@ class MarketDataToolsTest {
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("超过 20"), r.text());
         assertTrue(r.text().contains("晚于今天"), r.text());
-    }
-
-    // ── get_sector_heat ─────────────────────────────────────
-
-    private static SectorHeatService sectorHeat(Path dir, FakeSectorPort port) {
-        return new SectorHeatService(dir, null, null, port);
-    }
-
-    @Test
-    void sectorHeatEmptyIsExplicit(@TempDir Path home) {
-        var ability = new MarketAbility(null, null, null, null,
-            new FakeKlines(), new FakeFundamentals(), new AlertService(home),
-            sectorHeat(home, new FakeSectorPort()));
-
-        var r = registry(ability).invoke("get_sector_heat", Map.of());
-
-        assertEquals(ToolStatus.OK, r.status(), r.text());
-        assertTrue(r.text().contains("没有板块快照"), r.text());
-        assertTrue(r.text().contains("不触发采集"), r.text());
-    }
-
-    @Test
-    void sectorHeatRendersSortedAndTruncates(@TempDir Path home) {
-        var port = new FakeSectorPort();
-        port.sources = java.util.List.<String[]>of(new String[]{"eastmoney", "concept"});
-        port.days = List.of(new SectorDay(LocalDate.of(2026, 11, 20), List.of(
-            new SectorEntry("半导体", 3.5, 10, "600519"),
-            new SectorEntry("白酒", -1.2, 5, null))));
-        var ability = new MarketAbility(null, null, null, null,
-            new FakeKlines(), new FakeFundamentals(), new AlertService(home),
-            sectorHeat(home, port));
-
-        var r = registry(ability).invoke("get_sector_heat", Map.of("limit", 1));
-
-        assertEquals(ToolStatus.OK, r.status(), r.text());
-        assertTrue(r.text().contains("快照 2026-11-20"), r.text());
-        assertTrue(r.text().contains("共 2 个板块，显示前 1"), r.text());
-        assertTrue(r.text().contains("半导体"), r.text());
-        assertTrue(r.text().contains("涨跌 +3.50%"), r.text());
-        assertTrue(r.text().contains("分位 1.000"), r.text());
-        assertTrue(r.text().contains("领涨 600519"), r.text());
-        assertFalse(r.text().contains("白酒"), "limit 截断后不应出现第二名: " + r.text());
-    }
-
-    @Test
-    void sectorHeatFallsBackToLatestWithNote(@TempDir Path home) {
-        var port = new FakeSectorPort();
-        port.sources = java.util.List.<String[]>of(new String[]{"eastmoney", "concept"});
-        port.days = List.of(new SectorDay(LocalDate.of(2026, 11, 20), List.of(
-            new SectorEntry("半导体", 3.5, 10, "600519"))));
-        var ability = new MarketAbility(null, null, null, null,
-            new FakeKlines(), new FakeFundamentals(), new AlertService(home),
-            sectorHeat(home, port));
-
-        var r = registry(ability).invoke("get_sector_heat", Map.of("date", "2026-11-01"));
-
-        assertEquals(ToolStatus.OK, r.status(), r.text());
-        assertTrue(r.text().contains("没有历史板块快照"), r.text());
-        assertTrue(r.text().contains("最新快照"), r.text());
-        assertTrue(r.text().contains("半导体"), r.text());
-        assertTrue(r.text().contains("领涨 600519"), r.text());
-    }
-
-    @Test
-    void sectorHeatMissingServiceFails(@TempDir Path home) {
-        var r = registry(ability(new FakeKlines(), new FakeFundamentals(), new AlertService(home)))
-            .invoke("get_sector_heat", Map.of());
-        assertEquals(ToolStatus.FAILED, r.status(), r.text());
-        assertTrue(r.text().contains("未注入"), r.text());
     }
 }

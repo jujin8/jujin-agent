@@ -1,6 +1,7 @@
 package com.jujin.agent.abilities.selection;
 
 import com.jujin.agent.abilities.support.AbilityContexts;
+import com.jujin.agent.abilities.valuation.SectorValuationView;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.quant.strategy.AiguSelectionService;
@@ -19,6 +20,7 @@ import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.SnapshotRow;
 import com.jujin.agent.storage.port.StockClassificationPort;
+import com.jujin.agent.storage.port.ValuationSnapshotPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
@@ -35,14 +37,14 @@ import java.util.Set;
 /**
  * 选股研究能力 —— 把"找候选"和"给一批票排序"第一次交给对话。
  *
- * <p>两个工具都只读、零 LLM 成本，但补的是投研链最前面的一环：在此之前 agent 只能
+ * <p>这些工具都只读、零 LLM 成本，但补的是投研链最前面的一环：在此之前 agent 只能
  * 查已知代码的行情/财报，不能系统性地"从全市场里找"。
  *
  * <ul>
  *   <li>{@code aigu_selection}：复用线上规则优先选股（{@code AiguSelectionService}），
  *       输出 BUY 候选的通道/强度/结构止损/理由与 AVOID/WATCH 统计；</li>
- *   <li>{@code batch_score}：复用批量评分结果（{@code BatchScoringService}），
- *       按策略排序一批股票，或查指定代码的排名与各维度分。</li>
+ *   <li>{@code screen_stocks}：复用批量评分结果（{@code BatchScoringService}），
+ *       传 codes 时查指定代码的排名/各维度分，否则做多条件筛选。</li>
  * </ul>
  *
  * <p><b>只支持 CN</b>：规则选股与批量评分都只覆盖 A 股；其他市场明确报不支持，
@@ -83,12 +85,15 @@ public final class SelectionAbility implements Ability {
     private final SectorPerfPort perf;
     /** 总市值（市值加权用）；测试/裁剪场景可为 null。 */
     private final MarketCapPort marketCaps;
+    /** 全市场估值快照（sector_overview(view=valuation) 用）；测试/裁剪场景可为 null。 */
+    private final ValuationSnapshotPort valuations;
 
     @Inject
     public SelectionAbility(AiguSelectionService selection, BatchScoringService batchScores,
                             MarketSnapshotPort snapshots,
                             StockClassificationPort classifications,
-                            SectorPerfPort perf, MarketCapPort marketCaps) {
+                            SectorPerfPort perf, MarketCapPort marketCaps,
+                            ValuationSnapshotPort valuations) {
         this(new SelectionSource() {
             @Override public AiguSelectionService.AiguSelection select(LocalDate date, int limit) {
                 return selection.select(date, limit);
@@ -113,36 +118,43 @@ public final class SelectionAbility implements Ability {
             @Override public Map<String, SnapshotRow> snapshot(LocalDate date) {
                 return snapshots == null ? null : snapshots.getDailyChunk(date).orElse(null);
             }
-        }, classifications, perf, marketCaps);
+        }, classifications, perf, marketCaps, valuations);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores) {
-        this(selections, scores, null, null, null, null);
+        this(selections, scores, null, null, null, null, null);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe) {
-        this(selections, scores, universe, null, null, null);
+        this(selections, scores, universe, null, null, null, null);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
                      StockClassificationPort classifications) {
-        this(selections, scores, universe, classifications, null, null);
+        this(selections, scores, universe, classifications, null, null, null);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
                      StockClassificationPort classifications, SectorPerfPort perf) {
-        this(selections, scores, universe, classifications, perf, null);
+        this(selections, scores, universe, classifications, perf, null, null);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
                      StockClassificationPort classifications, SectorPerfPort perf,
                      MarketCapPort marketCaps) {
+        this(selections, scores, universe, classifications, perf, marketCaps, null);
+    }
+
+    SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
+                     StockClassificationPort classifications, SectorPerfPort perf,
+                     MarketCapPort marketCaps, ValuationSnapshotPort valuations) {
         this.selections = selections;
         this.scores = scores;
         this.universe = universe;
         this.classifications = classifications;
         this.perf = perf;
         this.marketCaps = marketCaps;
+        this.valuations = valuations;
     }
 
     @Override public String id() { return "selection"; }
@@ -157,7 +169,7 @@ public final class SelectionAbility implements Ability {
     @Override
     public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = AbilityContexts.marketOf(ctx);
-        return List.of(aiguSelectionTool(market), batchScoreTool(market), screenStocksTool(market),
+        return List.of(aiguSelectionTool(market), screenStocksTool(market),
             listSectorsTool(market), sectorStocksTool(market), sectorOverviewTool(market),
             sectorTrendTool(market));
     }
@@ -257,44 +269,11 @@ public final class SelectionAbility implements Ability {
         return ToolResult.ok(sb.toString().trim());
     }
 
-    // ── batch_score ────────────────────────────────────────
-
-    Tool batchScoreTool(Market market) {
-        return new Tool() {
-            @Override public String name() { return "batch_score"; }
-            @Override public String description() {
-                return "查询某日批量评分结果：按策略（aigu/momentum/garp/value）排序，返回综合分与"
-                    + "四维分；给 codes 时只查这些代码，缺失会列出。评分是**预计算**的批量结果，"
-                    + "没跑过批量评分的日期会明确报缺。只支持 CN。";
-            }
-            @Override public String whenToUse() {
-                return "需要对一批股票排序/比较，或看某只票在策略评分下的位置时；找规则买点用 aigu_selection";
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public CostTier costTier() { return CostTier.FREE; }
-            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
-            @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.of(
-                    "date", Map.of("type", "string",
-                        "description", "评分日期 YYYY-MM-DD（可选，默认最近一次有评分的日期）"),
-                    "codes", Map.of("type", "string",
-                        "description", "只查这些代码，逗号分隔，如 600519,000001（可选；不传则返回 topN）"),
-                    "strategy", Map.of("type", "string",
-                        "enum", List.of("aigu", "momentum", "garp", "value"),
-                        "description", "排序策略（可选，默认 aigu）"),
-                    "topN", Map.of("type", "integer",
-                        "description", "不传 codes 时返回前 N（默认 20，最大 100）")),
-                    List.of());
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return runBatchScore(market, args);
-            }
-        };
-    }
+    // ── screen_stocks（含 codes 评分查询）──────────────────
 
     ToolResult runBatchScore(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
-            return ToolResult.failed("batch_score 只支持 CN 市场；当前上下文是 " + market + "。");
+            return ToolResult.failed("screen_stocks（codes 评分查询）只支持 CN 市场；当前上下文是 " + market + "。");
         }
         LocalDate date;
         try {
@@ -335,8 +314,8 @@ public final class SelectionAbility implements Ability {
         List<String> filteredOut = new ArrayList<>();
 
         if (codes.isEmpty()) {
-            int topN = intArg(args, "topN", 20);
-            if (topN < 1) return ToolResult.failed("topN 必须 >= 1。");
+            int topN = intArg(args, "limit", intArg(args, "topN", 20));
+            if (topN < 1) return ToolResult.failed("limit 必须 >= 1。");
             if (topN > 100) topN = 100;
             picked.addAll(ranked.subList(0, Math.min(topN, ranked.size())));
         } else {
@@ -409,23 +388,27 @@ public final class SelectionAbility implements Ability {
         return new Tool() {
             @Override public String name() { return "screen_stocks"; }
             @Override public String description() {
-                return "多条件选股：在批量评分池上按艾古/动量/成长/价值/技术/基本面/资金/情绪/估值分、"
+                return "选股与批量评分查询："
+                    + "\n- 传 `codes`：只查这些代码的批量评分与排名（按 sortBy 排序）；"
+                    + "\n- 不传 `codes`：在批量评分池上按艾古/动量/成长/价值/技术/基本面/资金/情绪/估值分、"
                     + "阶段/逆击/空头位置、交易板块、行业/概念、ST/可交易/流动性筛选，并按指定维度排序。"
                     + "\n\n**数据口径**：评分来自预计算批量评分（先跑批量评分）；行业/概念来自本地"
                     + " stock_info.jsonl（名称包含匹配，多个用逗号分隔取并集）；ST/可交易/流动性来自"
                     + "当日宇宙快照；PE/PB 用估值分近似。只支持 CN。"
-                    + "\n\n**与 aigu_selection 的区别**：aigu_selection 是规则买点扫描；本工具只做条件筛选，"
+                    + "\n\n**与 aigu_selection 的区别**：aigu_selection 是规则买点扫描；本工具只做条件筛选/评分查询，"
                     + "不判断买点。";
             }
             @Override public String whenToUse() {
                 return "用户给出一组筛选条件（如「艾古分≥60、动量≥55、排除ST、只看主板」）时；"
-                    + "找规则买点用 aigu_selection，给已知一批票排序用 batch_score";
+                    + "给已知一批票排序/查排名传 codes；找规则买点用 aigu_selection";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public CostTier costTier() { return CostTier.FREE; }
             @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.ofEntries(
+                    Map.entry("codes", Map.of("type", "array", "items", Map.of("type", "string"),
+                        "description", "只查这些代码的评分与排名（可选，如 600519,000001；不传则做条件筛选）")),
                     Map.entry("date", Map.of("type", "string",
                         "description", "评分日期 YYYY-MM-DD（可选，默认最近一次有评分的日期）")),
                     Map.entry("minAigu", Map.of("type", "number",
@@ -472,7 +455,7 @@ public final class SelectionAbility implements Ability {
                     Map.entry("sortBy", Map.of("type", "string",
                         "enum", List.of("aigu", "momentum", "garp", "value", "tech",
                             "fundamental", "sentiment", "flow", "valuation"),
-                        "description", "排序维度（可选，默认 aigu，降序）")),
+                        "description", "排序维度（可选，默认 aigu，降序）；codes 模式只支持 aigu/momentum/garp/value")),
                     Map.entry("limit", Map.of("type", "integer",
                         "description", "返回前 N（默认 30，最大 100；不影响筛选统计）"))),
                     List.of());
@@ -486,6 +469,16 @@ public final class SelectionAbility implements Ability {
     ToolResult runScreenStocks(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
             return ToolResult.failed("screen_stocks 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        if (text(args.get("codes")) != null) {
+            var batchArgs = new HashMap<String, Object>(args);
+            if (text(batchArgs.get("strategy")) == null) {
+                String sort = text(batchArgs.get("sortBy"));
+                if (sort != null && scores.knowsStrategy(sort.toLowerCase(Locale.ROOT))) {
+                    batchArgs.put("strategy", sort);
+                }
+            }
+            return runBatchScore(market, batchArgs);
         }
         LocalDate date;
         try {
@@ -656,7 +649,7 @@ public final class SelectionAbility implements Ability {
 
         if (matched.isEmpty()) {
             sb.append("\n没有满足条件的股票。可以降低阈值、放宽板块/宇宙条件，"
-                + "或先用 batch_score 看各维度的分布。");
+                + "或先用本工具传 codes 查看具体股票的评分分布。");
         } else {
             int show = Math.min(limit, matched.size());
             boolean aiguDetail = minCounter != null || maxBear != null || minConsol != null
@@ -976,7 +969,7 @@ public final class SelectionAbility implements Ability {
         }
         sb.append("\n\n说明：").append(kind.label())
             .append("来自本地 stock_info.jsonl（名称包含匹配，多个板块取并集，离线快照可能滞后）；")
-            .append("评分口径同 batch_score，aigu 分是启发式评分，不是概率或收益预测。");
+            .append("评分口径同批量评分池，aigu 分是启发式评分，不是概率或收益预测。");
         return ToolResult.ok(sb.toString().trim());
     }
 
@@ -988,8 +981,9 @@ public final class SelectionAbility implements Ability {
             @Override public String description() {
                 return "板块强度/估值/涨跌分布：按行业或概念聚合成分股，输出多窗口收益、最新日涨跌、"
                     + "上涨占比、估值分与评分中位数，并与成分股评分合并。"
-                    + "\n\n**两种模式**：不传 name → 板块排行（按 strength/change/valuation/aigu/breadth/size 排序）；"
-                    + "传 name → 单板块画像（含涨跌分布分桶、领涨/领跌、评分前 N）。"
+                    + "\n\n**三种模式**：不传 name → 板块排行（按 strength/change/valuation/aigu/breadth/size 排序）；"
+                    + "传 name → 单板块画像（含涨跌分布分桶、领涨/领跌、评分前 N）；"
+                    + "view=valuation + name → 行业/概念估值分布（PE/PB/PS 中位与区间、最低最高 PE 成分）。"
                     + "\n\n**多窗口**：windows 可传 1–4 个交易日数（默认 5,20,60），一次返回全部窗口。"
                     + "\n\n**加权/中性**：weighting=mcap 按总市值加权（缺市值回退等权）；"
                     + "neutralize=industry 只对概念生效，先减所属行业同窗口收益，衡量概念相对行业的超额。"
@@ -998,19 +992,23 @@ public final class SelectionAbility implements Ability {
                     + "行业/概念来自本地 stock_info.jsonl。只支持 CN。";
             }
             @Override public String whenToUse() {
-                return "用户问「哪个行业/概念最强/最弱」「这个板块估值和涨跌分布如何」「5/20/60 日表现」时；"
-                    + "要看成分股列表用 sector_stocks，要看逐日走势用 sector_trend";
+                return "用户问「哪个行业/概念最强/最弱」「这个板块估值和涨跌分布如何」"
+                    + "「行业估值多少/哪些票最便宜」「5/20/60 日表现」时；"
+                    + "看成分股列表用 sector_stocks，看逐日走势用 sector_trend";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public CostTier costTier() { return CostTier.CHEAP; }
             @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
             @Override public Map<String, Object> parametersSchema() {
                 return schema(Map.ofEntries(
+                    Map.entry("view", Map.of("type", "string",
+                        "enum", List.of("strength", "valuation"),
+                        "description", "strength=强度/画像（默认）；valuation=行业/概念估值分布（需 name）")),
                     Map.entry("kind", Map.of("type", "string",
                         "enum", List.of("industry", "concept"),
                         "description", "industry（默认）或 concept")),
                     Map.entry("name", Map.of("type", "string",
-                        "description", "行业/概念名（可选；不传则做板块排行，传了做单板块画像）")),
+                        "description", "行业/概念名（可选；不传则做板块排行，传了做单板块画像/估值）")),
                     Map.entry("date", Map.of("type", "string",
                         "description", "分析日期 YYYY-MM-DD（可选，默认行情快照里最近完整的一天）")),
                     Map.entry("windows", Map.of("type", "string",
@@ -1031,7 +1029,7 @@ public final class SelectionAbility implements Ability {
                     Map.entry("minMembers", Map.of("type", "integer",
                         "description", "排行时最少成分数（默认 3；0=不限制）")),
                     Map.entry("limit", Map.of("type", "integer",
-                        "description", "排行展示数 / 画像评分前 N（默认 20，最大 100）"))),
+                        "description", "排行展示数 / 画像评分前 N（默认 20，最大 100）；估值模式为最低/最高各 N（默认 5，最大 20）"))),
                     List.of());
             }
             @Override public ToolResult invoke(Map<String, Object> args) {
@@ -1047,9 +1045,6 @@ public final class SelectionAbility implements Ability {
         if (classifications == null || classifications.isEmpty()) {
             return ToolResult.failed("本地股票分类为空（stock_info.jsonl 未加载），无法做板块聚合。");
         }
-        if (perf == null) {
-            return ToolResult.failed("行情快照读取未就绪（部署问题）：SectorPerfPort 未注入。");
-        }
         var kind = parseKind(text(args.get("kind")));
         if (kind == null) kind = StockClassificationPort.Kind.INDUSTRY;
         String name = text(args.get("name"));
@@ -1062,6 +1057,26 @@ public final class SelectionAbility implements Ability {
         }
         if (date != null && date.isAfter(LocalDate.now())) {
             return ToolResult.failed("date 不能晚于今天。");
+        }
+        String view = text(args.get("view"));
+        if (view == null) view = "strength";
+        view = view.toLowerCase(Locale.ROOT);
+        if (!List.of("strength", "valuation").contains(view)) {
+            return ToolResult.failed("view 必须是 strength 或 valuation。");
+        }
+        if ("valuation".equals(view)) {
+            if (name == null) {
+                return ToolResult.failed("view=valuation 需要 name（行业/概念名称）。");
+            }
+            int top = intArg(args, "limit", 5);
+            if (top < 1) return ToolResult.failed("limit 必须 >= 1。");
+            if (top > 20) top = 20;
+            return SectorValuationView.render(valuations, classifications,
+                kind == StockClassificationPort.Kind.CONCEPT ? "concept" : "industry",
+                name, date, top);
+        }
+        if (perf == null) {
+            return ToolResult.failed("行情快照读取未就绪（部署问题）：SectorPerfPort 未注入。");
         }
         int[] requestedWindows;
         try {

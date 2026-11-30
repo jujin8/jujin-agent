@@ -61,7 +61,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
      */
     private final DiagnosisRunService runs;
 
-    /** run 的查询口（{@code run_status} 工具用）。 */
+    /** run 的查询口（统一任务工具 {@code get_task_status} 用）。 */
     private final com.jujin.agent.runtime.run.RunStore runStore;
 
     @Inject
@@ -95,10 +95,6 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
         var base = new java.util.ArrayList<Tool>();
         base.add(deepDiagnosis(com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx), com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx), ctx.events()));
         base.add(diagnosisTiming(ctx));
-        String accountId = ctx.accountId();
-        if (runStore != null) base.add(runStatus(accountId));
-        if (runStore != null && runs != null) base.add(runResult(accountId));
-        if (runs != null) base.add(runCancel(accountId));
         return java.util.List.copyOf(base);
     }
 
@@ -125,8 +121,8 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                     + "\n- depth=light（默认）：21 节点 / 12 次 LLM 调用 / 数十秒 —— 日常跟踪、持仓体检先用它"
                     + "\n- depth=full：39 节点 / 27 次调用（含牛熊与风险辩论）/ 2–5 分钟 —— 只在用户明确要"
                     + "「深挖」「仔细分析」，或 light 结论存疑时用"
-                    + "\n  **full 不在这里等结果**：它提交一次 run 并立刻返回 runId，之后用 run_status 查。"
-                    + "\n\n一次最多 " + MAX_CODES_PER_CALL + " 只。要先缩小范围请用 batch_score / portfolio_risk。";
+                    + "\n  **full 不在这里等结果**：它提交一次 run 并立刻返回 runId，之后用 get_task_status 查。"
+                    + "\n\n一次最多 " + MAX_CODES_PER_CALL + " 只。要先缩小范围请用 screen_stocks(codes=...) / portfolio_risk。";
             }
             @Override public String whenToUse() { return "要回答「这票值不值得买」；先 light（便宜），存疑再 full"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
@@ -161,7 +157,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                 if (codes.size() > MAX_CODES_PER_CALL) {
                     // 与 web 层同一口径：显式拒绝而非静默截断
                     return ToolResult.failed("一次最多 " + MAX_CODES_PER_CALL + " 只（本次 "
-                        + codes.size() + " 只）—— 请先用 batch_score 或 portfolio_risk 缩小范围，"
+                        + codes.size() + " 只）—— 请先用 screen_stocks(codes=...) 或 portfolio_risk 缩小范围，"
                         + "或分批调用。");
                 }
                 String depth = String.valueOf(args.getOrDefault("depth", "light")).trim().toLowerCase();
@@ -194,9 +190,9 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                             succeeded++;
                             sb.append("已提交深挖：runId=").append(run.id().value())
                               .append("（").append(code).append("）\n")
-                              .append("本轮不等待结果 —— 用 run_status(runId=")
+                              .append("本轮不等待结果 —— 用 get_task_status(runId=")
                               .append(run.id().value()).append(") 查进度与结论；")
-                              .append("需要全文时用 run_result(runId=")
+                              .append("需要全文时用 get_task_result(runId=")
                               .append(run.id().value()).append(", offset=0, maxChars=4000) 分页取。\n");
                             continue;
                         }
@@ -258,7 +254,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
         };
     }
 
-    // ── run_cancel ──────────────────────────────────────────
+    // ── run_cancel（旧工具实现，保留给单测；工具面已迁到 cancel_task）──
 
     /**
      * 取消一次深挖。
@@ -268,7 +264,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
      * 所以对外措辞是"停下并作废结果"，不说"立刻掐断"。
      *
      * <p>敏感性标 {@code WRITE}：它改变持久状态。无人值守任务若要允许自我取消，
-     * 需把 {@code run_cancel} 加进 {@code ApprovalPolicy.unattended} 的白名单 ——
+     * 需把 {@code cancel_task} 加进 {@code ApprovalPolicy.unattended} 的白名单 ——
      * 否则一个跑飞的 run 会一直烧到结束（这是本期已知取舍，等真中断落地再一并处理）。
      */
     Tool runCancel(String accountId) {
@@ -315,7 +311,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
         };
     }
 
-    // ── run_status ──────────────────────────────────────────
+    // ── run_status（旧工具实现，保留给单测；工具面已迁到 get_task_status）
 
     /**
      * 查一次 run 的状态/结论。
@@ -360,13 +356,13 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                     return "没有这个 run（" + raw + "）—— 可能已被清理，或 runId 抄错。";
                 }
                 return describe(found.get())
-                    + "\n完整结果用 run_result(runId=" + raw
+                    + "\n完整结果用 get_task_result(runId=" + raw
                     + ", offset=0, maxChars=4000) 分页取；不要把全文塞回上下文。";
             }
         };
     }
 
-    // ── run_result ──────────────────────────────────────────
+    // ── run_result（旧工具实现，保留给单测；工具面已迁到 get_task_result）
 
     /**
      * 按 runId 分页读取完整结果。
@@ -382,14 +378,14 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                     + "完整正文在对象存储，不会一次塞回上下文；按 nextOffset 继续。";
             }
             @Override public String whenToUse() {
-                return "run_status 的摘要不够（缺分析师原文/完整计划）时；摘要够用就不要取全文";
+                return "get_task_status 的摘要不够（缺分析师原文/完整计划）时；摘要够用就不要取全文";
             }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
                 return com.jujin.agent.runtime.core.Sensitivity.READ;
             }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string", "description", "run_status 里的 runId"),
+                    "runId", Map.of("type", "string", "description", "get_task_status 里的 runId"),
                     "offset", Map.of("type", "integer",
                         "description", "从第几个字符开始，默认 0；用返回的 nextOffset 继续"),
                     "maxChars", Map.of("type", "integer",
@@ -436,7 +432,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     }
 
     /** 一个 run 的人话描述 —— 七态各自的措辞是这条工具的主要价值。 */
-    static String describe(com.jujin.agent.runtime.run.RunHandle h) {
+    public static String describe(com.jujin.agent.runtime.run.RunHandle h) {
         long secs = h.elapsedMillis(java.time.Instant.now()) / 1000;
         String head = "run " + h.id().value() + "（" + h.title() + "）";
         return switch (h.status()) {

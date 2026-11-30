@@ -18,10 +18,9 @@ import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
-import com.jujin.agent.storage.db.AnnouncementsCache;
-import com.jujin.agent.storage.db.NewsCache;
-import com.jujin.agent.storage.db.PayloadStore;
 import com.jujin.agent.storage.port.AnnouncementPort;
+import com.jujin.agent.storage.port.EventCoveragePort;
+import com.jujin.agent.storage.port.NewsPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
@@ -33,7 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 事件研究能力 —— 公告/新闻时间线、覆盖度、全市场回填入口。
+ * 事件研究能力 —— 公告/新闻时间线、事件后表现、板块聚合、覆盖度、全市场回填入口。
  *
  * <p>此前只有逐股 {@code search_news}；本能力把**公告**（巨潮，官方披露）与
  * **新闻**（东财搜索）合成一条按日期排序的时间线，并如实展示本地覆盖。
@@ -46,7 +45,7 @@ public final class EventsAbility implements Ability {
 
     /** 事件数据源（测试注入 fake；生产包装缓存 + 回填服务）。 */
     interface EventSource {
-        PayloadStore.Coverage coverage(String table);
+        EventCoveragePort.Coverage coverage(String table);
 
         List<AnnouncementPort.Item> announcements(String code, LocalDate since, LocalDate asOf);
 
@@ -64,14 +63,15 @@ public final class EventsAbility implements Ability {
     private final MarketCapPort marketCaps;
 
     @Inject
-    public EventsAbility(AnnouncementsCache announcements, NewsCache news,
-                         PayloadStore payloads, EventBackfillService backfill,
+    public EventsAbility(AnnouncementPort announcements, NewsPort news,
+                         EventCoveragePort coveragePort, EventBackfillService backfill,
                          StockInfoIndex stockIndex, KlineReadPort klines,
                          StockClassificationPort classifications, MarketCapPort marketCaps) {
         this(new EventSource() {
-            @Override public PayloadStore.Coverage coverage(String table) {
-                return payloads == null ? new PayloadStore.Coverage(0, 0, null, null)
-                    : payloads.coverage(table);
+            @Override public EventCoveragePort.Coverage coverage(String table) {
+                return coveragePort == null
+                    ? new EventCoveragePort.Coverage(0, 0, null, null)
+                    : coveragePort.coverage(table);
             }
             @Override public List<AnnouncementPort.Item> announcements(String code,
                                                                        LocalDate since,
@@ -119,57 +119,88 @@ public final class EventsAbility implements Ability {
     @Override public String id() { return "events"; }
     @Override public String name() { return "事件研究"; }
     @Override public String description() {
-        return "公告/新闻事件时间线、本地事件数据覆盖度、全市场公告/新闻回填入口";
+        return "公告/新闻事件研究（时间线、事件后 5/20/60 日表现、板块聚合与排行）、"
+            + "本地事件数据覆盖度、全市场公告/新闻回填入口";
     }
     @Override public String whenToUse() {
-        return "用户问「最近有什么公告/新闻」「事件时间线」「事件数据覆盖到哪」时";
+        return "用户问「最近有什么公告/新闻」「事件后表现如何」「哪个板块对某类事件更敏感」"
+            + "「事件数据覆盖到哪」时";
     }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
-        return List.of(stockEventsTool(market), eventImpactTool(market),
-            sectorEventImpactTool(market), sectorEventRankingTool(market),
+        return List.of(stockEventResearchTool(market), sectorEventResearchTool(market),
             eventCoverageTool(), refreshEventsTool());
     }
 
-    // ── stock_events ───────────────────────────────────────
+    // ── stock_event_research ───────────────────────────────
 
-    Tool stockEventsTool(Market market) {
+    Tool stockEventResearchTool(Market market) {
         return new Tool() {
-            @Override public String name() { return "stock_events"; }
+            @Override public String name() { return "stock_event_research"; }
             @Override public String description() {
-                return "单票事件时间线：合并公告（巨潮）与新闻（东财），按发布日期倒序，"
+                return "单票事件研究，两种模式："
+                    + "\n- `mode=timeline`（默认）：合并公告（巨潮）与新闻（东财），按发布日期倒序，"
                     + "可按天数与类型过滤。"
+                    + "\n- `mode=impact`：统计事件后 5/20/60 个交易日的收益、相对 000905 的 20 日超额、"
+                    + "20 日胜率与 MAE，并列出最近事件的实际结果。"
+                    + "\n\n**分类口径**：公告优先用巨潮官方类型码（年报/权益分派/风险提示等），"
+                    + "缺失时回退标题关键词；新闻按标题关键词。`classification=official` 只用官方类型，"
+                    + "`title` 强制标题关键词（用于口径对比）。"
                     + "\n\n**覆盖**：公告/新闻都是本地缓存，覆盖取决于采集进度；没有记录时会提示"
-                    + "先看 event_coverage/刷新事件，不会把“没采到”说成“没有事件”。";
+                    + "先看 event_coverage/刷新事件，不会把“没采到”说成“没有事件”。"
+                    + "\n\n**影响回看口径**：事件日收盘入场；周末/停牌顺延到下一根 K 线，顺延超过 10 个自然日不评估；"
+                    + "收益未计费用；没有足够未来行情的事件不计入统计。只支持 CN。";
             }
             @Override public String whenToUse() {
-                return "用户问「这只票最近有什么公告/新闻」「按时间列一下事件」时";
+                return "用户问「这只票最近有什么公告/新闻」时用 mode=timeline；"
+                    + "问「立案/分红/减持这些公告出来后涨跌如何」「事件后表现」时用 mode=impact";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public CostTier costTier() { return CostTier.FREE; }
             @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
             @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.of(
-                    "code", Map.of("type", "string", "description", "6 位 A 股代码"),
-                    "days", Map.of("type", "integer",
-                        "description", "回看自然日（默认 90，最大 365）"),
-                    "limit", Map.of("type", "integer",
-                        "description", "最多返回几条（默认 30，最大 100）"),
-                    "includeNews", Map.of("type", "boolean", "description", "包含新闻（默认 true）"),
-                    "includeAnnouncements", Map.of("type", "boolean",
-                        "description", "包含公告（默认 true）")),
+                return schema(Map.ofEntries(
+                    Map.entry("mode", Map.of("type", "string",
+                        "enum", List.of("timeline", "impact"),
+                        "description", "timeline=事件时间线（默认）；impact=事件后收益回看")),
+                    Map.entry("code", Map.of("type", "string", "description", "6 位 A 股代码")),
+                    Map.entry("days", Map.of("type", "integer",
+                        "description", "回看自然日（timeline 默认 90、最大 365；impact 默认 365、最大 730）")),
+                    Map.entry("eventKind", Map.of("type", "string",
+                        "enum", List.of("all", "announcement", "news"),
+                        "description", "事件类型（仅 impact，默认 all）")),
+                    Map.entry("category", Map.of("type", "string",
+                        "description", "只看某类，如「监管」「分红」「业绩」（仅 impact，子串匹配，可选）")),
+                    Map.entry("limit", Map.of("type", "integer",
+                        "description", "最多返回几条（timeline 默认 30/最大 100；impact 默认 15/最大 50）")),
+                    Map.entry("includeNews", Map.of("type", "boolean",
+                        "description", "timeline 是否包含新闻（默认 true）")),
+                    Map.entry("includeAnnouncements", Map.of("type", "boolean",
+                        "description", "timeline 是否包含公告（默认 true）")),
+                    Map.entry("classification", Map.of("type", "string",
+                        "enum", List.of("auto", "official", "title"),
+                        "description", "公告分类（仅 impact）：官方类型优先（默认 auto）/只官方/强制标题关键词"))),
                     List.of("code"));
             }
             @Override public ToolResult invoke(Map<String, Object> args) {
-                return runStockEvents(market, args);
+                String mode = text(args.get("mode"));
+                if (mode == null) {
+                    mode = text(args.get("eventKind")) != null || text(args.get("category")) != null
+                        ? "impact" : "timeline";
+                }
+                mode = mode.toLowerCase(Locale.ROOT);
+                if (!List.of("timeline", "impact").contains(mode)) {
+                    return ToolResult.failed("mode 必须是 timeline 或 impact。");
+                }
+                return mode.equals("impact") ? runEventImpact(market, args) : runStockEvents(market, args);
             }
         };
     }
 
     ToolResult runStockEvents(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
-            return ToolResult.failed("stock_events 只支持 CN 市场；当前上下文是 " + market + "。");
+            return ToolResult.failed("stock_event_research 只支持 CN 市场；当前上下文是 " + market + "。");
         }
         String code = normalizeCode(args.get("code"));
         if (code == null) return ToolResult.failed("code 必须是 6 位 A 股代码（如 600519）。");
@@ -247,48 +278,11 @@ public final class EventsAbility implements Ability {
         return ToolResult.ok(sb.toString().trim());
     }
 
-    // ── event_impact ───────────────────────────────────────
-
-    Tool eventImpactTool(Market market) {
-        return new Tool() {
-            @Override public String name() { return "event_impact"; }
-            @Override public String description() {
-                return "事件影响回看：把本地公告/新闻按标题分类，统计事件后 5/20/60 个交易日的收益、"
-                    + "相对 000905 的 20 日超额、20 日胜率与 MAE，并列出最近事件的实际结果。"
-                    + "\n\n**口径**：事件日收盘入场；周末/停牌顺延到下一根 K 线，顺延超过 10 个自然日不评估；"
-                    + "分类是按标题关键词的启发式，可能误分；没有足够未来行情的事件不计入统计。"
-                    + "只支持 CN。";
-            }
-            @Override public String whenToUse() {
-                return "用户问「立案/分红/减持这些公告出来后涨跌如何」「事件后表现」时；"
-                    + "只看事件列表用 stock_events";
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public CostTier costTier() { return CostTier.FREE; }
-            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
-            @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.of(
-                    "code", Map.of("type", "string", "description", "6 位 A 股代码"),
-                    "days", Map.of("type", "integer",
-                        "description", "事件回看自然日（默认 365，最大 730）"),
-                    "kind", Map.of("type", "string",
-                        "enum", List.of("all", "announcement", "news"),
-                        "description", "事件类型（默认 all）"),
-                    "category", Map.of("type", "string",
-                        "description", "只看某类，如「监管」「分红」「业绩」（标题关键词分类，可选）"),
-                    "limit", Map.of("type", "integer",
-                        "description", "明细最多列最近几条（默认 15，最大 50）")),
-                    List.of("code"));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return runEventImpact(market, args);
-            }
-        };
-    }
+    // ── stock_event_research（mode=impact）──────────────────
 
     ToolResult runEventImpact(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
-            return ToolResult.failed("event_impact 只支持 CN 市场；当前上下文是 " + market + "。");
+            return ToolResult.failed("stock_event_research（mode=impact）只支持 CN 市场；当前上下文是 " + market + "。");
         }
         if (klines == null) {
             return ToolResult.failed("K 线读取未就绪（KlineReadPort 未注入），无法做事件影响回看。");
@@ -301,21 +295,28 @@ public final class EventsAbility implements Ability {
         int limit = intArg(args, "limit", 15);
         if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
         if (limit > 50) limit = 50;
-        String kind = text(args.get("kind"));
-        if (kind == null) kind = "all";
-        kind = kind.toLowerCase(Locale.ROOT);
-        if (!List.of("all", "announcement", "news").contains(kind)) {
-            return ToolResult.failed("kind 必须是 all、announcement 或 news。");
+        String eventKind = text(args.get("eventKind"));
+        if (eventKind == null) eventKind = text(args.get("kind"));
+        if (eventKind == null) eventKind = "all";
+        eventKind = eventKind.toLowerCase(Locale.ROOT);
+        if (!List.of("all", "announcement", "news").contains(eventKind)) {
+            return ToolResult.failed("eventKind 必须是 all、announcement 或 news。");
         }
-        boolean includeAnn = !kind.equals("news");
-        boolean includeNews = !kind.equals("announcement");
+        boolean includeAnn = !eventKind.equals("news");
+        boolean includeNews = !eventKind.equals("announcement");
         String categoryFilter = text(args.get("category"));
+        String classification = text(args.get("classification"));
+        if (classification == null) classification = "auto";
+        classification = classification.toLowerCase(Locale.ROOT);
+        if (!List.of("auto", "official", "title").contains(classification)) {
+            return ToolResult.failed("classification 必须是 auto、official 或 title。");
+        }
 
         LocalDate asOf = LocalDate.now();
         LocalDate since = asOf.minusDays(days);
         List<EventInput> inputs;
         try {
-            inputs = loadInputs(code, since, asOf, includeAnn, includeNews);
+            inputs = loadInputs(code, since, asOf, includeAnn, includeNews, classification);
         } catch (RuntimeException e) {
             return ToolResult.failed("读取事件失败：" + msg(e));
         }
@@ -380,8 +381,8 @@ public final class EventsAbility implements Ability {
             sb.append("…另有 ").append(result.outcomes().size() - show).append(" 条未展示。\n");
         }
         sb.append("\n说明：事件日收盘入场；周末/停牌顺延到下一根 K 线，顺延超过 10 个自然日不评估；"
-            + "收益未计费用；超额基准 000905；分类按标题关键词启发式，可能误分；"
-            + "样本少时结论不稳健。");
+            + "收益未计费用；超额基准 000905；公告分类优先巨潮官方类型码，缺失时回退标题关键词，"
+            + "新闻按标题关键词；样本少时结论不稳健。");
         return ToolResult.ok(sb.toString().trim());
     }
 
@@ -471,46 +472,71 @@ public final class EventsAbility implements Ability {
         return Double.isFinite(v) ? String.format(Locale.ROOT, "%.1f%%", v * 100) : "—";
     }
 
-    // ── sector_event_impact ────────────────────────────────
+    // ── sector_event_research（单板块）──────────────────────
 
-    Tool sectorEventImpactTool(Market market) {
+    Tool sectorEventResearchTool(Market market) {
         return new Tool() {
-            @Override public String name() { return "sector_event_impact"; }
+            @Override public String name() { return "sector_event_research"; }
             @Override public String description() {
-                return "行业/概念事件影响：汇总板块成员的公告/新闻事件，按事件类别统计事件后"
+                return "行业/概念事件研究，两种模式："
+                    + "\n- 传 `name`：汇总该板块成员的公告/新闻事件，按事件类别统计事件后"
                     + " 5/20/60 日收益、20 日超额、胜率与 MAE，并列出影响最大的个股事件。"
-                    + "\n\n**口径**：成员事件结果简单汇总（不按市值加权）；事件日收盘入场；"
-                    + "停牌顺延超过 10 个自然日不评估；分类按标题关键词启发式；同一事件可能被多只成分股触发。"
+                    + "\n- 不传 `name`：按事件类别的板块排行（需 `category`），扫描全市场股票的事件，"
+                    + "按行业/概念汇总指定类别的事件后 20 日收益、胜率、超额与 MAE，"
+                    + "并按影响/胜率/样本数排序。"
+                    + "\n\n**分类口径**：公告优先用巨潮官方类型码，缺失时回退标题关键词；新闻按标题关键词。"
+                    + "`classification=official` 只用官方类型，`title` 强制标题关键词（用于口径对比）。"
+                    + "\n\n**口径**：板块聚合默认等权（排行可 mcap 市值加权）；事件日收盘入场；"
+                    + "停牌顺延超过 10 个自然日不评估；同一事件可能被多只成分股触发；样本少不稳健。"
                     + "只支持 CN。";
             }
             @Override public String whenToUse() {
-                return "用户问「这个行业/概念的立案/分红/减持事件后整体表现」时；"
-                    + "单票事件回看用 event_impact";
+                return "用户问「这个行业/概念的立案/分红/减持事件后整体表现」时传 name；"
+                    + "问「哪个行业对立案/分红/业绩预告更敏感」「按事件类别排板块」时不传 name、传 category";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public CostTier costTier() { return CostTier.CHEAP; }
             @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
             @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.of(
-                    "kind", Map.of("type", "string",
+                return schema(Map.ofEntries(
+                    Map.entry("kind", Map.of("type", "string",
                         "enum", List.of("industry", "concept"),
-                        "description", "industry（默认）或 concept"),
-                    "name", Map.of("type", "string", "description", "行业/概念名，精确或包含匹配"),
-                    "days", Map.of("type", "integer",
-                        "description", "事件回看自然日（默认 365，最大 730）"),
-                    "eventKind", Map.of("type", "string",
+                        "description", "industry（默认）或 concept")),
+                    Map.entry("name", Map.of("type", "string",
+                        "description", "行业/概念名（精确或包含匹配）。传 name=单板块明细；不传=板块排行")),
+                    Map.entry("category", Map.of("type", "string",
+                        "description", "事件类别，如「风险提示」「权益分派」「业绩预告」（排行模式必填，子串匹配）")),
+                    Map.entry("days", Map.of("type", "integer",
+                        "description", "事件回看自然日（默认 365，最大 730）")),
+                    Map.entry("eventKind", Map.of("type", "string",
                         "enum", List.of("all", "announcement", "news"),
-                        "description", "事件类型（默认 all）"),
-                    "category", Map.of("type", "string",
-                        "description", "只看某类，如「监管」「分红」「业绩」（可选）"),
-                    "maxMembers", Map.of("type", "integer",
-                        "description", "最多处理多少只成员（默认 300，最大 800）"),
-                    "limit", Map.of("type", "integer",
-                        "description", "明细最多列几条（默认 10，最大 30）")),
-                    List.of("name"));
+                        "description", "事件类型（默认 all）")),
+                    Map.entry("classification", Map.of("type", "string",
+                        "enum", List.of("auto", "official", "title"),
+                        "description", "公告分类：官方类型优先（默认 auto）/只官方/强制标题关键词")),
+                    Map.entry("maxMembers", Map.of("type", "integer",
+                        "description", "单板块模式最多处理多少只成员（默认 300，最大 800）")),
+                    Map.entry("maxStocks", Map.of("type", "integer",
+                        "description", "排行模式最多扫描多少只股票（默认 6000，最大 8000）")),
+                    Map.entry("sortBy", Map.of("type", "string",
+                        "enum", List.of("impact", "winRate", "count"),
+                        "description", "排行排序：20日平均收益（默认）/胜率/事件数")),
+                    Map.entry("weighting", Map.of("type", "string",
+                        "enum", List.of("equal", "mcap"),
+                        "description", "排行加权：等权（默认）或按总市值加权")),
+                    Map.entry("neutralize", Map.of("type", "string",
+                        "enum", List.of("none", "industry"),
+                        "description", "排行行业中性（仅概念；默认 none）")),
+                    Map.entry("minSamples", Map.of("type", "integer",
+                        "description", "排行板块最少 20 日样本数（默认 3）")),
+                    Map.entry("limit", Map.of("type", "integer",
+                        "description", "明细/排行最多展示几条（默认 10，最大 30）"))),
+                    List.of());
             }
             @Override public ToolResult invoke(Map<String, Object> args) {
-                return runSectorEventImpact(market, args);
+                return text(args.get("name")) == null
+                    ? runSectorEventRanking(market, args)
+                    : runSectorEventImpact(market, args);
             }
         };
     }
@@ -519,7 +545,7 @@ public final class EventsAbility implements Ability {
 
     ToolResult runSectorEventImpact(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
-            return ToolResult.failed("sector_event_impact 只支持 CN 市场；当前上下文是 " + market + "。");
+            return ToolResult.failed("sector_event_research（单板块）只支持 CN 市场；当前上下文是 " + market + "。");
         }
         if (klines == null) {
             return ToolResult.failed("K 线读取未就绪（KlineReadPort 未注入），无法做板块事件回看。");
@@ -549,6 +575,12 @@ public final class EventsAbility implements Ability {
         boolean includeAnn = !eventKind.equals("news");
         boolean includeNews = !eventKind.equals("announcement");
         String categoryFilter = text(args.get("category"));
+        String classification = text(args.get("classification"));
+        if (classification == null) classification = "auto";
+        classification = classification.toLowerCase(Locale.ROOT);
+        if (!List.of("auto", "official", "title").contains(classification)) {
+            return ToolResult.failed("classification 必须是 auto、official 或 title。");
+        }
 
         var members = classifications.match(kind, name);
         if (members.isEmpty()) {
@@ -574,7 +606,7 @@ public final class EventsAbility implements Ability {
         for (var m : members) {
             List<EventInput> inputs;
             try {
-                inputs = loadInputs(m.code(), since, asOf, includeAnn, includeNews);
+                inputs = loadInputs(m.code(), since, asOf, includeAnn, includeNews, classification);
             } catch (RuntimeException e) {
                 continue;
             }
@@ -642,75 +674,19 @@ public final class EventsAbility implements Ability {
         if (all.size() > show) sb.append("…另有 ").append(all.size() - show).append(" 条未展示。\n");
         sb.append("\n说明：板块聚合=成员事件结果简单汇总（不按市值加权）；事件日收盘入场；"
             + "周末/停牌顺延到下一根 K 线，顺延超过 10 个自然日不评估；收益未计费用；"
-            + "超额基准 000905；分类按标题关键词启发式；同一事件可能被多只成分股同时触发；"
-            + "样本少时结论不稳健。");
+            + "超额基准 000905；公告分类优先巨潮官方类型码，缺失时回退标题关键词，新闻按标题关键词；"
+            + "同一事件可能被多只成分股同时触发；样本少时结论不稳健。");
         return ToolResult.ok(sb.toString().trim());
     }
 
-    // ── sector_event_ranking ───────────────────────────────
-
-    Tool sectorEventRankingTool(Market market) {
-        return new Tool() {
-            @Override public String name() { return "sector_event_ranking"; }
-            @Override public String description() {
-                return "按事件类别的板块排行：扫描全市场股票的事件，按行业/概念汇总指定类别"
-                    + "（如「风险提示」「权益分派」「业绩预告」）的事件后 20 日收益、胜率、超额与 MAE，"
-                    + "并按影响/胜率/样本数排序。"
-                    + "\n\n**口径**：板块聚合=成员事件结果简单汇总；公告分类用巨潮官方类型码，"
-                    + "新闻仍按标题关键词；只扫描前 maxStocks 只（默认 1500）；样本少不稳健。"
-                    + "只支持 CN。";
-            }
-            @Override public String whenToUse() {
-                return "用户问「哪个行业对立案/分红/业绩预告更敏感」「按事件类别排板块」时；"
-                    + "单板块内部拆解用 sector_event_impact";
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public CostTier costTier() { return CostTier.CHEAP; }
-            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
-            @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.ofEntries(
-                    Map.entry("category", Map.of("type", "string",
-                        "description", "事件类别，如「风险提示」「权益分派」「业绩预告」（必填，子串匹配）")),
-                    Map.entry("kind", Map.of("type", "string",
-                        "enum", List.of("industry", "concept"),
-                        "description", "industry（默认）或 concept")),
-                    Map.entry("days", Map.of("type", "integer",
-                        "description", "事件回看自然日（默认 365，最大 730）")),
-                    Map.entry("eventKind", Map.of("type", "string",
-                        "enum", List.of("all", "announcement", "news"),
-                        "description", "事件类型（默认 all）")),
-                    Map.entry("sortBy", Map.of("type", "string",
-                        "enum", List.of("impact", "winRate", "count"),
-                        "description", "排序：20日平均收益（默认）/胜率/事件数")),
-                    Map.entry("weighting", Map.of("type", "string",
-                        "enum", List.of("equal", "mcap"),
-                        "description", "等权（默认）或按总市值加权")),
-                    Map.entry("neutralize", Map.of("type", "string",
-                        "enum", List.of("none", "industry"),
-                        "description", "行业中性（仅概念；默认 none）")),
-                    Map.entry("classification", Map.of("type", "string",
-                        "enum", List.of("auto", "official", "title"),
-                        "description", "公告分类：官方类型优先（默认 auto）/只官方/强制标题关键词")),
-                    Map.entry("minSamples", Map.of("type", "integer",
-                        "description", "板块最少 20 日样本数（默认 3）")),
-                    Map.entry("maxStocks", Map.of("type", "integer",
-                        "description", "最多扫描多少只股票（默认 6000，最大 8000）")),
-                    Map.entry("limit", Map.of("type", "integer",
-                        "description", "展示前 N 个板块（默认 10，最大 30）"))),
-                    List.of("category"));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return runSectorEventRanking(market, args);
-            }
-        };
-    }
+    // ── sector_event_research（板块排行）────────────────────
 
     private record RankRow(String sector, int samples, int events, double mean20,
                            double winRate, double meanExcess20, double meanMae20) {}
 
     ToolResult runSectorEventRanking(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
-            return ToolResult.failed("sector_event_ranking 只支持 CN 市场；当前上下文是 " + market + "。");
+            return ToolResult.failed("sector_event_research（排行）只支持 CN 市场；当前上下文是 " + market + "。");
         }
         if (klines == null || classifications == null || stockIndex == null) {
             return ToolResult.failed("事件排行数据未就绪（K线/分类/股票目录未注入）。");
@@ -988,8 +964,8 @@ public final class EventsAbility implements Ability {
     }
 
     ToolResult runCoverage() {
-        PayloadStore.Coverage ann;
-        PayloadStore.Coverage news;
+        EventCoveragePort.Coverage ann;
+        EventCoveragePort.Coverage news;
         try {
             ann = source.coverage("announcements");
             news = source.coverage("news");
@@ -1074,7 +1050,7 @@ public final class EventsAbility implements Ability {
 
     private record Event(LocalDate date, String kind, String title, String detail) {}
 
-    private static String range(PayloadStore.Coverage c) {
+    private static String range(EventCoveragePort.Coverage c) {
         if (c.minDate() == null && c.maxDate() == null) return "暂无数据";
         return (c.minDate() == null ? "?" : c.minDate()) + " ~ "
             + (c.maxDate() == null ? "?" : c.maxDate());

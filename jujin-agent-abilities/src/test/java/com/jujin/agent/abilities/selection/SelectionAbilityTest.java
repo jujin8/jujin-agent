@@ -14,8 +14,11 @@ import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.SnapshotRow;
 import com.jujin.agent.storage.port.StockClassificationPort;
+import com.jujin.agent.storage.port.ValuationRecord;
+import com.jujin.agent.storage.port.ValuationSnapshotPort;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -34,12 +37,12 @@ class SelectionAbilityTest {
     private static final LocalDate D = LocalDate.of(2026, 10, 30);
 
     @Test
-    void declaresSevenReadTools() {
+    void declaresSixReadTools() {
         var ability = new SelectionAbility(
             (SelectionAbility.SelectionSource) null, (SelectionAbility.ScoreSource) null);
         var tools = ability.toolsFor(AbilityContext.local("CN"));
-        assertEquals(7, tools.size());
-        assertEquals(List.of("aigu_selection", "batch_score", "screen_stocks",
+        assertEquals(6, tools.size());
+        assertEquals(List.of("aigu_selection", "screen_stocks",
                 "list_sectors", "sector_stocks", "sector_overview", "sector_trend"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
@@ -76,11 +79,11 @@ class SelectionAbilityTest {
     }
 
     @Test
-    void batchScoreDefaultsToLatestDateAndTopN() throws Exception {
+    void screenWithoutCodesRanksByStrategy() throws Exception {
         var fake = FakeScores.ok();
-        var tool = tool(new FakeSelection(selection()), fake, "batch_score");
+        var tool = tool(new FakeSelection(selection()), fake, "screen_stocks");
 
-        var r = tool.invoke(Map.of("strategy", "aigu", "topN", 2));
+        var r = tool.invoke(Map.of("sortBy", "aigu", "limit", 2));
 
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("2026-11-13"), r.text());
@@ -90,10 +93,10 @@ class SelectionAbilityTest {
     }
 
     @Test
-    void batchScoreCodeLookupReportsMissing() throws Exception {
-        var tool = tool(new FakeSelection(selection()), FakeScores.ok(), "batch_score");
+    void screenCodeLookupReportsMissing() throws Exception {
+        var tool = tool(new FakeSelection(selection()), FakeScores.ok(), "screen_stocks");
         var r = tool.invoke(Map.of("date", D.toString(), "strategy", "aigu",
-            "codes", "600519, sh600000, 000001"));
+            "codes", List.of("600519", "sh600000", "000001")));
         assertEquals(ToolStatus.PARTIAL, r.status(), r.text());
         assertTrue(r.text().contains("600519"), r.text());
         assertTrue(r.text().contains("600000"), r.text());
@@ -101,20 +104,45 @@ class SelectionAbilityTest {
     }
 
     @Test
-    void batchScoreRejectsUnknownStrategy() throws Exception {
-        var tool = tool(new FakeSelection(selection()), FakeScores.ok(), "batch_score");
-        var r = tool.invoke(Map.of("strategy", "nope"));
+    void screenCodeLookupRejectsUnknownStrategy() throws Exception {
+        var tool = tool(new FakeSelection(selection()), FakeScores.ok(), "screen_stocks");
+        var r = tool.invoke(Map.of("codes", List.of("600519"), "strategy", "nope"));
         assertEquals(ToolStatus.FAILED, r.status());
         assertTrue(r.text().contains("未知策略"), r.text());
     }
 
     @Test
-    void batchScoreReportsMissingBatch() throws Exception {
+    void screenReportsMissingBatch() throws Exception {
         var fake = new FakeScores(List.of(), List.of(), null);
-        var tool = tool(new FakeSelection(selection()), fake, "batch_score");
+        var tool = tool(new FakeSelection(selection()), fake, "screen_stocks");
         var r = tool.invoke(Map.of());
         assertEquals(ToolStatus.FAILED, r.status());
         assertTrue(r.text().contains("批量评分"), r.text());
+    }
+
+    @Test
+    void sectorOverviewValuationModeShowsMedianAndExtremes() throws Exception {
+        var c = new FakeClassification();
+        c.add("600519", "贵州茅台", "白酒");
+        c.add("000858", "五粮液", "白酒");
+        var snapshot = new ValuationSnapshotPort.Snapshot(D, Map.of(
+            "600519", new ValuationRecord(D, bd(20), bd(7), bd(9), bd(20), bd(2.5e12)),
+            "000858", new ValuationRecord(D, bd(30), bd(10), bd(12), bd(20), bd(5e11))));
+        var ability = new SelectionAbility(new FakeSelection(selection()),
+            new FakeScores(overviewScores(), overviewScores(), D), null, c, null, null,
+            date -> Optional.of(snapshot));
+        var tool = ability.toolsFor(AbilityContext.local("CN")).stream()
+            .filter(t -> t.name().equals("sector_overview")).findFirst().orElseThrow();
+
+        var r = tool.invoke(Map.of("view", "valuation", "kind", "industry",
+            "name", "白酒", "limit", 2));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("行业估值：白酒"), r.text());
+        assertTrue(r.text().contains("PE 中位 25.00（20.00~30.00）"), r.text());
+        assertTrue(r.text().contains("PE 最低"), r.text());
+        assertTrue(r.text().contains("600519"), r.text());
+        assertTrue(r.text().contains("000858"), r.text());
     }
 
     @Test
@@ -470,6 +498,8 @@ class SelectionAbilityTest {
             .toolsFor(AbilityContext.local("CN")).stream()
             .filter(t -> t.name().equals("sector_overview")).findFirst().orElseThrow();
     }
+
+    private static BigDecimal bd(double v) { return BigDecimal.valueOf(v); }
 
     private static StockScore scoreFull(String code, String name, double aigu, double momentum,
                                         double garp, double value, double tech,

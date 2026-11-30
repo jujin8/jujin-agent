@@ -27,9 +27,9 @@ class ValuationAbilityTest {
     private static final LocalDate D3 = LocalDate.of(2026, 11, 24);
 
     @Test
-    void declaresTwoReadTools() {
+    void declaresSingleReadTool() {
         var tools = ability().toolsFor(AbilityContext.local("CN"));
-        assertEquals(List.of("get_valuation", "industry_valuation"),
+        assertEquals(List.of("get_valuation"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
             assertEquals(Sensitivity.READ, t.sensitivity(), t.name());
@@ -52,9 +52,12 @@ class ValuationAbilityTest {
     }
 
     @Test
-    void industryValuationShowsMedianRangeAndExtremes() throws Exception {
-        var tool = tool("industry_valuation");
-        var r = tool.invoke(Map.of("name", "白酒", "kind", "industry"));
+    void sectorValuationViewShowsMedianRangeAndExtremes() {
+        var latest = new ValuationSnapshotPort.Snapshot(D3, Map.of(
+            "600519", rec(D3, 20, 7, 9, 2.5e12),
+            "000858", rec(D3, 30, 10, 12, 5e11)));
+        var r = SectorValuationView.render(date -> Optional.of(latest),
+            classification(), "industry", "白酒", null, 5);
 
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("行业估值：白酒"), r.text());
@@ -74,9 +77,9 @@ class ValuationAbilityTest {
         assertEquals(ToolStatus.FAILED, r.status(), r.text());
         assertTrue(r.text().contains("没有 600519 的估值数据"), r.text());
 
-        var ind = empty.toolsFor(AbilityContext.local("CN")).stream()
-            .filter(t -> t.name().equals("industry_valuation")).findFirst().orElseThrow();
-        assertEquals(ToolStatus.FAILED, ind.invoke(Map.of("name", "白酒")).status());
+        var ind = SectorValuationView.render(date -> Optional.empty(),
+            classification(), "industry", "白酒", null, 5);
+        assertEquals(ToolStatus.FAILED, ind.status(), ind.text());
     }
 
     @Test

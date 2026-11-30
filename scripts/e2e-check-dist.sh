@@ -164,8 +164,8 @@ class H(BaseHTTPRequestHandler):
             self.sendj(200, completion("工具调用已执行，返回：" + text[:300]))
             return
         names = [t.get("function", {}).get("name") for t in tools]
-        if "data_coverage" in names:
-            name, args = "data_coverage", "{}"
+        if "data_status" in names:
+            name, args = "data_status", "{}"
         elif "search_stock" in names:
             name, args = "search_stock", json.dumps({"query": "茅台"}, ensure_ascii=False)
         elif names:
@@ -229,8 +229,8 @@ CHAT_BODY='{"message":"查一下当前的数据覆盖情况","sessionId":"main",
 CHAT="$(curl -sf --max-time 60 -X POST "$BASE/api/chat" -H 'Content-Type: application/json' -d "$CHAT_BODY")" \
     || fail "chat 请求失败"
 echo "$CHAT" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("type")=="TEXT", d; assert "工具调用已执行" in (d.get("text") or ""), d; assert "数据覆盖度" in (d.get("text") or ""), d'
-grep -q 'TOOL data_coverage' "$TMP/llm.log" || fail "stub 日志没有 data_coverage 工具调用"
-echo "✓ 对话完成，data_coverage 工具已执行"
+grep -q 'TOOL data_status' "$TMP/llm.log" || fail "stub 日志没有 data_status 工具调用"
+echo "✓ 对话完成，data_status 工具已执行"
 echo "$CHAT" | python3 -c 'import json,sys; print("  回复:", (json.load(sys.stdin).get("text") or "")[:180].replace("\n"," "))'
 
 # ── 后台回填 ─────────────────────────────────────────────

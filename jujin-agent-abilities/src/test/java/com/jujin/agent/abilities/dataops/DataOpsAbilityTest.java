@@ -1,6 +1,8 @@
 package com.jujin.agent.abilities.dataops;
 
+import com.jujin.agent.abilities.support.dataops.DataCoverage;
 import com.jujin.agent.abilities.support.dataops.DataRefreshService;
+import com.jujin.agent.abilities.support.dataops.DataUpdateStatus;
 import com.jujin.agent.market.service.DataFeed;
 import com.jujin.agent.market.service.RouteProfile;
 import com.jujin.agent.market.spi.SourceAdapter;
@@ -18,6 +20,7 @@ import com.jujin.agent.storage.db.DataL0Check;
 import com.jujin.agent.storage.db.PublicDatabases;
 import com.jujin.agent.storage.db.QuoteBars;
 import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.port.DataCoveragePort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -500,5 +503,27 @@ class DataOpsAbilityTest {
         var r = tool.invoke(Map.of());
         assertEquals(ToolStatus.FAILED, r.status(), r.text());
         assertTrue(r.text().contains("未注入"), r.text());
+    }
+
+    @Test
+    void dataStatusSwitchesBetweenCoverageAndRefresh() throws Exception {
+        DataCoveragePort port = dataset -> new DataCoveragePort.Coverage(
+            dataset, 10, 2, LocalDate.of(2026, 11, 20));
+        var status = new DataUpdateStatus(id -> null, java.util.Map::of);
+        var ability = new DataOpsAbility(new Fake(), new DataCoverage(port), status, null);
+        var tool = ability.toolsFor(AbilityContext.local("CN")).stream()
+            .filter(t -> t.name().equals("data_status")).findFirst().orElseThrow();
+
+        assertEquals(Sensitivity.READ, tool.sensitivity());
+        var coverage = tool.invoke(Map.of());
+        assertEquals(ToolStatus.OK, coverage.status(), coverage.text());
+        assertTrue(coverage.text().startsWith("数据覆盖度："), coverage.text());
+
+        var refresh = tool.invoke(Map.of("view", "refresh"));
+        assertEquals(ToolStatus.OK, refresh.status(), refresh.text());
+        assertTrue(refresh.text().contains("还没有任何任务运行记录"), refresh.text());
+
+        var bad = tool.invoke(Map.of("view", "nope"));
+        assertEquals(ToolStatus.FAILED, bad.status(), bad.text());
     }
 }

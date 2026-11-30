@@ -59,18 +59,18 @@ class AbilityRoutesTest {
         assertTrue(ctx.json.contains("\"abilityCount\":1"), ctx.json);
         assertTrue(ctx.json.contains("\"id\":\"backtest\""), ctx.json);
         assertTrue(ctx.json.contains("list_strategies"), ctx.json);
-        assertTrue(ctx.json.contains("get_backtest_capacity"), ctx.json);
+        assertTrue(ctx.json.contains("aigu_signal_study"), ctx.json);
         // 副作用与成本都给出 —— 前端据此标"会改东西/会花钱"
         assertTrue(ctx.json.contains("\"sensitivity\":\"READ\""), ctx.json);
         assertTrue(ctx.json.contains("\"mayNeedApproval\":false"), ctx.json);
     }
 
-    /** 回测里只有 `cancel_backtest` 是写操作，必须出现在审批清单；其余只读工具不进。 */
+    /** 回测里只有 `cancel_task` 是写操作，必须出现在审批清单；其余只读工具不进。 */
     @Test
     void cancelBacktestIsTheOnlyApprovalTool() throws Exception {
         var ctx = new FakeCtx();
         new AbilityHandlers.ListAbilities(catalog()).handle(ctx.proxy());
-        assertTrue(ctx.json.contains("\"approvalRequired\":[\"cancel_backtest\"]"), ctx.json);
+        assertTrue(ctx.json.contains("\"approvalRequired\":[\"cancel_task\"]"), ctx.json);
         assertTrue(ctx.json.contains("\"sensitivity\":\"WRITE\""), ctx.json);
     }
 

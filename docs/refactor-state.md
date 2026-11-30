@@ -423,7 +423,7 @@ provider 与 base URL 仍全局。
 | `list_alerts` | market | 当前账户价格预警（代码/名称/目标价/方向/是否触发） |
 | `create_price_alert` | market | above/below + target>0；相同（代码+方向+目标价）幂等不重复写 |
 | `cancel_price_alert` | market | 按代码删除该账户全部预警；没有时明确失败，不静默成功 |
-| `cancel_backtest` | backtest | RUNNING → 请求取消（下一个交易日边界生效）；DONE/FAILED/CANCELLED → 无需取消；未知 runId 明确失败 |
+| `cancel_task` | backtest | RUNNING → 请求取消（下一个交易日边界生效）；DONE/FAILED/CANCELLED → 无需取消；未知 runId 明确失败；同时覆盖 full 深挖 |
 
 - 接线：`MarketAbility` 注入 `KlineReadPort`/`FundamentalPort`/`AlertService`（保留 4 参构造给旧测试）；
   `PortfolioPort` 增加 `recordTrade` + `Side`，`PortfolioService` 共用 CAS/费用/FIFO/save；
@@ -440,12 +440,10 @@ schema/description/whenToUse/sensitivity，并加入 `ActionGrounding.STRUCTURED
 | 工具 | 能力 | 语义要点 |
 |---|---|---|
 | `get_market_overview` | market | 只读本地指数 K 线（000001/399001/399006，index 命名空间）；默认最新可用日、每指数最多 3 天（上限 20）；缺失指数明确标注、不用 0；不发网络请求 |
-| `get_sector_heat` | market | `SectorHeatService.getHeatMap()/getHeatMapAsOf(date)`；按涨跌幅排序、输出 rankPercentile/领涨；无快照明确说明；指定日期无历史快照时回退最新并注明 |
-| `list_reports` | report | `ReportStore.entries(accountId)`；reportId/title/indexed/createdAt；空列表明确；按账户隔离 |
-| `read_report` | report | `entries` 定位 + `bodyOf(accountId, mdKey)`；不存在/正文缺失明确失败；max_chars 默认 12000/上限 30000，截断标注 |
+| `get_sector_heat` | market | 已于 Phase 2 移除；板块强度改用 `sector_overview`（自算快照，不依赖旧 heat 服务） |
+| `read_report` | report | 不传 reportId 时 `entries` 列出（空列表明确、limit 截断）；传 reportId 时 `bodyOf(accountId, mdKey)`，不存在/正文缺失明确失败；maxChars 默认 12000/上限 30000，截断标注；按账户隔离 |
 | `data_quality_check` | dataops | 复用 `DataL0Check.check()`（与定时任务同一判据）；输出 summary + 每条规则违规数；只读 quote/reference |
-| `schedule_pause` | automation | `Schedules.pause` 新默认方法（`ScheduleService` 已实现并加 `@Override`）；不存在/失败明确 |
-| `schedule_resume` | automation | `Schedules.resume`；任务不存在/cron 无法排期明确 |
+| `schedule_set_enabled` | automation | `Schedules.pause/resume`；enabled=false 暂停、enabled=true 恢复；不存在/暂停失败/cron 无法排期明确 |
 
 - 接线：`MarketAbility` 增加 `SectorHeatService`（保留 7/4 参构造）；`DataOpsAbility` 增加
   `DataL0Check`（保留 5/4 参构造）；`CapabilityWiring` 显式绑定 `DataL0Check`。
@@ -462,7 +460,7 @@ schema/description/whenToUse/sensitivity，并加入 `ActionGrounding.STRUCTURED
 
 | 工具 | 能力 | 语义要点 |
 |---|---|---|
-| `get_watchlist_quotes` | market | 默认当前账户自选批量报价；给 `codes` 时只查行情、**不改自选**（账户隔离）；最多 50 截断；缺失报价逐只列明、不用 0；整批取不到/限流/网络异常 FAILED |
+| `get_quotes` | market | 单只/批量/自选统一入口；给 `codes` 时只查行情、**不改自选**（账户隔离）；最多 50 截断；缺失报价逐只列明、不用 0；整批取不到/限流/网络异常 FAILED |
 | `get_market_status` | market | `TradingCalendar.isTradingDay/adjustToLastTradingDay/adjustToNextTradingDay`；输出是否交易日/上一/下一交易日；market 可覆盖 CN/US/HK；不联网、不判断盘中开闭市；超出假日表覆盖区间给提示 |
 | `get_model_health` | system（新） | 只读 `LlmHealthProbe.peek(accountId)`（60s 缓存，不主动联网）；`LlmCredentialSource` 判断 configured；输出 status/latency/detail、fast/deep 模型与 baseUrl；**绝不输出密钥**；无缓存 = UNKNOWN（未探测） |
 
@@ -672,6 +670,71 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
     完成前 cloud 必须能读到同一份公开数据根，否则板块/归因/估值工具会明确报
     “快照不足/分类为空/无评分/无估值”，不会静默返回空结果。
 - 顺序约定：先把 local 版 agent 补完整，再做 cloud 版兼容。
+
+
+## 4.z 工具归并与命名一致性 Phase 1（2026-11-30）
+
+- 事件：`stock_events` + `event_impact` → `stock_event_research(mode=timeline|impact)`；
+  `sector_event_impact` + `sector_event_ranking` → `sector_event_research`（传 name=单板块，
+  不传=按类别排行）。两者统一 `eventKind`、`classification`（auto/official/title）与 `limit`，
+  描述改为“公告官方类型优先、缺失回退标题关键词”。
+- 报告：`list_reports` + `read_report` → `read_report`（不传 reportId 列出，传则读正文）；
+  参数统一 `maxChars`（保留 `max_chars` 别名）。
+- 投喂箱：`list_inbox` + `read_document` → `read_document`（不传 name 列出，传则读正文）。
+- 定时任务：`schedule_pause` + `schedule_resume` → `schedule_set_enabled(enabled)`。
+- 数据：`data_coverage` + `data_update_status` → `data_status(view=coverage|refresh)`；
+  输出前缀保持不变，ActionGrounding 规则同步。
+- 回测：`get_backtest_capacity` 并入 `list_strategies` 输出（保留“回测能力边界”段落）。
+- 命令：`ledger_backfill` / `refresh_calibration` / `export_accuracy_report` 从 `commands`
+  能力移入 `trackrecord`（`TrackRecordAbility` 注入 `CommandBus`）；删除 `CommandAbility`，
+  能力 18→17。
+- 命名：`stock_event_study` → `aigu_signal_study`，与公告/新闻事件研究区分。
+- 参数统一（schema 用 camelCase，旧名保留为兼容别名）：`topN`/`top` → `limit`；
+  `as_of` → `date`；`max_age_days` → `maxAgeDays`；`dry_run`/`keep_years` →
+  `dryRun`/`keepYears`；`historyDays` → `window`；`get_fund_flow`/`get_margin`
+  的 `days` → `recent`（`days` 只保留“自然日”语义）。
+- 描述修正：`get_quote` 指向 `get_valuation`；`search_news` 指向
+  `stock_event_research`；事件工具改为官方类型优先口径。
+- 工具数 82→75；黄金工具顺序、ActionGrounding/ActionRules、文档与测试同步更新。
+- 同期清掉两处端口化债务：新增 `FundFlowPort`、`EventCoveragePort`，`NewsPort` 增加
+  `queryAll`；`CapitalAbility` 改注入 `FundFlowPort`/`MarginPort`/`ConsensusPort`，
+  `EventsAbility` 改注入 `AnnouncementPort`/`NewsPort`/`EventCoveragePort`；
+  `scripts/check-packages.sh` 重新通过。
+- Phase 2 已做：`get_quote`+`get_watchlist_quotes` → `get_quotes`；`batch_score` 并入
+  `screen_stocks(codes=...)`；`industry_valuation` 并入 `sector_overview(view=valuation)`；
+  移除旧 `get_sector_heat`。工具 75→71。
+- Phase 2 暂缓：`sector_stocks`+`screen_stocks` 未合并（`sector_stocks` 支持无评分列成分，
+  合并会让 schema 过大且语义变差）；Phase 3 再统一诊断/回测长任务生命周期。
+
+
+## 4.aa 工具归并 Phase 2（2026-11-30）
+
+- `get_quote` + `get_watchlist_quotes` → `get_quotes`：单只（code）、批量（codes）、
+  自选（都不传）统一入口；批量最多 50、缺失逐只列明，单只保留完整详情。
+- `batch_score` → `screen_stocks(codes=...)`：传 codes 时转为批量评分查询，
+  用 `strategy`/`sortBy` 指定策略；不传 codes 仍做多条件筛选。
+- `industry_valuation` → `sector_overview(view=valuation)`：新增 `SectorValuationView`
+  复用估值快照横截面统计（中位/区间/最低最高 PE）。
+- 移除 `get_sector_heat`：旧 `SectorHeatService` 快照入口下线，板块强度统一走
+  `sector_overview`（自算 daily_universe，口径一致）。
+- 工具 75→71；`sector_stocks` 保留（无评分也能列成分，合并会让 `screen_stocks`
+  schema 过大且语义混杂，见 Phase 2 暂缓说明）。
+- 测试：`MarketAbilityTest` / `MarketP2ToolsTest` / `MarketDataToolsTest` /
+  `SelectionAbilityTest` / `ValuationAbilityTest` / `PrefixStabilityTest` /
+  `ActionGroundingTest` / `ModuleAssemblyShapeTest` 全绿；装配断言 71 工具。
+
+
+## 4.ab 长任务生命周期统一（2026-11-30，Phase 3）
+
+- 回测：`get_backtest_result` + `cancel_backtest` → `get_task_status` / `get_task_result` / `cancel_task`；
+- 深挖：`run_status` + `run_result` + `run_cancel` → 同一组 `get_task_status` / `get_task_result` / `cancel_task`；
+- 统一入口放在 `BacktestAbility`（已持有回测摘要与 JobService），注入 `DiagnosisRunService` + `RunStore`；
+  深挖状态措辞复用 `DiagnosisAbility.describe`，全文分页复用 `resultPage`。
+- 回测结果仍是单段摘要，`get_task_result` 按 offset/maxChars 分页（上限 8000）；深挖全文仍在对象存储。
+- 工具 71→69；能力数保持 17。`DiagnosisAbility` 内旧的 run_* 工具实现保留给单测，不再进工具面。
+- 黄金工具顺序、ActionGrounding/ActionRules、TUI 渲染、容器接线测试同步更新。
+- 未合并 `aigu_signal_study` 与 `stock_event_research`：前者是艾古技术信号后验，后者是公告/新闻事件，
+  数据源与输出口径不同，合并只会增加一个 mode 分支而不减少认知负担。
 
 ## 5. 归档
 

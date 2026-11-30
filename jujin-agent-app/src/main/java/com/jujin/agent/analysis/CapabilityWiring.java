@@ -90,7 +90,7 @@ final class CapabilityWiring {
             .to(com.jujin.agent.content.docs.DocSearchStore.class);
         b.bind(com.jujin.agent.abilities.web.WebAbility.class)
             .to(com.jujin.agent.abilities.web.WebAbility.class);
-        // 投喂箱 + 文档工具（list_inbox / read_document）
+        // 投喂箱 + 文档工具（read_document：不传 name 列举，传 name 读取）
         b.bind(com.jujin.agent.storage.object.ObjectStoragePort.class)
             .to(com.jujin.agent.storage.object.FileObjectStorage.class);
         b.bind(com.jujin.agent.content.docs.InboxStore.class)
@@ -216,8 +216,6 @@ final class CapabilityWiring {
                         c.get(com.jujin.agent.judgment.LedgerBackfill.class)));
                 return bus;
             });
-        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
-            .addDeferred(com.jujin.agent.abilities.command.CommandAbility.class);
         b.bind(com.jujin.agent.judgment.LedgerStats.class)
             .to(com.jujin.agent.judgment.LedgerStats.class);
         b.bind(com.jujin.agent.abilities.trackrecord.TrackRecordAbility.class)
@@ -227,6 +225,8 @@ final class CapabilityWiring {
         // 组装 engine/信号源/择时门，阈值默认值也是两份（C2 收敛）。
         b.bind(com.jujin.agent.quant.backtest.BacktestJobService.class)
             .to(com.jujin.agent.quant.backtest.BacktestJobService.class);
+        b.bind(com.jujin.agent.abilities.backtest.BacktestAbility.class)
+            .to(com.jujin.agent.abilities.backtest.BacktestAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.backtest.BacktestAbility.class);
         // 画像能力：ProfileFacts 只是把旧状态机翻成"一句人话 + 明确状态"。

@@ -102,7 +102,7 @@ class DiagnosisAbilityTest {
 
         assertEquals(com.jujin.agent.runtime.core.ToolStatus.OK, result.status());
         assertTrue(out.contains("runId="), out);
-        assertTrue(out.contains("run_status"), "要告诉模型怎么取结果: " + out);
+        assertTrue(out.contains("get_task_status"), "要告诉模型怎么取结果: " + out);
         // 等后台线程收尾，避免 @TempDir 清理竞态
         long deadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < deadline && store.nonTerminal().size() > 0) {
@@ -129,7 +129,7 @@ class DiagnosisAbilityTest {
             Map.of("codes", "1,2,3,4,5,6")).text();
 
         assertTrue(out.contains("一次最多 5 只"), out);
-        assertTrue(out.contains("batch_score"), "要给替代路径: " + out);
+        assertTrue(out.contains("screen_stocks"), "要给替代路径: " + out);
         assertTrue(g.calls.isEmpty(), "超限时一次都不应调用");
     }
 

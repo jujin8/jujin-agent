@@ -114,7 +114,7 @@ public final class ActionGrounding {
     private static final Set<String> STRUCTURED_TOOLS = Set.of(
         // Phase 2a：副作用
         "memory_write", "memory_forget", "memory_read", "add_to_watchlist", "remove_from_watchlist",
-        "setup_profile", "schedule_create", "schedule_cancel", "save_report", "run_cancel",
+        "setup_profile", "schedule_create", "schedule_cancel", "save_report",
         // Phase 2b：批量
         "refresh_data", "holding_review", "recompute_factors",
         // Phase 2c：只读/搜索
@@ -124,14 +124,15 @@ public final class ActionGrounding {
         "deep_diagnosis",
         // P0 新增数据/组合/预警/回测工具：显式 status（空结果 OK、语义失败 FAILED）
         "get_price_history", "get_fundamentals", "list_holdings", "record_trade",
-        "list_alerts", "create_price_alert", "cancel_price_alert", "cancel_backtest",
+        "list_alerts", "create_price_alert", "cancel_price_alert",
         // P1 新增：大盘/板块/报告读取/数据校验/定时暂停恢复
-        "get_market_overview", "get_sector_heat", "list_reports", "read_report",
-        "data_quality_check", "schedule_pause", "schedule_resume",
+        "get_market_overview", "read_report",
+        "data_quality_check", "schedule_set_enabled",
+        "stock_event_research", "sector_event_research", "data_status", "aigu_signal_study",
         // P2 新增：批量自选报价/交易日历/模型健康
-        "get_watchlist_quotes", "get_market_status", "get_model_health",
-        // P0-3：长任务全文分页
-        "run_result");
+        "get_quotes", "get_market_status", "get_model_health",
+        // 长任务生命周期：取消是写操作；状态/结果仍走文本 claim（兼容历史台账）
+        "cancel_task");
 
     /**
      * 校验一段最终回答。

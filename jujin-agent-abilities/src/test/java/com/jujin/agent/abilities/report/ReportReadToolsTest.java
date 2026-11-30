@@ -41,7 +41,7 @@ class ReportReadToolsTest {
 
     @Test
     void emptyListIsExplicit(@TempDir Path home) {
-        var r = registry(store(home), "local").invoke("list_reports", Map.of());
+        var r = registry(store(home), "local").invoke("read_report", Map.of());
 
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("还没有已存档的报告"), r.text());
@@ -53,7 +53,7 @@ class ReportReadToolsTest {
         String first = saved(store, "local", "茅台分析", "# 结论\n\n持有。", false);
         String second = saved(store, "local", "硅料跟踪", "硅料见底。", true);
 
-        var r = registry(store, "local").invoke("list_reports", Map.of());
+        var r = registry(store, "local").invoke("read_report", Map.of());
 
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("共 2 条"), r.text());
@@ -71,13 +71,13 @@ class ReportReadToolsTest {
         saved(store, "local", "报告二", "正文二", false);
         saved(store, "local", "报告三", "正文三", false);
 
-        var limited = registry(store, "local").invoke("list_reports", Map.of("limit", 2));
+        var limited = registry(store, "local").invoke("read_report", Map.of("limit", 2));
         assertTrue(limited.text().contains("显示最近 2 条"), limited.text());
 
-        var clamped = registry(store, "local").invoke("list_reports", Map.of("limit", 99));
+        var clamped = registry(store, "local").invoke("read_report", Map.of("limit", 99));
         assertTrue(clamped.text().contains("超过 50"), clamped.text());
 
-        var bad = registry(store, "local").invoke("list_reports", Map.of("limit", 0));
+        var bad = registry(store, "local").invoke("read_report", Map.of("limit", 0));
         assertEquals(ToolStatus.FAILED, bad.status(), bad.text());
     }
 
@@ -103,7 +103,7 @@ class ReportReadToolsTest {
         String id = saved(store, "local", "长报告", body, false);
 
         var r = registry(store, "local").invoke("read_report",
-            Map.of("reportId", id, "max_chars", 200));
+            Map.of("reportId", id, "maxChars", 200));
 
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("已截断"), r.text());
@@ -118,7 +118,7 @@ class ReportReadToolsTest {
         String id = saved(store, "local", "报告", "正文", false);
 
         var r = registry(store, "local").invoke("read_report",
-            Map.of("reportId", id, "max_chars", 999_999));
+            Map.of("reportId", id, "maxChars", 999_999));
 
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("超过 30000"), r.text());
@@ -131,7 +131,7 @@ class ReportReadToolsTest {
 
         assertEquals(ToolStatus.FAILED, r.status(), r.text());
         assertTrue(r.text().contains("没有报告"), r.text());
-        assertTrue(r.text().contains("list_reports"), r.text());
+        assertTrue(r.text().contains("不传 reportId"), r.text());
     }
 
     @Test
@@ -154,7 +154,7 @@ class ReportReadToolsTest {
         var store = store(home);
         String id = saved(store, "local", "本地报告", "本地正文", false);
 
-        var familyList = registry(store, "family").invoke("list_reports", Map.of());
+        var familyList = registry(store, "family").invoke("read_report", Map.of());
         assertEquals(ToolStatus.OK, familyList.status(), familyList.text());
         assertTrue(familyList.text().contains("还没有已存档的报告"), familyList.text());
 
@@ -170,9 +170,7 @@ class ReportReadToolsTest {
     @Test
     void readToolsAreReadOnlyAndRegistered(@TempDir Path home) {
         var reg = registry(store(home), "local");
-        assertTrue(reg.has("list_reports"));
         assertTrue(reg.has("read_report"));
-        assertFalse(reg.sideEffectingNames().contains("list_reports"));
         assertFalse(reg.sideEffectingNames().contains("read_report"));
     }
 }

@@ -6,8 +6,8 @@ import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.storage.DatedLine;
-import com.jujin.agent.storage.db.PayloadStore;
 import com.jujin.agent.storage.port.AnnouncementPort;
+import com.jujin.agent.storage.port.EventCoveragePort;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -23,10 +23,10 @@ class EventsAbilityTest {
     private static final LocalDate D2 = LocalDate.of(2026, 11, 24);
 
     @Test
-    void declaresThreeToolsWithWriteOnlyOnRefresh() {
+    void declaresResearchToolsWithWriteOnlyOnRefresh() {
         var tools = ability().toolsFor(AbilityContext.local("CN"));
-        assertEquals(List.of("stock_events", "event_impact", "sector_event_impact",
-                "sector_event_ranking", "event_coverage", "refresh_events"),
+        assertEquals(List.of("stock_event_research", "sector_event_research",
+                "event_coverage", "refresh_events"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
             assertEquals(t.name().equals("refresh_events") ? Sensitivity.WRITE : Sensitivity.READ,
@@ -37,7 +37,7 @@ class EventsAbilityTest {
 
     @Test
     void stockEventsMergesAnnouncementsAndNewsByDate() throws Exception {
-        var r = tool("stock_events").invoke(Map.of("code", "600519", "days", 10));
+        var r = tool("stock_event_research").invoke(Map.of("code", "600519", "days", 10));
 
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("事件时间线：600519"), r.text());
@@ -76,7 +76,7 @@ class EventsAbilityTest {
         var fake = new FakeSource();
         var ability = new EventsAbility(fake, null, fakeKlines(), classification());
         var r = ability.toolsFor(AbilityContext.local("CN")).stream()
-            .filter(t -> t.name().equals("sector_event_impact")).findFirst().orElseThrow()
+            .filter(t -> t.name().equals("sector_event_research")).findFirst().orElseThrow()
             .invoke(Map.of("kind", "industry", "name", "白酒", "days", 365,
                 "eventKind", "announcement", "limit", 5));
 
@@ -89,12 +89,27 @@ class EventsAbilityTest {
     }
 
     @Test
+    void stockEventResearchImpactModeRunsEventStudy() throws Exception {
+        var fake = new FakeSource();
+        var ability = new EventsAbility(fake, null, fakeKlines(), classification());
+        var r = ability.toolsFor(AbilityContext.local("CN")).stream()
+            .filter(t -> t.name().equals("stock_event_research")).findFirst().orElseThrow()
+            .invoke(Map.of("code", "600519", "mode", "impact",
+                "eventKind", "announcement", "days", 365));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("事件影响回看：600519"), r.text());
+        assertTrue(r.text().contains("分类汇总"), r.text());
+        assertTrue(r.text().contains("分红"), r.text());
+    }
+
+    @Test
     void emptyTimelineSuggestsCoverageCheck() throws Exception {
         var fake = new FakeSource();
         fake.announcements = List.of();
         fake.news = List.of();
         var r = new EventsAbility(fake, null).toolsFor(AbilityContext.local("CN")).stream()
-            .filter(t -> t.name().equals("stock_events")).findFirst().orElseThrow()
+            .filter(t -> t.name().equals("stock_event_research")).findFirst().orElseThrow()
             .invoke(Map.of("code", "600519"));
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("event_coverage"), r.text());
@@ -210,10 +225,10 @@ class EventsAbilityTest {
             new DatedLine(D1, "茅台新闻 — 公司召开业绩说明会"));
         EventBackfillService.Options lastOptions;
 
-        @Override public PayloadStore.Coverage coverage(String table) {
+        @Override public EventCoveragePort.Coverage coverage(String table) {
             return table.equals("announcements")
-                ? new PayloadStore.Coverage(100, 10, D1.minusDays(30), D2)
-                : new PayloadStore.Coverage(200, 20, D1.minusDays(30), D2);
+                ? new EventCoveragePort.Coverage(100, 10, D1.minusDays(30), D2)
+                : new EventCoveragePort.Coverage(200, 20, D1.minusDays(30), D2);
         }
 
         @Override public List<AnnouncementPort.Item> announcements(String code,

@@ -5,6 +5,12 @@ import com.jujin.agent.storage.port.Decision;
 import com.jujin.agent.judgment.LedgerStats;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.ledger.AttributionStore;
+import com.jujin.agent.runtime.command.CommandBus;
+import com.jujin.agent.runtime.command.CommandDescriptor;
+import com.jujin.agent.runtime.command.CommandInvocation;
+import com.jujin.agent.runtime.command.CommandResult;
+import com.jujin.agent.runtime.core.CostTier;
+import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Tool;
@@ -163,5 +169,36 @@ class TrackRecordAbilityTest {
         } finally {
             db.close();
         }
+    }
+
+    /** 产品命令并入复盘能力：同一描述映射成 Tool，账户来自 AbilityContext。 */
+    @Test
+    void productCommandsAreExposedFromTrackRecord() throws Exception {
+        var desc = new CommandDescriptor("ledger_backfill", "回填到期决策", "结算到期决策",
+            "准确率报告前", Map.of("type", "object", "properties", Map.of(
+                "today", Map.of("type", "string"))),
+            Sensitivity.WRITE, CostTier.FREE, true);
+        var seen = new java.util.concurrent.atomic.AtomicReference<AbilityContext>();
+        var args = new java.util.concurrent.atomic.AtomicReference<Map<String, Object>>();
+        CommandBus bus = new CommandBus() {
+            @Override public java.util.List<CommandDescriptor> descriptors() {
+                return java.util.List.of(desc);
+            }
+            @Override public CommandResult execute(CommandInvocation invocation) {
+                seen.set(invocation.context());
+                args.set(invocation.args());
+                return CommandResult.ok(Map.of("filled", 3), "回填完成");
+            }
+        };
+
+        var tools = new TrackRecordAbility(new LedgerStats(null), bus)
+            .toolsFor(AbilityContext.local("CN"));
+        assertEquals(java.util.List.of("get_track_record", "ledger_backfill"),
+            tools.stream().map(Tool::name).toList());
+        var command = tools.get(1);
+        assertEquals(Sensitivity.WRITE, command.sensitivity(), "写命令必须走审批");
+        assertEquals(ToolStatus.OK, command.invoke(Map.of("today", "2026-11-13")).status());
+        assertEquals("local", seen.get().accountId(), "账户必须来自 AbilityContext");
+        assertEquals("2026-11-13", args.get().get("today"));
     }
 }

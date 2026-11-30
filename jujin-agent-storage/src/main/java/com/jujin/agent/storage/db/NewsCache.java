@@ -66,6 +66,7 @@ public final class NewsCache implements com.jujin.agent.storage.port.NewsPort {
     }
 
     /** 全部新闻行（升序），供批量预计算一次性加载后在内存里按日期截断。 */
+    @Override
     public List<DatedLine> queryAll(String code) {
         var results = new ArrayList<DatedLine>();
         for (String line : payloads(code, null)) {

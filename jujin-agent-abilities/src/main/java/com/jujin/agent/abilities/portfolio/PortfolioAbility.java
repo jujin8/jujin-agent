@@ -210,7 +210,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                     "weighting", Map.of("type", "string",
                         "enum", List.of("equal", "mcap"),
                         "description", "基准行业收益的加权方式（默认 mcap；缺市值回退 equal）"),
-                    "top", Map.of("type", "integer",
+                    "limit", Map.of("type", "integer",
                         "description", "展示前 N 个持仓行业（默认 8，最大 30）"),
                     "includeTrend", Map.of("type", "boolean",
                         "description", "是否附持仓行业的 5/20/60 日走势（默认 true）")));
@@ -255,8 +255,8 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         if (weightingRaw != null && !"equal".equalsIgnoreCase(weightingRaw) && !mcap) {
             return ToolResult.failed("weighting 必须是 equal 或 mcap。");
         }
-        int top = intArg(args, "top", 8);
-        if (top < 1) return ToolResult.failed("top 必须 >= 1。");
+        int top = intArg(args, "limit", intArg(args, "top", 8));
+        if (top < 1) return ToolResult.failed("limit 必须 >= 1。");
         if (top > 30) top = 30;
         boolean includeTrend = boolArg(args, "includeTrend", true);
 
@@ -605,7 +605,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
-                    "topN", Map.of("type", "integer",
+                    "limit", Map.of("type", "integer",
                         "description", "只报前 N 大持仓的明细（可选，默认 10）")));
             }
             @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
@@ -613,7 +613,8 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             }
 
             private String invokeText(Map<String, Object> args) {
-                int topN = args.get("topN") instanceof Number n ? n.intValue() : 10;
+                int topN = args.get("limit") instanceof Number n ? n.intValue()
+                    : args.get("topN") instanceof Number n ? n.intValue() : 10;
 
                 var state = portfolio.state(account.accountId());
                 if (state.holdings().isEmpty()) {
@@ -708,14 +709,15 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
-                    "topN", Map.of("type", "integer",
+                    "limit", Map.of("type", "integer",
                         "description", "体检前 N 大持仓（可选，默认 3，上限 " + MAX_REVIEW + "）"),
                     "style", Map.of("type", "string",
                         "description", "投资风格覆盖（可选，如 value/momentum）")));
             }
 
             @Override public ToolResult invoke(Map<String, Object> args) {
-                int topN = args.get("topN") instanceof Number n ? n.intValue() : 3;
+                int topN = args.get("limit") instanceof Number n ? n.intValue()
+                    : args.get("topN") instanceof Number n ? n.intValue() : 3;
                 topN = Math.max(1, Math.min(topN, MAX_REVIEW));
                 String style = args.get("style") == null ? null : String.valueOf(args.get("style")).trim();
 

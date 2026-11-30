@@ -370,7 +370,7 @@ public class DataRefreshService {
     public ToolResult recomputeFactorsResult(String from, String to) {
         if (com.jujin.agent.quant.precompute.FactorPrecomputeService.isRunning()) {
             return ToolResult.failed(
-                "因子预计算**正在进行中**，不要重复触发。稍后用 data_coverage 看 factor 库的 as_of 是否推进。");
+                "因子预计算**正在进行中**，不要重复触发。稍后用 data_status(view=coverage) 看 factor 库的 as_of 是否推进。");
         }
         java.time.LocalDate f = from == null || from.isBlank()
             ? java.time.LocalDate.now().minusYears(3) : java.time.LocalDate.parse(from);
@@ -395,7 +395,7 @@ public class DataRefreshService {
             return ToolResult.counts(sb.toString(), ready, skipped);
         } catch (RuntimeException e) {
             return ToolResult.failed("因子重算失败：" + e.getMessage()
-                + "\n（行情可能还没补齐；先 data_coverage 看 quote 的新鲜度。）");
+                + "\n（行情可能还没补齐；先 data_status(view=coverage) 看 quote 的新鲜度。）");
         }
     }
 }

@@ -152,10 +152,10 @@ class TuiRendererTest {
         assertTrue(line.contains("工具副作用不回滚"), line);
     }
 
-    /** run_status/run_result 只展示状态与分页元信息，不打印完整正文。 */
+    /** get_task_status/get_task_result 只展示状态与分页元信息，不打印完整正文。 */
     @Test
     void runEventsShowStatusAndPagination() {
-        var status = TuiRenderer.render(f("run_status", Map.of(
+        var status = TuiRenderer.render(f("get_task_status", Map.of(
             "runId", "r1", "status", "RUNNING", "progress", 42,
             "summary", "正在跑辩论"))).texts().get(0);
         assertTrue(status.contains("r1"), status);
@@ -163,7 +163,7 @@ class TuiRendererTest {
         assertTrue(status.contains("42%"), status);
         assertTrue(status.contains("正在跑辩论"), status);
 
-        var result = TuiRenderer.render(f("run_result", Map.of(
+        var result = TuiRenderer.render(f("get_task_result", Map.of(
             "runId", "r1", "offset", 4000, "nextOffset", 8000,
             "totalChars", 12000, "text", "完整正文"))).texts().get(0);
         assertTrue(result.contains("12000"), result);

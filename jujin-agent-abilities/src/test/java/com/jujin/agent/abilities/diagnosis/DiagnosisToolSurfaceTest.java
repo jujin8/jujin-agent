@@ -45,7 +45,7 @@ class DiagnosisToolSurfaceTest {
 
         assertTrue(out.contains("已提交深挖"), out);
         assertTrue(out.contains("runId="), out);
-        assertTrue(out.contains("run_status"), "必须告诉模型怎么取结果: " + out);
+        assertTrue(out.contains("get_task_status"), "必须告诉模型怎么取结果: " + out);
         assertTrue(elapsed < 1000, "提交应立即返回，实际 " + elapsed + "ms");
 
         release.countDown();
@@ -251,8 +251,11 @@ class DiagnosisToolSurfaceTest {
     }
 
     private static com.jujin.agent.runtime.tool.Tool tool(DiagnosisAbility ability, String name) {
-        // 只走 toolsFor（它已含 deep_diagnosis + diagnosis_timing + run_status）；
-        // 再注册一次同名工具会抛重名
+        // run_status/run_result/run_cancel 已并入 get_task_status/get_task_result/cancel_task
+        // （由 BacktestAbility 统一暴露）；这里直接调用保留的内部实现，继续验证措辞契约。
+        if ("run_status".equals(name)) return ability.runStatus("local");
+        if ("run_result".equals(name)) return ability.runResult("local");
+        if ("run_cancel".equals(name)) return ability.runCancel("local");
         var reg = new com.jujin.agent.runtime.tool.ToolRegistry();
         for (var t : ability.toolsFor(new com.jujin.agent.runtime.tool.AbilityContext(
                 "local", "本地账户", "CN", com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP))) {

@@ -3,7 +3,7 @@ package com.jujin.agent.abilities.diagnosis;
 import com.jujin.agent.assess.core.DiagnosisResult;
 
 /**
- * 深挖的**完整正文** —— 只写进对象存储，供 {@code run_result} 分页读取。
+ * 深挖的**完整正文** —— 只写进对象存储，供 {@code get_task_result} 分页读取。
  *
  * <p>与 {@link DiagnosisSummary} 的分工：
  * <ul>

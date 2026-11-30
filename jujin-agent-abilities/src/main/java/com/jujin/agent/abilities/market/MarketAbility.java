@@ -11,7 +11,6 @@ import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.storage.port.FundamentalPort;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.model.KlinePeriod;
-import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.runtime.tool.ToolRegistry;
@@ -50,14 +49,10 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
     private final KlineReadPort klines;
     private final FundamentalPort fundamentals;
     private final AlertService alerts;
-    /** 板块热度快照（quant 实现）；测试/裁剪场景可为 null。 */
-    private final SectorHeatService sectorHeat;
-
     @Inject
     public MarketAbility(TencentQuoteClient quotes, NewsClient news, StockInfoIndex index,
                          WatchlistPort watchlist, KlineReadPort klines,
-                         FundamentalPort fundamentals, AlertService alerts,
-                         SectorHeatService sectorHeat) {
+                         FundamentalPort fundamentals, AlertService alerts) {
         this.quotes = quotes;
         this.news = news;
         this.index = index;
@@ -65,19 +60,11 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         this.klines = klines;
         this.fundamentals = fundamentals;
         this.alerts = alerts;
-        this.sectorHeat = sectorHeat;
-    }
-
-    /** 兼容旧测试：历史/财报/预警/板块未注入时，对应工具返回可读的不可用说明。 */
-    public MarketAbility(TencentQuoteClient quotes, NewsClient news, StockInfoIndex index,
-                         WatchlistPort watchlist, KlineReadPort klines,
-                         FundamentalPort fundamentals, AlertService alerts) {
-        this(quotes, news, index, watchlist, klines, fundamentals, alerts, null);
     }
 
     public MarketAbility(TencentQuoteClient quotes, NewsClient news,
                          StockInfoIndex index, WatchlistPort watchlist) {
-        this(quotes, news, index, watchlist, null, null, null, null);
+        this(quotes, news, index, watchlist, null, null, null);
     }
 
     /**
@@ -95,48 +82,75 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx);
         var m = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
-        return java.util.List.of(getQuote(m), searchNews(m), searchStock(m),
+        return java.util.List.of(getQuotes(a, m), searchNews(m), searchStock(m),
             listWatchlist(a, m), addToWatchlist(a, m), removeFromWatchlist(a, m),
             priceHistory(m), fundamentalsTool(), listAlerts(a), createAlert(a, m), cancelAlert(a),
-            marketOverview(), sectorHeatTool(), watchlistQuotes(a, m), marketStatus(m));
+            marketOverview(), marketStatus(m));
     }
 
     // ── 行情 ────────────────────────────────────────────────
 
-    Tool getQuote(com.jujin.agent.storage.Market market) {
+    Tool getQuotes(AccountContext account, com.jujin.agent.storage.Market market) {
+        return getQuotes(account, market, (codes, m) -> quotes.fetch(codes, m));
+    }
+
+    Tool getQuotes(AccountContext account, com.jujin.agent.storage.Market market, BatchQuotes batch) {
         return new Tool() {
-            @Override public String name() { return "get_quote"; }
+            @Override public String name() { return "get_quotes"; }
             @Override public String description() {
-                return "查询单只股票的最新行情（现价/涨跌幅/成交额/PE/PB）。用户问「现在多少钱」「涨了没」「估值多少」时用。";
+                return "查询股票最新行情（现价/涨跌幅/成交额/PE/PB）："
+                    + "\n- 传 `code` 或只传一个代码：返回单只详情；"
+                    + "\n- 传 `codes`：批量报价（最多 50 个，超出截断）；"
+                    + "\n- 都不传：默认查当前账户、当前市场的自选。"
+                    + "\n\n缺失报价会逐只列出（不用 0 代替）；整批取不到/限流/网络异常返回失败。"
+                    + "\n\n**PE/PB 边界**：这里是行情源的实时/快照字段；要历史分位、行业对比或估值走势，用 get_valuation。";
             }
-            @Override public String whenToUse() { return "查现价、涨跌幅、估值倍数时先走它；任何需要「当前价格」的判断都以它为准"; }
-            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
+            @Override public String whenToUse() {
+                return "用户问「现在多少钱/涨了没」「我的自选今天怎么样」「这几只现在什么价」时；"
+                    + "任何需要「当前价格」的判断都以它为准";
+            }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.READ;
+            }
             @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
                 return com.jujin.agent.runtime.core.ToolFreshness.REALTIME;
             }
             @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.of("code", Map.of("type", "string",
-                    "description", "股票代码，如 600519 / AAPL / 00700")), List.of("code"));
+                return Map.of("type", "object", "properties", Map.of(
+                    "code", Map.of("type", "string",
+                        "description", "单只股票代码（可选，如 600519 / AAPL / 00700）"),
+                    "codes", Map.of("type", "array", "items", Map.of("type", "string"),
+                        "description", "批量代码（可选，最多 50；不传且不传 code 时用当前账户自选）"),
+                    "scope", Map.of("type", "string", "enum", List.of("watchlist"),
+                        "description", "可选：watchlist = 当前账户自选（默认）")));
             }
-
             @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
-                String code = String.valueOf(args.get("code")).trim();
-                var q = quotes.fetchOne(StockIdentity.of(code, market));
-                if (q == null) {
-                    return ToolResult.failed("未取到 " + code + " 的行情（代码可能不存在或行情源暂不可用）");
+                String single = text(args.get("code"));
+                Object rawCodes = args.get("codes");
+                if (single != null && (rawCodes == null
+                        || (rawCodes instanceof List<?> l && l.isEmpty()))) {
+                    return renderSingleQuote(market, single);
                 }
-                var sb = new StringBuilder();
-                sb.append(q.name() == null ? code : q.name()).append("（").append(q.code()).append("）\n");
-                sb.append("现价：").append(q.curPrice()).append("\n");
-                if (q.changePctComputed() != null) sb.append("涨跌幅：").append(q.changePctComputed()).append("%\n");
-                if (q.open() != null) sb.append("今开：").append(q.open()).append("  昨收：").append(q.lastClose()).append("\n");
-                if (q.high() != null) sb.append("最高：").append(q.high()).append("  最低：").append(q.low()).append("\n");
-                if (q.amount() != null) sb.append("成交额：").append(q.amount()).append(" 万元\n");
-                if (q.pe() != null) sb.append("PE：").append(q.pe()).append("  ");
-                if (q.pb() != null) sb.append("PB：").append(q.pb());
-                return ToolResult.ok(sb.toString().trim());
+                return renderWatchlistQuotes(account, market, batch, args);
             }
         };
+    }
+
+    private ToolResult renderSingleQuote(com.jujin.agent.storage.Market market, String code) throws Exception {
+        var q = quotes.fetchOne(StockIdentity.of(code, market));
+        if (q == null) {
+            return ToolResult.failed("未取到 " + code + " 的行情（代码可能不存在或行情源暂不可用）");
+        }
+        var sb = new StringBuilder();
+        sb.append(q.name() == null ? code : q.name()).append("（").append(q.code()).append("）\n");
+        sb.append("现价：").append(q.curPrice()).append("\n");
+        if (q.changePctComputed() != null) sb.append("涨跌幅：").append(q.changePctComputed()).append("%\n");
+        if (q.open() != null) sb.append("今开：").append(q.open()).append("  昨收：").append(q.lastClose()).append("\n");
+        if (q.high() != null) sb.append("最高：").append(q.high()).append("  最低：").append(q.low()).append("\n");
+        if (q.amount() != null) sb.append("成交额：").append(q.amount()).append(" 万元\n");
+        if (q.pe() != null) sb.append("PE：").append(q.pe()).append("  ");
+        if (q.pb() != null) sb.append("PB：").append(q.pb());
+        return ToolResult.ok(sb.toString().trim());
     }
 
     // ── 新闻 ────────────────────────────────────────────────
@@ -145,7 +159,9 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         return new Tool() {
             @Override public String name() { return "search_news"; }
             @Override public String description() {
-                return "按关键词搜索财经新闻/公告（支持时间范围）。用户问「有什么消息」「最近出什么事了」时用。";
+                return "按关键词搜索财经新闻/公告（支持时间范围）。用户问「有什么消息」「最近出什么事了」时用。"
+                    + "\n\n**与 stock_event_research 的区别**：本工具按关键词跨股票搜索；"
+                    + "要看单只股票的公告+新闻时间线或事件后收益，用 stock_event_research。";
             }
             @Override public String whenToUse() { return "用户问「最近有什么消息/出什么事了」，或需要解释异动的原因"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
@@ -183,7 +199,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                     + "输出日期/OHLC/成交量(手)/成交额(万元)，并给出数据最新日期。只读。";
             }
             @Override public String whenToUse() {
-                return "用户问「最近走势/历史价格/某段时间涨跌」或需要历史序列时；实时现价用 get_quote";
+                return "用户问「最近走势/历史价格/某段时间涨跌」或需要历史序列时；实时现价用 get_quotes";
             }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
                 return com.jujin.agent.runtime.core.Sensitivity.READ;
@@ -309,7 +325,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                     + "按披露滞后取数（避免前视）；源对空值以 0 填充，0 可能代表未披露。只读。";
             }
             @Override public String whenToUse() {
-                return "用户问「业绩怎么样/财报如何/估值基础」时；估值倍数用 get_quote";
+                return "用户问「业绩怎么样/财报如何/估值基础」时；估值倍数用 get_quotes";
             }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
                 return com.jujin.agent.runtime.core.Sensitivity.READ;
@@ -322,7 +338,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                     "code", Map.of("type", "string", "description", "股票代码"),
                     "quarters", Map.of("type", "integer",
                         "description", "最近几期（默认 8，最大 16）"),
-                    "as_of", Map.of("type", "string",
+                    "date", Map.of("type", "string",
                         "description", "截至日期 YYYY-MM-DD（可选，默认今天；按披露滞后取数）")),
                     "required", List.of("code"));
             }
@@ -346,9 +362,11 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         var today = LocalDate.now();
         LocalDate asOf;
         try {
-            asOf = text(args.get("as_of")) == null ? today : LocalDate.parse(text(args.get("as_of")));
+            String raw = text(args.get("date"));
+            if (raw == null) raw = text(args.get("as_of"));
+            asOf = raw == null ? today : LocalDate.parse(raw);
         } catch (java.time.format.DateTimeParseException e) {
-            return ToolResult.failed("as_of 必须是 YYYY-MM-DD。");
+            return ToolResult.failed("date 必须是 YYYY-MM-DD。");
         }
         String note = "";
         if (asOf.isAfter(today)) {
@@ -562,7 +580,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             @Override public String description() {
                 return "查大盘三大指数（上证/深证成指/创业板指）最近几个交易日的收盘、涨跌幅与成交额。"
                     + "\n\n**只读本地 quote.db 指数 K 线，不发网络请求**；某指数本地没有数据时会明确标注"
-                    + "（缺失 ≠ 0）。实时单点行情用 get_quote。";
+                    + "（缺失 ≠ 0）。实时单点行情用 get_quotes。";
             }
             @Override public String whenToUse() {
                 return "用户问「最近大盘怎么样/这几天指数走势」且不需要盘中实时价时";
@@ -682,156 +700,13 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         return ToolResult.ok(sb.toString().trim());
     }
 
-    // ── 板块热度（只读快照） ────────────────────────────────
-
-    Tool sectorHeatTool() {
-        return new Tool() {
-            @Override public String name() { return "get_sector_heat"; }
-            @Override public String description() {
-                return "查板块热度快照：按涨跌幅排序的板块名称、涨跌幅、rankPercentile、领涨股。"
-                    + "\n\n**只读本地快照，不触发采集**；没有快照时明确说明。";
-            }
-            @Override public String whenToUse() {
-                return "用户问「今天哪些板块强/弱」「板块轮动」时";
-            }
-            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
-                return com.jujin.agent.runtime.core.Sensitivity.READ;
-            }
-            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
-                return com.jujin.agent.runtime.core.ToolFreshness.DAILY;
-            }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "date", Map.of("type", "string",
-                        "description", "日期 YYYY-MM-DD（可选，默认最新快照）"),
-                    "limit", Map.of("type", "integer",
-                        "description", "最多显示几个板块（默认 20，最大 50）")));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return renderSectorHeat(args);
-            }
-        };
-    }
-
-    @SuppressWarnings("unchecked")
-    private ToolResult renderSectorHeat(Map<String, Object> args) {
-        if (sectorHeat == null) return ToolResult.failed("板块热度服务未注入（裁剪/测试场景）。");
-        int limit = args.get("limit") instanceof Number n ? n.intValue() : 20;
-        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
-        boolean clamped = limit > 50;
-        if (clamped) limit = 50;
-
-        var today = LocalDate.now();
-        LocalDate date;
-        try {
-            date = text(args.get("date")) == null ? null : LocalDate.parse(text(args.get("date")));
-        } catch (java.time.format.DateTimeParseException e) {
-            return ToolResult.failed("date 必须是 YYYY-MM-DD。");
-        }
-        String note = "";
-        if (date != null && date.isAfter(today)) {
-            date = today;
-            note = "（date 晚于今天，已按今天处理）";
-        }
-
-        java.util.Map<String, Object> map;
-        try {
-            map = date == null ? sectorHeat.getHeatMap() : sectorHeat.getHeatMapAsOf(date);
-        } catch (RuntimeException e) {
-            return ToolResult.failed("读取板块快照失败：" + e.getMessage());
-        }
-        var sectors = map == null ? null : (List<Map<String, Object>>) map.get("sectors");
-        String snapDate = map == null || map.get("date") == null ? "" : String.valueOf(map.get("date"));
-        if ((sectors == null || sectors.isEmpty()) && date != null) {
-            // 历史快照（JSONL）可能未保留：明确说明并回退最新，不假装"该日就是空的"
-            try {
-                map = sectorHeat.getHeatMap();
-            } catch (RuntimeException e) {
-                return ToolResult.failed("读取板块快照失败：" + e.getMessage());
-            }
-            sectors = map == null ? null : (List<Map<String, Object>>) map.get("sectors");
-            snapDate = map == null || map.get("date") == null ? "" : String.valueOf(map.get("date"));
-            if (sectors != null && !sectors.isEmpty()) {
-                note = "（" + date + " 没有历史板块快照，以下为最新快照）";
-            }
-        }
-        if (sectors == null || sectors.isEmpty()) {
-            return ToolResult.ok("没有板块快照"
-                + (snapDate.isBlank() ? "" : "（快照日期 " + snapDate + "）")
-                + "：sector_snapshot 为空，需要先采集板块数据；本工具只读，不触发采集。" + note);
-        }
-
-        var sorted = new ArrayList<>(sectors);
-        sorted.sort((a, b) -> Double.compare(
-            ((Number) b.getOrDefault("changePct", 0d)).doubleValue(),
-            ((Number) a.getOrDefault("changePct", 0d)).doubleValue()));
-        int total = sorted.size();
-        boolean truncated = total > limit;
-        if (truncated) sorted = new ArrayList<>(sorted.subList(0, limit));
-
-        var sb = new StringBuilder();
-        sb.append("板块热度 · 快照 ").append(snapDate.isBlank() ? "日期未知" : snapDate)
-            .append("（共 ").append(total).append(" 个板块")
-            .append(truncated ? "，显示前 " + limit : "")
-            .append(clamped ? "；limit 超过 50 已截断" : "").append("）")
-            .append(note).append("\n");
-        for (var m : sorted) {
-            double change = ((Number) m.getOrDefault("changePct", 0d)).doubleValue();
-            Object rp = m.get("rankPercentile");
-            String rank = rp instanceof Number rn
-                ? String.format(java.util.Locale.ROOT, "%.3f", rn.doubleValue()) : "-";
-            Object leader = m.get("leader");
-            sb.append("- ").append(m.get("name") == null ? "未命名" : m.get("name"))
-                .append("｜涨跌 ").append(String.format(java.util.Locale.ROOT, "%+.2f%%", change))
-                .append("｜分位 ").append(rank)
-                .append("｜领涨 ").append(leader == null || String.valueOf(leader).isBlank() ? "无" : leader)
-                .append('\n');
-        }
-        return ToolResult.ok(sb.toString().trim());
-    }
-
-    // ── 自选批量报价 ────────────────────────────────────────
+    // ── 批量报价 ────────────────────────────────────────────
 
     /** 批量报价取数（便于测试注入；生产实现直接走 TencentQuoteClient.fetch）。 */
     @FunctionalInterface
     interface BatchQuotes {
         Map<String, com.jujin.agent.market.client.GlobalQuote> fetch(List<String> codes, com.jujin.agent.storage.Market market)
             throws Exception;
-    }
-
-    Tool watchlistQuotes(AccountContext account, com.jujin.agent.storage.Market market) {
-        return watchlistQuotes(account, market, (codes, m) -> quotes.fetch(codes, m));
-    }
-
-    Tool watchlistQuotes(AccountContext account, com.jujin.agent.storage.Market market, BatchQuotes batch) {
-        return new Tool() {
-            @Override public String name() { return "get_watchlist_quotes"; }
-            @Override public String description() {
-                return "批量查自选股（或指定代码）的最新报价：代码/名称/最新价/涨跌幅/成交额/PE/PB。"
-                    + "\n\n默认查当前账户、当前市场的自选；给 codes 时只查这些代码的行情，"
-                    + "**不会改动自选**（最多 50 个，超出截断）。"
-                    + "\n\n缺失报价会逐只列出（不用 0 代替）；整批取不到/限流/网络异常返回失败。";
-            }
-            @Override public String whenToUse() {
-                return "用户问「我的自选今天怎么样」「这几只现在什么价」时；单只详情用 get_quote";
-            }
-            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
-                return com.jujin.agent.runtime.core.Sensitivity.READ;
-            }
-            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
-                return com.jujin.agent.runtime.core.ToolFreshness.REALTIME;
-            }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "codes", Map.of("type", "array", "items", Map.of("type", "string"),
-                        "description", "代码列表（可选，最多 50；不传则用当前账户自选）"),
-                    "scope", Map.of("type", "string", "enum", List.of("watchlist"),
-                        "description", "可选：watchlist = 当前账户自选（默认）")));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return renderWatchlistQuotes(account, market, batch, args);
-            }
-        };
     }
 
     private ToolResult renderWatchlistQuotes(AccountContext account,
@@ -898,7 +773,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         }
 
         var sb = new StringBuilder();
-        sb.append("自选报价（账户 ").append(account.accountName()).append("，").append(market).append("）")
+        sb.append("批量报价（账户 ").append(account.accountName()).append("，").append(market).append("）")
             .append(scopeNote).append("：请求 ").append(codes.size()).append(" 只，取到 ")
             .append(fetched.size()).append(" 只\n");
         var missing = new ArrayList<String>();

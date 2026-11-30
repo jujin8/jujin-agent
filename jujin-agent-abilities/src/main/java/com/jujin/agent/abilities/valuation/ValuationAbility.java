@@ -19,7 +19,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,8 +30,8 @@ import java.util.Optional;
  * <p>此前对话里只有 {@code valuationScore}（横截面相对分），没有原始估值；
  * 本能力把估值表真正接进投研链路：
  * <ul>
- *   <li>{@code get_valuation}：单票最新估值、本地历史分位、所属行业中位数与折溢价；</li>
- *   <li>{@code industry_valuation}：行业/概念估值分布（中位/区间/最低最高 PE）。</li>
+ *   <li>{@code get_valuation}：单票最新估值、本地历史分位、所属行业中位数与折溢价。</li>
+ *   <li>行业/概念估值分布已并入 {@code sector_overview(view=valuation)}（见 SectorValuationView）。</li>
  * </ul>
  *
  * <p><b>口径</b>：PE≤0 视为亏损，不参与分位与中位数（否则负 PE 会把“便宜”算反）；
@@ -75,15 +74,15 @@ public final class ValuationAbility implements Ability {
     @Override public String id() { return "valuation"; }
     @Override public String name() { return "估值分析"; }
     @Override public String description() {
-        return "原始估值与分位：PE/PB/PS/PCF/总市值、本地历史分位、行业中位数与折溢价、行业估值分布";
+        return "原始估值与分位：PE/PB/PS/PCF/总市值、本地历史分位、行业中位数与折溢价";
     }
     @Override public String whenToUse() {
-        return "用户问「贵不贵/估值多少/历史分位/行业估值」时；选股排名用 batch_score";
+        return "用户问「贵不贵/估值多少/历史分位/行业估值」时；选股排名用 screen_stocks";
     }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
-        return List.of(getValuationTool(market), industryValuationTool(market));
+        return List.of(getValuationTool(market));
     }
 
     // ── get_valuation ──────────────────────────────────────
@@ -107,7 +106,7 @@ public final class ValuationAbility implements Ability {
                     "code", Map.of("type", "string", "description", "6 位 A 股代码"),
                     "date", Map.of("type", "string",
                         "description", "估值日期 YYYY-MM-DD（可选，默认最新）"),
-                    "historyDays", Map.of("type", "integer",
+                    "window", Map.of("type", "integer",
                         "description", "分位样本最多取最近多少个估值日（默认 250，最大 1000）")),
                     List.of("code"));
             }
@@ -129,8 +128,8 @@ public final class ValuationAbility implements Ability {
         } catch (IllegalArgumentException e) {
             return ToolResult.failed(e.getMessage());
         }
-        int historyDays = intArg(args, "historyDays", 250);
-        if (historyDays < 20) return ToolResult.failed("historyDays 至少 20。");
+        int historyDays = intArg(args, "window", intArg(args, "historyDays", 250));
+        if (historyDays < 20) return ToolResult.failed("window 至少 20。");
         if (historyDays > 1000) historyDays = 1000;
 
         ValuationSnapshotPort.Snapshot snapshot = null;
@@ -214,145 +213,6 @@ public final class ValuationAbility implements Ability {
         return ToolResult.ok(sb.toString().trim());
     }
 
-    // ── industry_valuation ─────────────────────────────────
-
-    Tool industryValuationTool(Market market) {
-        return new Tool() {
-            @Override public String name() { return "industry_valuation"; }
-            @Override public String description() {
-                return "行业/概念估值分布：成分股 PE/PB/PS 的中位数与区间、总市值、PE 最低/最高的成分。"
-                    + "\n\n**口径**：亏损（PE≤0）不参与中位数/区间；市值为总市值；"
-                    + "行业/概念归属来自本地 stock_info.jsonl。只支持 CN。";
-            }
-            @Override public String whenToUse() {
-                return "用户问「这个行业估值多少/哪些票最便宜」时；单票估值用 get_valuation";
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public CostTier costTier() { return CostTier.FREE; }
-            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
-            @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.of(
-                    "kind", Map.of("type", "string",
-                        "enum", List.of("industry", "concept"),
-                        "description", "industry（默认）或 concept"),
-                    "name", Map.of("type", "string", "description", "行业/概念名，精确或包含匹配"),
-                    "date", Map.of("type", "string",
-                        "description", "估值日期 YYYY-MM-DD（可选，默认最新）"),
-                    "top", Map.of("type", "integer",
-                        "description", "PE 最低/最高各展示几只（默认 5，最大 20）")),
-                    List.of("name"));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return runIndustryValuation(market, args);
-            }
-        };
-    }
-
-    ToolResult runIndustryValuation(Market market, Map<String, Object> args) {
-        if (market != Market.CN) {
-            return ToolResult.failed("industry_valuation 只支持 CN 市场；当前上下文是 " + market + "。");
-        }
-        String name = text(args.get("name"));
-        if (name == null) return ToolResult.failed("缺少 name（行业/概念名称）。");
-        var kind = parseKind(text(args.get("kind")));
-        if (kind == null) return ToolResult.failed("kind 必须是 industry 或 concept。");
-        LocalDate date;
-        try {
-            date = parseDate(args.get("date"));
-        } catch (IllegalArgumentException e) {
-            return ToolResult.failed(e.getMessage());
-        }
-        int top = intArg(args, "top", 5);
-        if (top < 1) return ToolResult.failed("top 必须 >= 1。");
-        if (top > 20) top = 20;
-
-        if (classifications == null || classifications.isEmpty()) {
-            return ToolResult.failed("本地股票分类为空（stock_info.jsonl 未加载）。");
-        }
-        var members = classifications.match(kind, name);
-        if (members.isEmpty()) {
-            return ToolResult.failed("未找到" + kind.label() + "「" + name
-                + "」。可用 list_sectors 查准确名称。");
-        }
-        ValuationSnapshotPort.Snapshot snapshot;
-        try {
-            snapshot = source.snapshot(date).orElse(null);
-        } catch (RuntimeException e) {
-            return ToolResult.failed("读取估值快照失败：" + msg(e));
-        }
-        if (snapshot == null) {
-            return ToolResult.failed("该日期没有全市场估值快照（valuation 表为空）。");
-        }
-        var sectors = classifications.search(kind, name, 5);
-        if (sectors.stream().anyMatch(s -> s.name().equals(name))) {
-            sectors = sectors.stream().filter(s -> s.name().equals(name)).toList();
-        }
-
-        var rows = new ArrayList<MemberVal>();
-        for (var m : members) {
-            var r = snapshot.byCode().get(m.code());
-            if (r == null) continue;
-            rows.add(new MemberVal(m.code(), m.name(), r));
-        }
-        if (rows.isEmpty()) {
-            return ToolResult.failed("「" + name + "」的成分在 " + snapshot.date()
-                + " 没有估值数据。");
-        }
-        var pe = positive(rows.stream().map(x -> x.rec().peTtm()).toList());
-        var pb = positive(rows.stream().map(x -> x.rec().pbMrq()).toList());
-        var ps = positive(rows.stream().map(x -> x.rec().psTtm()).toList());
-        BigDecimal mcap = rows.stream().map(x -> x.rec().totalMcap())
-            .filter(v -> v != null && v.signum() > 0)
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        var sb = new StringBuilder();
-        sb.append(kind.label()).append("估值：").append(name);
-        if (!sectors.isEmpty()) {
-            sb.append("（");
-            for (int i = 0; i < sectors.size(); i++) {
-                if (i > 0) sb.append("、");
-                sb.append(sectors.get(i).name());
-            }
-            sb.append("）");
-        }
-        sb.append("（").append(snapshot.date()).append("）\n");
-        sb.append("成分 ").append(members.size()).append(" 只｜有估值 ").append(rows.size())
-            .append("｜总市值 ").append(yi(mcap)).append(" 亿\n");
-        sb.append("PE 中位 ").append(numOrDash(median(pe)))
-            .append(range(pe)).append("｜PB 中位 ").append(numOrDash(median(pb)))
-            .append(range(pb)).append("｜PS 中位 ").append(numOrDash(median(ps)))
-            .append(range(ps)).append('\n');
-
-        var withPe = rows.stream()
-            .filter(x -> x.rec().peTtm() != null && x.rec().peTtm().signum() > 0)
-            .sorted(Comparator.comparingDouble(x -> x.rec().peTtm().doubleValue()))
-            .toList();
-        if (!withPe.isEmpty()) {
-            sb.append("\nPE 最低 ").append(Math.min(top, withPe.size())).append("：\n");
-            for (int i = 0; i < Math.min(top, withPe.size()); i++) {
-                appendMember(sb, withPe.get(i));
-            }
-            sb.append("PE 最高 ").append(Math.min(top, withPe.size())).append("：\n");
-            for (int i = withPe.size() - 1; i >= Math.max(0, withPe.size() - top); i--) {
-                appendMember(sb, withPe.get(i));
-            }
-        } else {
-            sb.append("\nPE：全部成分亏损或无有效 PE，无法排序。\n");
-        }
-        sb.append("\n说明：PE≤0 的亏损公司不参与中位数/区间；市值为总市值（非自由流通）；")
-            .append("行业/概念归属来自本地 stock_info.jsonl。");
-        return ToolResult.ok(sb.toString().trim());
-    }
-
-    private static void appendMember(StringBuilder sb, MemberVal x) {
-        sb.append("- ").append(x.code()).append(' ').append(x.name())
-            .append("｜PE ").append(fmt(x.rec().peTtm(), 2))
-            .append("｜PB ").append(fmt(x.rec().pbMrq(), 2))
-            .append("｜市值 ").append(yi(x.rec().totalMcap())).append(" 亿\n");
-    }
-
-    private record MemberVal(String code, String name, ValuationRecord rec) {}
-
     private List<ValuationRecord> industryRecords(String industry,
                                                   ValuationSnapshotPort.Snapshot snapshot) {
         var out = new ArrayList<ValuationRecord>();
@@ -392,13 +252,6 @@ public final class ValuationAbility implements Ability {
         int le = 0;
         for (double x : values) if (x <= v) le++;
         return String.format(Locale.ROOT, "%.0f%%", 100.0 * le / values.size());
-    }
-
-    private static String range(List<Double> values) {
-        if (values.isEmpty()) return "";
-        double min = values.stream().mapToDouble(Double::doubleValue).min().orElse(Double.NaN);
-        double max = values.stream().mapToDouble(Double::doubleValue).max().orElse(Double.NaN);
-        return "（" + String.format(Locale.ROOT, "%.2f~%.2f", min, max) + "）";
     }
 
     private static String vs(BigDecimal latest, Double bench) {

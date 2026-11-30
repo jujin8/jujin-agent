@@ -48,9 +48,9 @@ public final class DiagnosisRunService {
     /** 结果全文对象：{@code runs/<runId>.md}；null = 测试/未装配，不写全文。 */
     private final ObjectStoragePort objects;
 
-    /** 单次 run_result 默认返回的字符数。 */
+    /** 单次 get_task_result 默认返回的字符数。 */
     public static final int DEFAULT_RESULT_PAGE_CHARS = 4_000;
-    /** 单次 run_result 允许的最大字符数；超出由调用方分页，不把全文塞回上下文。 */
+    /** 单次 get_task_result 允许的最大字符数；超出由调用方分页，不把全文塞回上下文。 */
     public static final int MAX_RESULT_PAGE_CHARS = 8_000;
     public static final String RESULT_BUCKET = "runs";
 
@@ -64,7 +64,7 @@ public final class DiagnosisRunService {
         this.objects = objects;
     }
 
-    /** 测试/离线构造：不写全文，run_result 回退到 run.summary。 */
+    /** 测试/离线构造：不写全文，get_task_result 回退到 run.summary。 */
     public DiagnosisRunService(DiagnosisPort graph, RunStore runs,
                                com.jujin.agent.runtime.run.RunCancellations cancellations) {
         this(graph, runs, cancellations, null);
@@ -174,7 +174,7 @@ public final class DiagnosisRunService {
         var h = found.get();
         if (!h.terminal()) {
             return DiagnosisAbility.describe(h)
-                + "\nrun 还没有结束，不能取完整结果；先用 run_status 查看进度。";
+                + "\nrun 还没有结束，不能取完整结果；先用 get_task_status 查看进度。";
         }
         if (h.status() != RunStatus.SUCCEEDED) {
             return DiagnosisAbility.describe(h)
@@ -212,7 +212,7 @@ public final class DiagnosisRunService {
         sb.append("---\n").append(full, start, end);
         if (end < total) {
             sb.append("\n\n---\nnextOffset: ").append(end)
-              .append("（按 run_result(runId, offset=").append(end)
+              .append("（按 get_task_result(runId, offset=").append(end)
               .append(", maxChars=").append(size).append(") 继续；不要一次取全文）");
         }
         return sb.toString();
@@ -241,7 +241,7 @@ public final class DiagnosisRunService {
                 full.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                 "text/markdown; charset=utf-8");
         } catch (Exception e) {
-            // 全文写失败不把已经成功的诊断改成失败；run_result 会明确回退到摘要。
+            // 全文写失败不把已经成功的诊断改成失败；get_task_result 会明确回退到摘要。
             LOG.warn("[run] 完整结果写入对象存储失败 {}：{}", id, e.getMessage());
         }
     }

@@ -1,6 +1,5 @@
 package com.jujin.agent.abilities.capital;
 
-import com.jujin.agent.market.collect.MarginCache;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -11,9 +10,10 @@ import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.storage.DatedLine;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.db.ConsensusCache;
-import com.jujin.agent.storage.db.FundFlowCache;
+import com.jujin.agent.storage.port.ConsensusPort;
 import com.jujin.agent.storage.port.ConsensusRecord;
+import com.jujin.agent.storage.port.FundFlowPort;
+import com.jujin.agent.storage.port.MarginPort;
 import com.jujin.agent.storage.port.MarginRecord;
 import com.jujin.agent.storage.port.Snapshot;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -55,8 +55,8 @@ public final class CapitalAbility implements Ability {
     private final StockInfoIndex stockIndex;
 
     @Inject
-    public CapitalAbility(FundFlowCache fundFlow, MarginCache margin,
-                          ConsensusCache consensus, StockInfoIndex stockIndex) {
+    public CapitalAbility(FundFlowPort fundFlow, MarginPort margin,
+                          ConsensusPort consensus, StockInfoIndex stockIndex) {
         this(new CapitalSource() {
             @Override public List<DatedLine> fundFlow(String code) {
                 return fundFlow == null ? List.of() : fundFlow.queryAll(code);
@@ -110,7 +110,7 @@ public final class CapitalAbility implements Ability {
                     "code", Map.of("type", "string", "description", "6 位 A 股代码"),
                     "date", Map.of("type", "string",
                         "description", "截止日 YYYY-MM-DD（可选，默认最新一条）"),
-                    "days", Map.of("type", "integer",
+                    "recent", Map.of("type", "integer",
                         "description", "历史最多返回几条（默认 3，最大 10）")),
                     List.of("code"));
             }
@@ -132,8 +132,8 @@ public final class CapitalAbility implements Ability {
         } catch (IllegalArgumentException e) {
             return ToolResult.failed(e.getMessage());
         }
-        int days = intArg(args, "days", 3);
-        if (days < 1) return ToolResult.failed("days 必须 >= 1。");
+        int days = intArg(args, "recent", intArg(args, "days", 3));
+        if (days < 1) return ToolResult.failed("recent 必须 >= 1。");
         if (days > 10) days = 10;
 
         List<DatedLine> all;
@@ -195,7 +195,7 @@ public final class CapitalAbility implements Ability {
                     "code", Map.of("type", "string", "description", "6 位 A 股代码"),
                     "date", Map.of("type", "string",
                         "description", "截止日 YYYY-MM-DD（可选，默认最新）"),
-                    "days", Map.of("type", "integer",
+                    "recent", Map.of("type", "integer",
                         "description", "最近明细条数（默认 5，最大 20）")),
                     List.of("code"));
             }
@@ -217,8 +217,8 @@ public final class CapitalAbility implements Ability {
         } catch (IllegalArgumentException e) {
             return ToolResult.failed(e.getMessage());
         }
-        int days = intArg(args, "days", 5);
-        if (days < 1) return ToolResult.failed("days 必须 >= 1。");
+        int days = intArg(args, "recent", intArg(args, "days", 5));
+        if (days < 1) return ToolResult.failed("recent 必须 >= 1。");
         if (days > 20) days = 20;
 
         List<MarginRecord> rows;

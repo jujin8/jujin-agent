@@ -184,7 +184,7 @@ public final class DocumentExtractor {
         return new Extracted(true, t, title, cs.name(), truncated, note);
     }
 
-    /** 是否为可抽取格式（供 list_inbox 提示哪些能读）。PDF 取决于抽取器是否可用。 */
+    /** 是否为可抽取格式（供 read_document 列举时提示哪些能读）。PDF 取决于抽取器是否可用。 */
     public static boolean isSupported(String fileName) {
         return isSupported(fileName, PdfTextExtractor.UNAVAILABLE);
     }

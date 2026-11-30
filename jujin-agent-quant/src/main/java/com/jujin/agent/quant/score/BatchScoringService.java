@@ -92,7 +92,7 @@ public final class BatchScoringService {
     /**
      * 最近一次有 {@code scores.jsonl} 的日期；没有返回 null。
      *
-     * <p>给 agent 的 batch_score 工具做默认日期 —— 让"查评分"不必先知道哪天跑过批量评分。
+     * <p>给 agent 的 screen_stocks 评分查询做默认日期 —— 让"查评分"不必先知道哪天跑过批量评分。
      * 只读目录，不触发评分，也不猜"今天应该有"。
      */
     public LocalDate latestScoreDate() {

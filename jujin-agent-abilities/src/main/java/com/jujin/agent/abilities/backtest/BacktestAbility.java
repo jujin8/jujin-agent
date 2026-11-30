@@ -9,6 +9,11 @@ import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
 import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.quant.factor.SingleStockEventStudy;
+import com.jujin.agent.abilities.diagnosis.DiagnosisRunService;
+import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
+import com.jujin.agent.runtime.run.RunStore;
+import com.jujin.agent.runtime.run.RunId;
+import com.jujin.agent.runtime.run.RunHandle;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -42,10 +47,8 @@ import com.jujin.agent.quant.backtest.BacktestJobService;
  * <p><b>本能力暴露什么（v1 只做两件，都是有边界的）</b>：
  * <table>
  *   <tr><th>工具</th><th>作用</th><th>为什么要它</th></tr>
- *   <tr><td>{@code list_strategies}</td><td>列出可用策略及其持仓周期/基准/因子权重</td>
+ *   <tr><td>{@code list_strategies}</td><td>列出可用策略及其持仓周期/基准/因子权重，并附回测能力边界</td>
  *       <td>agent 必须先知道"有哪些策略"才谈得上选；这是零成本、必答的一步</td></tr>
- *   <tr><td>{@code get_backtest_capacity}</td><td>报告回测能跑什么：可用区间、费率、限制</td>
- *       <td>避免 agent 承诺跑不了的区间（数据覆盖是有边界的）</td></tr>
  * </table>
  *
  * <p><b>刻意没做的（下一步，理由写清）</b>：{@code run_backtest} 要把
@@ -71,39 +74,54 @@ public final class BacktestAbility implements Ability {
     /** runId → 给人读的结果摘要（服务只回结构化结果，文案由本能力负责）。 */
     private final java.util.Map<String, String> summaries = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Long> elapsedMs = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 深挖任务查询/取消/全文；测试/裁剪场景可为 null。 */
+    private final DiagnosisRunService diagnosisRuns;
+    /** 深挖 run 的持久化查询口；测试/裁剪场景可为 null。 */
+    private final RunStore runStore;
 
     @Inject
     public BacktestAbility(List<StrategyPlugin> strategies,
                            com.jujin.agent.quant.backtest.BacktestJobService jobs,
-                           KlineReadPort klines, StockInfoIndex stockIndex) {
+                           KlineReadPort klines, StockInfoIndex stockIndex,
+                           DiagnosisRunService diagnosisRuns, RunStore runStore) {
         this.strategies = strategies == null ? List.of() : List.copyOf(strategies);
         this.jobs = jobs;
         this.klines = klines;
         this.stockIndex = stockIndex;
+        this.diagnosisRuns = diagnosisRuns;
+        this.runStore = runStore;
     }
 
     /** 测试/轻量场景：只查能力，不跑回测。 */
     public BacktestAbility(List<StrategyPlugin> strategies,
+                           com.jujin.agent.quant.backtest.BacktestJobService jobs,
+                           KlineReadPort klines, StockInfoIndex stockIndex) {
+        this(strategies, jobs, klines, stockIndex, null, null);
+    }
+
+    public BacktestAbility(List<StrategyPlugin> strategies,
                            com.jujin.agent.quant.backtest.BacktestJobService jobs) {
-        this(strategies, jobs, null, null);
+        this(strategies, jobs, null, null, null, null);
     }
 
     public BacktestAbility(List<StrategyPlugin> strategies) {
-        this(strategies, null, null, null);
+        this(strategies, null, null, null, null, null);
     }
 
     @Override public String id() { return "backtest"; }
-    @Override public String name() { return "回测"; }
+    @Override public String name() { return "回测与长任务"; }
     @Override public String description() {
-        return "用历史数据检验策略：可查有哪些策略、各自口径，以及本机回测的能力边界（区间/费率/限制）。";
+        return "用历史数据检验策略，并统一查询/取消长任务（回测、full 深挖）："
+            + "策略与能力边界、提交回测、任务状态/结果/取消。";
     }
     @Override public String whenToUse() {
         return "用户问「这个策略行不行/过去表现如何」「回测一下」时；先 list_strategies 再谈跑";
     }
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
-        return List.of(listStrategies(), backtestCapacity(), runBacktest(ctx), getBacktestResult(),
-            cancelBacktest(), stockEventStudy(
+        return List.of(listStrategies(), runBacktest(ctx),
+            taskStatus(ctx.accountId()), taskResult(ctx.accountId()), taskCancel(ctx.accountId()),
+            aiguSignalStudy(
                 com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx)));
     }
 
@@ -113,7 +131,8 @@ public final class BacktestAbility implements Ability {
         return new Tool() {
             @Override public String name() { return "list_strategies"; }
             @Override public String description() {
-                return "列出本机可用的投资策略及其口径（id、名称、建议持仓天数、基准指数、因子权重）。";
+                return "列出本机可用的投资策略及其口径（id、名称、建议持仓天数、基准指数、因子权重），"
+                    + "并附本机回测能力边界（可用区间限制、默认费率、已知限制）。";
             }
             @Override public String whenToUse() {
                 return "用户提到「回测」「策略」「这个策略」之前的第一步 —— 先确认有哪些策略可选";
@@ -127,27 +146,30 @@ public final class BacktestAbility implements Ability {
             }
 
             private String invokeText(Map<String, Object> args) {
+                var sb = new StringBuilder();
                 if (strategies.isEmpty()) {
                     // 空要明说 —— 否则模型会以为"这个系统没有策略"而放弃回测
-                    return "未发现任何策略插件（这是部署问题：StrategyPlugin 未被容器注册）";
-                }
-                var sb = new StringBuilder("可用策略 " + strategies.size() + " 个：\n");
-                for (var p : strategies) {
-                    sb.append("\n- id: ").append(p.id())
-                        .append("｜").append(p.label())
-                        .append("\n  建议持仓：").append(p.suggestedDays()).append(" 个交易日")
-                        .append("｜基准：").append(p.benchmarkCode())
-                        .append("\n  ").append(p.description());
-                    if (p.factorWeights() != null && !p.factorWeights().isEmpty()) {
-                        sb.append("\n  因子权重：");
-                        var parts = new ArrayList<String>();
-                        p.factorWeights().forEach((f, w) -> parts.add(f + "=" + w));
-                        sb.append(String.join("，", parts));
+                    sb.append("未发现任何策略插件（这是部署问题：StrategyPlugin 未被容器注册）\n");
+                } else {
+                    sb.append("可用策略 ").append(strategies.size()).append(" 个：\n");
+                    for (var p : strategies) {
+                        sb.append("\n- id: ").append(p.id())
+                            .append("｜").append(p.label())
+                            .append("\n  建议持仓：").append(p.suggestedDays()).append(" 个交易日")
+                            .append("｜基准：").append(p.benchmarkCode())
+                            .append("\n  ").append(p.description());
+                        if (p.factorWeights() != null && !p.factorWeights().isEmpty()) {
+                            sb.append("\n  因子权重：");
+                            var parts = new ArrayList<String>();
+                            p.factorWeights().forEach((f, w) -> parts.add(f + "=" + w));
+                            sb.append(String.join("，", parts));
+                        }
+                        sb.append('\n');
                     }
-                    sb.append('\n');
                 }
+                sb.append("\n").append(capacityText());
                 sb.append("\n如需跑回测：用 run_backtest(strategy, from, to) 提交（起跑即返回 runId），"
-                    + "再用 get_backtest_result(runId) 取结果。");
+                    + "再用 get_task_status(runId) 查结果。");
                 return sb.toString();
             }
         };
@@ -179,7 +201,7 @@ public final class BacktestAbility implements Ability {
                     + "**不接受单只股票代码**。用户问「回测某只票」时要解释这一点。"
                     + "\n\n**为什么不等**：实测 64 个交易日要 303 秒，1 年约 20 分钟 —— "
                     + "同步等待会让 HTTP 客户端先超时，用户既拿不到结果也看不到在跑。"
-                    + "\n\n提交后用 `get_backtest_result(runId)` 查；逐日进度在会话事件流里。"
+                    + "\n\n提交后用 `get_task_status(runId)` 查；逐日进度在会话事件流里。"
                     + "\n\n**前置**：该区间因子快照必须已预计算，否则会立刻报错并给预计算入口。";
             }
             @Override public String whenToUse() {
@@ -266,92 +288,217 @@ public final class BacktestAbility implements Ability {
                 return "回测已提交：runId=" + ok.runId() + "｜策略 " + ok.strategyId()
                     + "｜区间 " + from + " ~ " + to + "｜约 " + ok.totalDays() + " 天\n"
                     + "实测速率参考：60 余交易日约 5 分钟。\n"
-                    + "用 get_backtest_result(runId=\"" + ok.runId() + "\") 查结果；"
+                    + "用 get_task_status(runId=\"" + ok.runId() + "\") 查结果；"
                     + "逐日进度在会话事件流里（backtest_day）。";
             }
         };
     }
 
-    // ── get_backtest_result ─────────────────────────────────
+    // ── 长任务生命周期（回测 + full 深挖）───────────────────
 
-    Tool getBacktestResult() {
+    Tool taskStatus(String accountId) {
         return new Tool() {
-            @Override public String name() { return "get_backtest_result"; }
+            @Override public String name() { return "get_task_status"; }
             @Override public String description() {
-                return "查一次已提交回测的状态或结果。RUNNING 时返回当前进度百分比。";
+                return "查询长任务的进度与结论：支持回测（run_backtest）和 full 深挖"
+                    + "（deep_diagnosis depth=full）的 runId。"
+                    + "\n\n状态会区分：排队中 / 执行中 / 已完成 / 失败 / 已取消 / 被中断 / 未启动；"
+                    + "不要把「被中断」当成「没有风险」。";
             }
             @Override public String whenToUse() {
-                return "刚用 run_backtest 提交过、用户问「跑完了吗/结果如何」时";
-            }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string", "description", "run_backtest 返回的 runId")),
-                    "required", List.of("runId"));
+                return "提交了回测/深挖之后；用户问「跑完了吗/结果如何/卡住了吗」时";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
-                return ToolResult.ok(invokeText(args));
-            }
-
-            private String invokeText(Map<String, Object> args) {
-                String runId = String.valueOf(args.get("runId")).strip();
-                var run = jobs == null ? null : jobs.status(runId);
-                if (run == null) {
-                    return "找不到回测 " + runId + "（句柄在内存里，进程重启后失效 —— 请重新提交）。";
-                }
-                return switch (run.state()) {
-                    case RUNNING -> "回测 " + runId + " 仍在运行：约 " + run.percent()
-                        + "%（策略 " + run.strategyId() + "｜" + run.from() + " ~ " + run.to() + "）";
-                    // 文案由本能力给（服务只回结构化结果）；跑完那一刻写入，兜底用服务的摘要
-                    case DONE -> summaries.getOrDefault(runId, run.summary() == null ? "已完成" : run.summary());
-                    case FAILED -> summaries.getOrDefault(runId, "回测失败：" + run.summary());
-                    case CANCELLED -> "回测 " + runId + " 已取消 —— 结果不采用。";
-                };
-            }
-        };
-    }
-
-    // ── cancel_backtest ─────────────────────────────────────
-
-    Tool cancelBacktest() {
-        return new Tool() {
-            @Override public String name() { return "cancel_backtest"; }
-            @Override public String description() {
-                return "取消一次正在运行的回测。写操作，需要确认。"
-                    + "\n\n**停止时机**：回测按交易日逐步推进，取消请求在当前交易日结束后生效"
-                    + "（不会立刻中断正在算的那一天），因此可能还要几秒到几十秒。"
-                    + "\n\n**区分**：RUNNING → 已请求取消；DONE/FAILED/CANCELLED → 已结束，无需取消；"
-                    + "未知 runId → 明确报找不到，不假装取消成功。";
-            }
-            @Override public String whenToUse() {
-                return "用户明确说「停掉/取消这次回测」，且能给出 run_backtest 返回的 runId 时";
-            }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string", "description", "run_backtest 返回的 runId")),
+                    "runId", Map.of("type", "string",
+                        "description", "run_backtest 或 deep_diagnosis(full) 返回的 runId")),
                     "required", List.of("runId"));
             }
-            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
             @Override public ToolResult invoke(Map<String, Object> args) {
-                return cancelResult(args);
+                return runTaskStatus(accountId, args);
             }
         };
     }
 
-    private ToolResult cancelResult(Map<String, Object> args) {
+    private ToolResult runTaskStatus(String accountId, Map<String, Object> args) {
+        String runId = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).strip();
+        if (runId.isEmpty()) return ToolResult.failed("缺少 runId。");
+        if (jobs != null) {
+            var run = jobs.status(runId);
+            if (run != null) return ToolResult.ok(backtestStatus(run));
+        }
+        try {
+            var handle = diagnosisHandle(runId, accountId);
+            if (handle != null) {
+                return ToolResult.ok(DiagnosisAbility.describe(handle)
+                    + "\n完整结果用 get_task_result(runId=" + runId
+                    + ", offset=0, maxChars=4000) 分页取；不要把全文塞回上下文。");
+            }
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed("runId 格式不对：" + e.getMessage());
+        }
+        return ToolResult.failed("找不到任务 " + runId
+            + "（回测句柄在内存里，进程重启后失效；深挖 run 可能已被清理）。");
+    }
+
+    private String backtestStatus(BacktestJobService.Run run) {
+        String runId = run.runId();
+        return switch (run.state()) {
+            case RUNNING -> "回测 " + runId + " 仍在运行：约 " + run.percent()
+                + "%（策略 " + run.strategyId() + "｜" + run.from() + " ~ " + run.to() + "）";
+            case DONE -> summaries.getOrDefault(runId,
+                run.summary() == null ? "回测 " + runId + " 已完成" : run.summary());
+            case FAILED -> "回测 " + runId + " 失败：" + run.summary();
+            case CANCELLED -> "回测 " + runId + " 已取消 —— 结果不采用。";
+        };
+    }
+
+    Tool taskResult(String accountId) {
+        return new Tool() {
+            @Override public String name() { return "get_task_result"; }
+            @Override public String description() {
+                return "按 runId 读取长任务结果：回测返回完成摘要；full 深挖按 offset/maxChars 分页读取全文"
+                    + "（默认 4000 字符，单次上限 8000）。"
+                    + "\n\n任务仍在运行/失败/取消时明确说明，不把空摘要当成「没有结论」。";
+            }
+            @Override public String whenToUse() {
+                return "get_task_status 显示已完成、且摘要不够（要看回测指标全文/分析师原文）时";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "runId", Map.of("type", "string", "description", "任务 runId"),
+                    "offset", Map.of("type", "integer",
+                        "description", "从第几个字符开始，默认 0；用返回的 nextOffset 继续"),
+                    "maxChars", Map.of("type", "integer",
+                        "description", "本次最多取多少字符，默认 4000，上限 8000")),
+                    "required", List.of("runId"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runTaskResult(accountId, args);
+            }
+        };
+    }
+
+    private ToolResult runTaskResult(String accountId, Map<String, Object> args) {
+        String runId = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).strip();
+        if (runId.isEmpty()) return ToolResult.failed("缺少 runId。");
+        int offset = intArg(args, "offset", 0);
+        int maxChars = intArg(args, "maxChars", 4000);
+        if (offset < 0) return ToolResult.failed("offset 不能为负数。");
+        if (maxChars < 1) return ToolResult.failed("maxChars 必须大于 0。");
+        if (maxChars > 8000) maxChars = 8000;
+
+        if (jobs != null) {
+            var run = jobs.status(runId);
+            if (run != null) {
+                return switch (run.state()) {
+                    case RUNNING -> ToolResult.ok("回测 " + runId + " 仍在运行（约 " + run.percent()
+                        + "%），还没有结果；先用 get_task_status 查进度。");
+                    case FAILED -> ToolResult.ok("回测 " + runId + " 失败，没有结果："
+                        + (run.summary() == null ? "服务未保留失败摘要" : run.summary()));
+                    case CANCELLED -> ToolResult.ok("回测 " + runId + " 已取消，结果不采用。");
+                    case DONE -> {
+                        String full = summaries.getOrDefault(runId, run.summary());
+                        if (full == null || full.isBlank()) {
+                            yield ToolResult.failed("回测 " + runId
+                                + " 已完成，但服务未保留详细摘要（进程重启或由其他副本管理）。");
+                        }
+                        int total = full.length();
+                        int from = Math.min(offset, total);
+                        int to = Math.min(total, from + maxChars);
+                        String page = full.substring(from, to);
+                        var sb = new StringBuilder();
+                        sb.append("回测 ").append(runId).append(" 结果（字符 ").append(from)
+                            .append('~').append(to).append(" / 共 ").append(total).append("）\n\n")
+                            .append(page);
+                        if (to < total) {
+                            sb.append("\n\n…（还有 ").append(total - to)
+                                .append(" 字符；用 get_task_result(runId=").append(runId)
+                                .append(", offset=").append(to).append(") 继续）");
+                        }
+                        yield ToolResult.ok(sb.toString());
+                    }
+                };
+            }
+        }
+        try {
+            var handle = diagnosisHandle(runId, accountId);
+            if (handle != null) {
+                if (diagnosisRuns == null) {
+                    return ToolResult.failed("深挖结果服务未注入（部署问题）。");
+                }
+                return ToolResult.ok(diagnosisRuns.resultPage(handle.id(), accountId, offset, maxChars));
+            }
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed("runId 格式不对：" + e.getMessage());
+        }
+        return ToolResult.failed("找不到任务 " + runId
+            + "（回测句柄在内存里，进程重启后失效；深挖 run 可能已被清理）。");
+    }
+
+    Tool taskCancel(String accountId) {
+        return new Tool() {
+            @Override public String name() { return "cancel_task"; }
+            @Override public String description() {
+                return "取消一条正在运行的长任务（回测或 full 深挖）。写操作，需要确认。"
+                    + "\n\n**停止时机**：回测在当前交易日结束后生效；深挖在下一个节点边界停下"
+                    + "（已发出的那一次模型调用会跑完），结果作废。"
+                    + "\n\n已结束的任务返回「无需取消」，未知 runId 明确报找不到，不假装成功。";
+            }
+            @Override public String whenToUse() {
+                return "用户明确说「停掉/取消这次回测/深挖」，且能给出 run_backtest 或 deep_diagnosis 返回的 runId 时";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "runId", Map.of("type", "string", "description", "要取消的任务 runId")),
+                    "required", List.of("runId"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runTaskCancel(accountId, args);
+            }
+        };
+    }
+
+    private ToolResult runTaskCancel(String accountId, Map<String, Object> args) {
         String runId = args.get("runId") == null ? null : String.valueOf(args.get("runId")).strip();
         if (runId == null || runId.isEmpty()) return ToolResult.failed("缺少 runId。");
-        if (jobs == null) return ToolResult.failed("回测引擎未就绪（部署问题）：BacktestJobService 未注入。");
-        var run = jobs.status(runId);
-        if (run == null) {
-            return ToolResult.failed("找不到回测 " + runId
-                + "（句柄在内存里，进程重启后失效；请用 run_backtest 重新提交）。");
+        if (jobs != null) {
+            var run = jobs.status(runId);
+            if (run != null) return cancelBacktestRun(runId, run);
         }
-        if (run.state() != com.jujin.agent.quant.backtest.BacktestJobService.State.RUNNING) {
+        try {
+            var handle = diagnosisHandle(runId, accountId);
+            if (handle != null) {
+                if (diagnosisRuns == null) {
+                    return ToolResult.failed("深挖取消服务未注入（部署问题）。");
+                }
+                boolean cancelled = diagnosisRuns.cancel(handle.id(), accountId,
+                    "已取消：agent 按要求停止");
+                if (cancelled) {
+                    return ToolResult.ok("已取消 run " + handle.id().value()
+                        + "：**结果不再采用**。正在跑的任务会在下一个节点边界停下，结论作废。");
+                }
+                var now = runStore.get(handle.id()).orElse(handle);
+                return ToolResult.failed("没有取消：" + DiagnosisAbility.describe(now)
+                    + "\n（已结束的任务无法取消）");
+            }
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed("runId 格式不对：" + e.getMessage());
+        }
+        return ToolResult.failed("找不到任务 " + runId
+            + "（回测句柄在内存里，进程重启后失效；深挖 run 可能已被清理）。");
+    }
+
+    private ToolResult cancelBacktestRun(String runId, BacktestJobService.Run run) {
+        if (run.state() != BacktestJobService.State.RUNNING) {
             return ToolResult.ok("回测 " + runId + " 已结束（" + run.state() + "），无需取消；结果"
-                + (run.state() == com.jujin.agent.quant.backtest.BacktestJobService.State.CANCELLED
-                    ? "不采用。" : "可用 get_backtest_result 查看。"));
+                + (run.state() == BacktestJobService.State.CANCELLED
+                    ? "不采用。" : "可用 get_task_result 查看。"));
         }
+        if (jobs == null) return ToolResult.failed("回测引擎未就绪（部署问题）：BacktestJobService 未注入。");
         boolean accepted;
         try {
             accepted = jobs.cancel(runId);
@@ -360,17 +507,25 @@ public final class BacktestAbility implements Ability {
         }
         if (!accepted) {
             var after = jobs.status(runId);
-            if (after != null && after.state() != com.jujin.agent.quant.backtest.BacktestJobService.State.RUNNING) {
+            if (after != null && after.state() != BacktestJobService.State.RUNNING) {
                 return ToolResult.ok("回测 " + runId + " 刚刚结束（" + after.state() + "），未再发起取消。");
             }
             return ToolResult.failed("取消请求未被接受（回测 " + runId + " 可能由其他副本管理）。");
         }
         return ToolResult.ok("已请求取消回测 " + runId + "。停止在下一个交易日边界生效"
             + "（当前交易日会跑完，不会立刻中断），结果不采用；"
-            + "可用 get_backtest_result 确认最终状态。");
+            + "可用 get_task_status 确认最终状态。");
     }
 
-    // ── stock_event_study ────────────────────────────────────
+    private RunHandle diagnosisHandle(String runId, String accountId) {
+        if (runStore == null) return null;
+        var id = RunId.of(runId);
+        return runStore.get(id)
+            .filter(h -> accountId != null && accountId.equals(h.accountId()))
+            .orElse(null);
+    }
+
+    // ── aigu_signal_study ────────────────────────────────────
 
     /**
      * 单票事件研究 —— 组合回测回答不了的那类问题：
@@ -379,21 +534,22 @@ public final class BacktestAbility implements Ability {
      * <p>只读历史日线，结果是一段**描述统计**（样本数、胜率、平均/中位收益、
      * 相对 000905 的超额、20 日 MAE），不构成预测；样本天然很少，输出里必须写明。
      */
-    Tool stockEventStudy(Market market) {
+    Tool aiguSignalStudy(Market market) {
         return new Tool() {
-            @Override public String name() { return "stock_event_study"; }
+            @Override public String name() { return "aigu_signal_study"; }
             @Override public String description() {
-                return "单票事件研究：在指定区间扫描一只 A 股触发的艾古信号（R1/R2/R3/R4/R5/R6/R7"
+                return "艾古信号研究：在指定区间扫描一只 A 股触发的艾古信号（R1/R2/R3/R4/R5/R6/R7"
                     + " 或任意买点），统计之后 5/20/60 个交易日的收益、相对 000905 的超额、"
                     + "20 日 MAE 与胜率，并列出每次事件。"
                     + "\n\n**与 run_backtest 的区别**：run_backtest 是策略级组合回测，不接受单只代码；"
-                    + "本工具只看一只票的信号后验，不建组合、不计费用。"
+                    + "本工具只看一只票的艾古信号后验，不建组合、不计费用。"
+                    + "\n\n**与 stock_event_research 的区别**：后者研究公告/新闻事件，本工具研究艾古技术信号。"
                     + "\n\n**口径**：收益=事件日收盘→第 N 个交易日收盘；超额=个股−基准；"
                     + "MAE=窗口内最低价相对事件日收盘的最大不利幅度；胜率不是概率。";
             }
             @Override public String whenToUse() {
-                return "用户问「这只票历史上出现某信号后涨得怎样」「单票回测/事件研究」时；"
-                    + "组合策略回测用 run_backtest";
+                return "用户问「这只票历史上出现某艾古信号后涨得怎样」「单票信号研究」时；"
+                    + "组合策略回测用 run_backtest，公告/新闻事件用 stock_event_research";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
@@ -419,7 +575,7 @@ public final class BacktestAbility implements Ability {
 
     private ToolResult runEventStudy(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
-            return ToolResult.failed("stock_event_study 只支持 CN 市场（艾古规则与 000905 基准都是 A 股口径）；"
+            return ToolResult.failed("aigu_signal_study 只支持 CN 市场（艾古规则与 000905 基准都是 A 股口径）；"
                 + "当前上下文是 " + market + "。");
         }
         if (klines == null) {
@@ -479,7 +635,7 @@ public final class BacktestAbility implements Ability {
         }
 
         var sb = new StringBuilder();
-        sb.append("单票事件研究：").append(code).append(" ").append(name)
+        sb.append("艾古信号研究：").append(code).append(" ").append(name)
             .append(" · ").append(eventLabel(eventId)).append("\n");
         sb.append("区间：").append(from).append(" ~ ").append(to)
             .append("｜可判定交易日 ").append(study.scanDays())
@@ -643,50 +799,31 @@ public final class BacktestAbility implements Ability {
         return sb.toString();
     }
 
-    // ── get_backtest_capacity ───────────────────────────────
+    // ── 回测能力边界（并入 list_strategies）─────────────────
 
-    Tool backtestCapacity() {
-        return new Tool() {
-            @Override public String name() { return "get_backtest_capacity"; }
-            @Override public String description() {
-                return "报告本机回测的能力边界：策略数量、默认费率、持仓周期范围、已知限制。";
-            }
-            @Override public String whenToUse() {
-                return "用户要跑回测前，先确认「能不能跑这段区间/这个规模」 —— 避免承诺跑不了的东西";
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of());
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
-                return ToolResult.ok(invokeText(args));
-            }
-
-            private String invokeText(Map<String, Object> args) {
-                var sb = new StringBuilder("回测能力边界：\n");
-                sb.append("- 可用策略：").append(strategies.size()).append(" 个\n");
-                if (!strategies.isEmpty()) {
-                    int minDays = strategies.stream().mapToInt(StrategyPlugin::suggestedDays).min().orElse(0);
-                    int maxDays = strategies.stream().mapToInt(StrategyPlugin::suggestedDays).max().orElse(0);
-                    sb.append("- 建议持仓周期：").append(minDays).append("–").append(maxDays)
-                        .append(" 个交易日\n");
-                    sb.append("- 基准指数：");
-                    var benchmarks = new ArrayList<String>();
-                    for (var p : strategies) {
-                        if (p.benchmarkCode() != null && !benchmarks.contains(p.benchmarkCode())) {
-                            benchmarks.add(p.benchmarkCode());
-                        }
-                    }
-                    sb.append(String.join("、", benchmarks)).append('\n');
+    private String capacityText() {
+        var sb = new StringBuilder("回测能力边界：\n");
+        sb.append("- 可用策略：").append(strategies.size()).append(" 个\n");
+        if (!strategies.isEmpty()) {
+            int minDays = strategies.stream().mapToInt(StrategyPlugin::suggestedDays).min().orElse(0);
+            int maxDays = strategies.stream().mapToInt(StrategyPlugin::suggestedDays).max().orElse(0);
+            sb.append("- 建议持仓周期：").append(minDays).append("–").append(maxDays)
+                .append(" 个交易日\n");
+            sb.append("- 基准指数：");
+            var benchmarks = new ArrayList<String>();
+            for (var p : strategies) {
+                if (p.benchmarkCode() != null && !benchmarks.contains(p.benchmarkCode())) {
+                    benchmarks.add(p.benchmarkCode());
                 }
-                sb.append("- 费率口径：佣金/印花税/过户费/滑点均由引擎按策略参数表计算，不由本工具指定\n");
-                sb.append("- 已知限制：\n");
-                sb.append("  · 需要该区间的前复权日线已入库（缺失区间无法回测）\n");
-                sb.append("  · 停牌/无开盘价的订单会顺延，超过重试上限即丢弃并记录\n");
-                sb.append("  · 单次回测耗时数分钟（64 交易日实测 303 秒），故 run_backtest 是"
-                    + "「提交-查询」两段式：提交拿 runId，再查结果\n");
-                return sb.toString();
             }
-        };
+            sb.append(String.join("、", benchmarks)).append('\n');
+        }
+        sb.append("- 费率口径：佣金/印花税/过户费/滑点均由引擎按策略参数表计算，不由本工具指定\n");
+        sb.append("- 已知限制：\n");
+        sb.append("  · 需要该区间的前复权日线已入库（缺失区间无法回测）\n");
+        sb.append("  · 停牌/无开盘价的订单会顺延，超过重试上限即丢弃并记录\n");
+        sb.append("  · 单次回测耗时数分钟（64 交易日实测 303 秒），故 run_backtest 是"
+            + "「提交-查询」两段式：提交拿 runId，再查结果\n");
+        return sb.toString();
     }
 }

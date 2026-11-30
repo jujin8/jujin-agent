@@ -24,7 +24,7 @@ import java.util.Optional;
  *
  * <p>Writes are serialized via single-thread executor to prevent line interleaving.
  */
-public final class FundFlowCache {
+public final class FundFlowCache implements com.jujin.agent.storage.port.FundFlowPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundFlowCache.class);
 
@@ -80,6 +80,7 @@ public final class FundFlowCache {
      * <p>对比 {@link #query} 的逐次全文件重读 + 逐行 JSON 解析，
      * 本方法把成本分摊到每股票一次，高频批量场景（预计算 5534×N 次调用）收益显著。
      */
+    @Override
     public List<DatedLine> queryAll(String code) {
         var results = new ArrayList<DatedLine>();
         var rows = store.all("fundflow", code);

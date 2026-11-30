@@ -42,12 +42,11 @@ class MarketAbilityTest {
         var reg = registry(tools(homeDir), AccountContext.local(), Market.CN);
 
         assertEquals(List.of(
-                "get_quote", "search_news", "search_stock",
+                "get_quotes", "search_news", "search_stock",
                 "list_watchlist", "add_to_watchlist", "remove_from_watchlist",
                 "get_price_history", "get_fundamentals", "list_alerts",
                 "create_price_alert", "cancel_price_alert",
-                "get_market_overview", "get_sector_heat",
-                "get_watchlist_quotes", "get_market_status"),
+                "get_market_overview", "get_market_status"),
             reg.specs().stream().map(ToolSpec::name).toList(),
             "声明顺序稳定（便于提示词缓存命中）");
     }
@@ -67,11 +66,13 @@ class MarketAbilityTest {
     void requiredParamsAreDeclared(@TempDir Path homeDir) {
         var reg = registry(tools(homeDir), AccountContext.local(), Market.CN);
 
-        for (String name : List.of("get_quote", "search_news", "search_stock")) {
+        for (String name : List.of("search_news", "search_stock")) {
             var t = find(reg, name);
             assertTrue(t.requiredParams().contains("query") || t.requiredParams().contains("code"),
                 name + " 必须声明必填参数，实得 " + t.requiredParams());
         }
+        assertTrue(find(reg, "get_quotes").requiredParams().isEmpty(),
+            "get_quotes 单只/批量/自选都可选，不声明必填");
         assertTrue(find(reg, "list_watchlist").requiredParams().isEmpty(), "列自选不需要参数");
         assertTrue(find(reg, "add_to_watchlist").requiredParams().contains("codes"));
     }

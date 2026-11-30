@@ -6,9 +6,9 @@
  *
  * <table>
  *   <tr><th>包</th><th>工具</th><th>成本</th></tr>
- *   <tr><td>{@link com.jujin.agent.abilities.market}</td><td>get_quote · search_news · search_stock · watchlist 三件</td><td>FREE</td></tr>
+ *   <tr><td>{@link com.jujin.agent.abilities.market}</td><td>get_quotes · search_news · search_stock · watchlist 三件</td><td>FREE</td></tr>
  *   <tr><td>{@link com.jujin.agent.abilities.web}</td><td>web_fetch · web_search · doc_search</td><td>FREE</td></tr>
- *   <tr><td>{@link com.jujin.agent.abilities.document}</td><td>list_inbox · read_document</td><td>FREE</td></tr>
+ *   <tr><td>{@link com.jujin.agent.abilities.document}</td><td>read_document（列举/读取）</td><td>FREE</td></tr>
  *   <tr><td>{@link com.jujin.agent.abilities.report}</td><td>write_report · save_report</td><td>FREE</td></tr>
  *   <tr><td>{@link com.jujin.agent.abilities.diagnosis}</td><td>deep_diagnosis（light/full）</td><td>HEAVY</td></tr>
  *   <tr><td>{@link com.jujin.agent.abilities.portfolio}</td><td>portfolio_risk · holding_review</td><td>FREE / HEAVY</td></tr>
