@@ -96,6 +96,16 @@ public final class BatchScoringService {
      * 只读目录，不触发评分，也不猜"今天应该有"。
      */
     public LocalDate latestScoreDate() {
+        return latestScoreDateOnOrBefore(null);
+    }
+
+    /**
+     * 不晚于 {@code date} 的最近一次评分日期；date 为 null 等价于 {@link #latestScoreDate()}。
+     *
+     * <p>给"历史日期上的板块/个股分析"用：不能拿未来日期的评分回填过去，
+     * 又不能因为当天没跑评分就整段不给分，所以取该日之前最近的一份。
+     */
+    public LocalDate latestScoreDateOnOrBefore(LocalDate date) {
         Path dir = homeDir.resolve("outputs/batch");
         if (!Files.isDirectory(dir)) return null;
         try (var stream = Files.list(dir)) {
@@ -104,6 +114,7 @@ public final class BatchScoringService {
                 .map(p -> p.getFileName().toString())
                 .filter(n -> n.matches("\\d{4}-\\d{2}-\\d{2}"))
                 .map(LocalDate::parse)
+                .filter(d -> date == null || !d.isAfter(date))
                 .filter(d -> Files.exists(scoresFile(d)))
                 .max(Comparator.naturalOrder())
                 .orElse(null);

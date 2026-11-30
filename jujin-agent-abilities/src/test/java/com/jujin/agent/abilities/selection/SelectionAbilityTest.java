@@ -10,6 +10,7 @@ import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.SnapshotRow;
 import com.jujin.agent.storage.port.StockClassificationPort;
 import org.junit.jupiter.api.Test;
@@ -32,13 +33,13 @@ class SelectionAbilityTest {
     private static final LocalDate D = LocalDate.of(2026, 10, 30);
 
     @Test
-    void declaresFiveReadTools() {
+    void declaresSixReadTools() {
         var ability = new SelectionAbility(
             (SelectionAbility.SelectionSource) null, (SelectionAbility.ScoreSource) null);
         var tools = ability.toolsFor(AbilityContext.local("CN"));
-        assertEquals(5, tools.size());
+        assertEquals(6, tools.size());
         assertEquals(List.of("aigu_selection", "batch_score", "screen_stocks",
-                "list_sectors", "sector_stocks"),
+                "list_sectors", "sector_stocks", "sector_overview"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
             assertEquals(Sensitivity.READ, t.sensitivity(), t.name());
@@ -284,6 +285,46 @@ class SelectionAbilityTest {
     }
 
     @Test
+    void sectorOverviewRanksIndustriesByWindowReturn() throws Exception {
+        var scores = overviewScores();
+        var tool = overviewTool(scores, perf(D));
+
+        var r = tool.invoke(Map.of("kind", "industry", "limit", 5, "minMembers", 0));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("板块强度排行"), r.text());
+        int battery = r.text().indexOf("电池");
+        int baijiu = r.text().indexOf("白酒");
+        int bank = r.text().indexOf("银行Ⅱ");
+        assertTrue(battery >= 0 && baijiu > battery && bank > baijiu,
+            "按窗口收益应为 电池 > 白酒 > 银行Ⅱ：" + r.text());
+        assertTrue(r.text().contains("全市场等权"), r.text());
+    }
+
+    @Test
+    void sectorOverviewDetailShowsDistributionAndScores() throws Exception {
+        var tool = overviewTool(overviewScores(), perf(D));
+
+        var r = tool.invoke(Map.of("kind", "industry", "name", "银行", "limit", 5));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("行业画像：银行"), r.text());
+        assertTrue(r.text().contains("上涨 1 / 下跌 1 / 平盘 1"), r.text());
+        assertTrue(r.text().contains("涨跌分布"), r.text());
+        assertTrue(r.text().contains("估值：估值分中位"), r.text());
+        assertTrue(r.text().contains("评分前 3"), r.text());
+        assertTrue(r.text().contains("领涨"), r.text());
+    }
+
+    @Test
+    void sectorOverviewFailsWithoutSnapshotWindow() throws Exception {
+        var tool = overviewTool(overviewScores(), null);
+        var r = tool.invoke(Map.of("kind", "industry"));
+        assertEquals(ToolStatus.FAILED, r.status(), r.text());
+        assertTrue(r.text().contains("没有足够的行情快照"), r.text());
+    }
+
+    @Test
     void helpersNormalizeCodesAndDates() {
         assertEquals(List.of("600519", "000001"), SelectionAbility.parseCodes("sh600519, 000001.SZ"));
         assertEquals("600519", SelectionAbility.normalizeCode("SH.600519".replace(".", "")));
@@ -340,6 +381,35 @@ class SelectionAbilityTest {
         c.add("601398", "工商银行", "银行Ⅱ", "融资融券");
         c.add("300750", "宁德时代", "电池", "锂电池概念");
         return c;
+    }
+
+    private static List<StockScore> overviewScores() {
+        return List.of(
+            scoreFull("600519", "贵州茅台", 70, 60, 60, 60, 60, 60, 80),
+            scoreFull("000001", "平安银行", 60, 60, 60, 60, 60, 60, 50),
+            scoreFull("600000", "浦发银行", 70, 60, 60, 60, 60, 60, 60),
+            scoreFull("601398", "工商银行", 50, 60, 60, 60, 60, 60, 70),
+            scoreFull("300750", "宁德时代", 80, 60, 60, 60, 60, 60, 40));
+    }
+
+    private static SectorPerfPort.Result perf(LocalDate end) {
+        return new SectorPerfPort.Result(
+            new SectorPerfPort.Window(end.minusDays(20), end),
+            Map.of(
+                "600519", new SectorPerfPort.Perf(0.02, 0.10),
+                "000001", new SectorPerfPort.Perf(-0.01, 0.05),
+                "600000", new SectorPerfPort.Perf(0.03, 0.08),
+                "601398", new SectorPerfPort.Perf(0.00, 0.02),
+                "300750", new SectorPerfPort.Perf(0.04, 0.12)),
+            20);
+    }
+
+    private static Tool overviewTool(List<StockScore> scores, SectorPerfPort.Result result) {
+        return new SelectionAbility(new FakeSelection(selection()),
+            new FakeScores(scores, scores, D), null, classification(),
+            new FakePerf(result))
+            .toolsFor(AbilityContext.local("CN")).stream()
+            .filter(t -> t.name().equals("sector_overview")).findFirst().orElseThrow();
     }
 
     private static StockScore scoreFull(String code, String name, double aigu, double momentum,
@@ -437,6 +507,16 @@ class SelectionAbilityTest {
         }
     }
 
+    private static final class FakePerf implements SectorPerfPort {
+        final Result result;
+
+        FakePerf(Result result) { this.result = result; }
+
+        @Override public Optional<Result> compute(LocalDate endOrNull, int windowDays) {
+            return Optional.ofNullable(result);
+        }
+    }
+
     private static final class FakeScores implements SelectionAbility.ScoreSource {
         final List<StockScore> ranked;
         final List<StockScore> all;
@@ -455,6 +535,11 @@ class SelectionAbilityTest {
         }
 
         @Override public LocalDate latestDate() { return latest; }
+
+        @Override public LocalDate latestDateOnOrBefore(LocalDate date) {
+            return latest != null && (date == null || !latest.isAfter(date)) ? latest : null;
+        }
+
         @Override public List<String> strategies() { return List.of("aigu", "momentum", "garp", "value"); }
         @Override public boolean knowsStrategy(String s) { return strategies().contains(s); }
 

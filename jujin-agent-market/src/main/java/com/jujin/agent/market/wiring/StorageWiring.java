@@ -133,6 +133,11 @@ final class StorageWiring {
             .to(com.jujin.agent.market.index.StockClassificationIndex.class);
         b.bind(com.jujin.agent.storage.port.StockClassificationPort.class)
             .to(c -> c.get(com.jujin.agent.market.index.StockClassificationIndex.class));
+        // 板块强度/涨跌分布：区间表现由 daily_universe 快照一次算出
+        b.bind(com.jujin.agent.market.service.SectorPerformanceService.class)
+            .to(com.jujin.agent.market.service.SectorPerformanceService.class);
+        b.bind(com.jujin.agent.storage.port.SectorPerfPort.class)
+            .to(c -> c.get(com.jujin.agent.market.service.SectorPerformanceService.class));
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(com.jujin.agent.account.AlertStorePort.class)
             .to(com.jujin.agent.account.FileAlertStore.class);
