@@ -41,15 +41,15 @@ public final class AnnouncementsCache implements com.jujin.agent.storage.port.An
     /** Append announcements for a stock. */
     public void append(String code, List<Announcement> announcements, LocalDate fetchDate) {
         if (announcements == null || announcements.isEmpty()) return;
-        var sb = new StringBuilder();
         for (var a : announcements) {
-            sb.append("{\"date\":\"").append(fetchDate)
-              .append("\",\"title\":\"").append(escape(a.title()))
-              .append("\",\"type\":\"").append(escape(a.typeName()))
-              .append("\",\"pdf\":\"").append(escape(a.pdfUrl() != null ? a.pdfUrl() : "")).append("\"}\n");
-        }
-        for (String line : sb.toString().split("\n")) {
-            if (!line.isBlank()) store.upsert("announcements", code, fetchDate, line);
+            // 公告的 as_of 用**公告日**而不是采集日：事件时间线/回测按发布日取数，
+            // 用采集日会把 6 月的公告记到 11 月（旧实现就丢了这个字段）。
+            LocalDate d = a.date() != null ? a.date() : fetchDate;
+            String line = "{\"date\":\"" + d
+                + "\",\"title\":\"" + escape(a.title())
+                + "\",\"type\":\"" + escape(a.typeName())
+                + "\",\"pdf\":\"" + escape(a.pdfUrl() != null ? a.pdfUrl() : "") + "\"}";
+            store.upsert("announcements", code, d, line);
         }
     }
 
@@ -86,6 +86,11 @@ public final class AnnouncementsCache implements com.jujin.agent.storage.port.An
                 String ds = obj.getString("date");
                 if (ds == null) continue;
                 LocalDate d = LocalDate.parse(ds.length() > 10 ? ds.substring(0, 10) : ds);
+                // 旧数据把采集日写成了 date（6 月的公告记到 11 月）；PDF 路径里的
+                // finalpage/YYYY-MM-DD/ 是公告真实日期，优先用它修正展示。
+                String pdf = obj.getString("pdf");
+                LocalDate pdfDate = pdfDate(pdf);
+                if (pdfDate != null) d = pdfDate;
                 if (d.isBefore(since) || d.isAfter(asOf)) continue;
                 out.add(new com.jujin.agent.storage.port.AnnouncementPort.Item(
                     d, obj.getString("title"), obj.getString("type")));
@@ -108,6 +113,16 @@ public final class AnnouncementsCache implements com.jujin.agent.storage.port.An
         return store.earliest("announcements", code);
     }
 
+
+    /** 从巨潮 PDF 路径 finalpage/YYYY-MM-DD/ 提取公告日；取不到返回 null。 */
+    static LocalDate pdfDate(String pdf) {
+        if (pdf == null) return null;
+        var m = java.util.regex.Pattern
+            .compile("finalpage/(\\d{4}-\\d{2}-\\d{2})/").matcher(pdf);
+        if (!m.find()) return null;
+        try { return LocalDate.parse(m.group(1)); }
+        catch (RuntimeException e) { return null; }
+    }
 
     private static String escape(String s) { return DataUtils.escapeJson(s); }
 }

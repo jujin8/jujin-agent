@@ -629,6 +629,13 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   读 reference.db 的 `fundflow`/`margin`/`consensus`；工具 71→74。
 - 2026-11-30 补估值：`get_valuation` / `industry_valuation`（valuation 能力），
   读 `valuation` 表；PE≤0 剔除、分位标样本区间、行业对比来自本地分类；工具 74→76。
+- 2026-11-30 补事件采集：`CninfoClient.fetchByDatePage` 按日期批量拉全市场公告
+  （巨潮，约 50 页/日）；`EventBackfillService` 后台回填（公告按日、新闻逐股限速 +
+  全市场游标）；公告 `as_of` 改用**公告日**（旧实现写成采集日，已修）。
+- 新增 events 能力：`stock_events`（公告+新闻时间线）/ `event_coverage` /
+  `refresh_events`（后台回填入口）；工具 76→79、能力 17→18。
+- 已回填公告 2026-11-01~11-24：22,382 条 / 4,454 只（覆盖全市场绝大多数有公告的公司）；
+  新闻分批回填中，游标见 `~/.jujin-agent/outputs/event-backfill-news-cursor.txt`。
 - 数据位置：公开市场数据仍是 **SQLite + JSONL**（`quote.db` 的 `bars`/`daily_universe`、
   `reference.db` 的 `valuation`、`market/stock_info.jsonl`、`outputs/batch/*/scores.jsonl`）；
   组合持仓 local 走 JSON、cloud 走 PG。本轮没有新增表、迁移或双写。

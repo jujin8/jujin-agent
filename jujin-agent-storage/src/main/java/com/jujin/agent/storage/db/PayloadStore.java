@@ -197,6 +197,29 @@ public final class PayloadStore {
         }
     }
 
+    /** 表级覆盖度（行数/股票数/日期范围）—— 事件数据是否已铺到全市场。 */
+    public record Coverage(long rows, int codes, LocalDate minDate, LocalDate maxDate) {}
+
+    public Coverage coverage(String table) {
+        requireTable(table);
+        try {
+            var row = db(table).query("SELECT COUNT(*) AS n, COUNT(DISTINCT code) AS c, "
+                    + "MIN(as_of) AS mn, MAX(as_of) AS mx FROM " + table)
+                .one(com.jujin.freeway.db.Row.class).orElse(null);
+            if (row == null) return new Coverage(0, 0, null, null);
+            String mn = row.asString("mn");
+            String mx = row.asString("mx");
+            Long n = row.asLong("n");
+            Long c = row.asLong("c");
+            return new Coverage(n == null ? 0 : n, c == null ? 0 : c.intValue(),
+                mn == null || mn.isBlank() ? null : LocalDate.parse(mn),
+                mx == null || mx.isBlank() ? null : LocalDate.parse(mx));
+        } catch (RuntimeException e) {
+            LOG.warn("[payload] 统计 {} 覆盖度失败: {}", table, e.getMessage());
+            throw new DataReadException(table, "统计 " + table + " 覆盖度失败", e);
+        }
+    }
+
     /** 不晚于 {@code asOf} 的最近一个有数据的日期。 */
     public Optional<LocalDate> latestAsOfOnOrBefore(String table, LocalDate asOf) {
         requireTable(table);

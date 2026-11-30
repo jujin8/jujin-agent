@@ -33,6 +33,8 @@ public final class CninfoClient {
 
     private static final String QUERY_URL =
         "https://www.cninfo.com.cn/new/fulltextSearch/full";
+    private static final String HIS_URL =
+        "https://www.cninfo.com.cn/new/hisAnnouncement/query";
     private static final String PDF_BASE =
         "https://static.cninfo.com.cn/";
     private static final Logger LOG = LoggerFactory.getLogger(CninfoClient.class);
@@ -69,6 +71,48 @@ public final class CninfoClient {
             return List.of();
         }
         return parse(resp.body());
+    }
+
+    /** 一页全市场公告（按日期），total 是该日公告总数。 */
+    public record Page(List<Announcement> items, int total) {}
+
+    /**
+     * 按**公告日期**拉取全市场公告（巨潮 hisAnnouncement）。
+     *
+     * <p>与逐股 {@link #fetch} 的区别：一次请求覆盖当天所有 A 股，
+     * 全市场回填从 5000 次点查降到每天约 50 页；pageSize 上游上限 30。
+     */
+    public Page fetchByDatePage(LocalDate date, int pageNum, int pageSize)
+            throws IOException, InterruptedException {
+        int size = Math.min(Math.max(pageSize, 1), 30);
+        String body = "pageNum=" + Math.max(pageNum, 1)
+            + "&pageSize=" + size
+            + "&column=szse&tabName=fulltext&plate=&stock=&searchkey=&secid="
+            + "&category=&trade=&seDate=" + date + "~" + date
+            + "&sortName=&sortType=&isHLtitle=true";
+        var req = HttpRequest.newBuilder()
+            .uri(URI.create(HIS_URL))
+            .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://www.cninfo.com.cn/")
+            .timeout(Duration.ofSeconds(20))
+            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+            .build();
+        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (resp.statusCode() != 200) {
+            LOG.warn("Cninfo hisAnnouncement returned {}", resp.statusCode());
+            return new Page(List.of(), 0);
+        }
+        int total = 0;
+        try {
+            JsonObject root = JsonUtils.parseObject(resp.body());
+            if (root != null && root.getInt("totalRecordNum") != null) {
+                total = root.getInt("totalRecordNum");
+            }
+        } catch (Exception ignored) {
+            // parse() 会再处理；total 缺失时按 0 处理，调用方以 items 是否为空停止。
+        }
+        return new Page(parse(resp.body()), total);
     }
 
     private List<Announcement> parse(String raw) {

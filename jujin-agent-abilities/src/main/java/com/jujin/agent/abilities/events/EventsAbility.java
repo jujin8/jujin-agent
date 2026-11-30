@@ -1,0 +1,400 @@
+package com.jujin.agent.abilities.events;
+
+import com.jujin.agent.market.collect.EventBackfillService;
+import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.runtime.core.CostTier;
+import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.ToolFreshness;
+import com.jujin.agent.runtime.tool.Ability;
+import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.tool.Tool;
+import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.storage.DatedLine;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.db.AnnouncementsCache;
+import com.jujin.agent.storage.db.NewsCache;
+import com.jujin.agent.storage.db.PayloadStore;
+import com.jujin.agent.storage.port.AnnouncementPort;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 事件研究能力 —— 公告/新闻时间线、覆盖度、全市场回填入口。
+ *
+ * <p>此前只有逐股 {@code search_news}；本能力把**公告**（巨潮，官方披露）与
+ * **新闻**（东财搜索）合成一条按日期排序的时间线，并如实展示本地覆盖。
+ *
+ * <p>数据覆盖是这套能力的生命线：公告由 {@link EventBackfillService} 按日期
+ * 批量铺全市场；新闻只能逐股拉、限速 2 req/s，因此用 {@code refresh_events}
+ * 后台跑、{@code event_coverage} 查进度。工具不会把"没采到"说成"没有事件"。
+ */
+public final class EventsAbility implements Ability {
+
+    /** 事件数据源（测试注入 fake；生产包装缓存 + 回填服务）。 */
+    interface EventSource {
+        PayloadStore.Coverage coverage(String table);
+
+        List<AnnouncementPort.Item> announcements(String code, LocalDate since, LocalDate asOf);
+
+        List<DatedLine> news(String code);
+
+        EventBackfillService.Progress status();
+
+        EventBackfillService.Progress start(EventBackfillService.Options options);
+    }
+
+    private final EventSource source;
+    private final StockInfoIndex stockIndex;
+
+    @Inject
+    public EventsAbility(AnnouncementsCache announcements, NewsCache news,
+                         PayloadStore payloads, EventBackfillService backfill,
+                         StockInfoIndex stockIndex) {
+        this(new EventSource() {
+            @Override public PayloadStore.Coverage coverage(String table) {
+                return payloads == null ? new PayloadStore.Coverage(0, 0, null, null)
+                    : payloads.coverage(table);
+            }
+            @Override public List<AnnouncementPort.Item> announcements(String code,
+                                                                       LocalDate since,
+                                                                       LocalDate asOf) {
+                return announcements == null ? List.of() : announcements.recent(code, since, asOf);
+            }
+            @Override public List<DatedLine> news(String code) {
+                return news == null ? List.of() : news.queryAll(code);
+            }
+            @Override public EventBackfillService.Progress status() {
+                return backfill == null
+                    ? new EventBackfillService.Progress(false, "idle", 0, "回填服务未注入",
+                        null, null, 0, 0, null)
+                    : backfill.status();
+            }
+            @Override public EventBackfillService.Progress start(EventBackfillService.Options o) {
+                if (backfill == null) throw new IllegalStateException("事件回填服务未注入");
+                return backfill.start(o);
+            }
+        }, stockIndex);
+    }
+
+    EventsAbility(EventSource source, StockInfoIndex stockIndex) {
+        this.source = source;
+        this.stockIndex = stockIndex;
+    }
+
+    @Override public String id() { return "events"; }
+    @Override public String name() { return "事件研究"; }
+    @Override public String description() {
+        return "公告/新闻事件时间线、本地事件数据覆盖度、全市场公告/新闻回填入口";
+    }
+    @Override public String whenToUse() {
+        return "用户问「最近有什么公告/新闻」「事件时间线」「事件数据覆盖到哪」时";
+    }
+
+    @Override public List<Tool> toolsFor(AbilityContext ctx) {
+        Market market = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
+        return List.of(stockEventsTool(market), eventCoverageTool(), refreshEventsTool());
+    }
+
+    // ── stock_events ───────────────────────────────────────
+
+    Tool stockEventsTool(Market market) {
+        return new Tool() {
+            @Override public String name() { return "stock_events"; }
+            @Override public String description() {
+                return "单票事件时间线：合并公告（巨潮）与新闻（东财），按发布日期倒序，"
+                    + "可按天数与类型过滤。"
+                    + "\n\n**覆盖**：公告/新闻都是本地缓存，覆盖取决于采集进度；没有记录时会提示"
+                    + "先看 event_coverage/刷新事件，不会把“没采到”说成“没有事件”。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「这只票最近有什么公告/新闻」「按时间列一下事件」时";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public CostTier costTier() { return CostTier.FREE; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.of(
+                    "code", Map.of("type", "string", "description", "6 位 A 股代码"),
+                    "days", Map.of("type", "integer",
+                        "description", "回看自然日（默认 90，最大 365）"),
+                    "limit", Map.of("type", "integer",
+                        "description", "最多返回几条（默认 30，最大 100）"),
+                    "includeNews", Map.of("type", "boolean", "description", "包含新闻（默认 true）"),
+                    "includeAnnouncements", Map.of("type", "boolean",
+                        "description", "包含公告（默认 true）")),
+                    List.of("code"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runStockEvents(market, args);
+            }
+        };
+    }
+
+    ToolResult runStockEvents(Market market, Map<String, Object> args) {
+        if (market != Market.CN) {
+            return ToolResult.failed("stock_events 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        String code = normalizeCode(args.get("code"));
+        if (code == null) return ToolResult.failed("code 必须是 6 位 A 股代码（如 600519）。");
+        int days = intArg(args, "days", 90);
+        if (days < 1) return ToolResult.failed("days 必须 >= 1。");
+        if (days > 365) days = 365;
+        int limit = intArg(args, "limit", 30);
+        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+        if (limit > 100) limit = 100;
+        boolean includeNews = boolArg(args, "includeNews", true);
+        boolean includeAnnouncements = boolArg(args, "includeAnnouncements", true);
+
+        LocalDate asOf = LocalDate.now();
+        LocalDate since = asOf.minusDays(days);
+        var events = new ArrayList<Event>();
+
+        if (includeAnnouncements) {
+            try {
+                for (var a : source.announcements(code, since, asOf)) {
+                    events.add(new Event(a.date(), "公告", a.title(),
+                        a.type() == null || a.type().isBlank() ? "" : a.type()));
+                }
+            } catch (RuntimeException e) {
+                return ToolResult.failed("读取公告失败：" + msg(e));
+            }
+        }
+        if (includeNews) {
+            try {
+                for (var n : source.news(code)) {
+                    if (n.date() == null || n.date().isBefore(since) || n.date().isAfter(asOf)) continue;
+                    String content = n.content() == null ? "" : n.content();
+                    int sep = content.indexOf(" — ");
+                    String title = sep > 0 ? content.substring(0, sep) : content;
+                    String detail = sep > 0 ? content.substring(sep + 3) : "";
+                    events.add(new Event(n.date(), "新闻", title, detail));
+                }
+            } catch (RuntimeException e) {
+                return ToolResult.failed("读取新闻失败：" + msg(e));
+            }
+        }
+        // 旧公告缓存可能同一条被多次采集；同日同标题只留一条。
+        var unique = new java.util.LinkedHashMap<String, Event>();
+        for (var e : events) {
+            unique.putIfAbsent(e.kind() + "|" + e.date() + "|" + e.title(), e);
+        }
+        events = new ArrayList<>(unique.values());
+        if (events.isEmpty()) {
+            return ToolResult.ok("本地在 " + since + " ~ " + asOf + " 没有 " + code
+                + " 的公告/新闻记录。可能是该期间确实无事件，也可能是事件数据还没采到；"
+                + "用 event_coverage 看覆盖度，或 refresh_events 触发回填。");
+        }
+        events.sort(Comparator.comparing(Event::date).reversed()
+            .thenComparing(e -> e.kind().equals("公告") ? 0 : 1));
+
+        var sb = new StringBuilder();
+        sb.append("事件时间线：").append(code).append(' ').append(nameOf(code))
+            .append("（").append(since).append(" ~ ").append(asOf)
+            .append("，公告 ").append(events.stream().filter(e -> e.kind().equals("公告")).count())
+            .append(" 条 / 新闻 ").append(events.stream().filter(e -> e.kind().equals("新闻")).count())
+            .append(" 条）\n");
+        int show = Math.min(limit, events.size());
+        for (int i = 0; i < show; i++) {
+            var e = events.get(i);
+            sb.append(e.date()).append(" [").append(e.kind()).append("] ").append(e.title());
+            if (!e.detail().isBlank()) {
+                sb.append(" — ").append(shorten(e.detail()));
+            }
+            sb.append('\n');
+        }
+        if (events.size() > show) {
+            sb.append("…另有 ").append(events.size() - show).append(" 条未展示（limit 截断）。\n");
+        }
+        sb.append("\n说明：公告来自巨潮资讯，新闻来自东方财富；按发布日期倒序；"
+            + "本地缓存覆盖取决于采集进度，未采到不代表没有事件。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    // ── event_coverage ─────────────────────────────────────
+
+    Tool eventCoverageTool() {
+        return new Tool() {
+            @Override public String name() { return "event_coverage"; }
+            @Override public String description() {
+                return "本地事件数据覆盖度：公告/新闻的行数、覆盖股票数、日期范围，以及回填任务进度。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「公告/新闻数据全不全/覆盖到哪」或准备做事件研究前先看覆盖时";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public CostTier costTier() { return CostTier.FREE; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.of(), List.of());
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runCoverage();
+            }
+        };
+    }
+
+    ToolResult runCoverage() {
+        PayloadStore.Coverage ann;
+        PayloadStore.Coverage news;
+        try {
+            ann = source.coverage("announcements");
+            news = source.coverage("news");
+        } catch (RuntimeException e) {
+            return ToolResult.failed("读取事件覆盖度失败：" + msg(e));
+        }
+        var st = source.status();
+        var sb = new StringBuilder("事件数据覆盖（本地）\n");
+        sb.append("公告：").append(ann.rows()).append(" 条｜")
+            .append(ann.codes()).append(" 只股票｜")
+            .append(range(ann)).append('\n');
+        sb.append("新闻：").append(news.rows()).append(" 条｜")
+            .append(news.codes()).append(" 只股票｜")
+            .append(range(news)).append('\n');
+        sb.append("回填：").append(st.running() ? "运行中" : "未运行")
+            .append("｜阶段 ").append(st.phase())
+            .append("｜").append(st.percent()).append("%")
+            .append("｜").append(st.message()).append('\n');
+        sb.append("\n说明：公告按公告日存储，新闻按采集日落库；全市场公告可由 refresh_events 批量回填，"
+            + "新闻受上游限速（约 2 req/s），5000 只全量约 40 分钟。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    // ── refresh_events ─────────────────────────────────────
+
+    Tool refreshEventsTool() {
+        return new Tool() {
+            @Override public String name() { return "refresh_events"; }
+            @Override public String description() {
+                return "触发事件数据后台回填：公告（巨潮，按日期批量、快）与新闻（东财，逐股限速、慢）。"
+                    + "启动即返回，不等待；用 event_coverage 查进度。写本地缓存，需要确认。"
+                    + "\n\n**范围**：from/to 控制公告日期范围；newsLimit=0 表示全部 A 股，"
+                    + "建议先小批量试跑。";
+            }
+            @Override public String whenToUse() {
+                return "用户要「补公告/新闻数据」「让事件覆盖全市场」时；先 event_coverage 看现状";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public CostTier costTier() { return CostTier.FREE; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.UNKNOWN; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.of(
+                    "from", Map.of("type", "string",
+                        "description", "公告起始日 YYYY-MM-DD（默认 to 往前 30 天）"),
+                    "to", Map.of("type", "string", "description", "公告截止日（默认今天）"),
+                    "announcements", Map.of("type", "boolean", "description", "回填公告（默认 true）"),
+                    "news", Map.of("type", "boolean", "description", "回填新闻（默认 false）"),
+                    "newsLimit", Map.of("type", "integer",
+                        "description", "新闻最多处理多少只（0=全部；建议试跑先 200）")),
+                    List.of());
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                LocalDate from;
+                LocalDate to;
+                try {
+                    from = parseDate(args.get("from"));
+                    to = parseDate(args.get("to"));
+                } catch (IllegalArgumentException e) {
+                    return ToolResult.failed(e.getMessage());
+                }
+                boolean ann = boolArg(args, "announcements", true);
+                boolean nw = boolArg(args, "news", false);
+                if (!ann && !nw) return ToolResult.failed("至少选择 announcements 或 news。");
+                int newsLimit = intArg(args, "newsLimit", 0);
+                if (newsLimit < 0) return ToolResult.failed("newsLimit 不能为负。");
+                try {
+                    var p = source.start(new EventBackfillService.Options(from, to, ann, nw, newsLimit));
+                    return ToolResult.ok("事件回填已启动：公告 " + (ann ? "是" : "否")
+                        + "｜新闻 " + (nw ? (newsLimit == 0 ? "全部" : newsLimit + " 只") : "否")
+                        + "｜范围 " + (p.from() == null ? "默认" : p.from())
+                        + " ~ " + (p.to() == null ? "今天" : p.to())
+                        + "\n后台执行中，用 event_coverage 查进度；"
+                        + "新闻全量约 40 分钟，可随时用同一工具再次触发（已在跑时会返回当前进度）。");
+                } catch (RuntimeException e) {
+                    return ToolResult.failed("启动事件回填失败：" + msg(e));
+                }
+            }
+        };
+    }
+
+    // ── helpers ────────────────────────────────────────────
+
+    private record Event(LocalDate date, String kind, String title, String detail) {}
+
+    private static String range(PayloadStore.Coverage c) {
+        if (c.minDate() == null && c.maxDate() == null) return "暂无数据";
+        return (c.minDate() == null ? "?" : c.minDate()) + " ~ "
+            + (c.maxDate() == null ? "?" : c.maxDate());
+    }
+
+    private String nameOf(String code) {
+        if (stockIndex != null) {
+            try {
+                var id = stockIndex.getIdentity(code);
+                if (id != null) return id.name();
+            } catch (RuntimeException ignored) {
+                // 名称不是关键信息，取不到就用代码。
+            }
+        }
+        return code;
+    }
+
+    private static String shorten(String s) {
+        String one = s.replace('\n', ' ').replaceAll("\\s+", " ").strip();
+        return one.length() <= 160 ? one : one.substring(0, 157) + "…";
+    }
+
+    static String normalizeCode(Object raw) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).strip().toUpperCase(Locale.ROOT)
+            .replaceAll("^(SH|SZ|BJ)", "")
+            .replaceAll("\\.(SH|SZ|BJ)$", "");
+        return s.matches("\\d{6}") ? s : null;
+    }
+
+    static LocalDate parseDate(Object raw) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).strip();
+        if (s.isEmpty()) return null;
+        try {
+            return LocalDate.parse(s);
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("日期格式必须是 YYYY-MM-DD（收到 " + s + "）。");
+        }
+    }
+
+    static int intArg(Map<String, Object> args, String key, int def) {
+        Object v = args.get(key);
+        if (v instanceof Number n) return n.intValue();
+        if (v != null) {
+            try { return Integer.parseInt(String.valueOf(v).strip()); }
+            catch (NumberFormatException ignored) { /* fall through */ }
+        }
+        return def;
+    }
+
+    static boolean boolArg(Map<String, Object> args, String key, boolean def) {
+        Object v = args.get(key);
+        if (v == null) return def;
+        if (v instanceof Boolean b) return b;
+        return switch (String.valueOf(v).strip().toLowerCase(Locale.ROOT)) {
+            case "true", "1", "yes" -> true;
+            case "false", "0", "no" -> false;
+            default -> def;
+        };
+    }
+
+    static Map<String, Object> schema(Map<String, Object> properties, List<String> required) {
+        return Map.of("type", "object", "properties", properties, "required", required);
+    }
+
+    private static String msg(RuntimeException e) {
+        return e.getMessage() == null ? e.toString() : e.getMessage();
+    }
+}
