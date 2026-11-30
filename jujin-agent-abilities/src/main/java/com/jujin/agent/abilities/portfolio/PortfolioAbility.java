@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.portfolio;
 
+import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
@@ -412,36 +413,14 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         return null;
     }
 
-    private static LocalDate parseDateArg(Object raw) {
-        if (raw == null) return null;
-        String s = String.valueOf(raw).strip();
-        if (s.isEmpty()) return null;
-        try {
-            return LocalDate.parse(s);
-        } catch (RuntimeException e) {
-            throw new IllegalArgumentException("日期格式必须是 YYYY-MM-DD（收到 " + s + "）。");
-        }
-    }
+    private static LocalDate parseDateArg(Object raw) { return ToolArgs.parseDate(raw); }
 
     private static int intArg(Map<String, Object> args, String key, int def) {
-        Object v = args.get(key);
-        if (v instanceof Number n) return n.intValue();
-        if (v != null) {
-            try { return Integer.parseInt(String.valueOf(v).strip()); }
-            catch (NumberFormatException ignored) { /* fall through */ }
-        }
-        return def;
+        return ToolArgs.intArg(args, key, def);
     }
 
     private static boolean boolArg(Map<String, Object> args, String key, boolean def) {
-        Object v = args.get(key);
-        if (v == null) return def;
-        if (v instanceof Boolean b) return b;
-        return switch (String.valueOf(v).strip().toLowerCase(java.util.Locale.ROOT)) {
-            case "true", "1", "yes" -> true;
-            case "false", "0", "no" -> false;
-            default -> def;
-        };
+        return ToolArgs.boolArg(args, key, def);
     }
 
     private static String pctS(double v) {

@@ -14,6 +14,7 @@ import com.jujin.agent.market.derive.AdjFactorValidator;
 
 import com.jujin.agent.storage.db.AdjFactorStore;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>读真实 {@code ~/.jujin-agent} 的因子文件（只读，不写），打新浪实时接口。
  * 任一侧无数据（未初始化/接口不可达）时跳过，不拿环境问题冒充代码缺陷。
  */
+@Tag("network")
 class AdjFactorValidatorTest {
 
     /** 连年分红、送转记录多的标的 — 对账最有区分度。 */

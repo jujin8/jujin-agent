@@ -7,6 +7,7 @@ import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.db.AdjFactorStore;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.jujin.agent.storage.port.FactorPoint;
 
 /** 方案 A 端到端验证：真实价 + 标准复权因子（东财分红推导）重建前复权。 */
+@Tag("network")
 class TencentFqKLineFactorTest {
 
     private final TencentFqKLineClient client = new TencentFqKLineClient();

@@ -95,7 +95,7 @@ class DiagnosisAbilityTest {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var runs = new DiagnosisRunService(g, store, new com.jujin.agent.runtime.run.RunCancellations());
         var reg = new ToolRegistry();
-        reg.registerAll(new DiagnosisAbility(g, null, runs, store).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
+        reg.registerAll(new DiagnosisAbility(g, null, runs).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
 
         var result = reg.invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "full"));
         String out = result.text();

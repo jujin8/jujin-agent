@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.market;
 
+import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.client.NewsClient;
@@ -1110,6 +1111,6 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
     }
 
     private static Map<String, Object> schema(Map<String, Object> properties, List<String> required) {
-        return Map.of("type", "object", "properties", properties, "required", required);
+        return ToolArgs.schema(properties, required);
     }
 }

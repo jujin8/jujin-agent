@@ -25,6 +25,7 @@
     </scm>
 
     <properties>
+        <test.excludedGroups>network</test.excludedGroups>
         <!-- 单机分发包承诺 Java 25；构建字节码也钉死，避免换构建机静默降级。 -->
         <maven.compiler.release>25</maven.compiler.release>
         <!-- 前端构建开关：-DskipFrontend=true 跳过 npm/vite（后端-only 迭代用） -->
@@ -161,6 +162,12 @@
                         <JJ_HOME>${project.build.directory}/test-home</JJ_HOME>
                         <JJ_DATA>${project.build.directory}/test-data</JJ_DATA>
                     </environmentVariables>
+                    <!--
+                      默认不跑真实外网测试：它们依赖腾讯/新浪/东财可达，CI 或无网环境会
+                      以 HTTP 超时伪装成代码失败。需要时用
+                      `mvn test -Dtest.excludedGroups= -Dgroups=network` 显式跑。
+                    -->
+                    <excludedGroups>${test.excludedGroups}</excludedGroups>
                 </configuration>
             </plugin>
             <!--

@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.diagnosis;
 
+import com.jujin.agent.abilities.backtest.BacktestAbility;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.runtime.run.RunHandle;
@@ -36,7 +37,7 @@ class DiagnosisToolSurfaceTest {
         var release = new CountDownLatch(1);
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var service = new DiagnosisRunService(blockingPort(started, release), store, new com.jujin.agent.runtime.run.RunCancellations());
-        var ability = new DiagnosisAbility(blockingPort(started, release), null, service, store);
+        var ability = new DiagnosisAbility(blockingPort(started, release), null, service);
         var tool = tool(ability, "deep_diagnosis");
 
         long t0 = System.currentTimeMillis();
@@ -59,7 +60,7 @@ class DiagnosisToolSurfaceTest {
     void lightStillRunsSynchronously(@TempDir Path home) throws Exception {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var service = new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations());
-        var ability = new DiagnosisAbility(brokenPort(), null, service, store);
+        var ability = new DiagnosisAbility(brokenPort(), null, service);
 
         String out = tool(ability, "deep_diagnosis").invoke(Map.of("codes", "600519")).text();
 
@@ -101,12 +102,11 @@ class DiagnosisToolSurfaceTest {
     }
 
     @Test
-    void runStatus_reportsMissingAndMalformedIds(@TempDir Path home) throws Exception {
+    void taskStatus_reportsMissingAndMalformedIds(@TempDir Path home) throws Exception {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
-        var ability = new DiagnosisAbility(brokenPort(), null, null, store);
-        var tool = tool(ability, "run_status");
+        var tool = taskTool(null, store, "get_task_status");
 
-        assertTrue(tool.invoke(Map.of("runId", "r-does-not-exist")).text().contains("没有这个 run"));
+        assertTrue(tool.invoke(Map.of("runId", "r-does-not-exist")).text().contains("找不到任务"));
         assertTrue(tool.invoke(Map.of("runId", "../etc/passwd")).text().contains("格式不对"));
         assertTrue(tool.invoke(Map.of()).text().contains("缺少 runId"));
     }
@@ -125,11 +125,10 @@ class DiagnosisToolSurfaceTest {
             BigDecimal.valueOf(30), "回调超 15%", "跌破成本 20% 止损", "分三批建仓", null, "[]", false, "");
         var service = new DiagnosisRunService(port(result), store,
             new com.jujin.agent.runtime.run.RunCancellations(), objects);
-        var ability = new DiagnosisAbility(brokenPort(), null, service, store);
         var runId = service.submit("local", "600519", Market.CN, null).id();
         awaitTerminal(store, runId);
 
-        var tool = tool(ability, "run_result");
+        var tool = taskTool(service, store, "get_task_result");
         var page = tool.invoke(Map.of("runId", runId.value(), "maxChars", 100));
         assertEquals(ToolStatus.OK, page.status());
         assertTrue(page.text().contains("nextOffset: 100"), page.text());
@@ -149,12 +148,12 @@ class DiagnosisToolSurfaceTest {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var service = new DiagnosisRunService(brokenPort(), store,
             new com.jujin.agent.runtime.run.RunCancellations());
-        var ability = new DiagnosisAbility(brokenPort(), null, service, store);
         var id = store.create(DiagnosisRunService.KIND, "local", "旧 run").id();
         store.markRunning(id);
         store.finish(id, RunStatus.SUCCEEDED, "旧摘要：BUY", null);
 
-        String out = tool(ability, "run_result").invoke(Map.of("runId", id.value())).text();
+        String out = taskTool(service, store, "get_task_result")
+            .invoke(Map.of("runId", id.value())).text();
 
         assertTrue(out.contains("旧摘要：BUY"), out);
         assertTrue(out.contains("未找到对象存储里的全文"), "回退不能静默冒充完整正文: " + out);
@@ -180,11 +179,10 @@ class DiagnosisToolSurfaceTest {
                 return sample();
             }
         }, store, new com.jujin.agent.runtime.run.RunCancellations());
-        var ability = new DiagnosisAbility(brokenPort(), null, service, store);
         var runId = service.submit("local", "600519", Market.CN, null).id().value();
         assertTrue(started.await(2, TimeUnit.SECONDS), "执行应已开始");
 
-        String out = tool(ability, "run_cancel").invoke(Map.of("runId", runId)).text();
+        String out = taskTool(service, store, "cancel_task").invoke(Map.of("runId", runId)).text();
 
         assertTrue(out.contains("结果不再采用"), out);
         assertFalse(out.contains("已停止执行"), "不能说执行停了——它还在跑: " + out);
@@ -196,13 +194,13 @@ class DiagnosisToolSurfaceTest {
     @Test
     void runCancel_onFinishedRun_saysWhyNot(@TempDir Path home) throws Exception {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
-        var ability = new DiagnosisAbility(brokenPort(), null,
-            new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations()), store);
+        var service = new DiagnosisRunService(brokenPort(), store,
+            new com.jujin.agent.runtime.run.RunCancellations());
         var id = store.create(DiagnosisRunService.KIND, "local", "已完成的深挖").id();
         store.markRunning(id);
         store.finish(id, RunStatus.SUCCEEDED, "结论：BUY", null);
 
-        String out = tool(ability, "run_cancel").invoke(Map.of("runId", id.value())).text();
+        String out = taskTool(service, store, "cancel_task").invoke(Map.of("runId", id.value())).text();
 
         assertTrue(out.contains("没有取消"), out);
         assertTrue(out.contains("已完成"), "要说明它现在的状态: " + out);
@@ -211,14 +209,14 @@ class DiagnosisToolSurfaceTest {
     @Test
     void runCancel_handlesMissingAndMalformedIds(@TempDir Path home) throws Exception {
         var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
-        var ability = new DiagnosisAbility(brokenPort(), null,
-            new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations()), store);
-        var cancel = tool(ability, "run_cancel");
+        var service = new DiagnosisRunService(brokenPort(), store,
+            new com.jujin.agent.runtime.run.RunCancellations());
+        var cancel = taskTool(service, store, "cancel_task");
 
         assertEquals(ToolStatus.FAILED, cancel.invoke(Map.of("runId", "r-nope")).status());
         assertEquals(ToolStatus.FAILED, cancel.invoke(Map.of("runId", "../x")).status());
         assertEquals(ToolStatus.FAILED, cancel.invoke(Map.of()).status());
-        assertTrue(cancel.invoke(Map.of("runId", "r-nope")).text().contains("没有这个 run"));
+        assertTrue(cancel.invoke(Map.of("runId", "r-nope")).text().contains("找不到任务"));
         assertTrue(cancel.invoke(Map.of("runId", "../x")).text().contains("格式不对"));
         assertTrue(cancel.invoke(Map.of()).text().contains("缺少 runId"));
     }
@@ -250,12 +248,20 @@ class DiagnosisToolSurfaceTest {
         fail("等待 run 终态超时");
     }
 
+    private static com.jujin.agent.runtime.tool.Tool taskTool(
+            DiagnosisRunService service, com.jujin.agent.storage.db.FileRunStore store, String name) {
+        var ability = new BacktestAbility(List.of(), null, null, null, service, store);
+        var reg = new com.jujin.agent.runtime.tool.ToolRegistry();
+        for (var t : ability.toolsFor(new com.jujin.agent.runtime.tool.AbilityContext(
+                "local", "本地账户", "CN", com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP))) {
+            reg.register(t);
+        }
+        var found = reg.get(name);
+        assertNotNull(found, "没有工具 " + name);
+        return found;
+    }
+
     private static com.jujin.agent.runtime.tool.Tool tool(DiagnosisAbility ability, String name) {
-        // run_status/run_result/run_cancel 已并入 get_task_status/get_task_result/cancel_task
-        // （由 BacktestAbility 统一暴露）；这里直接调用保留的内部实现，继续验证措辞契约。
-        if ("run_status".equals(name)) return ability.runStatus("local");
-        if ("run_result".equals(name)) return ability.runResult("local");
-        if ("run_cancel".equals(name)) return ability.runCancel("local");
         var reg = new com.jujin.agent.runtime.tool.ToolRegistry();
         for (var t : ability.toolsFor(new com.jujin.agent.runtime.tool.AbilityContext(
                 "local", "本地账户", "CN", com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP))) {

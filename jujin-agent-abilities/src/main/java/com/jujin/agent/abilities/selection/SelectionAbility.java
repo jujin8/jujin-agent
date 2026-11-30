@@ -1,6 +1,7 @@
 package com.jujin.agent.abilities.selection;
 
 import com.jujin.agent.abilities.support.AbilityContexts;
+import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.abilities.valuation.SectorValuationView;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.score.BatchScoringService;
@@ -1739,13 +1740,7 @@ public final class SelectionAbility implements Ability {
     // ── helpers（包可见，测试直接用）────────────────────────
 
     static LocalDate parseDate(Object raw) {
-        String s = text(raw);
-        if (s == null) return null;
-        try {
-            return LocalDate.parse(s);
-        } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("date 必须是 YYYY-MM-DD。");
-        }
+        return ToolArgs.parseDate(raw);
     }
 
     /** 最近交易日：从 from 往前找，最多 10 天（覆盖春节/国庆长假）。 */
@@ -1770,20 +1765,11 @@ public final class SelectionAbility implements Ability {
     }
 
     static String normalizeCode(String raw) {
-        String s = raw.trim().toUpperCase(Locale.ROOT)
-            .replaceAll("^(SH|SZ|BJ)", "")
-            .replaceAll("\\.(SH|SZ|BJ)$", "");
-        return s.matches("\\d{6}") ? s : null;
+        return ToolArgs.normalizeCode(raw);
     }
 
     static int intArg(Map<String, Object> args, String key, int def) {
-        Object v = args.get(key);
-        if (v instanceof Number n) return n.intValue();
-        if (v != null) {
-            try { return Integer.parseInt(String.valueOf(v).trim()); }
-            catch (NumberFormatException ignored) { /* fall through */ }
-        }
-        return def;
+        return ToolArgs.intArg(args, key, def);
     }
 
     static Double dblArg(Map<String, Object> args, String key) {
@@ -1800,20 +1786,11 @@ public final class SelectionAbility implements Ability {
     }
 
     static boolean boolArg(Map<String, Object> args, String key, boolean def) {
-        Object v = args.get(key);
-        if (v == null) return def;
-        if (v instanceof Boolean b) return b;
-        return switch (String.valueOf(v).strip().toLowerCase(Locale.ROOT)) {
-            case "true", "1", "yes", "y" -> true;
-            case "false", "0", "no", "n" -> false;
-            default -> def;
-        };
+        return ToolArgs.boolArg(args, key, def);
     }
 
     static String text(Object v) {
-        if (v == null) return null;
-        String s = String.valueOf(v).strip();
-        return s.isEmpty() ? null : s;
+        return ToolArgs.text(v);
     }
 
     static String num(double v) {
@@ -1826,6 +1803,6 @@ public final class SelectionAbility implements Ability {
     }
 
     static Map<String, Object> schema(Map<String, Object> properties, List<String> required) {
-        return Map.of("type", "object", "properties", properties, "required", required);
+        return ToolArgs.schema(properties, required);
     }
 }

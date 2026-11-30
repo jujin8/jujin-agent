@@ -9,6 +9,7 @@ import com.jujin.agent.quant.backtest.ScoringSignalProviderFactory;
 import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.quant.factor.SingleStockEventStudy;
+import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.abilities.diagnosis.DiagnosisRunService;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import com.jujin.agent.runtime.run.RunStore;
@@ -384,8 +385,17 @@ public final class BacktestAbility implements Ability {
     private ToolResult runTaskResult(String accountId, Map<String, Object> args) {
         String runId = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).strip();
         if (runId.isEmpty()) return ToolResult.failed("缺少 runId。");
-        int offset = intArg(args, "offset", 0);
-        int maxChars = intArg(args, "maxChars", 4000);
+        Object rawOffset = args.get("offset");
+        Object rawMaxChars = args.get("maxChars");
+        Integer parsedOffset = rawOffset == null || String.valueOf(rawOffset).isBlank()
+            ? Integer.valueOf(0) : parseIntOrNull(rawOffset);
+        Integer parsedMaxChars = rawMaxChars == null || String.valueOf(rawMaxChars).isBlank()
+            ? Integer.valueOf(4000) : parseIntOrNull(rawMaxChars);
+        if (parsedOffset == null || parsedMaxChars == null) {
+            return ToolResult.failed("offset/maxChars 必须是整数；offset 默认 0，maxChars 默认 4000。");
+        }
+        int offset = parsedOffset;
+        int maxChars = parsedMaxChars;
         if (offset < 0) return ToolResult.failed("offset 不能为负数。");
         if (maxChars < 1) return ToolResult.failed("maxChars 必须大于 0。");
         if (maxChars > 8000) maxChars = 8000;
@@ -705,16 +715,7 @@ public final class BacktestAbility implements Ability {
         };
     }
 
-    private static LocalDate parseDateArg(Object raw) {
-        if (raw == null) return null;
-        String s = String.valueOf(raw).strip();
-        if (s.isEmpty()) return null;
-        try {
-            return LocalDate.parse(s);
-        } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("日期格式必须是 YYYY-MM-DD（收到 " + s + "）。");
-        }
-    }
+    private static LocalDate parseDateArg(Object raw) { return ToolArgs.parseDate(raw); }
 
     private static LocalDate lastTradingDay(LocalDate from) {
         LocalDate d = from;
@@ -724,22 +725,12 @@ public final class BacktestAbility implements Ability {
         return d;
     }
 
-    private static String normalizeCode(Object raw) {
-        if (raw == null) return null;
-        String s = String.valueOf(raw).strip().toUpperCase(Locale.ROOT)
-            .replaceAll("^(SH|SZ|BJ)", "")
-            .replaceAll("\\.(SH|SZ|BJ)$", "");
-        return s.matches("\\d{6}") ? s : null;
-    }
+    private static String normalizeCode(Object raw) { return ToolArgs.normalizeCode(raw); }
+
+    private static Integer parseIntOrNull(Object raw) { return ToolArgs.intOrNull(raw); }
 
     private static int intArg(Map<String, Object> args, String key, int def) {
-        Object v = args.get(key);
-        if (v instanceof Number n) return n.intValue();
-        if (v != null) {
-            try { return Integer.parseInt(String.valueOf(v).strip()); }
-            catch (NumberFormatException ignored) { /* fall through */ }
-        }
-        return def;
+        return ToolArgs.intArg(args, key, def);
     }
 
     private static String pct(Double v) {

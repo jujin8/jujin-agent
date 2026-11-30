@@ -8,6 +8,7 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.storage.DatedLine;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.ConsensusPort;
@@ -382,37 +383,16 @@ public final class CapitalAbility implements Ability {
 
     // ── helpers ────────────────────────────────────────────
 
-    static String normalizeCode(Object raw) {
-        if (raw == null) return null;
-        String s = String.valueOf(raw).strip().toUpperCase(Locale.ROOT)
-            .replaceAll("^(SH|SZ|BJ)", "")
-            .replaceAll("\\.(SH|SZ|BJ)$", "");
-        return s.matches("\\d{6}") ? s : null;
-    }
+    static String normalizeCode(Object raw) { return ToolArgs.normalizeCode(raw); }
 
-    static LocalDate parseDate(Object raw) {
-        if (raw == null) return null;
-        String s = String.valueOf(raw).strip();
-        if (s.isEmpty()) return null;
-        try {
-            return LocalDate.parse(s);
-        } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("日期格式必须是 YYYY-MM-DD（收到 " + s + "）。");
-        }
-    }
+    static LocalDate parseDate(Object raw) { return ToolArgs.parseDate(raw); }
 
     static int intArg(Map<String, Object> args, String key, int def) {
-        Object v = args.get(key);
-        if (v instanceof Number n) return n.intValue();
-        if (v != null) {
-            try { return Integer.parseInt(String.valueOf(v).strip()); }
-            catch (NumberFormatException ignored) { /* fall through */ }
-        }
-        return def;
+        return ToolArgs.intArg(args, key, def);
     }
 
     static Map<String, Object> schema(Map<String, Object> properties, List<String> required) {
-        return Map.of("type", "object", "properties", properties, "required", required);
+        return ToolArgs.schema(properties, required);
     }
 
     private String nameOf(String code) {

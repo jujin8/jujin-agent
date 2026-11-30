@@ -731,10 +731,26 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 统一入口放在 `BacktestAbility`（已持有回测摘要与 JobService），注入 `DiagnosisRunService` + `RunStore`；
   深挖状态措辞复用 `DiagnosisAbility.describe`，全文分页复用 `resultPage`。
 - 回测结果仍是单段摘要，`get_task_result` 按 offset/maxChars 分页（上限 8000）；深挖全文仍在对象存储。
-- 工具 71→69；能力数保持 17。`DiagnosisAbility` 内旧的 run_* 工具实现保留给单测，不再进工具面。
+- 工具 71→69；能力数保持 17。`DiagnosisAbility` 内旧的 run_* 工具实现已删除，
+  状态/结果/取消行为测试迁到统一 `get_task_*`/`cancel_task`；`DiagnosisAbility` 构造参数 4→3（不再持有 RunStore）。
 - 黄金工具顺序、ActionGrounding/ActionRules、TUI 渲染、容器接线测试同步更新。
 - 未合并 `aigu_signal_study` 与 `stock_event_research`：前者是艾古技术信号后验，后者是公告/新闻事件，
   数据源与输出口径不同，合并只会增加一个 mode 分支而不减少认知负担。
+
+
+## 4.ac 测试与遗留代码清理（2026-11-30）
+
+- 真实外网测试加 `@Tag("network")`（腾讯前复权、Sina 复权对账），surefire 默认
+  `<excludedGroups>network</excludedGroups>`；`mvn verify` 不再因无网环境 HTTP 超时失败。
+  需要跑真实外部数据时：
+  `mvn test -Dtest.excludedGroups= -Dgroups=network`。
+- `DiagnosisAbility` 删掉不再挂工具面的 `run_status/run_result/run_cancel` 实现与
+  `RunStore` 依赖；统一任务工具仍在 `BacktestAbility`，行为测试改为直接验证
+  `get_task_status/get_task_result/cancel_task`。
+- 参数解析收敛到 `abilities.support.ToolArgs`：代码归一、日期、整数/严格整数、
+  布尔、object schema 共用一份实现；Events/Selection/Capital/Valuation/Backtest/
+  Market/Portfolio 的重复 helper 改为委托，避免六套口径各自漂移。
+- 全量 `mvn verify`（无任何 `-Dtest` 排除）通过。
 
 ## 5. 归档
 

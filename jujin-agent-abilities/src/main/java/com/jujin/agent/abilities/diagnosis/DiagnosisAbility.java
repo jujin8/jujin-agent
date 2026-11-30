@@ -8,7 +8,6 @@ import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
-import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,28 +60,23 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
      */
     private final DiagnosisRunService runs;
 
-    /** run 的查询口（统一任务工具 {@code get_task_status} 用）。 */
-    private final com.jujin.agent.runtime.run.RunStore runStore;
-
     @Inject
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
                             com.jujin.agent.ledger.AttributionStorePort attribution,
-                            DiagnosisRunService runs,
-                            com.jujin.agent.runtime.run.RunStore runStore) {
+                            DiagnosisRunService runs) {
         this.graph = port;
         this.attribution = attribution;
         this.runs = runs;
-        this.runStore = runStore;
     }
 
     /** 无 run 服务（测试/离线）：full 退回同步，并在输出里明说。 */
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
                             com.jujin.agent.ledger.AttributionStorePort attribution) {
-        this(port, attribution, null, null);
+        this(port, attribution, null);
     }
 
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port) {
-        this(port, null, null, null);
+        this(port, null, null);
     }
 
     // ── Ability（能力层）────────────────────────────────────
@@ -252,183 +246,6 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                 return new ToolResult(status, sb.toString().trim(), succeeded, failed, detail);
             }
         };
-    }
-
-    // ── run_cancel（旧工具实现，保留给单测；工具面已迁到 cancel_task）──
-
-    /**
-     * 取消一次深挖。
-     *
-     * <p>**2026-11-11 起是真停手**：取消信号会传到图引擎，正在跑的 DAG 在下一个节点边界停下，
-     * 后续节点不再发起 LLM 调用。粒度如实说 —— 已经发出的那一次调用会跑完，
-     * 所以对外措辞是"停下并作废结果"，不说"立刻掐断"。
-     *
-     * <p>敏感性标 {@code WRITE}：它改变持久状态。无人值守任务若要允许自我取消，
-     * 需把 {@code cancel_task} 加进 {@code ApprovalPolicy.unattended} 的白名单 ——
-     * 否则一个跑飞的 run 会一直烧到结束（这是本期已知取舍，等真中断落地再一并处理）。
-     */
-    Tool runCancel(String accountId) {
-        return new Tool() {
-            @Override public String name() { return "run_cancel"; }
-            @Override public String description() {
-                return "取消一次已提交的长任务（如 full 深挖）。"
-                    + "注意：它会让任务在**下一个节点边界停下**（已发出的那一次模型调用会跑完），"
-                    + "结果作废。";
-            }
-            @Override public String whenToUse() { return "用户说「算了别跑了」，或提交错了标的时"; }
-            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
-                return com.jujin.agent.runtime.core.Sensitivity.WRITE;
-            }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string", "description", "要取消的 runId")),
-                    "required", List.of("runId"));
-            }
-
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
-                if (raw.isEmpty()) return ToolResult.failed("缺少 runId。");
-                com.jujin.agent.runtime.run.RunId id;
-                try {
-                    id = com.jujin.agent.runtime.run.RunId.of(raw);
-                } catch (IllegalArgumentException e) {
-                    return ToolResult.failed("runId 格式不对：" + e.getMessage());
-                }
-                var before = runStore.get(id)
-                    .filter(h -> accountId != null && accountId.equals(h.accountId()));
-                if (before.isEmpty()) return ToolResult.failed("没有这个 run（" + raw + "）。");
-
-                boolean cancelled = runs.cancel(id, accountId, "已取消：agent 按要求停止");
-                if (!cancelled) {
-                    // 没取消成功必须说清**为什么** —— 已结束的任务不是错误，是既成事实
-                    var now = runStore.get(id).orElse(before.get());
-                    return ToolResult.failed("没有取消：" + describe(now)
-                        + "\n（已结束的任务无法取消）");
-                }
-                return ToolResult.ok("已取消 run " + id.value() + "：**结果不再采用**。"
-                    + "正在跑的任务会在下一个节点边界停下，结论作废。");
-            }
-        };
-    }
-
-    // ── run_status（旧工具实现，保留给单测；工具面已迁到 get_task_status）
-
-    /**
-     * 查一次 run 的状态/结论。
-     *
-     * <p>七种状态的措辞**必须彼此可区分**，尤其这三组不能混：
-     * 在跑 vs 在排队、自己停的 vs 环境弄死的、没启动 vs 启动后挂了。
-     * 把任何一组说成同一件事，模型就会得出错误结论（"失败"去重试一个根本没跑的任务，
-     * 或者把"被中断"当成"诊断说没风险"）。
-     */
-    Tool runStatus(String accountId) {
-        return new Tool() {
-            @Override public String name() { return "run_status"; }
-            @Override public String description() {
-                return "查询一次长任务（如 deep_diagnosis 的 full 深挖）的进度与结论。"
-                    + "七种状态各有不同含义：排队中 / 执行中 / 已完成 / 失败 / 已取消 / 被中断 / 未启动。";
-            }
-            @Override public String whenToUse() { return "提交了深挖之后；或想知道上次那次跑完了没"; }
-            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
-                return com.jujin.agent.runtime.core.Sensitivity.READ;
-            }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string", "description", "提交深挖时返回的 runId")),
-                    "required", List.of("runId"));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
-                return ToolResult.ok(invokeText(args));
-            }
-
-            private String invokeText(Map<String, Object> args) {
-                String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
-                if (raw.isEmpty()) return "缺少 runId。";
-                com.jujin.agent.runtime.run.RunId id;
-                try {
-                    id = com.jujin.agent.runtime.run.RunId.of(raw);
-                } catch (IllegalArgumentException e) {
-                    return "runId 格式不对：" + e.getMessage();
-                }
-                var found = runStore.get(id)
-                    .filter(h -> accountId != null && accountId.equals(h.accountId()));
-                if (found.isEmpty()) {
-                    return "没有这个 run（" + raw + "）—— 可能已被清理，或 runId 抄错。";
-                }
-                return describe(found.get())
-                    + "\n完整结果用 get_task_result(runId=" + raw
-                    + ", offset=0, maxChars=4000) 分页取；不要把全文塞回上下文。";
-            }
-        };
-    }
-
-    // ── run_result（旧工具实现，保留给单测；工具面已迁到 get_task_result）
-
-    /**
-     * 按 runId 分页读取完整结果。
-     *
-     * <p>为什么必须分页：深挖全文可能几万字；一次返回等于把刚省下的上下文又塞回去。
-     * 默认 4k、上限 8k，完整正文留在对象存储，工具只取需要的片段。
-     */
-    Tool runResult(String accountId) {
-        return new Tool() {
-            @Override public String name() { return "run_result"; }
-            @Override public String description() {
-                return "按 runId 分页读取长任务的完整结果（默认 4000 字符，单次上限 8000）。"
-                    + "完整正文在对象存储，不会一次塞回上下文；按 nextOffset 继续。";
-            }
-            @Override public String whenToUse() {
-                return "get_task_status 的摘要不够（缺分析师原文/完整计划）时；摘要够用就不要取全文";
-            }
-            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
-                return com.jujin.agent.runtime.core.Sensitivity.READ;
-            }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string", "description", "get_task_status 里的 runId"),
-                    "offset", Map.of("type", "integer",
-                        "description", "从第几个字符开始，默认 0；用返回的 nextOffset 继续"),
-                    "maxChars", Map.of("type", "integer",
-                        "description", "本次最多取多少字符，默认 4000，上限 8000")),
-                    "required", List.of("runId"));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                String raw = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).trim();
-                if (raw.isEmpty()) return ToolResult.failed("缺少 runId。");
-                com.jujin.agent.runtime.run.RunId id;
-                try {
-                    id = com.jujin.agent.runtime.run.RunId.of(raw);
-                } catch (IllegalArgumentException e) {
-                    return ToolResult.failed("runId 格式不对：" + e.getMessage());
-                }
-                if (runStore == null || runStore.get(id)
-                        .filter(h -> accountId != null && accountId.equals(h.accountId())).isEmpty()) {
-                    return ToolResult.failed("没有这个 run（" + raw + "）—— 可能已被清理，或 runId 抄错。");
-                }
-                Integer offset = intArg(args, "offset", 0);
-                Integer maxChars = intArg(args, "maxChars",
-                    DiagnosisRunService.DEFAULT_RESULT_PAGE_CHARS);
-                if (offset == null || maxChars == null) {
-                    return ToolResult.failed("offset/maxChars 必须是整数；offset 默认 0，maxChars 默认 "
-                        + DiagnosisRunService.DEFAULT_RESULT_PAGE_CHARS + "。");
-                }
-                if (offset < 0) return ToolResult.failed("offset 不能为负数。");
-                if (maxChars < 1) return ToolResult.failed("maxChars 必须大于 0。");
-                return ToolResult.ok(runs.resultPage(id, accountId, offset, maxChars));
-            }
-        };
-    }
-
-    /** 缺省值走工具默认；存在但非整数返回 null（显式报错，不静默忽略）。 */
-    private static Integer intArg(Map<String, Object> args, String key, int fallback) {
-        Object raw = args == null ? null : args.get(key);
-        if (raw == null || String.valueOf(raw).isBlank()) return fallback;
-        if (raw instanceof Number n) return n.intValue();
-        try {
-            return Integer.parseInt(String.valueOf(raw).strip());
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     /** 一个 run 的人话描述 —— 七态各自的措辞是这条工具的主要价值。 */
