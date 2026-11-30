@@ -344,12 +344,7 @@ public final class MemoryAbility implements Ability {
     }
 
     private static int intArg(Object v, int fallback) {
-        if (v instanceof Number n) return n.intValue();
-        if (v == null) return fallback;
-        try {
-            return Integer.parseInt(String.valueOf(v).strip());
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
+        Integer parsed = com.jujin.agent.abilities.support.ToolArgs.intOrNull(v);
+        return parsed == null ? fallback : parsed;
     }
 }

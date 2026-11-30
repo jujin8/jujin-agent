@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.dataops;
 
+import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.abilities.support.dataops.DataCoverage;
 import com.jujin.agent.abilities.support.dataops.DataRefreshService;
 import com.jujin.agent.storage.maintenance.FactorArchiveMaintenance;
@@ -203,31 +204,15 @@ public final class DataOpsAbility implements Ability {
     }
 
     private static boolean boolArg(Map<String, Object> args, String key, boolean def) {
-        Object v = args == null ? null : args.get(key);
-        if (v == null) return def;
-        if (v instanceof Boolean b) return b;
-        String s = String.valueOf(v).strip().toLowerCase(Locale.ROOT);
-        if (s.equals("true")) return true;
-        if (s.equals("false")) return false;
-        return def;
+        return ToolArgs.boolArg(args == null ? Map.of() : args, key, def);
     }
 
     private static Integer intArg(Map<String, Object> args, String key) {
-        Object v = args == null ? null : args.get(key);
-        if (v == null) return null;
-        if (v instanceof Number n) return n.intValue();
-        try {
-            return Integer.parseInt(String.valueOf(v).strip());
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return ToolArgs.intOrNull(args == null ? null : args.get(key));
     }
 
     private static String textArg(Map<String, Object> args, String key) {
-        Object v = args == null ? null : args.get(key);
-        if (v == null) return null;
-        String s = String.valueOf(v).strip();
-        return s.isEmpty() ? null : s;
+        return ToolArgs.text(args == null ? null : args.get(key));
     }
 
     private static String joinNames(Collection<? extends Enum<?>> values) {

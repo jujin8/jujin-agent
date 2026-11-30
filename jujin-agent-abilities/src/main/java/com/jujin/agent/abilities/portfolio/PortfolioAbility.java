@@ -551,11 +551,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             .mapToInt(PortfolioService.Holding::shares).sum();
     }
 
-    private static String text(Object v) {
-        if (v == null) return null;
-        String s = String.valueOf(v).strip();
-        return s.isEmpty() ? null : s;
-    }
+    private static String text(Object v) { return ToolArgs.text(v); }
 
     private static BigDecimal decimal(Object v) {
         if (v == null) return null;

@@ -904,11 +904,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
 
     // ── 参数/校验助手 ───────────────────────────────────────
 
-    private static String text(Object v) {
-        if (v == null) return null;
-        String s = String.valueOf(v).strip();
-        return s.isEmpty() ? null : s;
-    }
+    private static String text(Object v) { return ToolArgs.text(v); }
 
     private static java.math.BigDecimal decimal(Object v) {
         if (v == null) return null;
