@@ -11,13 +11,17 @@ import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.storage.Board;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.storage.port.MarketSnapshotPort;
+import com.jujin.agent.storage.port.SnapshotRow;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -57,11 +61,18 @@ public final class SelectionAbility implements Ability {
         List<StockScore> query(LocalDate date, int topN, String strategy);
     }
 
+    /** 当日宇宙快照（ST/可交易/流动性）；没有快照返回 null。 */
+    interface UniverseSource {
+        Map<String, SnapshotRow> snapshot(LocalDate date);
+    }
+
     private final SelectionSource selections;
     private final ScoreSource scores;
+    private final UniverseSource universe;
 
     @Inject
-    public SelectionAbility(AiguSelectionService selection, BatchScoringService batchScores) {
+    public SelectionAbility(AiguSelectionService selection, BatchScoringService batchScores,
+                            MarketSnapshotPort snapshots) {
         this(new SelectionSource() {
             @Override public AiguSelectionService.AiguSelection select(LocalDate date, int limit) {
                 return selection.select(date, limit);
@@ -79,12 +90,21 @@ public final class SelectionAbility implements Ability {
             @Override public List<StockScore> query(LocalDate date, int topN, String strategy) {
                 return batchScores.queryScores(date, topN, strategy);
             }
+        }, new UniverseSource() {
+            @Override public Map<String, SnapshotRow> snapshot(LocalDate date) {
+                return snapshots == null ? null : snapshots.getDailyChunk(date).orElse(null);
+            }
         });
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores) {
+        this(selections, scores, null);
+    }
+
+    SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe) {
         this.selections = selections;
         this.scores = scores;
+        this.universe = universe;
     }
 
     @Override public String id() { return "selection"; }
@@ -95,7 +115,7 @@ public final class SelectionAbility implements Ability {
     @Override
     public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = AbilityContexts.marketOf(ctx);
-        return List.of(aiguSelectionTool(market), batchScoreTool(market));
+        return List.of(aiguSelectionTool(market), batchScoreTool(market), screenStocksTool(market));
     }
 
     // ── aigu_selection ─────────────────────────────────────
@@ -339,6 +359,305 @@ public final class SelectionAbility implements Ability {
         return failed == 0 ? ToolResult.ok(text) : ToolResult.counts(text, picked.size(), failed);
     }
 
+    // ── screen_stocks ──────────────────────────────────────
+
+    Tool screenStocksTool(Market market) {
+        return new Tool() {
+            @Override public String name() { return "screen_stocks"; }
+            @Override public String description() {
+                return "多条件选股：在批量评分池上按艾古/动量/成长/价值/技术/基本面/资金/情绪/估值分、"
+                    + "阶段/逆击/空头位置、板块、ST/可交易/流动性筛选，并按指定维度排序。"
+                    + "\n\n**数据口径**：评分来自预计算批量评分（先跑批量评分），ST/可交易/流动性来自"
+                    + "当日宇宙快照；行业字段本地为空，暂不支持行业筛选；PE/PB 用估值分近似。只支持 CN。"
+                    + "\n\n**与 aigu_selection 的区别**：aigu_selection 是规则买点扫描；本工具只做条件筛选，"
+                    + "不判断买点。";
+            }
+            @Override public String whenToUse() {
+                return "用户给出一组筛选条件（如「艾古分≥60、动量≥55、排除ST、只看主板」）时；"
+                    + "找规则买点用 aigu_selection，给已知一批票排序用 batch_score";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public CostTier costTier() { return CostTier.FREE; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.ofEntries(
+                    Map.entry("date", Map.of("type", "string",
+                        "description", "评分日期 YYYY-MM-DD（可选，默认最近一次有评分的日期）")),
+                    Map.entry("minAigu", Map.of("type", "number",
+                        "description", "艾古分下限（0–100，可选）")),
+                    Map.entry("minMomentum", Map.of("type", "number",
+                        "description", "动量分下限（0–100，可选）")),
+                    Map.entry("minGarp", Map.of("type", "number",
+                        "description", "成长分下限（0–100，可选）")),
+                    Map.entry("minValue", Map.of("type", "number",
+                        "description", "价值分下限（0–100，可选）")),
+                    Map.entry("minTech", Map.of("type", "number",
+                        "description", "技术分下限（0–100，可选）")),
+                    Map.entry("minFundamental", Map.of("type", "number",
+                        "description", "基本面分下限（0–100，可选）")),
+                    Map.entry("minSentiment", Map.of("type", "number",
+                        "description", "情绪分下限（0–100，可选）")),
+                    Map.entry("minFlow", Map.of("type", "number",
+                        "description", "资金分下限（0–100，可选）")),
+                    Map.entry("minValuation", Map.of("type", "number",
+                        "description", "估值分下限（0–100，可选；越高代表越便宜）")),
+                    Map.entry("minCounterStrike", Map.of("type", "number",
+                        "description", "逆击分下限（可选）")),
+                    Map.entry("maxBearStrike", Map.of("type", "number",
+                        "description", "空头打击分上限（可选；越低越安全）")),
+                    Map.entry("minConsolZone", Map.of("type", "number",
+                        "description", "盘整区下限（可选）")),
+                    Map.entry("minRoadmap", Map.of("type", "number",
+                        "description", "阶段分下限（可选）")),
+                    Map.entry("maxRoadmap", Map.of("type", "number",
+                        "description", "阶段分上限（可选）")),
+                    Map.entry("board", Map.of("type", "string",
+                        "enum", List.of("全部", "主板", "创业板", "科创板", "北交所"),
+                        "description", "板块（可选，默认全部）")),
+                    Map.entry("excludeSt", Map.of("type", "boolean",
+                        "description", "排除 ST（默认 true）")),
+                    Map.entry("requireTradeable", Map.of("type", "boolean",
+                        "description", "只保留当日可交易（默认 true；无快照时跳过并在结果注明）")),
+                    Map.entry("requireLiquid", Map.of("type", "boolean",
+                        "description", "只保留当日流动性达标（默认 false；无快照时明确报错）")),
+                    Map.entry("sortBy", Map.of("type", "string",
+                        "enum", List.of("aigu", "momentum", "garp", "value", "tech",
+                            "fundamental", "sentiment", "flow", "valuation"),
+                        "description", "排序维度（可选，默认 aigu，降序）")),
+                    Map.entry("limit", Map.of("type", "integer",
+                        "description", "返回前 N（默认 30，最大 100；不影响筛选统计）"))),
+                    List.of());
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runScreenStocks(market, args);
+            }
+        };
+    }
+
+    ToolResult runScreenStocks(Market market, Map<String, Object> args) {
+        if (market != Market.CN) {
+            return ToolResult.failed("screen_stocks 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        LocalDate date;
+        try {
+            date = parseDate(args.get("date"));
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed(e.getMessage());
+        }
+        if (date == null) date = scores.latestDate();
+        if (date == null) {
+            return ToolResult.failed("还没有任何批量评分结果。请先运行批量评分"
+                + "（Web「批量评分」或 POST /api/batch/CN），再用本工具筛选。");
+        }
+        if (date.isAfter(LocalDate.now())) return ToolResult.failed("date 不能晚于今天。");
+
+        Double minAigu, minMomentum, minGarp, minValue, minTech, minFund;
+        Double minSent, minFlow, minValuation;
+        Double minCounter, maxBear, minConsol, minRoadmap, maxRoadmap;
+        try {
+            minAigu = dblArg(args, "minAigu");
+            minMomentum = dblArg(args, "minMomentum");
+            minGarp = dblArg(args, "minGarp");
+            minValue = dblArg(args, "minValue");
+            minTech = dblArg(args, "minTech");
+            minFund = dblArg(args, "minFundamental");
+            minSent = dblArg(args, "minSentiment");
+            minFlow = dblArg(args, "minFlow");
+            minValuation = dblArg(args, "minValuation");
+            minCounter = dblArg(args, "minCounterStrike");
+            maxBear = dblArg(args, "maxBearStrike");
+            minConsol = dblArg(args, "minConsolZone");
+            minRoadmap = dblArg(args, "minRoadmap");
+            maxRoadmap = dblArg(args, "maxRoadmap");
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed(e.getMessage());
+        }
+
+        String board = text(args.get("board"));
+        if (board == null) board = "全部";
+        if (!List.of("全部", "主板", "创业板", "科创板", "北交所").contains(board)) {
+            return ToolResult.failed("未知板块：" + board + "（可选：全部、主板、创业板、科创板、北交所）。");
+        }
+        String sortBy = text(args.get("sortBy"));
+        if (sortBy == null) sortBy = "aigu";
+        sortBy = sortBy.toLowerCase(Locale.ROOT);
+        if (!List.of("aigu", "momentum", "garp", "value", "tech",
+                "fundamental", "sentiment", "flow", "valuation").contains(sortBy)) {
+            return ToolResult.failed("未知排序维度：" + sortBy + "。");
+        }
+
+        boolean excludeSt = boolArg(args, "excludeSt", true);
+        boolean requireTradeable = boolArg(args, "requireTradeable", true);
+        boolean requireLiquid = boolArg(args, "requireLiquid", false);
+        int limit = intArg(args, "limit", 30);
+        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+        if (limit > 100) limit = 100;
+
+        List<StockScore> pool = scores.query(date, 0, null);
+        if (pool.isEmpty()) {
+            LocalDate latest = scores.latestDate();
+            return ToolResult.failed("日期 " + date + " 没有批量评分结果"
+                + (latest != null ? "（最近可用：" + latest + "）" : "")
+                + "。请先运行批量评分（Web「批量评分」或 POST /api/batch/CN）。");
+        }
+
+        Map<String, SnapshotRow> snapshot;
+        try {
+            snapshot = universe == null ? null : universe.snapshot(date);
+        } catch (RuntimeException e) {
+            snapshot = null;
+        }
+        boolean hasSnapshot = snapshot != null && !snapshot.isEmpty();
+        if (requireLiquid && !hasSnapshot) {
+            return ToolResult.failed("日期 " + date + " 没有每日宇宙快照，无法校验流动性。"
+                + "请关闭 requireLiquid，或换一个有快照的交易日。");
+        }
+
+        int afterUniverse = 0, afterBoard = 0;
+        var matched = new ArrayList<StockScore>();
+        for (var s : pool) {
+            SnapshotRow row = hasSnapshot ? snapshot.get(s.code()) : null;
+            if (hasSnapshot) {
+                if (row == null) {
+                    // 不在当日宇宙里 = 当天不可交易；要求可交易/流动性时直接排除。
+                    if (requireTradeable || requireLiquid) continue;
+                } else {
+                    if (excludeSt && row.isSt()) continue;
+                    if (requireTradeable && !row.tradeable()) continue;
+                    if (requireLiquid && !row.liquid()) continue;
+                }
+            } else if (excludeSt && isStName(s.name())) {
+                continue;
+            }
+            afterUniverse++;
+
+            if (!"全部".equals(board) && !Board.detect(s.code()).label().equals(board)) continue;
+            afterBoard++;
+
+            if (minAigu != null && s.aiguScore() < minAigu) continue;
+            if (minMomentum != null && s.momentumScore() < minMomentum) continue;
+            if (minGarp != null && s.garpScore() < minGarp) continue;
+            if (minValue != null && s.valueScore() < minValue) continue;
+            if (minTech != null && s.techScore() < minTech) continue;
+            if (minFund != null && s.fundamentalScore() < minFund) continue;
+            if (minSent != null && s.sentimentScore() < minSent) continue;
+            if (minFlow != null && s.flowScore() < minFlow) continue;
+            if (minValuation != null && s.valuationScore() < minValuation) continue;
+            if (minCounter != null && s.counterStrike() < minCounter) continue;
+            if (maxBear != null && s.bearStrike() > maxBear) continue;
+            if (minConsol != null && s.consolZone() < minConsol) continue;
+            if (minRoadmap != null && s.roadmapStage() < minRoadmap) continue;
+            if (maxRoadmap != null && s.roadmapStage() > maxRoadmap) continue;
+
+            matched.add(s);
+        }
+
+        final String sortKey = sortBy;
+        matched.sort(Comparator
+            .comparingDouble((StockScore s) -> sortValue(s, sortKey)).reversed()
+            .thenComparing(StockScore::code));
+
+        var conditions = new ArrayList<String>();
+        addCondition(conditions, "艾古分", ">=", minAigu);
+        addCondition(conditions, "动量", ">=", minMomentum);
+        addCondition(conditions, "成长", ">=", minGarp);
+        addCondition(conditions, "价值", ">=", minValue);
+        addCondition(conditions, "技术", ">=", minTech);
+        addCondition(conditions, "基本面", ">=", minFund);
+        addCondition(conditions, "情绪", ">=", minSent);
+        addCondition(conditions, "资金", ">=", minFlow);
+        addCondition(conditions, "估值分", ">=", minValuation);
+        addCondition(conditions, "逆击", ">=", minCounter);
+        addCondition(conditions, "空头打击", "<=", maxBear);
+        addCondition(conditions, "盘整区", ">=", minConsol);
+        addCondition(conditions, "阶段", ">=", minRoadmap);
+        addCondition(conditions, "阶段", "<=", maxRoadmap);
+        if (!"全部".equals(board)) conditions.add("板块=" + board);
+        if (excludeSt) conditions.add("排除ST");
+        if (requireTradeable) conditions.add("可交易");
+        if (requireLiquid) conditions.add("流动性达标");
+
+        var sb = new StringBuilder();
+        sb.append("条件选股（").append(date).append("）\n");
+        sb.append("条件：").append(conditions.isEmpty() ? "无额外条件" : String.join("、", conditions)).append('\n');
+        sb.append("排序：").append(sortLabel(sortBy)).append(" 降序｜评分池 ").append(pool.size())
+            .append(" · 宇宙过滤后 ").append(afterUniverse)
+            .append(" · 板块后 ").append(afterBoard)
+            .append(" · 命中 ").append(matched.size()).append(" 只\n");
+
+        if (matched.isEmpty()) {
+            sb.append("\n没有满足条件的股票。可以降低阈值、放宽板块/宇宙条件，"
+                + "或先用 batch_score 看各维度的分布。");
+        } else {
+            int show = Math.min(limit, matched.size());
+            boolean aiguDetail = minCounter != null || maxBear != null || minConsol != null
+                || minRoadmap != null || maxRoadmap != null;
+            for (int i = 0; i < show; i++) {
+                var s = matched.get(i);
+                sb.append("\n#").append(i + 1).append(' ').append(s.code()).append(' ').append(s.name())
+                    .append(' ').append(Board.detect(s.code()).label())
+                    .append(" | aigu ").append(num(s.aiguScore()))
+                    .append(" 动量 ").append(num(s.momentumScore()))
+                    .append(" 成长 ").append(num(s.garpScore()))
+                    .append(" 价值 ").append(num(s.valueScore()))
+                    .append(" 技术 ").append(num(s.techScore()))
+                    .append(" 基本面 ").append(num(s.fundamentalScore()))
+                    .append(" 估值 ").append(num(s.valuationScore()));
+                if (aiguDetail) {
+                    sb.append("\n   阶段 ").append(num(s.roadmapStage()))
+                        .append(" · 逆击 ").append(num(s.counterStrike()))
+                        .append(" · 空头 ").append(num(s.bearStrike()))
+                        .append(" · 盘整 ").append(num(s.consolZone()));
+                }
+            }
+            if (matched.size() > show) {
+                sb.append("\n…另有 ").append(matched.size() - show).append(" 只命中未展示（limit 只截断清单）。");
+            }
+        }
+
+        sb.append("\n\n说明：评分来自 ").append(date).append(" 的批量评分（预计算），")
+            .append(hasSnapshot ? "ST/可交易/流动性按当日宇宙快照" : "无当日宇宙快照：ST 仅按名称判断，可交易/流动性未校验")
+            .append("；行业字段本地为空，暂不支持行业筛选；估值用估值分（越高越便宜）近似 PE/PB。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    private static void addCondition(List<String> out, String name, String op, Double v) {
+        if (v == null) return;
+        out.add(name + op + num(v));
+    }
+
+    private static double sortValue(StockScore s, String sortBy) {
+        return switch (sortBy) {
+            case "momentum" -> s.momentumScore();
+            case "garp" -> s.garpScore();
+            case "value" -> s.valueScore();
+            case "tech" -> s.techScore();
+            case "fundamental" -> s.fundamentalScore();
+            case "sentiment" -> s.sentimentScore();
+            case "flow" -> s.flowScore();
+            case "valuation" -> s.valuationScore();
+            default -> s.aiguScore();
+        };
+    }
+
+    private static String sortLabel(String sortBy) {
+        return switch (sortBy) {
+            case "momentum" -> "动量分";
+            case "garp" -> "成长分";
+            case "value" -> "价值分";
+            case "tech" -> "技术分";
+            case "fundamental" -> "基本面分";
+            case "sentiment" -> "情绪分";
+            case "flow" -> "资金分";
+            case "valuation" -> "估值分";
+            default -> "艾古分";
+        };
+    }
+
+    private static boolean isStName(String name) {
+        return name != null && name.toUpperCase(Locale.ROOT).contains("ST");
+    }
+
     // ── helpers（包可见，测试直接用）────────────────────────
 
     static LocalDate parseDate(Object raw) {
@@ -387,6 +706,30 @@ public final class SelectionAbility implements Ability {
             catch (NumberFormatException ignored) { /* fall through */ }
         }
         return def;
+    }
+
+    static Double dblArg(Map<String, Object> args, String key) {
+        Object v = args.get(key);
+        if (v == null) return null;
+        if (v instanceof Number n) return n.doubleValue();
+        String s = String.valueOf(v).strip();
+        if (s.isEmpty()) return null;
+        try {
+            return Double.parseDouble(s);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + " 必须是数字。");
+        }
+    }
+
+    static boolean boolArg(Map<String, Object> args, String key, boolean def) {
+        Object v = args.get(key);
+        if (v == null) return def;
+        if (v instanceof Boolean b) return b;
+        return switch (String.valueOf(v).strip().toLowerCase(Locale.ROOT)) {
+            case "true", "1", "yes", "y" -> true;
+            case "false", "0", "no", "n" -> false;
+            default -> def;
+        };
     }
 
     static String text(Object v) {

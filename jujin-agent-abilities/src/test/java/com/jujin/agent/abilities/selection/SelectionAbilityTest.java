@@ -10,6 +10,7 @@ import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.storage.port.SnapshotRow;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -23,12 +24,12 @@ class SelectionAbilityTest {
     private static final LocalDate D = LocalDate.of(2026, 10, 30);
 
     @Test
-    void declaresTwoReadTools() {
+    void declaresThreeReadTools() {
         var ability = new SelectionAbility(
             (SelectionAbility.SelectionSource) null, (SelectionAbility.ScoreSource) null);
         var tools = ability.toolsFor(AbilityContext.local("CN"));
-        assertEquals(2, tools.size());
-        assertEquals(List.of("aigu_selection", "batch_score"),
+        assertEquals(3, tools.size());
+        assertEquals(List.of("aigu_selection", "batch_score", "screen_stocks"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
             assertEquals(Sensitivity.READ, t.sensitivity(), t.name());
@@ -106,6 +107,96 @@ class SelectionAbilityTest {
     }
 
     @Test
+    void screenAppliesScoreStAndBoardFilters() throws Exception {
+        var a = scoreFull("600519", "贵州茅台", 72, 60, 65, 70, 62, 68, 66);
+        var gem = scoreFull("300750", "宁德时代", 70, 65, 64, 60, 65, 66, 60);
+        var st = scoreFull("600000", "ST浦发", 80, 65, 65, 65, 65, 65, 65);
+        var low = scoreFull("000001", "平安银行", 40, 40, 40, 40, 40, 40, 40);
+        var universe = new FakeUniverse(Map.of(
+            "600519", row("600519", false, true, true),
+            "300750", row("300750", false, true, true),
+            "600000", row("600000", true, true, true),
+            "000001", row("000001", false, true, true)));
+        var tool = screenTool(List.of(a, gem, st, low), universe);
+
+        var r = tool.invoke(Map.of("date", D.toString(),
+            "minAigu", 60, "minMomentum", 55, "board", "主板"));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("600519"), r.text());
+        assertFalse(r.text().contains("300750"), "创业板应被板块条件排除：" + r.text());
+        assertFalse(r.text().contains("600000"), "ST 应被排除：" + r.text());
+        assertFalse(r.text().contains("000001"), "低分应被阈值排除：" + r.text());
+        assertTrue(r.text().contains("命中 1 只"), r.text());
+    }
+
+    @Test
+    void screenSortsByRequestedDimensionAndLimits() throws Exception {
+        var slow = scoreFull("600000", "浦发银行", 70, 50, 50, 50, 50, 50, 50);
+        var fast = scoreFull("600519", "贵州茅台", 70, 90, 50, 50, 50, 50, 50);
+        var tool = screenTool(List.of(slow, fast), new FakeUniverse(Map.of()));
+
+        var r = tool.invoke(Map.of("date", D.toString(), "sortBy", "momentum", "limit", 1));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        int fastIdx = r.text().indexOf("600519");
+        int slowIdx = r.text().indexOf("600000");
+        assertTrue(fastIdx >= 0, r.text());
+        assertTrue(slowIdx < 0 || fastIdx < slowIdx, "动量高的应排前面：" + r.text());
+        assertTrue(r.text().contains("limit 只截断清单"), r.text());
+    }
+
+    @Test
+    void screenFallsBackToNameWhenSnapshotMissing() throws Exception {
+        var st = scoreFull("600000", "ST浦发", 80, 60, 60, 60, 60, 60, 60);
+        var ok = scoreFull("600519", "贵州茅台", 70, 60, 60, 60, 60, 60, 60);
+        var tool = screenTool(List.of(st, ok), new FakeUniverse(null));
+
+        var r = tool.invoke(Map.of("date", D.toString(), "minAigu", 60));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("600519"), r.text());
+        assertFalse(r.text().contains("600000"), "无快照时 ST 按名称排除：" + r.text());
+        assertTrue(r.text().contains("无当日宇宙快照"), r.text());
+    }
+
+    @Test
+    void screenRequiresLiquidityOnlyWithSnapshot() throws Exception {
+        var tool = screenTool(List.of(scoreFull("600519", "贵州茅台", 70, 60, 60, 60, 60, 60, 60)),
+            new FakeUniverse(null));
+        var r = tool.invoke(Map.of("date", D.toString(), "requireLiquid", true));
+        assertEquals(ToolStatus.FAILED, r.status(), r.text());
+        assertTrue(r.text().contains("无法校验流动性"), r.text());
+    }
+
+    @Test
+    void screenNoMatchStillReportsFunnel() throws Exception {
+        var tool = screenTool(List.of(scoreFull("600519", "贵州茅台", 70, 60, 60, 60, 60, 60, 60)),
+            new FakeUniverse(Map.of("600519", row("600519", false, true, true))));
+        var r = tool.invoke(Map.of("date", D.toString(), "minAigu", 99));
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("没有满足条件"), r.text());
+        assertTrue(r.text().contains("命中 0 只"), r.text());
+        assertTrue(r.text().contains("评分池"), r.text());
+    }
+
+    @Test
+    void screenRejectsUnknownBoardAndOnlySupportsCn() throws Exception {
+        var scores = List.of(scoreFull("600519", "贵州茅台", 70, 60, 60, 60, 60, 60, 60));
+        var bad = screenTool(scores, new FakeUniverse(Map.of()));
+        assertEquals(ToolStatus.FAILED,
+            bad.invoke(Map.of("date", D.toString(), "board", "港股")).status());
+
+        var us = new SelectionAbility(
+            new FakeSelection(selection()), new FakeScores(scores, scores, D), null)
+            .toolsFor(AbilityContext.local("US")).stream()
+            .filter(t -> t.name().equals("screen_stocks")).findFirst().orElseThrow();
+        var r = us.invoke(Map.of("date", D.toString()));
+        assertEquals(ToolStatus.FAILED, r.status());
+        assertTrue(r.text().contains("只支持 CN"), r.text());
+    }
+
+    @Test
     void helpersNormalizeCodesAndDates() {
         assertEquals(List.of("600519", "000001"), SelectionAbility.parseCodes("sh600519, 000001.SZ"));
         assertEquals("600519", SelectionAbility.normalizeCode("SH.600519".replace(".", "")));
@@ -128,6 +219,33 @@ class SelectionAbilityTest {
                              SelectionAbility.ScoreSource scores, String name, AbilityContext ctx) {
         return new SelectionAbility(sel, scores).toolsFor(ctx).stream()
             .filter(t -> t.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static Tool screenTool(List<StockScore> all, SelectionAbility.UniverseSource universe) {
+        return new SelectionAbility(new FakeSelection(selection()),
+            new FakeScores(all, all, D), universe)
+            .toolsFor(AbilityContext.local("CN")).stream()
+            .filter(t -> t.name().equals("screen_stocks")).findFirst().orElseThrow();
+    }
+
+    private static StockScore scoreFull(String code, String name, double aigu, double momentum,
+                                        double garp, double value, double tech,
+                                        double fund, double valuation) {
+        return new StockScore(code, name, "", tech, fund, 50, 50, value, momentum, garp,
+            aigu, valuation, 40, 10, 20, 0, 0, 0, 0, 0);
+    }
+
+    private static SnapshotRow row(String code, boolean st, boolean tradeable, boolean liquid) {
+        return new SnapshotRow(code, D, st, tradeable, liquid,
+            10, 10, 10, 10, 1000, 10_000);
+    }
+
+    private static final class FakeUniverse implements SelectionAbility.UniverseSource {
+        final Map<String, SnapshotRow> rows;
+
+        FakeUniverse(Map<String, SnapshotRow> rows) { this.rows = rows; }
+
+        @Override public Map<String, SnapshotRow> snapshot(LocalDate date) { return rows; }
     }
 
     private static final class FakeSelection implements SelectionAbility.SelectionSource {
