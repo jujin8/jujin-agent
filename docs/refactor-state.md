@@ -635,7 +635,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增 events 能力：`stock_events`（公告+新闻时间线）/ `event_coverage` /
   `refresh_events`（后台回填入口）；工具 76→79、能力 17→18。
 - 已回填公告 2026-11-01~11-24：22,382 条 / 4,454 只（覆盖全市场绝大多数有公告的公司）；
-  新闻分批回填中，游标见 `~/.jujin-agent/outputs/event-backfill-news-cursor.txt`。
+  新闻首批 1,503 只 / 14,704 条，全市场游标 1,500/5,225，可继续 `refresh_events` 分批铺满。
 - 数据位置：公开市场数据仍是 **SQLite + JSONL**（`quote.db` 的 `bars`/`daily_universe`、
   `reference.db` 的 `valuation`、`market/stock_info.jsonl`、`outputs/batch/*/scores.jsonl`）；
   组合持仓 local 走 JSON、cloud 走 PG。本轮没有新增表、迁移或双写。
