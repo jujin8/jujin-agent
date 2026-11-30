@@ -124,9 +124,19 @@ class TradingCalendarTest {
         assertTrue(TradingCalendar.isExplicitHoliday(LocalDate.of(2024, 4, 4), Market.CN), "清明");
         assertTrue(TradingCalendar.isExplicitHoliday(LocalDate.of(2021, 10, 4), Market.CN), "2021 国庆");
         assertFalse(TradingCalendar.isExplicitHoliday(LocalDate.of(2024, 4, 3), Market.CN), "开市日");
-        assertFalse(TradingCalendar.isExplicitHoliday(LocalDate.of(2016, 2, 8), Market.CN),
+        // 2016 已补表（2016-2018 样本外回测需要），表外年份改用 2015。
+        assertFalse(TradingCalendar.isExplicitHoliday(LocalDate.of(2015, 2, 19), Market.CN),
             "表外年份（不误杀）");
         assertFalse(TradingCalendar.isExplicitHoliday(null, Market.CN));
+    }
+
+    @Test
+    void testCnCalendar2016And2017Fixes() {
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2016, 2, 8), Market.CN), "2016 春节");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2017, 1, 27), Market.CN), "2017 春节");
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2016, 10, 3), Market.CN), "2016 国庆");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2016, 2, 15), Market.CN), "2016-02-15 开市");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2017, 2, 3), Market.CN), "2017-02-03 开市");
     }
 
     @Test

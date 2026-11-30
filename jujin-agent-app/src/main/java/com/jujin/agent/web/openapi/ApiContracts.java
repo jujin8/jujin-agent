@@ -984,8 +984,13 @@ public final class ApiContracts {
             req("codes", arr(str())), opt("style", str())));
 
         // ── 量化：评分 / 选股 / 因子 ──
+        component("AiguRuleView", obj(
+            "规则引擎决策；批量评分接口为 null",
+            req("action", str()), req("channel", str()), req("strength", number()),
+            opt("stopLoss", nullable(number())), req("exitExisting", bool()),
+            req("reason", str()), req("invalidation", arr(str()))));
         component("ScoredStock", obj(
-            "评分 + 艾古形态判定；aiguFail 为空表示五条件全部满足",
+            "评分 + 艾古规则决策；aiguRule 为规则优先选股结果，批量评分接口为 null",
             req("code", str()), req("name", str()), req("industry", str()),
             req("techScore", number()), req("fundamentalScore", number()),
             req("sentimentScore", number()), req("flowScore", number()),
@@ -996,18 +1001,22 @@ public final class ApiContracts {
             req("consolZone", number()), req("aiguBase", number()),
             req("aiguBear", number()), req("aiguStrike", number()),
             req("aiguPullback", number()),
-            req("aiguPattern", bool()), req("aiguFail", arr(str()))));
+            req("aiguPattern", bool()), req("aiguFail", arr(str())),
+            opt("aiguRule", nullable(ref("AiguRuleView")))));
         component("QuantBatchScores", obj(
             req("date", str()), req("count", integer()), req("strategy", str()),
             req("aiguGate", number()), req("aiguWeakZone", bool()),
             req("scores", arr(ref("ScoredStock")))));
         component("AiguSelection", obj(
-            "gate=生效门槛；contextDate/timingScore/drawdown60d 为 null 表示当日无市场上下文",
+            "规则优先选股；gate 仅兼容展示，gateApplied=false 表示旧 aiguScore 门槛未参与过滤",
             req("date", str()), req("gate", number()), req("weakZone", bool()),
             opt("contextDate", nullable(str())),
             opt("timingScore", nullable(number())),
             opt("drawdown60d", nullable(number())),
+            req("ruleEngine", str()), req("gateApplied", bool()),
             req("considered", integer()), req("passed", integer()),
+            req("avoided", integer()), req("watching", integer()),
+            req("dataSkipped", integer()),
             req("selected", arr(ref("ScoredStock"))),
             req("rejected", arr(ref("ScoredStock")))));
         component("StrategyScores", obj(

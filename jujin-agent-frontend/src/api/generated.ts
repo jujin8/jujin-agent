@@ -54,7 +54,18 @@ export interface AccelEntry {
   consecutiveDays: number;
 }
 
-/** gate=生效门槛；contextDate/timingScore/drawdown60d 为 null 表示当日无市场上下文 */
+/** 规则引擎决策；批量评分接口为 null */
+export interface AiguRuleView {
+  action: string;
+  channel: string;
+  strength: number;
+  stopLoss?: number | null;
+  exitExisting: boolean;
+  reason: string;
+  invalidation: string[];
+}
+
+/** 规则优先选股；gate 仅兼容展示，gateApplied=false 表示旧 aiguScore 门槛未参与过滤 */
 export interface AiguSelection {
   date: string;
   gate: number;
@@ -62,8 +73,13 @@ export interface AiguSelection {
   contextDate?: string | null;
   timingScore?: number | null;
   drawdown60d?: number | null;
+  ruleEngine: string;
+  gateApplied: boolean;
   considered: number;
   passed: number;
+  avoided: number;
+  watching: number;
+  dataSkipped: number;
   selected: ScoredStock[];
   rejected: ScoredStock[];
 }
@@ -1649,7 +1665,7 @@ export interface SchedulerTask {
   lastOk?: boolean | null;
 }
 
-/** 评分 + 艾古形态判定；aiguFail 为空表示五条件全部满足 */
+/** 评分 + 艾古规则决策；aiguRule 为规则优先选股结果，批量评分接口为 null */
 export interface ScoredStock {
   code: string;
   name: string;
@@ -1673,6 +1689,7 @@ export interface ScoredStock {
   aiguPullback: number;
   aiguPattern: boolean;
   aiguFail: string[];
+  aiguRule?: AiguRuleView | null;
 }
 
 /** ScreenSignal */
