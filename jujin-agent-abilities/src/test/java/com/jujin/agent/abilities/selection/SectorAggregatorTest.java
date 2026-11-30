@@ -55,6 +55,70 @@ class SectorAggregatorTest {
     }
 
     @Test
+    void mcapWeightingUsesCapsAndFallsBackWhenMissing() {
+        var members = List.of(
+            member("000001", "平安银行", "银行Ⅱ"),
+            member("601398", "工商银行", "银行Ⅱ"));
+        var perf = Map.of(
+            "000001", new SectorPerfPort.Perf(null, 0.05),
+            "601398", new SectorPerfPort.Perf(null, 0.02));
+        var caps = Map.of("000001", 100.0, "601398", 900.0);
+
+        var weighted = SectorAggregator.aggregate("银行Ⅱ", members, perf, Map.of(),
+            false, 0, SectorAggregator.Weighting.MCAP, caps);
+        assertEquals(0.023, weighted.meanWindow(), 1e-9);
+        assertEquals(2, weighted.capCovered());
+
+        var fallback = SectorAggregator.aggregate("银行Ⅱ", members, perf, Map.of(),
+            false, 0, SectorAggregator.Weighting.MCAP, Map.of());
+        assertEquals(0.035, fallback.meanWindow(), 1e-9, "没有市值时回退等权");
+        assertEquals(0, fallback.capCovered());
+    }
+
+    @Test
+    void multiWindowAggregatesAllWindowsInOnePass() {
+        var history = history(
+            Map.of("000001", new double[]{0.01, 0.02, 0.03},
+                "601398", new double[]{0.00, -0.01, 0.04}));
+        var members = List.of(
+            member("000001", "平安银行", "银行Ⅱ"),
+            member("601398", "工商银行", "银行Ⅱ"));
+
+        var multi = SectorAggregator.aggregateMulti("银行Ⅱ", members, history,
+            new int[]{1, 3}, Map.of(), false, 0,
+            SectorAggregator.Weighting.EQUAL, Map.of());
+
+        assertEquals(0.035, multi.windowMeans().get(1), 1e-9);
+        double a = 1.01 * 1.02 * 1.03 - 1;
+        double b = 0.99 * 1.04 - 1;
+        assertEquals((a + b) / 2, multi.windowMeans().get(3), 1e-9);
+        assertEquals(multi.windowMeans().get(3), multi.base().meanWindow(), 1e-9);
+    }
+
+    private static SectorPerfPort.History history(Map<String, double[]> returns) {
+        int days = returns.values().iterator().next().length;
+        var dates = new java.util.ArrayList<java.time.LocalDate>();
+        for (int i = 1; i <= days; i++) {
+            dates.add(java.time.LocalDate.of(2026, 10, i));
+        }
+        var index = new java.util.LinkedHashMap<String, Integer>();
+        for (String code : returns.keySet()) index.put(code, index.size());
+        double[][] matrix = new double[days][index.size()];
+        for (var e : index.entrySet()) {
+            matrix[0][e.getValue()] = Double.NaN;
+        }
+        for (var e : index.entrySet()) {
+            double[] vals = returns.get(e.getKey());
+            matrix[0][e.getValue()] = vals[0];
+            for (int d = 1; d < days; d++) {
+                matrix[d][e.getValue()] = vals[d];
+            }
+        }
+        return new SectorPerfPort.History(java.time.LocalDate.of(2026, 9, 30),
+            List.copyOf(dates), Map.copyOf(index), matrix);
+    }
+
+    @Test
     void emptySamplesAreNanNotZero() {
         var agg = SectorAggregator.aggregate("空板块", List.of(), Map.of(), Map.of(), false, 0);
         assertTrue(Double.isNaN(agg.meanWindow()));

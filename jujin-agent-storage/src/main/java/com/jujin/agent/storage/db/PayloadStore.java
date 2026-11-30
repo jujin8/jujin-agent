@@ -174,6 +174,46 @@ public final class PayloadStore {
         }
     }
 
+    /**
+     * 某日全市场 payload（code → payload）—— 横截面聚合用。
+     *
+     * <p>与逐股 {@link #queryAsOf} 的区别：一次查出当天所有股票，避免 5000 次点查。
+     * 表无该日数据时返回空 map（不是异常）。
+     */
+    public Map<String, String> payloadsAt(String table, LocalDate asOf) {
+        requireTable(table);
+        try {
+            var out = new java.util.LinkedHashMap<String, String>();
+            for (var r : db(table).query("SELECT code, payload FROM " + table
+                    + " WHERE as_of = :as_of")
+                .bind("as_of", asOf.toString())
+                .list(com.jujin.freeway.db.Row.class)) {
+                out.put(r.asString("code"), r.asString("payload"));
+            }
+            return out;
+        } catch (RuntimeException e) {
+            LOG.warn("[payload] 读取 {} @{} 失败: {}", table, asOf, e.getMessage());
+            throw new DataReadException(table + "@" + asOf, "读取 " + table + " 失败", e);
+        }
+    }
+
+    /** 不晚于 {@code asOf} 的最近一个有数据的日期。 */
+    public Optional<LocalDate> latestAsOfOnOrBefore(String table, LocalDate asOf) {
+        requireTable(table);
+        try {
+            return db(table).query("SELECT MAX(as_of) AS d FROM " + table
+                    + " WHERE as_of <= :as_of")
+                .bind("as_of", asOf.toString())
+                .one(com.jujin.freeway.db.Row.class)
+                .map(r -> r.asString("d"))
+                .filter(v -> v != null && !v.isBlank())
+                .map(LocalDate::parse);
+        } catch (RuntimeException e) {
+            LOG.warn("[payload] 读取 {} 最近日期失败: {}", table, e.getMessage());
+            throw new DataReadException(table, "读取 " + table + " 最近日期失败", e);
+        }
+    }
+
     /** 保留期清理：删掉 `asOf` 之前的行，返回删除条数。 */
     public int purgeBefore(String table, LocalDate cutoff) {
         requireTable(table);

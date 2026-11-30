@@ -138,6 +138,11 @@ final class StorageWiring {
             .to(com.jujin.agent.market.service.SectorPerformanceService.class);
         b.bind(com.jujin.agent.storage.port.SectorPerfPort.class)
             .to(c -> c.get(com.jujin.agent.market.service.SectorPerformanceService.class));
+        // 市值加权：估值表 totalMcap 一次读出全市场
+        b.bind(com.jujin.agent.market.service.MarketCapService.class)
+            .to(com.jujin.agent.market.service.MarketCapService.class);
+        b.bind(com.jujin.agent.storage.port.MarketCapPort.class)
+            .to(c -> c.get(com.jujin.agent.market.service.MarketCapService.class));
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(com.jujin.agent.account.AlertStorePort.class)
             .to(com.jujin.agent.account.FileAlertStore.class);

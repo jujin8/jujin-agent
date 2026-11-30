@@ -43,6 +43,25 @@ class SectorPerformanceServiceTest {
     }
 
     @Test
+    void historyExposesDailyReturnsAndWindowStart() {
+        var service = new SectorPerformanceService(port(Map.of(
+            D1, matrix(D1, Map.of("600519", 100.0, "000001", 10.0)),
+            D2, matrix(D2, Map.of("600519", 110.0, "000001", 9.0)),
+            D3, matrix(D3, Map.of("600519", 121.0, "000001", 9.5)))));
+
+        var h = service.history(D3, 2).orElseThrow();
+
+        assertEquals(D1, h.baseDate());
+        assertEquals(List.of(D2, D3), h.dates());
+        assertEquals(2, h.days());
+        assertEquals(110.0 / 100.0 - 1, h.returnAt(0, "600519"), 1e-9);
+        assertEquals(121.0 / 110.0 - 1, h.returnAt(1, "600519"), 1e-9);
+        assertEquals(121.0 / 100.0 - 1, h.windowReturn(2, "600519"), 1e-9);
+        assertEquals(D1, h.startFor(2));
+        assertNull(h.returnAt(0, "不存在"));
+    }
+
+    @Test
     void shrinksWindowWhenHistoryIsShort() {
         var service = new SectorPerformanceService(port(Map.of(
             D2, matrix(D2, Map.of("600519", 110.0)),

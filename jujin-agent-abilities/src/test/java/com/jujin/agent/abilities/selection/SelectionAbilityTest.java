@@ -10,6 +10,7 @@ import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
+import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.SnapshotRow;
 import com.jujin.agent.storage.port.StockClassificationPort;
@@ -33,13 +34,13 @@ class SelectionAbilityTest {
     private static final LocalDate D = LocalDate.of(2026, 10, 30);
 
     @Test
-    void declaresSixReadTools() {
+    void declaresSevenReadTools() {
         var ability = new SelectionAbility(
             (SelectionAbility.SelectionSource) null, (SelectionAbility.ScoreSource) null);
         var tools = ability.toolsFor(AbilityContext.local("CN"));
-        assertEquals(6, tools.size());
+        assertEquals(7, tools.size());
         assertEquals(List.of("aigu_selection", "batch_score", "screen_stocks",
-                "list_sectors", "sector_stocks", "sector_overview"),
+                "list_sectors", "sector_stocks", "sector_overview", "sector_trend"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
             assertEquals(Sensitivity.READ, t.sensitivity(), t.name());
@@ -248,7 +249,7 @@ class SelectionAbilityTest {
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("银行Ⅱ 3"), r.text());
         assertTrue(r.text().contains("匹配「银行」1 个"), r.text());
-        assertTrue(r.text().contains("概念（共 3 个"), r.text());
+        assertTrue(r.text().contains("概念（共 4 个"), r.text());
         assertTrue(r.text().contains("没有匹配项"), r.text());
     }
 
@@ -298,7 +299,7 @@ class SelectionAbilityTest {
         int bank = r.text().indexOf("银行Ⅱ");
         assertTrue(battery >= 0 && baijiu > battery && bank > baijiu,
             "按窗口收益应为 电池 > 白酒 > 银行Ⅱ：" + r.text());
-        assertTrue(r.text().contains("全市场等权"), r.text());
+        assertTrue(r.text().contains("全市场 20 日等权"), r.text());
     }
 
     @Test
@@ -322,6 +323,59 @@ class SelectionAbilityTest {
         var r = tool.invoke(Map.of("kind", "industry"));
         assertEquals(ToolStatus.FAILED, r.status(), r.text());
         assertTrue(r.text().contains("没有足够的行情快照"), r.text());
+    }
+
+    @Test
+    void sectorOverviewSupportsMcapWeighting() throws Exception {
+        var caps = new FakeCaps(Map.of("000001", 100.0, "601398", 900.0));
+        var tool = overviewTool(overviewScores(), perf(D), caps);
+
+        var r = tool.invoke(Map.of("kind", "industry", "name", "银行",
+            "windows", "20", "weighting", "mcap", "limit", 5));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("加权：市值加权"), r.text());
+        assertTrue(r.text().contains("覆盖 2/3"), r.text());
+        // 000001 +5% 权重 100；601398 +2% 权重 900 → 2.3%
+        assertTrue(r.text().contains("20 日：市值加权 +2.3%"), r.text());
+    }
+
+    @Test
+    void sectorTrendShowsDailySeriesAndPeerRank() throws Exception {
+        var tool = new SelectionAbility(new FakeSelection(selection()),
+            new FakeScores(overviewScores(), overviewScores(), D), null, classification(),
+            new FakePerf(perf(D)))
+            .toolsFor(AbilityContext.local("CN")).stream()
+            .filter(t -> t.name().equals("sector_trend")).findFirst().orElseThrow();
+
+        var r = tool.invoke(Map.of("kind", "industry", "name", "银行",
+            "days", 20, "limit", 5));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("板块时间序列：银行"), r.text());
+        assertTrue(r.text().contains("多窗口：1日"), r.text());
+        assertTrue(r.text().contains("同类"), r.text());
+        assertTrue(r.text().contains("逐日（最近 5 个交易日）"), r.text());
+        assertTrue(r.text().contains("累计"), r.text());
+
+        var industryNeutral = tool.invoke(Map.of("kind", "industry", "name", "银行",
+            "days", 20, "neutralize", "industry"));
+        assertEquals(ToolStatus.OK, industryNeutral.status(), industryNeutral.text());
+        assertTrue(industryNeutral.text().contains("行业板块不做行业中性，已忽略"),
+            industryNeutral.text());
+    }
+
+    @Test
+    void sectorNeutralizationAppliesToConcepts() throws Exception {
+        var tool = overviewTool(overviewScores(), perf(D));
+        var r = tool.invoke(Map.of("kind", "concept", "name", "大盘蓝筹",
+            "windows", "20", "neutralize", "industry"));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("行业中性"), r.text());
+        assertTrue(r.text().contains("20 日：等权"), r.text());
+        assertFalse(r.text().contains("（全市场 "), "中性化后不应再与全市场比较：" + r.text());
+        assertFalse(r.text().contains("｜超额"), "中性化后不显示相对全市场的超额：" + r.text());
     }
 
     @Test
@@ -375,10 +429,10 @@ class SelectionAbilityTest {
 
     private static FakeClassification classification() {
         var c = new FakeClassification();
-        c.add("600519", "贵州茅台", "白酒", "白酒概念");
+        c.add("600519", "贵州茅台", "白酒", "白酒概念", "大盘蓝筹");
         c.add("000001", "平安银行", "银行Ⅱ", "融资融券");
         c.add("600000", "浦发银行", "银行Ⅱ", "融资融券");
-        c.add("601398", "工商银行", "银行Ⅱ", "融资融券");
+        c.add("601398", "工商银行", "银行Ⅱ", "融资融券", "大盘蓝筹");
         c.add("300750", "宁德时代", "电池", "锂电池概念");
         return c;
     }
@@ -405,9 +459,14 @@ class SelectionAbilityTest {
     }
 
     private static Tool overviewTool(List<StockScore> scores, SectorPerfPort.Result result) {
+        return overviewTool(scores, result, null);
+    }
+
+    private static Tool overviewTool(List<StockScore> scores, SectorPerfPort.Result result,
+                                     MarketCapPort caps) {
         return new SelectionAbility(new FakeSelection(selection()),
             new FakeScores(scores, scores, D), null, classification(),
-            new FakePerf(result))
+            new FakePerf(result), caps)
             .toolsFor(AbilityContext.local("CN")).stream()
             .filter(t -> t.name().equals("sector_overview")).findFirst().orElseThrow();
     }
@@ -507,13 +566,52 @@ class SelectionAbilityTest {
         }
     }
 
+    private static final class FakeCaps implements MarketCapPort {
+        final Map<String, Double> byCode;
+
+        FakeCaps(Map<String, Double> byCode) { this.byCode = byCode; }
+
+        @Override public Optional<Caps> marketCaps(LocalDate dateOrNull) {
+            return byCode.isEmpty() ? Optional.empty() : Optional.of(new Caps(D, byCode));
+        }
+    }
+
     private static final class FakePerf implements SectorPerfPort {
         final Result result;
+        final History history;
 
-        FakePerf(Result result) { this.result = result; }
+        FakePerf(Result result) {
+            this.result = result;
+            this.history = result == null ? null : toHistory(result);
+        }
 
         @Override public Optional<Result> compute(LocalDate endOrNull, int windowDays) {
             return Optional.ofNullable(result);
+        }
+
+        @Override public Optional<History> history(LocalDate endOrNull, int maxDays) {
+            return Optional.ofNullable(history);
+        }
+
+        /** 构造一段"前 N-1 天 0 收益、最后一天=latest、累计=window"的曲线，够测试多窗口用。 */
+        private static History toHistory(Result r) {
+            int days = r.days();
+            var dates = new ArrayList<LocalDate>();
+            for (int i = 1; i <= days; i++) dates.add(r.window().start().plusDays(i));
+            var index = new LinkedHashMap<String, Integer>();
+            for (String code : r.perf().keySet()) index.put(code, index.size());
+            double[][] returns = new double[days][index.size()];
+            for (var e : index.entrySet()) {
+                var p = r.perf().get(e.getKey());
+                int col = e.getValue();
+                if (p == null) continue;
+                if (p.latestChange() != null) returns[days - 1][col] = p.latestChange();
+                if (p.windowReturn() != null && days > 1) {
+                    double last = p.latestChange() == null ? 1 : 1 + p.latestChange();
+                    returns[0][col] = (1 + p.windowReturn()) / last - 1;
+                }
+            }
+            return new History(r.window().start(), List.copyOf(dates), Map.copyOf(index), returns);
         }
     }
 

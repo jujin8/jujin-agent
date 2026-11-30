@@ -14,6 +14,7 @@ import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.storage.Board;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.SnapshotRow;
@@ -80,12 +81,14 @@ public final class SelectionAbility implements Ability {
     private final StockClassificationPort classifications;
     /** 区间表现（daily_universe 快照）；测试/裁剪场景可为 null。 */
     private final SectorPerfPort perf;
+    /** 总市值（市值加权用）；测试/裁剪场景可为 null。 */
+    private final MarketCapPort marketCaps;
 
     @Inject
     public SelectionAbility(AiguSelectionService selection, BatchScoringService batchScores,
                             MarketSnapshotPort snapshots,
                             StockClassificationPort classifications,
-                            SectorPerfPort perf) {
+                            SectorPerfPort perf, MarketCapPort marketCaps) {
         this(new SelectionSource() {
             @Override public AiguSelectionService.AiguSelection select(LocalDate date, int limit) {
                 return selection.select(date, limit);
@@ -110,29 +113,36 @@ public final class SelectionAbility implements Ability {
             @Override public Map<String, SnapshotRow> snapshot(LocalDate date) {
                 return snapshots == null ? null : snapshots.getDailyChunk(date).orElse(null);
             }
-        }, classifications, perf);
+        }, classifications, perf, marketCaps);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores) {
-        this(selections, scores, null, null, null);
+        this(selections, scores, null, null, null, null);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe) {
-        this(selections, scores, universe, null, null);
+        this(selections, scores, universe, null, null, null);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
                      StockClassificationPort classifications) {
-        this(selections, scores, universe, classifications, null);
+        this(selections, scores, universe, classifications, null, null);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
                      StockClassificationPort classifications, SectorPerfPort perf) {
+        this(selections, scores, universe, classifications, perf, null);
+    }
+
+    SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
+                     StockClassificationPort classifications, SectorPerfPort perf,
+                     MarketCapPort marketCaps) {
         this.selections = selections;
         this.scores = scores;
         this.universe = universe;
         this.classifications = classifications;
         this.perf = perf;
+        this.marketCaps = marketCaps;
     }
 
     @Override public String id() { return "selection"; }
@@ -148,7 +158,8 @@ public final class SelectionAbility implements Ability {
     public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = AbilityContexts.marketOf(ctx);
         return List.of(aiguSelectionTool(market), batchScoreTool(market), screenStocksTool(market),
-            listSectorsTool(market), sectorStocksTool(market), sectorOverviewTool(market));
+            listSectorsTool(market), sectorStocksTool(market), sectorOverviewTool(market),
+            sectorTrendTool(market));
     }
 
     // ── aigu_selection ─────────────────────────────────────
@@ -969,45 +980,58 @@ public final class SelectionAbility implements Ability {
         return ToolResult.ok(sb.toString().trim());
     }
 
-    // ── sector_overview ────────────────────────────────────
+    // ── sector_overview / sector_trend ─────────────────────
 
     Tool sectorOverviewTool(Market market) {
         return new Tool() {
             @Override public String name() { return "sector_overview"; }
             @Override public String description() {
-                return "板块强度/估值/涨跌分布：按行业或概念聚合成分股，输出窗口收益、最新日涨跌、"
+                return "板块强度/估值/涨跌分布：按行业或概念聚合成分股，输出多窗口收益、最新日涨跌、"
                     + "上涨占比、估值分与评分中位数，并与成分股评分合并。"
                     + "\n\n**两种模式**：不传 name → 板块排行（按 strength/change/valuation/aigu/breadth/size 排序）；"
                     + "传 name → 单板块画像（含涨跌分布分桶、领涨/领跌、评分前 N）。"
-                    + "\n\n**口径**：收益用 daily_universe 收盘价（不复权），板块为等权聚合；"
+                    + "\n\n**多窗口**：windows 可传 1–4 个交易日数（默认 5,20,60），一次返回全部窗口。"
+                    + "\n\n**加权/中性**：weighting=mcap 按总市值加权（缺市值回退等权）；"
+                    + "neutralize=industry 只对概念生效，先减所属行业同窗口收益，衡量概念相对行业的超额。"
+                    + "\n\n**口径**：收益用 daily_universe 收盘价（不复权），板块为成分聚合；"
                     + "估值/评分来自批量评分（取分析日之前最近一份，避免未来函数）；"
                     + "行业/概念来自本地 stock_info.jsonl。只支持 CN。";
             }
             @Override public String whenToUse() {
-                return "用户问「哪个行业/概念最强/最弱」「这个板块估值和涨跌分布如何」时；"
-                    + "要看成分股列表用 sector_stocks";
+                return "用户问「哪个行业/概念最强/最弱」「这个板块估值和涨跌分布如何」「5/20/60 日表现」时；"
+                    + "要看成分股列表用 sector_stocks，要看逐日走势用 sector_trend";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public CostTier costTier() { return CostTier.CHEAP; }
             @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
             @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.of(
-                    "kind", Map.of("type", "string",
+                return schema(Map.ofEntries(
+                    Map.entry("kind", Map.of("type", "string",
                         "enum", List.of("industry", "concept"),
-                        "description", "industry（默认）或 concept"),
-                    "name", Map.of("type", "string",
-                        "description", "行业/概念名（可选；不传则做板块排行，传了做单板块画像）"),
-                    "date", Map.of("type", "string",
-                        "description", "分析日期 YYYY-MM-DD（可选，默认行情快照里最近的一天）"),
-                    "window", Map.of("type", "integer",
-                        "description", "回看交易日数（默认 20，范围 1–60）"),
-                    "sortBy", Map.of("type", "string",
+                        "description", "industry（默认）或 concept")),
+                    Map.entry("name", Map.of("type", "string",
+                        "description", "行业/概念名（可选；不传则做板块排行，传了做单板块画像）")),
+                    Map.entry("date", Map.of("type", "string",
+                        "description", "分析日期 YYYY-MM-DD（可选，默认行情快照里最近完整的一天）")),
+                    Map.entry("windows", Map.of("type", "string",
+                        "description", "回看窗口，逗号分隔 1–4 个交易日数（默认 5,20,60；每个 1–60）")),
+                    Map.entry("window", Map.of("type", "integer",
+                        "description", "兼容旧参数：只回看一个窗口时可直接传（等价于 windows）")),
+                    Map.entry("sortBy", Map.of("type", "string",
                         "enum", List.of("strength", "change", "valuation", "aigu", "breadth", "size"),
-                        "description", "排行维度（可选，默认 strength=窗口收益）"),
-                    "excludeSt", Map.of("type", "boolean",
-                        "description", "排除 ST（默认 true）"),
-                    "minMembers", Map.of("type", "integer",
+                        "description", "排行维度（可选，默认 strength=最长窗口收益）")),
+                    Map.entry("weighting", Map.of("type", "string",
+                        "enum", List.of("equal", "mcap"),
+                        "description", "等权（默认）或总市值加权")),
+                    Map.entry("neutralize", Map.of("type", "string",
+                        "enum", List.of("none", "industry"),
+                        "description", "行业中性（仅概念；默认 none）")),
+                    Map.entry("excludeSt", Map.of("type", "boolean",
+                        "description", "排除 ST（默认 true）")),
+                    Map.entry("minMembers", Map.of("type", "integer",
                         "description", "排行时最少成分数（默认 3；0=不限制）")),
+                    Map.entry("limit", Map.of("type", "integer",
+                        "description", "排行展示数 / 画像评分前 N（默认 20，最大 100）"))),
                     List.of());
             }
             @Override public ToolResult invoke(Map<String, Object> args) {
@@ -1039,17 +1063,20 @@ public final class SelectionAbility implements Ability {
         if (date != null && date.isAfter(LocalDate.now())) {
             return ToolResult.failed("date 不能晚于今天。");
         }
-        int windowDays = intArg(args, "window", 20);
-        if (windowDays < 1) return ToolResult.failed("window 必须 >= 1。");
-        boolean windowClamped = windowDays > 60;
-        if (windowClamped) windowDays = 60;
-
+        int[] requestedWindows;
+        try {
+            requestedWindows = parseWindows(args);
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed(e.getMessage());
+        }
         String sortBy = text(args.get("sortBy"));
         if (sortBy == null) sortBy = "strength";
         sortBy = sortBy.toLowerCase(Locale.ROOT);
         if (!List.of("strength", "change", "valuation", "aigu", "breadth", "size").contains(sortBy)) {
             return ToolResult.failed("未知排序维度：" + sortBy + "。");
         }
+        var weighting = parseWeighting(text(args.get("weighting")));
+        if (weighting == null) return ToolResult.failed("weighting 必须是 equal 或 mcap。");
         boolean excludeSt = boolArg(args, "excludeSt", true);
         int minMembers = intArg(args, "minMembers", 3);
         if (minMembers < 0) return ToolResult.failed("minMembers 不能为负。");
@@ -1057,42 +1084,84 @@ public final class SelectionAbility implements Ability {
         if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
         if (limit > 100) limit = 100;
 
-        SectorPerfPort.Result perfResult;
-        try {
-            perfResult = perf.compute(date, windowDays).orElse(null);
-        } catch (IllegalArgumentException e) {
-            return ToolResult.failed(e.getMessage());
-        } catch (RuntimeException e) {
-            return ToolResult.failed("读取行情快照失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
+        String neutralizeRaw = text(args.get("neutralize"));
+        boolean neutralizeRequested;
+        if (neutralizeRaw == null || "none".equalsIgnoreCase(neutralizeRaw)) {
+            neutralizeRequested = false;
+        } else if ("industry".equalsIgnoreCase(neutralizeRaw)) {
+            neutralizeRequested = true;
+        } else {
+            return ToolResult.failed("neutralize 必须是 none 或 industry。");
         }
-        if (perfResult == null || perfResult.days() < 1) {
-            return ToolResult.failed("没有足够的行情快照（daily_universe 至少需要 2 个交易日）"
+        boolean neutralize = neutralizeRequested && kind == StockClassificationPort.Kind.CONCEPT;
+        if (neutralizeRequested && kind == StockClassificationPort.Kind.INDUSTRY) {
+            // 行业板块自己减自己恒为 0，不装作做了中性化。
+            neutralize = false;
+        }
+
+        int maxWindow = 0;
+        for (int w : requestedWindows) maxWindow = Math.max(maxWindow, w);
+        var historyOpt = perf.history(date, maxWindow);
+        if (historyOpt.isEmpty() || historyOpt.get().days() < 1) {
+            return ToolResult.failed("没有足够的行情快照（daily_universe 至少需要 2 个完整交易日）"
                 + (date != null ? "覆盖到 " + date : "") + "。请先补行情数据。");
         }
-        var window = perfResult.window();
-        var scoreDate = scores.latestDateOnOrBefore(window.end());
+        var history = historyOpt.get();
+        int actualDays = history.days();
+        var windows = effectiveWindows(requestedWindows, actualDays);
+        LocalDate end = history.dates().get(actualDays - 1);
+        String dateNote = date != null && !date.equals(end)
+            ? "（请求 " + date + " 无完整快照，已用 " + end + "）" : "";
+
+        var capsInfo = loadCaps(end, weighting);
+        boolean capsFallback = weighting == SectorAggregator.Weighting.MCAP && !capsInfo.available();
+        var weightingUsed = capsFallback ? SectorAggregator.Weighting.EQUAL : weighting;
+
+        var scoreDate = scores.latestDateOnOrBefore(end);
         List<StockScore> pool = scoreDate == null ? List.of()
             : scores.query(scoreDate, 0, null);
         var scoreByCode = new HashMap<String, StockScore>(pool.size());
         for (var s : pool) scoreByCode.put(s.code(), s);
 
-        var marketMean = marketMeanWindow(perfResult, excludeSt);
-        String dateNote = date != null && !date.equals(window.end())
-            ? "（请求 " + date + " 无完整快照，已用 " + window.end() + "）" : "";
+        Map<String, Map<Integer, Double>> industryWindow = Map.of();
+        Map<String, Double> industryLatest = Map.of();
+        if (neutralize) {
+            var baselines = industryBaselines(history, windows, weightingUsed,
+                capsInfo.byCode(), excludeSt);
+            industryWindow = baselines.windows();
+            industryLatest = baselines.latest();
+        }
+        var marketMeans = marketWindowMeans(history, windows, weightingUsed,
+            capsInfo.byCode(), excludeSt);
+
+        var context = new OverviewContext(history, windows, weightingUsed, capsInfo,
+            capsFallback, scoreDate, scoreByCode, marketMeans, industryWindow,
+            industryLatest, neutralize, dateNote);
 
         if (name != null) {
-            return sectorDetail(kind, name, perfResult, scoreDate, scoreByCode, marketMean,
-                excludeSt, limit, windowClamped, dateNote);
+            return sectorDetail(kind, name, context, excludeSt, limit);
         }
-        return sectorRanking(kind, perfResult, scoreDate, scoreByCode, marketMean,
-            sortBy, excludeSt, minMembers, limit, windowClamped, dateNote);
+        return sectorRanking(kind, context, sortBy, excludeSt, minMembers, limit);
     }
 
+    /** 板块排行/画像共用的上下文。 */
+    private record OverviewContext(
+        SectorPerfPort.History history,
+        int[] windows,
+        SectorAggregator.Weighting weighting,
+        CapsInfo caps,
+        boolean capsFallback,
+        LocalDate scoreDate,
+        Map<String, StockScore> scoreByCode,
+        Map<Integer, Double> marketMeans,
+        Map<String, Map<Integer, Double>> industryWindow,
+        Map<String, Double> industryLatest,
+        boolean neutralize,
+        String dateNote
+    ) {}
+
     private ToolResult sectorDetail(StockClassificationPort.Kind kind, String name,
-                                    SectorPerfPort.Result perfResult, LocalDate scoreDate,
-                                    Map<String, StockScore> scoreByCode, double marketMean,
-                                    boolean excludeSt, int limit, boolean windowClamped,
-                                    String dateNote) {
+                                    OverviewContext ctx, boolean excludeSt, int limit) {
         var members = classifications.match(kind, name);
         if (members.isEmpty()) {
             return ToolResult.failed("未找到" + kind.label() + "「" + name
@@ -1103,8 +1172,11 @@ public final class SelectionAbility implements Ability {
         if (sectors.stream().anyMatch(s -> s.name().equals(name))) {
             sectors = sectors.stream().filter(s -> s.name().equals(name)).toList();
         }
-        var agg = SectorAggregator.aggregate(name, members, perfResult.perf(),
-            scoreByCode, excludeSt, Math.min(limit, 10));
+        var multi = SectorAggregator.aggregateMulti(name, members, ctx.history(), ctx.windows(),
+            ctx.scoreByCode(), excludeSt, Math.min(limit, 10), ctx.weighting(), ctx.caps().byCode(),
+            ctx.neutralize(), ctx.industryWindow(), ctx.industryLatest());
+        var agg = multi.base();
+
         var sb = new StringBuilder();
         sb.append(kind.label()).append("画像：").append(name);
         if (!sectors.isEmpty()) {
@@ -1116,20 +1188,33 @@ public final class SelectionAbility implements Ability {
             sb.append("）");
         }
         sb.append("\n成分 ").append(agg.members()).append(" 只｜有行情 ").append(agg.priced())
-            .append("｜评分 ").append(scoreDate == null ? "无" : scoreDate)
+            .append("｜评分 ").append(ctx.scoreDate() == null ? "无" : ctx.scoreDate())
             .append("（有评分 ").append(agg.scored()).append("）\n");
-        sb.append("区间：").append(perfResult.window().start()).append(" ~ ")
-            .append(perfResult.window().end()).append("（").append(perfResult.days())
-            .append(" 个交易日").append(windowClamped ? "，window 已按 60 截断" : "").append("）")
-            .append(dateNote).append('\n');
-
-        sb.append("强度：等权 ").append(pctSigned(agg.meanWindow()))
-            .append("｜中位 ").append(pctSigned(agg.medianWindow()));
-        if (Double.isFinite(marketMean)) {
-            sb.append("｜超额 ").append(pctSigned(agg.meanWindow() - marketMean))
-                .append("（全市场等权 ").append(pctSigned(marketMean)).append("）");
+        sb.append("区间：").append(ctx.history().startFor(ctx.windows()[ctx.windows().length - 1]))
+            .append(" ~ ").append(ctx.history().dates().get(ctx.history().days() - 1))
+            .append("（").append(ctx.history().days()).append(" 个交易日）")
+            .append(ctx.dateNote()).append('\n');
+        sb.append("加权：").append(ctx.weighting().label());
+        if (ctx.capsFallback()) sb.append("（市值数据不可用，已回退等权）");
+        else if (ctx.weighting() == SectorAggregator.Weighting.MCAP) {
+            sb.append("（覆盖 ").append(agg.capCovered()).append('/').append(agg.eligible()).append("）");
         }
+        if (ctx.neutralize()) sb.append("｜行业中性（收益已减所属行业，不与全市场直接比较）");
         sb.append('\n');
+
+        sb.append("多窗口强度：\n");
+        for (int w : ctx.windows()) {
+            double mean = multi.windowMeans().getOrDefault(w, Double.NaN);
+            double med = multi.windowMedians().getOrDefault(w, Double.NaN);
+            double market = ctx.marketMeans().getOrDefault(w, Double.NaN);
+            sb.append("  ").append(w).append(" 日：").append(ctx.weighting().label()).append(" ").append(pctSigned(mean))
+                .append("｜中位 ").append(pctSigned(med));
+            if (!ctx.neutralize() && Double.isFinite(market)) {
+                sb.append("｜超额 ").append(pctSigned(mean - market))
+                    .append("（全市场 ").append(pctSigned(market)).append("）");
+            }
+            sb.append('\n');
+        }
         sb.append("最新日：平均 ").append(pctSigned(agg.meanLatest()))
             .append("｜上涨 ").append(agg.up()).append(" / 下跌 ").append(agg.down())
             .append(" / 平盘 ").append(agg.flat())
@@ -1170,59 +1255,67 @@ public final class SelectionAbility implements Ability {
                     .append(" 估值 ").append(num(s.valuationScore())).append("）");
             }
         }
-        sb.append("\n\n说明：板块为等权聚合，收益按收盘价、不复权、未计费用；")
+        sb.append("\n\n说明：板块为成分").append(ctx.weighting().label()).append("聚合，收益按收盘价、不复权、未计费用；")
             .append("涨跌分布按成分股最新日涨跌幅分桶；估值用估值分（越高越便宜）近似 PE/PB；")
+            .append(ctx.neutralize() ? "行业中性=成分收益先减所属行业同窗口收益；" : "")
             .append("评分取分析日之前最近一份批量评分，避免未来函数。");
         return ToolResult.ok(sb.toString().trim());
     }
 
-    private ToolResult sectorRanking(StockClassificationPort.Kind kind,
-                                     SectorPerfPort.Result perfResult, LocalDate scoreDate,
-                                     Map<String, StockScore> scoreByCode, double marketMean,
-                                     String sortBy, boolean excludeSt, int minMembers,
-                                     int limit, boolean windowClamped, String dateNote) {
+    private ToolResult sectorRanking(StockClassificationPort.Kind kind, OverviewContext ctx,
+                                     String sortBy, boolean excludeSt, int minMembers, int limit) {
+        int primaryWindow = ctx.windows()[ctx.windows().length - 1];
         int minPriced = minMembers == 0 ? 1 : Math.max(2, (minMembers + 1) / 2);
-        var aggs = new ArrayList<SectorAggregator.Agg>();
+        var aggs = new ArrayList<SectorAggregator.MultiAgg>();
         for (var sector : classifications.sectors(kind)) {
             if (sector.count() < minMembers) continue;
             var members = classifications.match(kind, sector.name());
-            var agg = SectorAggregator.aggregate(sector.name(), members, perfResult.perf(),
-                scoreByCode, excludeSt, 0);
-            if (agg.eligible() < minMembers || agg.priced() < minPriced) continue;
-            aggs.add(agg);
+            var multi = SectorAggregator.aggregateMulti(sector.name(), members, ctx.history(),
+                ctx.windows(), ctx.scoreByCode(), excludeSt, 0, ctx.weighting(), ctx.caps().byCode(),
+                ctx.neutralize(), ctx.industryWindow(), ctx.industryLatest());
+            if (multi.base().eligible() < minMembers || multi.base().priced() < minPriced) continue;
+            aggs.add(multi);
         }
         if (aggs.isEmpty()) {
             return ToolResult.ok("没有满足成分/行情条件的" + kind.label()
                 + "（minMembers=" + minMembers + "）。可以降低 minMembers 或先补行情数据。");
         }
         final String sortKey = sortBy;
-        aggs.sort(Comparator.comparingDouble((SectorAggregator.Agg a) -> {
-            double v = metric(a, sortKey);
-            // 没有样本（NaN）的板块排在最后，而不是被当成最小值排到最前。
+        final int primary = primaryWindow;
+        aggs.sort(Comparator.comparingDouble((SectorAggregator.MultiAgg m) -> {
+            double v = metric(m, primary, sortKey);
             return Double.isFinite(v) ? v : Double.NEGATIVE_INFINITY;
-        }).reversed().thenComparing(SectorAggregator.Agg::name));
+        }).reversed().thenComparing(m -> m.base().name()));
 
         var sb = new StringBuilder();
-        sb.append("板块强度排行（").append(kind.label()).append("，").append(perfResult.window().end())
-            .append("，").append(perfResult.days()).append(" 个交易日")
-            .append(windowClamped ? "，window 已按 60 截断" : "").append("｜评分 ")
-            .append(scoreDate == null ? "无" : scoreDate).append("）")
-            .append(dateNote).append('\n');
+        sb.append("板块强度排行（").append(kind.label()).append("，").append(ctx.history().dates().get(ctx.history().days() - 1))
+            .append("，").append(ctx.history().days()).append(" 个交易日｜评分 ")
+            .append(ctx.scoreDate() == null ? "无" : ctx.scoreDate()).append("）")
+            .append(ctx.dateNote()).append('\n');
         sb.append("共 ").append(classifications.sectors(kind).size()).append(" 个")
             .append(kind.label()).append("，满足条件 ").append(aggs.size())
             .append(" 个，按").append(sectorSortLabel(sortBy)).append("降序，展示前 ")
             .append(Math.min(limit, aggs.size())).append(" 个\n");
-        if (Double.isFinite(marketMean)) {
-            sb.append("全市场等权 ").append(pctSigned(marketMean)).append("（")
-                .append(perfResult.days()).append(" 个交易日）\n");
+        sb.append("加权：").append(ctx.weighting().label());
+        if (ctx.capsFallback()) sb.append("（市值数据不可用，已回退等权）");
+        if (ctx.neutralize()) sb.append("｜行业中性");
+        sb.append("｜窗口 ").append(SectorAggregator.windowsLabel(ctx.windows())).append('\n');
+        if (!ctx.neutralize()) {
+            for (int w : ctx.windows()) {
+                double market = ctx.marketMeans().getOrDefault(w, Double.NaN);
+                if (Double.isFinite(market)) {
+                    sb.append("全市场 ").append(w).append(" 日").append(ctx.weighting().label())
+                        .append(" ").append(pctSigned(market)).append('\n');
+                }
+            }
         }
         int show = Math.min(limit, aggs.size());
         for (int i = 0; i < show; i++) {
-            var a = aggs.get(i);
-            sb.append("\n#").append(i + 1).append(' ').append(a.name())
-                .append(" | ").append(perfResult.days()).append("日 ").append(pctSigned(a.meanWindow()));
-            if (Double.isFinite(marketMean)) {
-                sb.append(" 超额 ").append(pctSigned(a.meanWindow() - marketMean));
+            var m = aggs.get(i);
+            var a = m.base();
+            sb.append("\n#").append(i + 1).append(' ').append(a.name()).append(" |");
+            for (int w : ctx.windows()) {
+                sb.append(' ').append(w).append("日 ").append(pctSigned(m.windowMeans().getOrDefault(w, Double.NaN)));
             }
             sb.append(" | 最新 ").append(pctSigned(a.meanLatest()))
                 .append(" 上涨 ").append(ratio(a.upRatio()))
@@ -1231,34 +1324,332 @@ public final class SelectionAbility implements Ability {
                 .append(" | 成分 ").append(a.eligible());
             if (a.priced() != a.eligible()) sb.append("（有行情 ").append(a.priced()).append("）");
         }
-        sb.append("\n\n说明：板块为等权聚合，收益按收盘价、不复权、未计费用；")
-            .append("强度=窗口等权收益，超额=相对全市场等权；估值/评分为成分股中位数；")
-            .append("成分数少于 ").append(minMembers).append(" 的板块不参与排行。");
+        sb.append("\n\n说明：板块为成分").append(ctx.weighting().label()).append("聚合，收益按收盘价、不复权、未计费用；")
+            .append("强度按最长窗口（").append(primaryWindow).append(" 日）排序；")
+            .append(ctx.neutralize() ? "行业中性=成分收益先减所属行业同窗口收益；" : "")
+            .append("估值/评分为成分股中位数；成分数少于 ").append(minMembers).append(" 的板块不参与排行。");
         return ToolResult.ok(sb.toString().trim());
     }
 
-    private double marketMeanWindow(SectorPerfPort.Result perfResult, boolean excludeSt) {
-        var values = new ArrayList<Double>();
-        for (var e : perfResult.perf().entrySet()) {
-            if (e.getValue().windowReturn() == null) continue;
-            if (excludeSt) {
-                var m = classifications.of(e.getKey()).orElse(null);
-                if (m != null && isStName(m.name())) continue;
-            }
-            values.add(e.getValue().windowReturn());
-        }
-        return SectorAggregator.mean(values);
-    }
-
-    private static double metric(SectorAggregator.Agg a, String sortBy) {
+    private static double metric(SectorAggregator.MultiAgg m, int primaryWindow, String sortBy) {
+        var a = m.base();
         return switch (sortBy) {
             case "change" -> a.meanLatest();
             case "valuation" -> a.medianValuation();
             case "aigu" -> a.medianAigu();
             case "breadth" -> a.upRatio();
             case "size" -> a.eligible();
-            default -> a.meanWindow();
+            default -> m.windowMeans().getOrDefault(primaryWindow, Double.NaN);
         };
+    }
+
+    // ── sector_trend ───────────────────────────────────────
+
+    Tool sectorTrendTool(Market market) {
+        return new Tool() {
+            @Override public String name() { return "sector_trend"; }
+            @Override public String description() {
+                return "板块强度时间序列：逐日加权收益/累计净值/市场对照/上涨占比，附 1/5/20/60 日多窗口"
+                    + "收益与同类排名。"
+                    + "\n\n**加权/中性**：weighting=mcap 按总市值加权；neutralize=industry 只对概念生效，"
+                    + "逐日先减所属行业收益，衡量概念相对行业的超额。"
+                    + "\n\n**口径**：收益用 daily_universe 收盘价（不复权），累计净值首日=100；"
+                    + "多窗口从逐日序列派生，不是另一套数据。只支持 CN。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「这个板块最近走势如何/连续几周强弱」「画一下板块强度曲线」时；"
+                    + "单日横截面对比用 sector_overview";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public CostTier costTier() { return CostTier.CHEAP; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.of(
+                    "kind", Map.of("type", "string",
+                        "enum", List.of("industry", "concept"),
+                        "description", "industry 或 concept"),
+                    "name", Map.of("type", "string",
+                        "description", "行业/概念名，精确或包含匹配"),
+                    "date", Map.of("type", "string",
+                        "description", "分析日期 YYYY-MM-DD（可选，默认最近完整交易日）"),
+                    "days", Map.of("type", "integer",
+                        "description", "回看交易日数（默认 60，范围 1–120）"),
+                    "weighting", Map.of("type", "string",
+                        "enum", List.of("equal", "mcap"),
+                        "description", "等权（默认）或总市值加权"),
+                    "neutralize", Map.of("type", "string",
+                        "enum", List.of("none", "industry"),
+                        "description", "行业中性（仅概念；默认 none）"),
+                    "excludeSt", Map.of("type", "boolean",
+                        "description", "排除 ST（默认 true）"),
+                    "limit", Map.of("type", "integer",
+                        "description", "序列最多列最近多少个交易日（默认 30，最大 120）")),
+                    List.of("kind", "name"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runSectorTrend(market, args);
+            }
+        };
+    }
+
+    ToolResult runSectorTrend(Market market, Map<String, Object> args) {
+        if (market != Market.CN) {
+            return ToolResult.failed("sector_trend 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        if (classifications == null || classifications.isEmpty()) {
+            return ToolResult.failed("本地股票分类为空（stock_info.jsonl 未加载），无法做板块时间序列。");
+        }
+        if (perf == null) {
+            return ToolResult.failed("行情快照读取未就绪（部署问题）：SectorPerfPort 未注入。");
+        }
+        var kind = parseKind(text(args.get("kind")));
+        if (kind == null) return ToolResult.failed("kind 必须是 industry 或 concept。");
+        String name = text(args.get("name"));
+        if (name == null) return ToolResult.failed("缺少 name（行业/概念名称）。");
+        LocalDate date;
+        try {
+            date = parseDate(args.get("date"));
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed(e.getMessage());
+        }
+        if (date != null && date.isAfter(LocalDate.now())) {
+            return ToolResult.failed("date 不能晚于今天。");
+        }
+        int days = intArg(args, "days", 60);
+        if (days < 1) return ToolResult.failed("days 必须 >= 1。");
+        if (days > 120) days = 120;
+        var weighting = parseWeighting(text(args.get("weighting")));
+        if (weighting == null) return ToolResult.failed("weighting 必须是 equal 或 mcap。");
+        boolean excludeSt = boolArg(args, "excludeSt", true);
+        int limit = intArg(args, "limit", 30);
+        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+        if (limit > 120) limit = 120;
+
+        String neutralizeRaw = text(args.get("neutralize"));
+        boolean neutralizeRequested;
+        if (neutralizeRaw == null || "none".equalsIgnoreCase(neutralizeRaw)) {
+            neutralizeRequested = false;
+        } else if ("industry".equalsIgnoreCase(neutralizeRaw)) {
+            neutralizeRequested = true;
+        } else {
+            return ToolResult.failed("neutralize 必须是 none 或 industry。");
+        }
+        boolean neutralize = neutralizeRequested && kind == StockClassificationPort.Kind.CONCEPT;
+
+        var members = classifications.match(kind, name);
+        if (members.isEmpty()) {
+            return ToolResult.failed("未找到" + kind.label() + "「" + name
+                + "」。可用 list_sectors 查准确名称。");
+        }
+        var historyOpt = perf.history(date, days);
+        if (historyOpt.isEmpty() || historyOpt.get().days() < 1) {
+            return ToolResult.failed("没有足够的行情快照（daily_universe 至少需要 2 个完整交易日）。");
+        }
+        var history = historyOpt.get();
+        int actualDays = history.days();
+        LocalDate end = history.dates().get(actualDays - 1);
+        String dateNote = date != null && !date.equals(end)
+            ? "（请求 " + date + " 无完整快照，已用 " + end + "）" : "";
+        var capsInfo = loadCaps(end, weighting);
+        boolean capsFallback = weighting == SectorAggregator.Weighting.MCAP && !capsInfo.available();
+        var weightingUsed = capsFallback ? SectorAggregator.Weighting.EQUAL : weighting;
+
+        var series = SectorSeriesCalculator.series(name, members,
+            SectorSeriesCalculator.context(history, classifications, capsInfo.byCode(),
+                weightingUsed, excludeSt),
+            weightingUsed, neutralize, new int[]{1, 5, 20, 60}, excludeSt);
+
+        // 同类排名：用同一套窗口口径把所有板块算一遍（概念 569 个 × 成分 × 窗口，毫秒级）。
+        var winArr = new int[]{1, 5, 20, 60};
+        Map<String, Map<Integer, Double>> industryWindow = Map.of();
+        Map<String, Double> industryLatest = Map.of();
+        if (neutralize) {
+            var baselines = industryBaselines(history, winArr, weightingUsed,
+                capsInfo.byCode(), excludeSt);
+            industryWindow = baselines.windows();
+            industryLatest = baselines.latest();
+        }
+        var rankByWindow = new HashMap<Integer, Integer>();
+        var countsByWindow = new HashMap<Integer, Integer>();
+        var peers = new ArrayList<SectorAggregator.MultiAgg>();
+        for (var sector : classifications.sectors(kind)) {
+            var sectorMembers = classifications.match(kind, sector.name());
+            peers.add(SectorAggregator.aggregateMulti(sector.name(), sectorMembers, history,
+                winArr, Map.of(), excludeSt, 0, weightingUsed, capsInfo.byCode(),
+                neutralize, industryWindow, industryLatest));
+        }
+        for (int w : new int[]{1, 5, 20, 60}) {
+            if (w > actualDays) continue;
+            double target = series.windowReturns().getOrDefault(w, Double.NaN);
+            if (!Double.isFinite(target)) continue;
+            int rank = 1;
+            int count = 0;
+            for (var p : peers) {
+                double v = p.windowMeans().getOrDefault(w, Double.NaN);
+                if (!Double.isFinite(v)) continue;
+                count++;
+                if (v > target) rank++;
+            }
+            rankByWindow.put(w, rank);
+            countsByWindow.put(w, count);
+        }
+
+        var sb = new StringBuilder();
+        sb.append("板块时间序列：").append(name).append("（").append(kind.label()).append("）\n");
+        sb.append("区间：").append(history.startFor(actualDays)).append(" ~ ").append(end)
+            .append("（").append(actualDays).append(" 个交易日）").append(dateNote).append('\n');
+        sb.append("成分 ").append(series.eligible()).append(" 只｜加权：").append(weightingUsed.label());
+        if (capsFallback) sb.append("（市值数据不可用，已回退等权）");
+        else if (weightingUsed == SectorAggregator.Weighting.MCAP) {
+            sb.append("（覆盖 ").append(series.capCovered()).append('/').append(series.eligible()).append("）");
+        }
+        if (neutralize) sb.append("｜行业中性");
+        else if (neutralizeRequested) sb.append("｜行业板块不做行业中性，已忽略");
+        sb.append('\n');
+
+        sb.append("多窗口：");
+        boolean first = true;
+        for (int w : new int[]{1, 5, 20, 60}) {
+            Double ret = series.windowReturns().get(w);
+            if (ret == null) continue;
+            if (!first) sb.append("｜");
+            first = false;
+            sb.append(w).append("日 ").append(pctSigned(ret));
+            Integer rank = rankByWindow.get(w);
+            Integer count = countsByWindow.get(w);
+            if (rank != null && count != null) sb.append("（同类 ").append(rank).append('/').append(count).append("）");
+            Double exc = series.windowExcess().get(w);
+            if (!neutralize && exc != null) sb.append(" 超额 ").append(pctSigned(exc));
+        }
+        sb.append('\n');
+        sb.append("累计：板块 ").append(pctSigned(series.cumulative()));
+        if (neutralize) {
+            sb.append("（行业中性，不与全市场直接比较）");
+        } else {
+            sb.append("｜全市场 ").append(pctSigned(series.marketCumulative()))
+                .append("｜超额 ").append(pctSigned(series.cumulative() - series.marketCumulative()));
+        }
+        sb.append('\n');
+        sb.append("逐日（最近 ").append(Math.min(limit, series.points().size())).append(" 个交易日）：\n");
+        int from = Math.max(0, series.points().size() - limit);
+        for (int i = from; i < series.points().size(); i++) {
+            var p = series.points().get(i);
+            sb.append(p.date()).append(" 日 ").append(pctSigned(p.change()))
+                .append(" 累计 ").append(index(p.cumulative()));
+            if (!neutralize) {
+                sb.append(" 市场 ").append(index(p.marketCumulative()));
+            }
+            sb.append(" 上涨 ").append(ratio(p.upRatio()))
+                .append(" 成分 ").append(p.members()).append('\n');
+        }
+        sb.append("\n说明：逐日收益为成分").append(weightingUsed.label()).append("聚合，收盘价、不复权、未计费用；")
+            .append("累计净值以窗口首日=100；")
+            .append(neutralize ? "行业中性=每只成分当日收益先减所属行业当日收益；" : "")
+            .append("多窗口由逐日序列派生，同类排名为同 kind 板块同窗口收益降序。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    // ── 板块工具公共部分 ───────────────────────────────────
+
+    private record CapsInfo(LocalDate date, Map<String, Double> byCode, boolean available) {}
+
+    private record IndustryBaselines(Map<String, Map<Integer, Double>> windows,
+                                     Map<String, Double> latest) {}
+
+    private CapsInfo loadCaps(LocalDate end, SectorAggregator.Weighting weighting) {
+        if (weighting != SectorAggregator.Weighting.MCAP || marketCaps == null) {
+            return new CapsInfo(null, Map.of(), false);
+        }
+        var caps = marketCaps.marketCaps(end).orElse(null);
+        return caps == null ? new CapsInfo(null, Map.of(), false)
+            : new CapsInfo(caps.date(), caps.byCode(), true);
+    }
+
+    private IndustryBaselines industryBaselines(SectorPerfPort.History history, int[] windows,
+                                                SectorAggregator.Weighting weighting,
+                                                Map<String, Double> caps, boolean excludeSt) {
+        var byIndustry = new HashMap<String, Map<Integer, Double>>();
+        var latest = new HashMap<String, Double>();
+        for (var sector : classifications.sectors(StockClassificationPort.Kind.INDUSTRY)) {
+            var members = classifications.match(StockClassificationPort.Kind.INDUSTRY, sector.name());
+            var m = SectorAggregator.aggregateMulti(sector.name(), members, history, windows,
+                Map.of(), excludeSt, 0, weighting, caps, false, Map.of(), Map.of());
+            byIndustry.put(sector.name(), m.windowMeans());
+            latest.put(sector.name(), m.base().meanLatest());
+        }
+        return new IndustryBaselines(Map.copyOf(byIndustry), Map.copyOf(latest));
+    }
+
+    private Map<Integer, Double> marketWindowMeans(SectorPerfPort.History history, int[] windows,
+                                                   SectorAggregator.Weighting weighting,
+                                                   Map<String, Double> caps, boolean excludeSt) {
+        var codes = new ArrayList<String>(history.index().size());
+        for (String code : history.index().keySet()) {
+            if (excludeSt) {
+                var m = classifications.of(code).orElse(null);
+                if (m != null && isStName(m.name())) continue;
+            }
+            codes.add(code);
+        }
+        var out = new java.util.LinkedHashMap<Integer, Double>();
+        for (int w : windows) {
+            var vals = new ArrayList<Double>();
+            var weights = new ArrayList<Double>();
+            for (String code : codes) {
+                Double r = history.windowReturn(w, code);
+                if (r == null) continue;
+                vals.add(r);
+                Double cap = caps.get(code);
+                weights.add(weighting == SectorAggregator.Weighting.MCAP
+                    ? (cap != null && cap > 0 ? cap : 0) : 1);
+            }
+            out.put(w, SectorAggregator.weightedMean(vals, weights));
+        }
+        return Map.copyOf(out);
+    }
+
+    private static int[] parseWindows(Map<String, Object> args) {
+        String raw = text(args.get("windows"));
+        if (raw == null) {
+            int single = intArg(args, "window", 0);
+            raw = single > 0 ? String.valueOf(single) : "5,20,60";
+        }
+        var set = new java.util.TreeSet<Integer>();
+        for (String p : raw.split("[,，;；\\s]+")) {
+            if (p.isBlank()) continue;
+            int w;
+            try {
+                w = Integer.parseInt(p.strip());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("windows 必须是逗号分隔的交易日数（如 5,20,60）。");
+            }
+            if (w < 1 || w > 60) throw new IllegalArgumentException("每个窗口必须在 1–60 个交易日之间。");
+            set.add(w);
+        }
+        if (set.isEmpty()) throw new IllegalArgumentException("至少需要一个窗口。");
+        if (set.size() > 4) throw new IllegalArgumentException("最多同时看 4 个窗口。");
+        return set.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static int[] effectiveWindows(int[] requested, int days) {
+        var out = new java.util.ArrayList<Integer>();
+        for (int w : requested) if (w <= days) out.add(w);
+        if (out.isEmpty()) out.add(Math.max(1, days));
+        return out.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static SectorAggregator.Weighting parseWeighting(String raw) {
+        if (raw == null || raw.isBlank()) return SectorAggregator.Weighting.EQUAL;
+        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "equal", "等权" -> SectorAggregator.Weighting.EQUAL;
+            case "mcap", "市值", "市值加权" -> SectorAggregator.Weighting.MCAP;
+            default -> null;
+        };
+    }
+
+    private static String index(double cumulativeReturn) {
+        return Double.isFinite(cumulativeReturn)
+            ? String.format(Locale.ROOT, "%.1f", (1 + cumulativeReturn) * 100) : "—";
     }
 
     private static String sectorSortLabel(String sortBy) {
@@ -1268,7 +1659,7 @@ public final class SelectionAbility implements Ability {
             case "aigu" -> "aigu 中位";
             case "breadth" -> "上涨占比";
             case "size" -> "成分数";
-            default -> "窗口收益";
+            default -> "最长窗口收益";
         };
     }
 
