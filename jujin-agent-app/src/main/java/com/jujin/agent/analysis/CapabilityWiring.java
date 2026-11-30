@@ -34,6 +34,8 @@ final class CapabilityWiring {
             .to(com.jujin.agent.abilities.market.MarketAbility.class);
         b.bind(com.jujin.agent.abilities.capital.CapitalAbility.class)
             .to(com.jujin.agent.abilities.capital.CapitalAbility.class);
+        b.bind(com.jujin.agent.abilities.valuation.ValuationAbility.class)
+            .to(com.jujin.agent.abilities.valuation.ValuationAbility.class);
         // 网络/文档工具（web_fetch / doc_search / web_search）
         // 外部搜索：默认 DeepSeek（免费）；无可用密钥时显式降级到财经新闻/Bing
         b.bind(com.jujin.agent.content.search.WebSearch.class)
@@ -170,6 +172,8 @@ final class CapabilityWiring {
             .addDeferred(com.jujin.agent.abilities.selection.SelectionAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.capital.CapitalAbility.class);
+        b.contribute(com.jujin.agent.runtime.tool.Ability.class)
+            .addDeferred(com.jujin.agent.abilities.valuation.ValuationAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.web.WebAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)

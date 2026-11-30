@@ -627,14 +627,21 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   板块多窗口与时间序列、市值加权、行业中性、组合 Brinson 归因；工具 70→71。
 - 2026-11-30 补资金与预期：`get_fund_flow` / `get_margin` / `get_consensus`（capital 能力），
   读 reference.db 的 `fundflow`/`margin`/`consensus`；工具 71→74。
+- 2026-11-30 补估值：`get_valuation` / `industry_valuation`（valuation 能力），
+  读 `valuation` 表；PE≤0 剔除、分位标样本区间、行业对比来自本地分类；工具 74→76。
 - 数据位置：公开市场数据仍是 **SQLite + JSONL**（`quote.db` 的 `bars`/`daily_universe`、
   `reference.db` 的 `valuation`、`market/stock_info.jsonl`、`outputs/batch/*/scores.jsonl`）；
   组合持仓 local 走 JSON、cloud 走 PG。本轮没有新增表、迁移或双写。
-- **TODO（cloud）**：BFF + agent 的 cloud 版需要把公开市场数据同步到 PG
-  （至少 `bars`/`daily_universe`、`valuation`、`stock_info`/`stocks`、批量评分）；
-  读端口（`MarketSnapshotPort`/`SectorPerfPort`/`MarketCapPort`/`StockClassificationPort`）
-  保持不变，换 PG 实现即可。完成前 cloud 必须能读到同一份公开数据根，否则板块/归因工具
-  会明确报“快照不足/分类为空/无评分”，不会静默返回空结果。
+- **TODO（cloud，后续单独做）**：BFF + agent 的 cloud 版把公开市场数据同步到 PG：
+  - 行情：`quote.db` 的 `bars`、`daily_universe`（含 ST/可交易/流动性标记）；
+  - 估值与资金面：`reference.db` 的 `valuation`、`fundflow`、`margin`、`consensus`；
+  - 事件：`reference.db` 的 `news`、`announcements`；
+  - 分类：`market/stock_info.jsonl`、`market/stocks.jsonl`（或同步为 PG 表）；
+  - 评分：`outputs/batch/{date}/scores.jsonl`。
+  - 读端口（`MarketSnapshotPort`/`SectorPerfPort`/`MarketCapPort`/`StockClassificationPort`/
+    `ValuationSnapshotPort`）保持不变，换 PG 实现即可；需要迁移任务、增量同步与一致性校验。
+    完成前 cloud 必须能读到同一份公开数据根，否则板块/归因/估值工具会明确报
+    “快照不足/分类为空/无评分/无估值”，不会静默返回空结果。
 - 顺序约定：先把 local 版 agent 补完整，再做 cloud 版兼容。
 
 ## 5. 归档
