@@ -640,6 +640,10 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 2026-11-30 事件影响：`event_impact`（按标题分类，统计 5/20/60 日收益、20 日超额、
   胜率、MAE20 与逐事件结果）；`sector_event_impact`（行业/概念成员事件汇总、分类统计、
   影响最大的个股事件）；工具 79→81。
+- 2026-11-30 公告分类升级：`CninfoType` 按 `announcementType` 业务码映射巨潮官方分类
+  （年报/半年报/权益分派/风险提示/特别处理和退市等），事件工具优先官方类型，
+  旧空类型行退回标题关键词；新增 `sector_event_ranking`（按事件类别的板块排行，
+  按 20 日影响/胜率/样本数排序）；工具 81→82。
 - `NewsCache`/`AnnouncementsCache` 改批量 upsert（单票 10 条新闻一条 SQL），
   公告 2.2 万条回填约 6 分钟。
 - 数据位置：公开市场数据仍是 **SQLite + JSONL**（`quote.db` 的 `bars`/`daily_universe`、

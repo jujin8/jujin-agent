@@ -120,7 +120,8 @@ public final class EventsAbility implements Ability {
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
         return List.of(stockEventsTool(market), eventImpactTool(market),
-            sectorEventImpactTool(market), eventCoverageTool(), refreshEventsTool());
+            sectorEventImpactTool(market), sectorEventRankingTool(market),
+            eventCoverageTool(), refreshEventsTool());
     }
 
     // ── stock_events ───────────────────────────────────────
@@ -387,13 +388,17 @@ public final class EventsAbility implements Ability {
             .append('\n');
     }
 
+    private record Loaded(EventInput input, boolean official) {}
+
     private List<EventInput> loadInputs(String code, LocalDate since, LocalDate asOf,
                                         boolean includeAnn, boolean includeNews) {
-        var out = new ArrayList<EventInput>();
+        var unique = new java.util.LinkedHashMap<String, Loaded>();
         if (includeAnn) {
             for (var a : source.announcements(code, since, asOf)) {
-                out.add(new EventInput(a.date(), "公告", clean(a.title()),
-                    classify(a.title(), true)));
+                String type = a.type() == null ? "" : a.type().strip();
+                String category = type.isBlank() ? classify(a.title(), true) : type;
+                var e = new EventInput(a.date(), "公告", clean(a.title()), category);
+                merge(unique, e, !type.isBlank());
             }
         }
         if (includeNews) {
@@ -402,12 +407,18 @@ public final class EventsAbility implements Ability {
                 String content = n.content() == null ? "" : n.content();
                 int sep = content.indexOf(" — ");
                 String title = sep > 0 ? content.substring(0, sep) : content;
-                out.add(new EventInput(n.date(), "新闻", clean(title), classify(title, false)));
+                var e = new EventInput(n.date(), "新闻", clean(title), classify(title, false));
+                merge(unique, e, false);
             }
         }
-        var unique = new java.util.LinkedHashMap<String, EventInput>();
-        for (var e : out) unique.putIfAbsent(e.kind() + "|" + e.date() + "|" + e.title(), e);
-        return new ArrayList<>(unique.values());
+        return unique.values().stream().map(Loaded::input).toList();
+    }
+
+    /** 同一事件旧行(无官方类型)与新行(有官方类型)并存时，优先保留官方分类。 */
+    private static void merge(java.util.Map<String, Loaded> unique, EventInput e, boolean official) {
+        String key = e.kind() + "|" + e.date() + "|" + e.title();
+        var old = unique.get(key);
+        if (old == null || (official && !old.official())) unique.put(key, new Loaded(e, official));
     }
 
     /** 标题关键词分类 —— 只做粗分，工具输出会注明“启发式、可能误分”。 */
@@ -613,6 +624,194 @@ public final class EventsAbility implements Ability {
             + "周末/停牌顺延到下一根 K 线，顺延超过 10 个自然日不评估；收益未计费用；"
             + "超额基准 000905；分类按标题关键词启发式；同一事件可能被多只成分股同时触发；"
             + "样本少时结论不稳健。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    // ── sector_event_ranking ───────────────────────────────
+
+    Tool sectorEventRankingTool(Market market) {
+        return new Tool() {
+            @Override public String name() { return "sector_event_ranking"; }
+            @Override public String description() {
+                return "按事件类别的板块排行：扫描全市场股票的事件，按行业/概念汇总指定类别"
+                    + "（如「风险提示」「权益分派」「业绩预告」）的事件后 20 日收益、胜率、超额与 MAE，"
+                    + "并按影响/胜率/样本数排序。"
+                    + "\n\n**口径**：板块聚合=成员事件结果简单汇总；公告分类用巨潮官方类型码，"
+                    + "新闻仍按标题关键词；只扫描前 maxStocks 只（默认 1500）；样本少不稳健。"
+                    + "只支持 CN。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「哪个行业对立案/分红/业绩预告更敏感」「按事件类别排板块」时；"
+                    + "单板块内部拆解用 sector_event_impact";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public CostTier costTier() { return CostTier.CHEAP; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.of(
+                    "category", Map.of("type", "string",
+                        "description", "事件类别，如「风险提示」「权益分派」「业绩预告」（必填，子串匹配）"),
+                    "kind", Map.of("type", "string",
+                        "enum", List.of("industry", "concept"),
+                        "description", "industry（默认）或 concept"),
+                    "days", Map.of("type", "integer",
+                        "description", "事件回看自然日（默认 365，最大 730）"),
+                    "eventKind", Map.of("type", "string",
+                        "enum", List.of("all", "announcement", "news"),
+                        "description", "事件类型（默认 all）"),
+                    "sortBy", Map.of("type", "string",
+                        "enum", List.of("impact", "winRate", "count"),
+                        "description", "排序：20日平均收益（默认）/胜率/事件数"),
+                    "minSamples", Map.of("type", "integer",
+                        "description", "板块最少 20 日样本数（默认 3）"),
+                    "maxStocks", Map.of("type", "integer",
+                        "description", "最多扫描多少只股票（默认 1500，最大 3000）"),
+                    "limit", Map.of("type", "integer",
+                        "description", "展示前 N 个板块（默认 10，最大 30）")),
+                    List.of("category"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runSectorEventRanking(market, args);
+            }
+        };
+    }
+
+    private record RankRow(String sector, int samples, int events, double mean20,
+                           double winRate, double meanExcess20, double meanMae20) {}
+
+    ToolResult runSectorEventRanking(Market market, Map<String, Object> args) {
+        if (market != Market.CN) {
+            return ToolResult.failed("sector_event_ranking 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        if (klines == null || classifications == null || stockIndex == null) {
+            return ToolResult.failed("事件排行数据未就绪（K线/分类/股票目录未注入）。");
+        }
+        String category = text(args.get("category"));
+        if (category == null) return ToolResult.failed("缺少 category（事件类别，如「风险提示」）。");
+        var kind = parseKind(text(args.get("kind")));
+        if (kind == null) return ToolResult.failed("kind 必须是 industry 或 concept。");
+        int days = intArg(args, "days", 365);
+        if (days < 1) return ToolResult.failed("days 必须 >= 1。");
+        if (days > 730) days = 730;
+        int minSamples = intArg(args, "minSamples", 3);
+        if (minSamples < 1) return ToolResult.failed("minSamples 必须 >= 1。");
+        int maxStocks = intArg(args, "maxStocks", 3000);
+        if (maxStocks < 1) return ToolResult.failed("maxStocks 必须 >= 1。");
+        if (maxStocks > 6000) maxStocks = 6000;
+        int limit = intArg(args, "limit", 10);
+        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+        if (limit > 30) limit = 30;
+        String sortBy = text(args.get("sortBy"));
+        if (sortBy == null) sortBy = "impact";
+        if (!List.of("impact", "winRate", "count").contains(sortBy)) {
+            return ToolResult.failed("sortBy 必须是 impact、winRate 或 count。");
+        }
+        String eventKind = text(args.get("eventKind"));
+        if (eventKind == null) eventKind = "all";
+        eventKind = eventKind.toLowerCase(Locale.ROOT);
+        if (!List.of("all", "announcement", "news").contains(eventKind)) {
+            return ToolResult.failed("eventKind 必须是 all、announcement 或 news。");
+        }
+        boolean includeAnn = !eventKind.equals("news");
+        boolean includeNews = !eventKind.equals("announcement");
+        String q = category.strip();
+
+        LocalDate asOf = LocalDate.now();
+        LocalDate since = asOf.minusDays(days);
+        List<KLineBar> bench;
+        try {
+            bench = klines.queryIndex("000905", Market.CN, KlinePeriod.DAILY,
+                since.minusDays(10), asOf.plusDays(120));
+        } catch (RuntimeException e) {
+            bench = List.of();
+        }
+        stockIndex.ensureLoaded();
+        var codes = stockIndex.allCnCodes();
+        boolean truncated = codes.size() > maxStocks;
+        if (truncated) codes = codes.subList(0, maxStocks);
+
+        var byStock = new java.util.HashMap<String, List<EventImpactCalculator.Outcome>>();
+        int withEvents = 0;
+        for (String code : codes) {
+            List<EventInput> inputs;
+            try {
+                inputs = loadInputs(code, since, asOf, includeAnn, includeNews);
+            } catch (RuntimeException e) {
+                continue;
+            }
+            inputs = inputs.stream()
+                .filter(e -> e.category().contains(q) || e.title().contains(q))
+                .toList();
+            if (inputs.isEmpty()) continue;
+            withEvents++;
+            List<KLineBar> bars;
+            try {
+                bars = klines.query(code, Market.CN, since.minusDays(10), asOf.plusDays(120));
+            } catch (RuntimeException e) {
+                continue;
+            }
+            if (bars == null || bars.isEmpty()) continue;
+            var r = EventImpactCalculator.compute(inputs, bars, bench);
+            if (!r.outcomes().isEmpty()) byStock.put(code, r.outcomes());
+        }
+        if (byStock.isEmpty()) {
+            return ToolResult.ok("在扫描范围内没有「" + category + "」的可评估事件。"
+                + "可换类别（如风险提示/权益分派/业绩预告）、放宽 days，或提高 maxStocks。");
+        }
+
+        var rows = new ArrayList<RankRow>();
+        for (var sector : classifications.sectors(kind)) {
+            var outs = new ArrayList<EventImpactCalculator.Outcome>();
+            for (var m : classifications.match(kind, sector.name())) {
+                var list = byStock.get(m.code());
+                if (list != null) outs.addAll(list);
+            }
+            if (outs.size() < minSamples) continue;
+            var st = EventImpactCalculator.summarize(outs).overall();
+            if (st.samples() < minSamples) continue;
+            rows.add(new RankRow(sector.name(), st.samples(), outs.size(), st.mean20(),
+                st.winRate(), st.meanExcess20(), st.meanMae20()));
+        }
+        if (rows.isEmpty()) {
+            return ToolResult.ok("「" + category + "」事件样本不足（minSamples="
+                + minSamples + "），没有可排行的板块。");
+        }
+        switch (sortBy) {
+            case "winRate" -> rows.sort(Comparator.comparingDouble(RankRow::winRate).reversed()
+                .thenComparing(RankRow::sector));
+            case "count" -> rows.sort(Comparator.comparingInt(RankRow::events).reversed()
+                .thenComparing(RankRow::sector));
+            default -> rows.sort(Comparator.comparingDouble(RankRow::mean20).reversed()
+                .thenComparing(RankRow::sector));
+        }
+
+        var sb = new StringBuilder();
+        sb.append("板块事件影响排行：").append(category).append("（").append(kind.label())
+            .append("，").append(since).append(" ~ ").append(asOf)
+            .append("，扫描 ").append(codes.size()).append(" 只")
+            .append(truncated ? "（已截断）" : "")
+            .append("，有事件 ").append(withEvents).append(" 只）\n");
+        sb.append("排序：").append(switch (sortBy) {
+            case "winRate" -> "20日胜率";
+            case "count" -> "事件样本数";
+            default -> "20日平均收益";
+        }).append(" 降序｜最少样本 ").append(minSamples).append('\n');
+        int show = Math.min(limit, rows.size());
+        for (int i = 0; i < show; i++) {
+            var r = rows.get(i);
+            sb.append("\n#").append(i + 1).append(' ').append(r.sector())
+                .append("｜样本 ").append(r.samples())
+                .append("（事件 ").append(r.events()).append("）")
+                .append("｜20日 ").append(pct(r.mean20()))
+                .append("｜胜率 ").append(rate(r.winRate()))
+                .append("｜超额 ").append(pct(r.meanExcess20()))
+                .append("｜MAE ").append(pct(r.meanMae20()));
+        }
+        if (rows.size() > show) sb.append("\n…另有 ").append(rows.size() - show).append(" 个板块未展示。");
+        sb.append("\n\n说明：板块聚合=成员事件结果简单汇总（不按市值加权）；"
+            + "公告分类来自巨潮官方类型码，新闻仍按标题关键词；"
+            + "只扫描前 ").append(maxStocks).append(" 只股票（按代码序，可能漏掉部分股票）；"
+            + "同一事件可能被多只成分股触发；样本少时结论不稳健；收益未计费用，超额基准 000905。");
         return ToolResult.ok(sb.toString().trim());
     }
 

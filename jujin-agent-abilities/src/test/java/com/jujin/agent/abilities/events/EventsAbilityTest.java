@@ -26,7 +26,7 @@ class EventsAbilityTest {
     void declaresThreeToolsWithWriteOnlyOnRefresh() {
         var tools = ability().toolsFor(AbilityContext.local("CN"));
         assertEquals(List.of("stock_events", "event_impact", "sector_event_impact",
-                "event_coverage", "refresh_events"),
+                "sector_event_ranking", "event_coverage", "refresh_events"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
             assertEquals(t.name().equals("refresh_events") ? Sensitivity.WRITE : Sensitivity.READ,

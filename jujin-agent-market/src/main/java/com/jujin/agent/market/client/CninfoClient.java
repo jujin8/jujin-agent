@@ -131,6 +131,8 @@ public final class CninfoClient {
                 String secName = r.getString("secName");
                 String title = r.getString("announcementTitle");
                 String typeName = r.getString("announcementTypeName");
+                String official = CninfoType.categoryOf(r.getString("announcementType"));
+                if (!official.isBlank()) typeName = official;
                 String adjunctUrl = r.getString("adjunctUrl");
                 String timeStr = r.getString("announcementTime");
 
