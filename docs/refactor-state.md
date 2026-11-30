@@ -649,6 +649,11 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   按 20 日影响/胜率/样本数排序）；工具 81→82。
 - `sector_event_ranking` 支持 `weighting=equal|mcap`（总市值加权）与
   `neutralize=none|industry`（仅概念，减所属行业同类别事件的 20 日基准）。
+- `sector_event_ranking` 增加 `classification=auto|official|title` 用于口径对比：
+  2026-11-30 以 `category=风险`、行业、365 天实测，官方类型命中 2,253 只 / 278 个板块，
+  标题关键词 2,578 只 / 313 个板块；头部排序差异明显（官方：电子/瓷砖地板/会展服务；
+  标题：集成电路制造/商业地产/电子化学品）。标题版会把常规公告里的“风险”字样算进来，
+  样本更大但更杂；官方口径更窄。
 - 2026 年公告官方类型全量回填已完成（2026-11-30），进度文件
   `~/.jujin-agent/outputs/event-backfill.json` 记录 328/328 天、完成。
 - `NewsCache`/`AnnouncementsCache` 改批量 upsert（单票 10 条新闻一条 SQL），

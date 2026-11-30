@@ -400,16 +400,28 @@ public final class EventsAbility implements Ability {
 
     private List<EventInput> loadInputs(String code, LocalDate since, LocalDate asOf,
                                         boolean includeAnn, boolean includeNews) {
+        return loadInputs(code, since, asOf, includeAnn, includeNews, "auto");
+    }
+
+    /**
+     * @param classification auto=官方类型优先、缺失回退标题；official=只用官方类型（无类型公告跳过、
+     *                       新闻跳过）；title=无视官方类型，强制标题关键词（用于对比）。
+     */
+    private List<EventInput> loadInputs(String code, LocalDate since, LocalDate asOf,
+                                        boolean includeAnn, boolean includeNews,
+                                        String classification) {
         var unique = new java.util.LinkedHashMap<String, Loaded>();
         if (includeAnn) {
             for (var a : source.announcements(code, since, asOf)) {
                 String type = a.type() == null ? "" : a.type().strip();
-                String category = type.isBlank() ? classify(a.title(), true) : type;
+                if ("official".equals(classification) && type.isBlank()) continue;
+                boolean official = !type.isBlank() && !"title".equals(classification);
+                String category = official ? type : classify(a.title(), true);
                 var e = new EventInput(a.date(), "公告", clean(a.title()), category);
-                merge(unique, e, !type.isBlank());
+                merge(unique, e, official);
             }
         }
-        if (includeNews) {
+        if (includeNews && !"official".equals(classification)) {
             for (var n : source.news(code)) {
                 if (n.date() == null || n.date().isBefore(since) || n.date().isAfter(asOf)) continue;
                 String content = n.content() == null ? "" : n.content();
@@ -656,32 +668,35 @@ public final class EventsAbility implements Ability {
             @Override public CostTier costTier() { return CostTier.CHEAP; }
             @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
             @Override public Map<String, Object> parametersSchema() {
-                return schema(Map.of(
-                    "category", Map.of("type", "string",
-                        "description", "事件类别，如「风险提示」「权益分派」「业绩预告」（必填，子串匹配）"),
-                    "kind", Map.of("type", "string",
+                return schema(Map.ofEntries(
+                    Map.entry("category", Map.of("type", "string",
+                        "description", "事件类别，如「风险提示」「权益分派」「业绩预告」（必填，子串匹配）")),
+                    Map.entry("kind", Map.of("type", "string",
                         "enum", List.of("industry", "concept"),
-                        "description", "industry（默认）或 concept"),
-                    "days", Map.of("type", "integer",
-                        "description", "事件回看自然日（默认 365，最大 730）"),
-                    "eventKind", Map.of("type", "string",
+                        "description", "industry（默认）或 concept")),
+                    Map.entry("days", Map.of("type", "integer",
+                        "description", "事件回看自然日（默认 365，最大 730）")),
+                    Map.entry("eventKind", Map.of("type", "string",
                         "enum", List.of("all", "announcement", "news"),
-                        "description", "事件类型（默认 all）"),
-                    "sortBy", Map.of("type", "string",
+                        "description", "事件类型（默认 all）")),
+                    Map.entry("sortBy", Map.of("type", "string",
                         "enum", List.of("impact", "winRate", "count"),
-                        "description", "排序：20日平均收益（默认）/胜率/事件数"),
-                    "weighting", Map.of("type", "string",
+                        "description", "排序：20日平均收益（默认）/胜率/事件数")),
+                    Map.entry("weighting", Map.of("type", "string",
                         "enum", List.of("equal", "mcap"),
-                        "description", "等权（默认）或按总市值加权"),
-                    "neutralize", Map.of("type", "string",
+                        "description", "等权（默认）或按总市值加权")),
+                    Map.entry("neutralize", Map.of("type", "string",
                         "enum", List.of("none", "industry"),
-                        "description", "行业中性（仅概念；默认 none）"),
-                    "minSamples", Map.of("type", "integer",
-                        "description", "板块最少 20 日样本数（默认 3）"),
-                    "maxStocks", Map.of("type", "integer",
-                        "description", "最多扫描多少只股票（默认 1500，最大 3000）"),
-                    "limit", Map.of("type", "integer",
-                        "description", "展示前 N 个板块（默认 10，最大 30）")),
+                        "description", "行业中性（仅概念；默认 none）")),
+                    Map.entry("classification", Map.of("type", "string",
+                        "enum", List.of("auto", "official", "title"),
+                        "description", "公告分类：官方类型优先（默认 auto）/只官方/强制标题关键词")),
+                    Map.entry("minSamples", Map.of("type", "integer",
+                        "description", "板块最少 20 日样本数（默认 3）")),
+                    Map.entry("maxStocks", Map.of("type", "integer",
+                        "description", "最多扫描多少只股票（默认 6000，最大 8000）")),
+                    Map.entry("limit", Map.of("type", "integer",
+                        "description", "展示前 N 个板块（默认 10，最大 30）"))),
                     List.of("category"));
             }
             @Override public ToolResult invoke(Map<String, Object> args) {
@@ -743,6 +758,13 @@ public final class EventsAbility implements Ability {
             return ToolResult.failed("neutralize 必须是 none 或 industry。");
         }
         boolean neutralize = neutralizeRequested && kind == StockClassificationPort.Kind.CONCEPT;
+        String classification = text(args.get("classification"));
+        if (classification == null) classification = "auto";
+        classification = classification.toLowerCase(Locale.ROOT);
+        if (!List.of("auto", "official", "title").contains(classification)) {
+            return ToolResult.failed("classification 必须是 auto、official 或 title。");
+        }
+        final String classificationMode = classification;
         String q = category.strip();
 
         LocalDate asOf = LocalDate.now();
@@ -777,12 +799,13 @@ public final class EventsAbility implements Ability {
         for (String code : codes) {
             List<EventInput> inputs;
             try {
-                inputs = loadInputs(code, since, asOf, includeAnn, includeNews);
+                inputs = loadInputs(code, since, asOf, includeAnn, includeNews, classification);
             } catch (RuntimeException e) {
                 continue;
             }
             inputs = inputs.stream()
-                .filter(e -> e.category().contains(q) || e.title().contains(q))
+                .filter(e -> e.category().contains(q)
+                    || ("auto".equals(classificationMode) && e.title().contains(q)))
                 .toList();
             if (inputs.isEmpty()) continue;
             withEvents++;
