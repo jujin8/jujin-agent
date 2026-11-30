@@ -16,6 +16,7 @@ import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
 import com.jujin.agent.storage.db.AnnouncementsCache;
 import com.jujin.agent.storage.db.NewsCache;
@@ -60,12 +61,13 @@ public final class EventsAbility implements Ability {
     private final StockInfoIndex stockIndex;
     private final KlineReadPort klines;
     private final StockClassificationPort classifications;
+    private final MarketCapPort marketCaps;
 
     @Inject
     public EventsAbility(AnnouncementsCache announcements, NewsCache news,
                          PayloadStore payloads, EventBackfillService backfill,
                          StockInfoIndex stockIndex, KlineReadPort klines,
-                         StockClassificationPort classifications) {
+                         StockClassificationPort classifications, MarketCapPort marketCaps) {
         this(new EventSource() {
             @Override public PayloadStore.Coverage coverage(String table) {
                 return payloads == null ? new PayloadStore.Coverage(0, 0, null, null)
@@ -89,23 +91,29 @@ public final class EventsAbility implements Ability {
                 if (backfill == null) throw new IllegalStateException("事件回填服务未注入");
                 return backfill.start(o);
             }
-        }, stockIndex, klines, classifications);
+        }, stockIndex, klines, classifications, marketCaps);
     }
 
     EventsAbility(EventSource source, StockInfoIndex stockIndex) {
-        this(source, stockIndex, null, null);
+        this(source, stockIndex, null, null, null);
     }
 
     EventsAbility(EventSource source, StockInfoIndex stockIndex, KlineReadPort klines) {
-        this(source, stockIndex, klines, null);
+        this(source, stockIndex, klines, null, null);
     }
 
     EventsAbility(EventSource source, StockInfoIndex stockIndex, KlineReadPort klines,
                   StockClassificationPort classifications) {
+        this(source, stockIndex, klines, classifications, null);
+    }
+
+    EventsAbility(EventSource source, StockInfoIndex stockIndex, KlineReadPort klines,
+                  StockClassificationPort classifications, MarketCapPort marketCaps) {
         this.source = source;
         this.stockIndex = stockIndex;
         this.klines = klines;
         this.classifications = classifications;
+        this.marketCaps = marketCaps;
     }
 
     @Override public String id() { return "events"; }
@@ -662,6 +670,12 @@ public final class EventsAbility implements Ability {
                     "sortBy", Map.of("type", "string",
                         "enum", List.of("impact", "winRate", "count"),
                         "description", "排序：20日平均收益（默认）/胜率/事件数"),
+                    "weighting", Map.of("type", "string",
+                        "enum", List.of("equal", "mcap"),
+                        "description", "等权（默认）或按总市值加权"),
+                    "neutralize", Map.of("type", "string",
+                        "enum", List.of("none", "industry"),
+                        "description", "行业中性（仅概念；默认 none）"),
                     "minSamples", Map.of("type", "integer",
                         "description", "板块最少 20 日样本数（默认 3）"),
                     "maxStocks", Map.of("type", "integer",
@@ -714,10 +728,38 @@ public final class EventsAbility implements Ability {
         }
         boolean includeAnn = !eventKind.equals("news");
         boolean includeNews = !eventKind.equals("announcement");
+        String weightingRaw = text(args.get("weighting"));
+        boolean mcap = weightingRaw == null || "mcap".equalsIgnoreCase(weightingRaw);
+        if (weightingRaw != null && !"equal".equalsIgnoreCase(weightingRaw) && !mcap) {
+            return ToolResult.failed("weighting 必须是 equal 或 mcap。");
+        }
+        String neutralizeRaw = text(args.get("neutralize"));
+        boolean neutralizeRequested;
+        if (neutralizeRaw == null || "none".equalsIgnoreCase(neutralizeRaw)) {
+            neutralizeRequested = false;
+        } else if ("industry".equalsIgnoreCase(neutralizeRaw)) {
+            neutralizeRequested = true;
+        } else {
+            return ToolResult.failed("neutralize 必须是 none 或 industry。");
+        }
+        boolean neutralize = neutralizeRequested && kind == StockClassificationPort.Kind.CONCEPT;
         String q = category.strip();
 
         LocalDate asOf = LocalDate.now();
         LocalDate since = asOf.minusDays(days);
+        var caps = Map.<String, Double>of();
+        boolean capsFallback = false;
+        if (mcap) {
+            if (marketCaps == null) {
+                capsFallback = true;
+            } else {
+                var ci = marketCaps.marketCaps(asOf).orElse(null);
+                if (ci == null || ci.byCode().isEmpty()) capsFallback = true;
+                else caps = ci.byCode();
+            }
+        }
+        boolean useMcap = mcap && !capsFallback;
+
         List<KLineBar> bench;
         try {
             bench = klines.queryIndex("000905", Market.CN, KlinePeriod.DAILY,
@@ -759,17 +801,48 @@ public final class EventsAbility implements Ability {
                 + "可换类别（如风险提示/权益分派/业绩预告）、放宽 days，或提高 maxStocks。");
         }
 
+        // 行业中性：先算每个行业的事件 20 日基准，概念成员再减所属行业。
+        Map<String, Double> industryMean20 = Map.of();
+        if (neutralize) {
+            var acc = new java.util.HashMap<String, double[]>();
+            for (var e : byStock.entrySet()) {
+                var ind = classifications.of(e.getKey()).orElse(null);
+                if (ind == null || ind.industry() == null || ind.industry().isBlank()) continue;
+                double w = useMcap ? caps.getOrDefault(e.getKey(), 0.0) : 1.0;
+                var a = acc.computeIfAbsent(ind.industry(), k -> new double[2]);
+                for (var o : e.getValue()) {
+                    if (o.fwd20() == null) continue;
+                    a[0] += w;
+                    a[1] += w * o.fwd20();
+                }
+            }
+            var m = new java.util.HashMap<String, Double>();
+            for (var e : acc.entrySet()) {
+                if (e.getValue()[0] > 0) m.put(e.getKey(), e.getValue()[1] / e.getValue()[0]);
+            }
+            industryMean20 = Map.copyOf(m);
+        }
+
         var rows = new ArrayList<RankRow>();
         for (var sector : classifications.sectors(kind)) {
-            var outs = new ArrayList<EventImpactCalculator.Outcome>();
+            var evs = new ArrayList<RankEvent>();
             for (var m : classifications.match(kind, sector.name())) {
                 var list = byStock.get(m.code());
-                if (list != null) outs.addAll(list);
+                if (list == null) continue;
+                double w = useMcap ? caps.getOrDefault(m.code(), 0.0) : 1.0;
+                for (var o : list) {
+                    Double neutral = null;
+                    if (neutralize && o.fwd20() != null) {
+                        Double base = industryMean20.get(m.industry());
+                        if (base != null) neutral = o.fwd20() - base;
+                    }
+                    evs.add(new RankEvent(o, w, neutral));
+                }
             }
-            if (outs.size() < minSamples) continue;
-            var st = EventImpactCalculator.summarize(outs).overall();
+            if (evs.size() < minSamples) continue;
+            var st = rankStats(evs);
             if (st.samples() < minSamples) continue;
-            rows.add(new RankRow(sector.name(), st.samples(), outs.size(), st.mean20(),
+            rows.add(new RankRow(sector.name(), st.samples(), st.events(), st.mean20(),
                 st.winRate(), st.meanExcess20(), st.meanMae20()));
         }
         if (rows.isEmpty()) {
@@ -796,6 +869,11 @@ public final class EventsAbility implements Ability {
             case "count" -> "事件样本数";
             default -> "20日平均收益";
         }).append(" 降序｜最少样本 ").append(minSamples).append('\n');
+        sb.append("加权：").append(useMcap ? "市值加权" : "等权");
+        if (capsFallback) sb.append("（市值数据不可用，已回退等权）");
+        if (neutralize) sb.append("｜行业中性（仅概念）");
+        else if (neutralizeRequested) sb.append("｜行业板块不做行业中性，已忽略");
+        sb.append('\n');
         int show = Math.min(limit, rows.size());
         for (int i = 0; i < show; i++) {
             var r = rows.get(i);
@@ -808,11 +886,59 @@ public final class EventsAbility implements Ability {
                 .append("｜MAE ").append(pct(r.meanMae20()));
         }
         if (rows.size() > show) sb.append("\n…另有 ").append(rows.size() - show).append(" 个板块未展示。");
-        sb.append("\n\n说明：板块聚合=成员事件结果简单汇总（不按市值加权）；"
-            + "公告分类来自巨潮官方类型码，新闻仍按标题关键词；"
-            + "只扫描前 ").append(maxStocks).append(" 只股票（按代码序，可能漏掉部分股票）；"
-            + "同一事件可能被多只成分股触发；样本少时结论不稳健；收益未计费用，超额基准 000905。");
+        sb.append("\n\n说明：板块聚合=成员事件结果").append(useMcap ? "按总市值加权" : "等权")
+            .append(neutralize ? "、概念成员减所属行业同类别事件的 20 日基准" : "")
+            .append("；公告分类来自巨潮官方类型码，新闻仍按标题关键词；");
+        if (truncated) sb.append("只扫描前 ").append(maxStocks).append(" 只股票（按代码序，可能漏掉部分股票）；");
+        sb.append("同一事件可能被多只成分股触发；样本少时结论不稳健；收益未计费用，超额基准 000905。");
         return ToolResult.ok(sb.toString().trim());
+    }
+
+    private record RankEvent(EventImpactCalculator.Outcome outcome, double weight, Double neutral20) {}
+
+    private record RankStats(int samples, int events, double mean20, double winRate,
+                             double meanExcess20, double meanMae20) {}
+
+    /** 事件排行用的加权汇总；权重全 0（如全缺市值）时回退等权。 */
+    private static RankStats rankStats(List<RankEvent> events) {
+        double sw = 0, s20 = 0, sEx = 0, sMae = 0;
+        int samples = 0, wins = 0;
+        double fallbackW = 0, fallback20 = 0, fallbackEx = 0, fallbackMae = 0;
+        int fallbackN = 0;
+        for (var e : events) {
+            var o = e.outcome();
+            double v = e.neutral20() != null ? e.neutral20() : (o.fwd20() == null ? Double.NaN : o.fwd20());
+            if (!Double.isFinite(v)) continue;
+            samples++;
+            if (v > 0) wins++;
+            double w = e.weight() > 0 ? e.weight() : 0;
+            if (w > 0) {
+                sw += w;
+                s20 += w * v;
+                if (o.excess20() != null) sEx += w * o.excess20();
+                if (o.mae20() != null) sMae += w * o.mae20();
+            } else {
+                fallbackN++;
+                fallback20 += v;
+                if (o.excess20() != null) fallbackEx += o.excess20();
+                if (o.mae20() != null) fallbackMae += o.mae20();
+            }
+        }
+        if (samples == 0) return new RankStats(0, events.size(), Double.NaN, Double.NaN,
+            Double.NaN, Double.NaN);
+        double mean20, meanEx, meanMae;
+        if (sw > 0) {
+            mean20 = s20 / sw;
+            // 超额/MAE 的样本数可能与 20 日样本不同；当前口径按权重和近似（缺失项不计）。
+            meanEx = sEx / sw;
+            meanMae = sMae / sw;
+        } else {
+            mean20 = fallbackN > 0 ? fallback20 / fallbackN : Double.NaN;
+            meanEx = fallbackN > 0 ? fallbackEx / fallbackN : Double.NaN;
+            meanMae = fallbackN > 0 ? fallbackMae / fallbackN : Double.NaN;
+        }
+        return new RankStats(samples, events.size(), mean20,
+            (double) wins / samples, meanEx, meanMae);
     }
 
     // ── event_coverage ─────────────────────────────────────

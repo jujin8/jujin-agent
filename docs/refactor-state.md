@@ -644,6 +644,11 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   （年报/半年报/权益分派/风险提示/特别处理和退市等），事件工具优先官方类型，
   旧空类型行退回标题关键词；新增 `sector_event_ranking`（按事件类别的板块排行，
   按 20 日影响/胜率/样本数排序）；工具 81→82。
+- `sector_event_ranking` 支持 `weighting=equal|mcap`（总市值加权）与
+  `neutralize=none|industry`（仅概念，减所属行业同类别事件的 20 日基准）。
+- 2026 年公告官方类型全量回填已启动：`2026-01-01 ~ 2026-11-24`，按日批量；
+  截至启动时已有 1.1 万+ 条带官方类型，预计数小时，进度在
+  `~/.jujin-agent/outputs/event-backfill.json`，中断后可从最后完成日期继续。
 - `NewsCache`/`AnnouncementsCache` 改批量 upsert（单票 10 条新闻一条 SQL），
   公告 2.2 万条回填约 6 分钟。
 - 数据位置：公开市场数据仍是 **SQLite + JSONL**（`quote.db` 的 `bars`/`daily_universe`、
