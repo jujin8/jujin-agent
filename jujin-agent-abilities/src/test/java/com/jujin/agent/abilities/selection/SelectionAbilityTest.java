@@ -11,11 +11,19 @@ import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.storage.port.SnapshotRow;
+import com.jujin.agent.storage.port.StockClassificationPort;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -24,12 +32,13 @@ class SelectionAbilityTest {
     private static final LocalDate D = LocalDate.of(2026, 10, 30);
 
     @Test
-    void declaresThreeReadTools() {
+    void declaresFiveReadTools() {
         var ability = new SelectionAbility(
             (SelectionAbility.SelectionSource) null, (SelectionAbility.ScoreSource) null);
         var tools = ability.toolsFor(AbilityContext.local("CN"));
-        assertEquals(3, tools.size());
-        assertEquals(List.of("aigu_selection", "batch_score", "screen_stocks"),
+        assertEquals(5, tools.size());
+        assertEquals(List.of("aigu_selection", "batch_score", "screen_stocks",
+                "list_sectors", "sector_stocks"),
             tools.stream().map(Tool::name).toList());
         for (var t : tools) {
             assertEquals(Sensitivity.READ, t.sensitivity(), t.name());
@@ -197,6 +206,84 @@ class SelectionAbilityTest {
     }
 
     @Test
+    void screenFiltersByIndustryAndConcept() throws Exception {
+        var all = List.of(
+            scoreFull("600519", "贵州茅台", 80, 60, 60, 60, 60, 60, 60),
+            scoreFull("000001", "平安银行", 60, 60, 60, 60, 60, 60, 60),
+            scoreFull("600000", "浦发银行", 70, 60, 60, 60, 60, 60, 60),
+            scoreFull("300750", "宁德时代", 75, 60, 60, 60, 60, 60, 60));
+        var tool = screenTool(all, new FakeUniverse(Map.of()), classification());
+
+        var r = tool.invoke(Map.of("date", D.toString(), "industry", "银行", "limit", 10));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("000001"), r.text());
+        assertTrue(r.text().contains("600000"), r.text());
+        assertFalse(r.text().contains("600519"), "非银行应被行业条件排除：" + r.text());
+        assertTrue(r.text().contains("行业含银行"), r.text());
+
+        var concept = tool.invoke(Map.of("date", D.toString(), "concept", "白酒", "limit", 10));
+        assertEquals(ToolStatus.OK, concept.status(), concept.text());
+        assertTrue(concept.text().contains("600519"), concept.text());
+        assertFalse(concept.text().contains("000001"), concept.text());
+    }
+
+    @Test
+    void screenRejectsUnknownIndustry() throws Exception {
+        var tool = screenTool(List.of(scoreFull("600519", "贵州茅台", 80, 60, 60, 60, 60, 60, 60)),
+            new FakeUniverse(Map.of()), classification());
+        var r = tool.invoke(Map.of("date", D.toString(), "industry", "半导体"));
+        assertEquals(ToolStatus.FAILED, r.status(), r.text());
+        assertTrue(r.text().contains("未找到行业"), r.text());
+        assertTrue(r.text().contains("list_sectors"), r.text());
+    }
+
+    @Test
+    void listSectorsListsCountsAndFilters() throws Exception {
+        var tool = toolWithClassification(classification(), "list_sectors");
+
+        var r = tool.invoke(Map.of("kind", "all", "query", "银行", "limit", 10));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("银行Ⅱ 3"), r.text());
+        assertTrue(r.text().contains("匹配「银行」1 个"), r.text());
+        assertTrue(r.text().contains("概念（共 3 个"), r.text());
+        assertTrue(r.text().contains("没有匹配项"), r.text());
+    }
+
+    @Test
+    void sectorStocksSortsMembersAndMarksUnscored() throws Exception {
+        var all = List.of(
+            scoreFull("000001", "平安银行", 60, 60, 60, 60, 60, 60, 60),
+            scoreFull("600000", "浦发银行", 70, 60, 60, 60, 60, 60, 60),
+            scoreFull("600519", "贵州茅台", 80, 60, 60, 60, 60, 60, 60));
+        var tool = toolWithClassification(classification(), "sector_stocks", all);
+
+        var r = tool.invoke(Map.of("kind", "industry", "name", "银行",
+            "date", D.toString(), "sortBy", "aigu", "limit", 10));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("成分 3 只"), r.text());
+        // 600000 aigu 70 > 000001 aigu 60；601398 无评分排最后
+        int p600000 = r.text().indexOf("600000");
+        int p000001 = r.text().indexOf("000001");
+        int p601398 = r.text().indexOf("601398");
+        assertTrue(p600000 >= 0 && p000001 > p600000, r.text());
+        assertTrue(p601398 > p000001, r.text());
+        assertTrue(r.text().contains("无当日评分"), r.text());
+        assertFalse(r.text().contains("600519"), r.text());
+    }
+
+    @Test
+    void sectorStocksRejectsUnknownSector() throws Exception {
+        var tool = toolWithClassification(classification(), "sector_stocks",
+            List.of(scoreFull("600519", "贵州茅台", 80, 60, 60, 60, 60, 60, 60)));
+        var r = tool.invoke(Map.of("kind", "industry", "name", "半导体"));
+        assertEquals(ToolStatus.FAILED, r.status(), r.text());
+        assertTrue(r.text().contains("未找到行业"), r.text());
+    }
+
+    @Test
     void helpersNormalizeCodesAndDates() {
         assertEquals(List.of("600519", "000001"), SelectionAbility.parseCodes("sh600519, 000001.SZ"));
         assertEquals("600519", SelectionAbility.normalizeCode("SH.600519".replace(".", "")));
@@ -222,10 +309,37 @@ class SelectionAbilityTest {
     }
 
     private static Tool screenTool(List<StockScore> all, SelectionAbility.UniverseSource universe) {
+        return screenTool(all, universe, null);
+    }
+
+    private static Tool screenTool(List<StockScore> all, SelectionAbility.UniverseSource universe,
+                                   StockClassificationPort classification) {
         return new SelectionAbility(new FakeSelection(selection()),
-            new FakeScores(all, all, D), universe)
+            new FakeScores(all, all, D), universe, classification)
             .toolsFor(AbilityContext.local("CN")).stream()
             .filter(t -> t.name().equals("screen_stocks")).findFirst().orElseThrow();
+    }
+
+    private static Tool toolWithClassification(StockClassificationPort classification, String name) {
+        return toolWithClassification(classification, name, List.of());
+    }
+
+    private static Tool toolWithClassification(StockClassificationPort classification, String name,
+                                               List<StockScore> all) {
+        return new SelectionAbility(new FakeSelection(selection()),
+            new FakeScores(all, all, D), null, classification)
+            .toolsFor(AbilityContext.local("CN")).stream()
+            .filter(t -> t.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static FakeClassification classification() {
+        var c = new FakeClassification();
+        c.add("600519", "贵州茅台", "白酒", "白酒概念");
+        c.add("000001", "平安银行", "银行Ⅱ", "融资融券");
+        c.add("600000", "浦发银行", "银行Ⅱ", "融资融券");
+        c.add("601398", "工商银行", "银行Ⅱ", "融资融券");
+        c.add("300750", "宁德时代", "电池", "锂电池概念");
+        return c;
     }
 
     private static StockScore scoreFull(String code, String name, double aigu, double momentum,
@@ -246,6 +360,68 @@ class SelectionAbilityTest {
         FakeUniverse(Map<String, SnapshotRow> rows) { this.rows = rows; }
 
         @Override public Map<String, SnapshotRow> snapshot(LocalDate date) { return rows; }
+    }
+
+    private static final class FakeClassification implements StockClassificationPort {
+        private final Map<String, Member> byCode = new LinkedHashMap<>();
+        private final Map<String, List<Member>> industries = new LinkedHashMap<>();
+        private final Map<String, List<Member>> concepts = new LinkedHashMap<>();
+
+        void add(String code, String name, String industry, String... tags) {
+            var m = new Member(code, name, industry);
+            byCode.put(code, m);
+            industries.computeIfAbsent(industry, k -> new ArrayList<>()).add(m);
+            for (String t : tags) concepts.computeIfAbsent(t, k -> new ArrayList<>()).add(m);
+        }
+
+        private Map<String, List<Member>> index(Kind kind) {
+            return kind == Kind.INDUSTRY ? industries : concepts;
+        }
+
+        @Override public boolean isEmpty() { return byCode.isEmpty(); }
+        @Override public int size() { return byCode.size(); }
+
+        @Override public List<Sector> sectors(Kind kind) {
+            var out = new ArrayList<Sector>();
+            index(kind).forEach((k, v) -> out.add(new Sector(k, v.size())));
+            out.sort(Comparator.comparingInt(Sector::count).reversed().thenComparing(Sector::name));
+            return out;
+        }
+
+        @Override public List<Sector> search(Kind kind, String query, int limit) {
+            String q = query == null ? "" : query.toLowerCase();
+            var out = new ArrayList<Sector>();
+            for (var s : sectors(kind)) {
+                if (!q.isEmpty() && !s.name().toLowerCase().contains(q)) continue;
+                out.add(s);
+                if (limit > 0 && out.size() >= limit) break;
+            }
+            return out;
+        }
+
+        @Override public List<Member> match(Kind kind, String query) {
+            if (query == null || query.isBlank()) return List.of();
+            var exact = index(kind).get(query);
+            if (exact != null) return exact;
+            var out = new LinkedHashMap<String, Member>();
+            for (var e : index(kind).entrySet()) {
+                if (!e.getKey().contains(query)) continue;
+                for (var m : e.getValue()) out.put(m.code(), m);
+            }
+            var list = new ArrayList<>(out.values());
+            list.sort(Comparator.comparing(Member::code));
+            return list;
+        }
+
+        @Override public Set<String> codes(Kind kind, String query) {
+            var out = new LinkedHashSet<String>();
+            for (var m : match(kind, query)) out.add(m.code());
+            return out;
+        }
+
+        @Override public Optional<Member> of(String code) {
+            return Optional.ofNullable(byCode.get(code));
+        }
     }
 
     private static final class FakeSelection implements SelectionAbility.SelectionSource {

@@ -16,16 +16,19 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.TradingCalendar;
 import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.agent.storage.port.SnapshotRow;
+import com.jujin.agent.storage.port.StockClassificationPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 选股研究能力 —— 把"找候选"和"给一批票排序"第一次交给对话。
@@ -69,10 +72,13 @@ public final class SelectionAbility implements Ability {
     private final SelectionSource selections;
     private final ScoreSource scores;
     private final UniverseSource universe;
+    /** 行业/概念反向索引；测试/裁剪场景可为 null（此时板块工具报数据不可用）。 */
+    private final StockClassificationPort classifications;
 
     @Inject
     public SelectionAbility(AiguSelectionService selection, BatchScoringService batchScores,
-                            MarketSnapshotPort snapshots) {
+                            MarketSnapshotPort snapshots,
+                            StockClassificationPort classifications) {
         this(new SelectionSource() {
             @Override public AiguSelectionService.AiguSelection select(LocalDate date, int limit) {
                 return selection.select(date, limit);
@@ -94,28 +100,39 @@ public final class SelectionAbility implements Ability {
             @Override public Map<String, SnapshotRow> snapshot(LocalDate date) {
                 return snapshots == null ? null : snapshots.getDailyChunk(date).orElse(null);
             }
-        });
+        }, classifications);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores) {
-        this(selections, scores, null);
+        this(selections, scores, null, null);
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe) {
+        this(selections, scores, universe, null);
+    }
+
+    SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
+                     StockClassificationPort classifications) {
         this.selections = selections;
         this.scores = scores;
         this.universe = universe;
+        this.classifications = classifications;
     }
 
     @Override public String id() { return "selection"; }
     @Override public String name() { return "选股研究"; }
-    @Override public String description() { return "规则选股与批量评分：找候选、排序、给出通道/理由/结构止损"; }
-    @Override public String whenToUse() { return "用户问「今天买什么/有什么机会/给一批票排序」时"; }
+    @Override public String description() {
+        return "规则选股、批量评分与行业/概念筛选：找候选、按板块取成分、排序并给出通道/理由/结构止损";
+    }
+    @Override public String whenToUse() {
+        return "用户问「今天买什么/有什么机会/给一批票排序/某个行业或概念有哪些票」时";
+    }
 
     @Override
     public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = AbilityContexts.marketOf(ctx);
-        return List.of(aiguSelectionTool(market), batchScoreTool(market), screenStocksTool(market));
+        return List.of(aiguSelectionTool(market), batchScoreTool(market), screenStocksTool(market),
+            listSectorsTool(market), sectorStocksTool(market));
     }
 
     // ── aigu_selection ─────────────────────────────────────
@@ -366,9 +383,10 @@ public final class SelectionAbility implements Ability {
             @Override public String name() { return "screen_stocks"; }
             @Override public String description() {
                 return "多条件选股：在批量评分池上按艾古/动量/成长/价值/技术/基本面/资金/情绪/估值分、"
-                    + "阶段/逆击/空头位置、板块、ST/可交易/流动性筛选，并按指定维度排序。"
-                    + "\n\n**数据口径**：评分来自预计算批量评分（先跑批量评分），ST/可交易/流动性来自"
-                    + "当日宇宙快照；行业字段本地为空，暂不支持行业筛选；PE/PB 用估值分近似。只支持 CN。"
+                    + "阶段/逆击/空头位置、交易板块、行业/概念、ST/可交易/流动性筛选，并按指定维度排序。"
+                    + "\n\n**数据口径**：评分来自预计算批量评分（先跑批量评分）；行业/概念来自本地"
+                    + " stock_info.jsonl（名称包含匹配，多个用逗号分隔取并集）；ST/可交易/流动性来自"
+                    + "当日宇宙快照；PE/PB 用估值分近似。只支持 CN。"
                     + "\n\n**与 aigu_selection 的区别**：aigu_selection 是规则买点扫描；本工具只做条件筛选，"
                     + "不判断买点。";
             }
@@ -413,7 +431,11 @@ public final class SelectionAbility implements Ability {
                         "description", "阶段分上限（可选）")),
                     Map.entry("board", Map.of("type", "string",
                         "enum", List.of("全部", "主板", "创业板", "科创板", "北交所"),
-                        "description", "板块（可选，默认全部）")),
+                        "description", "交易板块（可选，默认全部）")),
+                    Map.entry("industry", Map.of("type", "string",
+                        "description", "行业名称（可选，包含匹配，如「银行」；多个用逗号分隔取并集）")),
+                    Map.entry("concept", Map.of("type", "string",
+                        "description", "概念名称（可选，包含匹配，如「白酒」；多个用逗号分隔取并集）")),
                     Map.entry("excludeSt", Map.of("type", "boolean",
                         "description", "排除 ST（默认 true）")),
                     Map.entry("requireTradeable", Map.of("type", "boolean",
@@ -513,7 +535,18 @@ public final class SelectionAbility implements Ability {
                 + "请关闭 requireLiquid，或换一个有快照的交易日。");
         }
 
-        int afterUniverse = 0, afterBoard = 0;
+        String industryQuery = text(args.get("industry"));
+        String conceptQuery = text(args.get("concept"));
+        Set<String> industryCodes;
+        Set<String> conceptCodes;
+        try {
+            industryCodes = resolveSectorCodes(StockClassificationPort.Kind.INDUSTRY, industryQuery);
+            conceptCodes = resolveSectorCodes(StockClassificationPort.Kind.CONCEPT, conceptQuery);
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed(e.getMessage());
+        }
+
+        int afterUniverse = 0, afterBoard = 0, afterSector = 0;
         var matched = new ArrayList<StockScore>();
         for (var s : pool) {
             SnapshotRow row = hasSnapshot ? snapshot.get(s.code()) : null;
@@ -533,6 +566,10 @@ public final class SelectionAbility implements Ability {
 
             if (!"全部".equals(board) && !Board.detect(s.code()).label().equals(board)) continue;
             afterBoard++;
+
+            if (industryCodes != null && !industryCodes.contains(s.code())) continue;
+            if (conceptCodes != null && !conceptCodes.contains(s.code())) continue;
+            afterSector++;
 
             if (minAigu != null && s.aiguScore() < minAigu) continue;
             if (minMomentum != null && s.momentumScore() < minMomentum) continue;
@@ -573,6 +610,8 @@ public final class SelectionAbility implements Ability {
         addCondition(conditions, "阶段", ">=", minRoadmap);
         addCondition(conditions, "阶段", "<=", maxRoadmap);
         if (!"全部".equals(board)) conditions.add("板块=" + board);
+        if (industryQuery != null) conditions.add("行业含" + industryQuery.strip());
+        if (conceptQuery != null) conditions.add("概念含" + conceptQuery.strip());
         if (excludeSt) conditions.add("排除ST");
         if (requireTradeable) conditions.add("可交易");
         if (requireLiquid) conditions.add("流动性达标");
@@ -582,8 +621,11 @@ public final class SelectionAbility implements Ability {
         sb.append("条件：").append(conditions.isEmpty() ? "无额外条件" : String.join("、", conditions)).append('\n');
         sb.append("排序：").append(sortLabel(sortBy)).append(" 降序｜评分池 ").append(pool.size())
             .append(" · 宇宙过滤后 ").append(afterUniverse)
-            .append(" · 板块后 ").append(afterBoard)
-            .append(" · 命中 ").append(matched.size()).append(" 只\n");
+            .append(" · 板块后 ").append(afterBoard);
+        if (industryCodes != null || conceptCodes != null) {
+            sb.append(" · 行业/概念后 ").append(afterSector);
+        }
+        sb.append(" · 命中 ").append(matched.size()).append(" 只\n");
 
         if (matched.isEmpty()) {
             sb.append("\n没有满足条件的股票。可以降低阈值、放宽板块/宇宙条件，"
@@ -617,8 +659,307 @@ public final class SelectionAbility implements Ability {
 
         sb.append("\n\n说明：评分来自 ").append(date).append(" 的批量评分（预计算），")
             .append(hasSnapshot ? "ST/可交易/流动性按当日宇宙快照" : "无当日宇宙快照：ST 仅按名称判断，可交易/流动性未校验")
-            .append("；行业字段本地为空，暂不支持行业筛选；估值用估值分（越高越便宜）近似 PE/PB。");
+            .append("；行业/概念来自本地 stock_info.jsonl（名称包含匹配，多个用逗号分隔取并集，离线快照可能滞后）；")
+            .append("估值用估值分（越高越便宜）近似 PE/PB。");
         return ToolResult.ok(sb.toString().trim());
+    }
+
+    /** 解析行业/概念筛选：逗号分隔多个条件，逐个匹配后取并集；有任何一个匹配不到就报错。 */
+    private Set<String> resolveSectorCodes(StockClassificationPort.Kind kind, String query) {
+        if (query == null) return null;
+        if (classifications == null || classifications.isEmpty()) {
+            throw new IllegalArgumentException("本地股票分类为空（stock_info.jsonl 未加载），暂不能按"
+                + kind.label() + "筛选。");
+        }
+        var out = new LinkedHashSet<String>();
+        for (String q : splitSectorQueries(query)) {
+            var codes = classifications.codes(kind, q);
+            if (codes.isEmpty()) {
+                throw new IllegalArgumentException("未找到" + kind.label() + "「" + q
+                    + "」。可用 list_sectors(kind=" + kind.name().toLowerCase(Locale.ROOT)
+                    + "&query=" + q + ") 查准确名称。");
+            }
+            out.addAll(codes);
+        }
+        return out;
+    }
+
+    private static List<String> splitSectorQueries(String raw) {
+        var out = new ArrayList<String>();
+        for (String p : raw.split("[,，;；]+")) {
+            if (!p.isBlank()) out.add(p.strip());
+        }
+        return out;
+    }
+
+    // ── list_sectors ───────────────────────────────────────
+
+    Tool listSectorsTool(Market market) {
+        return new Tool() {
+            @Override public String name() { return "list_sectors"; }
+            @Override public String description() {
+                return "行业/概念目录：列出本地分类里的板块名称与成员数，可按名称包含匹配过滤。"
+                    + "用来在 screen_stocks/sector_stocks 之前确认准确的行业/概念名。"
+                    + "数据来自本地 stock_info.jsonl（离线快照，不触发网络）。只支持 CN。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「有哪些行业/概念」「这个行业多少只票」「某个板块叫什么」时；"
+                    + "按板块筛票用 sector_stocks 或 screen_stocks";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public CostTier costTier() { return CostTier.FREE; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.of(
+                    "kind", Map.of("type", "string",
+                        "enum", List.of("all", "industry", "concept"),
+                        "description", "行业/概念/全部（默认 all）"),
+                    "query", Map.of("type", "string",
+                        "description", "名称包含匹配（可选，如「银行」「白酒」）"),
+                    "limit", Map.of("type", "integer",
+                        "description", "每类最多返回几个（默认 50，最大 200）")),
+                    List.of());
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runListSectors(market, args);
+            }
+        };
+    }
+
+    ToolResult runListSectors(Market market, Map<String, Object> args) {
+        if (market != Market.CN) {
+            return ToolResult.failed("list_sectors 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        if (classifications == null || classifications.isEmpty()) {
+            return ToolResult.failed("本地股票分类为空（stock_info.jsonl 未加载）。"
+                + "请先完成股票信息富化（或重启服务让其 warmup），再重试。");
+        }
+        String kind = text(args.get("kind"));
+        if (kind == null) kind = "all";
+        kind = kind.toLowerCase(Locale.ROOT);
+        if (!List.of("all", "industry", "concept").contains(kind)) {
+            return ToolResult.failed("未知 kind：" + kind + "（可选：all、industry、concept）。");
+        }
+        String query = text(args.get("query"));
+        int limit = intArg(args, "limit", 50);
+        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+        if (limit > 200) limit = 200;
+
+        var sb = new StringBuilder();
+        if (!"concept".equals(kind)) {
+            appendSectors(sb, StockClassificationPort.Kind.INDUSTRY, query, limit);
+        }
+        if ("all".equals(kind) && sb.length() > 0) sb.append('\n');
+        if (!"industry".equals(kind)) {
+            appendSectors(sb, StockClassificationPort.Kind.CONCEPT, query, limit);
+        }
+        if (sb.length() == 0) {
+            return ToolResult.ok("没有匹配「" + query + "」的行业或概念。");
+        }
+        sb.append("\n\n说明：分类来自本地 stock_info.jsonl（离线快照），覆盖 ")
+            .append(classifications.size()).append(" 只股票；行业/概念可多标签；名称支持包含匹配。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    private void appendSectors(StringBuilder sb, StockClassificationPort.Kind kind,
+                               String query, int limit) {
+        var all = classifications.sectors(kind);
+        // 取满 200 再按 limit 截断，才能知道"还有多少没展示"；200 是工具上限。
+        var list = query == null ? all : classifications.search(kind, query, 200);
+        sb.append(kind.label()).append("（共 ").append(all.size()).append(" 个");
+        if (query != null) sb.append("，匹配「").append(query).append("」").append(list.size()).append(" 个");
+        sb.append("，按成员数降序）");
+        if (list.isEmpty()) {
+            sb.append("\n- 没有匹配项");
+            return;
+        }
+        int show = Math.min(limit, list.size());
+        for (int i = 0; i < show; i++) {
+            var s = list.get(i);
+            sb.append("\n- ").append(s.name()).append(' ').append(s.count());
+        }
+        if (list.size() > show) {
+            sb.append("\n…另有 ").append(list.size() - show).append(" 个未展示");
+        }
+    }
+
+    // ── sector_stocks ──────────────────────────────────────
+
+    Tool sectorStocksTool(Market market) {
+        return new Tool() {
+            @Override public String name() { return "sector_stocks"; }
+            @Override public String description() {
+                return "按行业/概念取成分股并排序：先匹配板块名（精确优先，否则名称包含、多个板块取并集），"
+                    + "再叠加当日批量评分按指定维度排序。没有评分也能列出成分。"
+                    + "\n\n**数据口径**：行业/概念来自本地 stock_info.jsonl；评分来自批量评分（可选）。"
+                    + "名称不确定时先用 list_sectors 查。只支持 CN。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「银行板块有哪些票/哪个最强」「白酒概念里评分最高的是谁」时；"
+                    + "全市场条件筛选用 screen_stocks";
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
+            @Override public CostTier costTier() { return CostTier.FREE; }
+            @Override public ToolFreshness freshness() { return ToolFreshness.DAILY; }
+            @Override public Map<String, Object> parametersSchema() {
+                return schema(Map.of(
+                    "kind", Map.of("type", "string",
+                        "enum", List.of("industry", "concept"),
+                        "description", "industry 或 concept"),
+                    "name", Map.of("type", "string",
+                        "description", "行业/概念名，精确或包含匹配（如「银行」「白酒」）"),
+                    "date", Map.of("type", "string",
+                        "description", "评分日期 YYYY-MM-DD（可选，默认最近一次有评分的日期）"),
+                    "sortBy", Map.of("type", "string",
+                        "enum", List.of("aigu", "momentum", "garp", "value", "tech",
+                            "fundamental", "sentiment", "flow", "valuation"),
+                        "description", "排序维度（可选，默认 aigu，降序）"),
+                    "excludeSt", Map.of("type", "boolean",
+                        "description", "排除 ST（默认 true）"),
+                    "limit", Map.of("type", "integer",
+                        "description", "返回前 N（默认 30，最大 100）")),
+                    List.of("kind", "name"));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return runSectorStocks(market, args);
+            }
+        };
+    }
+
+    ToolResult runSectorStocks(Market market, Map<String, Object> args) {
+        if (market != Market.CN) {
+            return ToolResult.failed("sector_stocks 只支持 CN 市场；当前上下文是 " + market + "。");
+        }
+        if (classifications == null || classifications.isEmpty()) {
+            return ToolResult.failed("本地股票分类为空（stock_info.jsonl 未加载）。"
+                + "请先完成股票信息富化（或重启服务让其 warmup），再重试。");
+        }
+        var kind = parseKind(text(args.get("kind")));
+        if (kind == null) return ToolResult.failed("kind 必须是 industry 或 concept。");
+        String name = text(args.get("name"));
+        if (name == null) return ToolResult.failed("缺少 name（行业/概念名称）。");
+
+        LocalDate date;
+        try {
+            date = parseDate(args.get("date"));
+        } catch (IllegalArgumentException e) {
+            return ToolResult.failed(e.getMessage());
+        }
+        String sortBy = text(args.get("sortBy"));
+        if (sortBy == null) sortBy = "aigu";
+        sortBy = sortBy.toLowerCase(Locale.ROOT);
+        if (!List.of("aigu", "momentum", "garp", "value", "tech",
+                "fundamental", "sentiment", "flow", "valuation").contains(sortBy)) {
+            return ToolResult.failed("未知排序维度：" + sortBy + "。");
+        }
+        boolean excludeSt = boolArg(args, "excludeSt", true);
+        int limit = intArg(args, "limit", 30);
+        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+        if (limit > 100) limit = 100;
+
+        var members = classifications.match(kind, name);
+        if (members.isEmpty()) {
+            return ToolResult.failed("未找到" + kind.label() + "「" + name
+                + "」。可用 list_sectors(kind=" + kind.name().toLowerCase(Locale.ROOT)
+                + "&query=" + name + ") 查准确名称。");
+        }
+        var sectors = classifications.search(kind, name, 5);
+        // 精确命中时 match() 只取该板块；展示列表也要同步，否则会出现
+        // "匹配 2 个板块"但成分只来自其中一个的口径错位。
+        if (sectors.stream().anyMatch(s -> s.name().equals(name))) {
+            sectors = sectors.stream().filter(s -> s.name().equals(name)).toList();
+        }
+
+        LocalDate scoreDate = date;
+        if (scoreDate == null) scoreDate = scores.latestDate();
+        List<StockScore> pool = scoreDate == null ? List.of() : scores.query(scoreDate, 0, null);
+        if (date != null && pool.isEmpty()) {
+            LocalDate latest = scores.latestDate();
+            return ToolResult.failed("日期 " + date + " 没有批量评分结果"
+                + (latest != null ? "（最近可用：" + latest + "）" : "")
+                + "。去掉 date 可只列成分（不排序）。");
+        }
+        var byCode = new HashMap<String, StockScore>(pool.size());
+        for (var s : pool) byCode.put(s.code(), s);
+
+        int beforeSt = members.size();
+        var memberByCode = new HashMap<String, StockClassificationPort.Member>(members.size());
+        var scored = new ArrayList<StockScore>();
+        var unscored = new ArrayList<StockClassificationPort.Member>();
+        for (var m : members) {
+            if (excludeSt && isStName(m.name())) continue;
+            memberByCode.put(m.code(), m);
+            var s = byCode.get(m.code());
+            if (s != null) scored.add(s);
+            else unscored.add(m);
+        }
+        final String sortKey = sortBy;
+        scored.sort(Comparator
+            .comparingDouble((StockScore s) -> sortValue(s, sortKey)).reversed()
+            .thenComparing(StockScore::code));
+        unscored.sort(Comparator.comparing(StockClassificationPort.Member::code));
+
+        var sb = new StringBuilder();
+        sb.append(kind.label()).append("筛选：").append(name);
+        if (!sectors.isEmpty() && !(sectors.size() == 1 && sectors.get(0).name().equals(name))) {
+            sb.append("（匹配 ").append(sectors.size()).append(" 个板块：");
+            for (int i = 0; i < sectors.size(); i++) {
+                if (i > 0) sb.append("、");
+                sb.append(sectors.get(i).name());
+            }
+            sb.append("）");
+        } else if (!sectors.isEmpty()) {
+            sb.append("（").append(sectors.get(0).name()).append("）");
+        }
+        sb.append("\n成分 ").append(beforeSt).append(" 只");
+        if (excludeSt) sb.append("｜排除ST后 ").append(scored.size() + unscored.size()).append(" 只");
+        if (!pool.isEmpty()) {
+            sb.append("｜评分 ").append(scoreDate).append("：有评分 ").append(scored.size())
+                .append(" · 无评分 ").append(unscored.size());
+        } else {
+            sb.append("｜无批量评分，仅列成分");
+        }
+        sb.append("\n排序：").append(pool.isEmpty() ? "代码升序（无评分）" : sortLabel(sortBy) + " 降序（无评分排最后）")
+            .append("｜展示前 ").append(Math.min(limit, scored.size() + unscored.size())).append(" 只\n");
+
+        int total = scored.size() + unscored.size();
+        int show = Math.min(limit, total);
+        for (int i = 0; i < show; i++) {
+            if (i < scored.size()) {
+                var s = scored.get(i);
+                var m = memberByCode.get(s.code());
+                sb.append("\n#").append(i + 1).append(' ').append(s.code()).append(' ').append(s.name());
+                if (m != null && !m.industry().isBlank()) sb.append(' ').append(m.industry());
+                sb.append(" | aigu ").append(num(s.aiguScore()))
+                    .append(" 动量 ").append(num(s.momentumScore()))
+                    .append(" 成长 ").append(num(s.garpScore()))
+                    .append(" 价值 ").append(num(s.valueScore()))
+                    .append(" 技术 ").append(num(s.techScore()))
+                    .append(" 基本面 ").append(num(s.fundamentalScore()))
+                    .append(" 估值 ").append(num(s.valuationScore()));
+            } else {
+                var m = unscored.get(i - scored.size());
+                sb.append("\n#").append(i + 1).append(' ').append(m.code()).append(' ').append(m.name());
+                if (!m.industry().isBlank()) sb.append(' ').append(m.industry());
+                sb.append(" | 无当日评分");
+            }
+        }
+        if (total > show) {
+            sb.append("\n…另有 ").append(total - show).append(" 只未展示（limit 只截断清单）。");
+        }
+        sb.append("\n\n说明：").append(kind.label())
+            .append("来自本地 stock_info.jsonl（名称包含匹配，多个板块取并集，离线快照可能滞后）；")
+            .append("评分口径同 batch_score，aigu 分是启发式评分，不是概率或收益预测。");
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    private static StockClassificationPort.Kind parseKind(String raw) {
+        if (raw == null) return null;
+        return switch (raw.toLowerCase(Locale.ROOT)) {
+            case "industry", "行业" -> StockClassificationPort.Kind.INDUSTRY;
+            case "concept", "概念" -> StockClassificationPort.Kind.CONCEPT;
+            default -> null;
+        };
     }
 
     private static void addCondition(List<String> out, String name, String op, Double v) {

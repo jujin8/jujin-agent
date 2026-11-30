@@ -128,6 +128,11 @@ final class StorageWiring {
         b.bind(WatchlistPort.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
+        // 行业/概念反向索引：选股工具按板块筛选的读取端口
+        b.bind(com.jujin.agent.market.index.StockClassificationIndex.class)
+            .to(com.jujin.agent.market.index.StockClassificationIndex.class);
+        b.bind(com.jujin.agent.storage.port.StockClassificationPort.class)
+            .to(c -> c.get(com.jujin.agent.market.index.StockClassificationIndex.class));
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(com.jujin.agent.account.AlertStorePort.class)
             .to(com.jujin.agent.account.FileAlertStore.class);

@@ -31,6 +31,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -181,6 +182,16 @@ public final class StockInfoEnricher {
      */
     public CacheEntry peekCacheAny(String code) {
         return cache.get(code);
+    }
+
+    /**
+     * 全量分类快照（只读）—— 供板块反向索引/筛选一次取全量。
+     *
+     * <p>返回副本：调用方可以遍历，但不能借此改写富化缓存。未 warmup 时为空；
+     * 分类变化频率低，索引按需构建一次即可。
+     */
+    public Map<String, CacheEntry> snapshot() {
+        return Map.copyOf(cache);
     }
 
     /**
