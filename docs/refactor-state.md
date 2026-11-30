@@ -752,6 +752,20 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   Market/Portfolio 的重复 helper 改为委托，避免六套口径各自漂移。
 - 全量 `mvn verify`（无任何 `-Dtest` 排除）通过。
 
+
+## 4.ad 大文件拆分：事件与选股（2026-11-30）
+
+- `EventsAbility` 1111→405 行：
+  - `StockEventResearch`：单票时间线 + 事件后表现；
+  - `SectorEventResearch`：单板块汇总 + 按类别板块排行；
+  - `EventInputLoader`：公告/新闻读取、去重、官方类型优先的分类口径；
+  - `EventText`：HTML 清洗与截断。
+- `SelectionAbility` 1808→1273 行：`StockScreener` 承接 `screen_stocks` 的条件筛选、
+  `codes` 批量评分查询与 `sector_stocks` 成分排序；能力只保留工具声明与路由。
+- 工具名、schema、输出口径不变；`SelectionAbilityTest`、`EventsAbilityTest`、
+  `PrefixStabilityTest`、`ModuleAssemblyShapeTest` 全绿。
+- 全量 `mvn verify`（无排除）通过。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
