@@ -768,6 +768,18 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `PrefixStabilityTest`、`ModuleAssemblyShapeTest` 全绿。
 - 全量 `mvn verify`（无排除）通过。
 
+
+## 4.ae 回测与长任务拆分（2026-12-01）
+
+- `BacktestAbility` 820→412 行：
+  - `AiguSignalStudy`：`aigu_signal_study` 的单票信号扫描与前向统计；
+  - `TaskLifecycleService`：`get_task_status` / `get_task_result` / `cancel_task` 的回测与
+    full 深挖统一生命周期；
+  - `BacktestAbility` 只保留策略列表、提交回测、结果格式化与能力边界。
+- 工具名、schema、输出口径不变；`RunBacktestTest`、`CancelBacktestTest`、`TaskToolsTest`、
+  `StockEventStudyToolTest`、`PrefixStabilityTest`、`ModuleAssemblyShapeTest` 全绿。
+- 全量 `mvn verify`（无排除）通过。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

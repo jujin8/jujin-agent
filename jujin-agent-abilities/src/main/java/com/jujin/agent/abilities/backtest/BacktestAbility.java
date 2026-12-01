@@ -68,17 +68,13 @@ public final class BacktestAbility implements Ability {
     private final List<StrategyPlugin> strategies;
     /** **唯一编排点** —— 校验、并发闸、阈值默认值、持久化都在服务里，这里不重复。 */
     private final com.jujin.agent.quant.backtest.BacktestJobService jobs;
-    /** 单票事件研究读日线；测试/裁剪场景可为 null。 */
-    private final KlineReadPort klines;
-    /** 代码 → 名称；可为 null（名称回退为代码）。 */
-    private final StockInfoIndex stockIndex;
+    /** 单票艾古信号研究。 */
+    private final AiguSignalStudy signalStudy;
     /** runId → 给人读的结果摘要（服务只回结构化结果，文案由本能力负责）。 */
     private final java.util.Map<String, String> summaries = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Long> elapsedMs = new java.util.concurrent.ConcurrentHashMap<>();
-    /** 深挖任务查询/取消/全文；测试/裁剪场景可为 null。 */
-    private final DiagnosisRunService diagnosisRuns;
-    /** 深挖 run 的持久化查询口；测试/裁剪场景可为 null。 */
-    private final RunStore runStore;
+    /** 回测/深挖统一长任务生命周期。 */
+    private final TaskLifecycleService tasks;
 
     @Inject
     public BacktestAbility(List<StrategyPlugin> strategies,
@@ -87,10 +83,8 @@ public final class BacktestAbility implements Ability {
                            DiagnosisRunService diagnosisRuns, RunStore runStore) {
         this.strategies = strategies == null ? List.of() : List.copyOf(strategies);
         this.jobs = jobs;
-        this.klines = klines;
-        this.stockIndex = stockIndex;
-        this.diagnosisRuns = diagnosisRuns;
-        this.runStore = runStore;
+        this.signalStudy = new AiguSignalStudy(klines, stockIndex);
+        this.tasks = new TaskLifecycleService(jobs, diagnosisRuns, runStore, summaries);
     }
 
     /** 测试/轻量场景：只查能力，不跑回测。 */
@@ -121,7 +115,8 @@ public final class BacktestAbility implements Ability {
 
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
         return List.of(listStrategies(), runBacktest(ctx),
-            taskStatus(ctx.accountId()), taskResult(ctx.accountId()), taskCancel(ctx.accountId()),
+            tasks.taskStatus(ctx.accountId()), tasks.taskResult(ctx.accountId()),
+            tasks.taskCancel(ctx.accountId()),
             aiguSignalStudy(
                 com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx)));
     }
@@ -295,246 +290,6 @@ public final class BacktestAbility implements Ability {
         };
     }
 
-    // ── 长任务生命周期（回测 + full 深挖）───────────────────
-
-    Tool taskStatus(String accountId) {
-        return new Tool() {
-            @Override public String name() { return "get_task_status"; }
-            @Override public String description() {
-                return "查询长任务的进度与结论：支持回测（run_backtest）和 full 深挖"
-                    + "（deep_diagnosis depth=full）的 runId。"
-                    + "\n\n状态会区分：排队中 / 执行中 / 已完成 / 失败 / 已取消 / 被中断 / 未启动；"
-                    + "不要把「被中断」当成「没有风险」。";
-            }
-            @Override public String whenToUse() {
-                return "提交了回测/深挖之后；用户问「跑完了吗/结果如何/卡住了吗」时";
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string",
-                        "description", "run_backtest 或 deep_diagnosis(full) 返回的 runId")),
-                    "required", List.of("runId"));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return runTaskStatus(accountId, args);
-            }
-        };
-    }
-
-    private ToolResult runTaskStatus(String accountId, Map<String, Object> args) {
-        String runId = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).strip();
-        if (runId.isEmpty()) return ToolResult.failed("缺少 runId。");
-        if (jobs != null) {
-            var run = jobs.status(runId);
-            if (run != null) return ToolResult.ok(backtestStatus(run));
-        }
-        try {
-            var handle = diagnosisHandle(runId, accountId);
-            if (handle != null) {
-                return ToolResult.ok(DiagnosisAbility.describe(handle)
-                    + "\n完整结果用 get_task_result(runId=" + runId
-                    + ", offset=0, maxChars=4000) 分页取；不要把全文塞回上下文。");
-            }
-        } catch (IllegalArgumentException e) {
-            return ToolResult.failed("runId 格式不对：" + e.getMessage());
-        }
-        return ToolResult.failed("找不到任务 " + runId
-            + "（回测句柄在内存里，进程重启后失效；深挖 run 可能已被清理）。");
-    }
-
-    private String backtestStatus(BacktestJobService.Run run) {
-        String runId = run.runId();
-        return switch (run.state()) {
-            case RUNNING -> "回测 " + runId + " 仍在运行：约 " + run.percent()
-                + "%（策略 " + run.strategyId() + "｜" + run.from() + " ~ " + run.to() + "）";
-            case DONE -> summaries.getOrDefault(runId,
-                run.summary() == null ? "回测 " + runId + " 已完成" : run.summary());
-            case FAILED -> "回测 " + runId + " 失败：" + run.summary();
-            case CANCELLED -> "回测 " + runId + " 已取消 —— 结果不采用。";
-        };
-    }
-
-    Tool taskResult(String accountId) {
-        return new Tool() {
-            @Override public String name() { return "get_task_result"; }
-            @Override public String description() {
-                return "按 runId 读取长任务结果：回测返回完成摘要；full 深挖按 offset/maxChars 分页读取全文"
-                    + "（默认 4000 字符，单次上限 8000）。"
-                    + "\n\n任务仍在运行/失败/取消时明确说明，不把空摘要当成「没有结论」。";
-            }
-            @Override public String whenToUse() {
-                return "get_task_status 显示已完成、且摘要不够（要看回测指标全文/分析师原文）时";
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string", "description", "任务 runId"),
-                    "offset", Map.of("type", "integer",
-                        "description", "从第几个字符开始，默认 0；用返回的 nextOffset 继续"),
-                    "maxChars", Map.of("type", "integer",
-                        "description", "本次最多取多少字符，默认 4000，上限 8000")),
-                    "required", List.of("runId"));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return runTaskResult(accountId, args);
-            }
-        };
-    }
-
-    private ToolResult runTaskResult(String accountId, Map<String, Object> args) {
-        String runId = args.get("runId") == null ? "" : String.valueOf(args.get("runId")).strip();
-        if (runId.isEmpty()) return ToolResult.failed("缺少 runId。");
-        Object rawOffset = args.get("offset");
-        Object rawMaxChars = args.get("maxChars");
-        Integer parsedOffset = rawOffset == null || String.valueOf(rawOffset).isBlank()
-            ? Integer.valueOf(0) : parseIntOrNull(rawOffset);
-        Integer parsedMaxChars = rawMaxChars == null || String.valueOf(rawMaxChars).isBlank()
-            ? Integer.valueOf(4000) : parseIntOrNull(rawMaxChars);
-        if (parsedOffset == null || parsedMaxChars == null) {
-            return ToolResult.failed("offset/maxChars 必须是整数；offset 默认 0，maxChars 默认 4000。");
-        }
-        int offset = parsedOffset;
-        int maxChars = parsedMaxChars;
-        if (offset < 0) return ToolResult.failed("offset 不能为负数。");
-        if (maxChars < 1) return ToolResult.failed("maxChars 必须大于 0。");
-        if (maxChars > 8000) maxChars = 8000;
-
-        if (jobs != null) {
-            var run = jobs.status(runId);
-            if (run != null) {
-                return switch (run.state()) {
-                    case RUNNING -> ToolResult.ok("回测 " + runId + " 仍在运行（约 " + run.percent()
-                        + "%），还没有结果；先用 get_task_status 查进度。");
-                    case FAILED -> ToolResult.ok("回测 " + runId + " 失败，没有结果："
-                        + (run.summary() == null ? "服务未保留失败摘要" : run.summary()));
-                    case CANCELLED -> ToolResult.ok("回测 " + runId + " 已取消，结果不采用。");
-                    case DONE -> {
-                        String full = summaries.getOrDefault(runId, run.summary());
-                        if (full == null || full.isBlank()) {
-                            yield ToolResult.failed("回测 " + runId
-                                + " 已完成，但服务未保留详细摘要（进程重启或由其他副本管理）。");
-                        }
-                        int total = full.length();
-                        int from = Math.min(offset, total);
-                        int to = Math.min(total, from + maxChars);
-                        String page = full.substring(from, to);
-                        var sb = new StringBuilder();
-                        sb.append("回测 ").append(runId).append(" 结果（字符 ").append(from)
-                            .append('~').append(to).append(" / 共 ").append(total).append("）\n\n")
-                            .append(page);
-                        if (to < total) {
-                            sb.append("\n\n…（还有 ").append(total - to)
-                                .append(" 字符；用 get_task_result(runId=").append(runId)
-                                .append(", offset=").append(to).append(") 继续）");
-                        }
-                        yield ToolResult.ok(sb.toString());
-                    }
-                };
-            }
-        }
-        try {
-            var handle = diagnosisHandle(runId, accountId);
-            if (handle != null) {
-                if (diagnosisRuns == null) {
-                    return ToolResult.failed("深挖结果服务未注入（部署问题）。");
-                }
-                return ToolResult.ok(diagnosisRuns.resultPage(handle.id(), accountId, offset, maxChars));
-            }
-        } catch (IllegalArgumentException e) {
-            return ToolResult.failed("runId 格式不对：" + e.getMessage());
-        }
-        return ToolResult.failed("找不到任务 " + runId
-            + "（回测句柄在内存里，进程重启后失效；深挖 run 可能已被清理）。");
-    }
-
-    Tool taskCancel(String accountId) {
-        return new Tool() {
-            @Override public String name() { return "cancel_task"; }
-            @Override public String description() {
-                return "取消一条正在运行的长任务（回测或 full 深挖）。写操作，需要确认。"
-                    + "\n\n**停止时机**：回测在当前交易日结束后生效；深挖在下一个节点边界停下"
-                    + "（已发出的那一次模型调用会跑完），结果作废。"
-                    + "\n\n已结束的任务返回「无需取消」，未知 runId 明确报找不到，不假装成功。";
-            }
-            @Override public String whenToUse() {
-                return "用户明确说「停掉/取消这次回测/深挖」，且能给出 run_backtest 或 deep_diagnosis 返回的 runId 时";
-            }
-            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
-            @Override public Map<String, Object> parametersSchema() {
-                return Map.of("type", "object", "properties", Map.of(
-                    "runId", Map.of("type", "string", "description", "要取消的任务 runId")),
-                    "required", List.of("runId"));
-            }
-            @Override public ToolResult invoke(Map<String, Object> args) {
-                return runTaskCancel(accountId, args);
-            }
-        };
-    }
-
-    private ToolResult runTaskCancel(String accountId, Map<String, Object> args) {
-        String runId = args.get("runId") == null ? null : String.valueOf(args.get("runId")).strip();
-        if (runId == null || runId.isEmpty()) return ToolResult.failed("缺少 runId。");
-        if (jobs != null) {
-            var run = jobs.status(runId);
-            if (run != null) return cancelBacktestRun(runId, run);
-        }
-        try {
-            var handle = diagnosisHandle(runId, accountId);
-            if (handle != null) {
-                if (diagnosisRuns == null) {
-                    return ToolResult.failed("深挖取消服务未注入（部署问题）。");
-                }
-                boolean cancelled = diagnosisRuns.cancel(handle.id(), accountId,
-                    "已取消：agent 按要求停止");
-                if (cancelled) {
-                    return ToolResult.ok("已取消 run " + handle.id().value()
-                        + "：**结果不再采用**。正在跑的任务会在下一个节点边界停下，结论作废。");
-                }
-                var now = runStore.get(handle.id()).orElse(handle);
-                return ToolResult.failed("没有取消：" + DiagnosisAbility.describe(now)
-                    + "\n（已结束的任务无法取消）");
-            }
-        } catch (IllegalArgumentException e) {
-            return ToolResult.failed("runId 格式不对：" + e.getMessage());
-        }
-        return ToolResult.failed("找不到任务 " + runId
-            + "（回测句柄在内存里，进程重启后失效；深挖 run 可能已被清理）。");
-    }
-
-    private ToolResult cancelBacktestRun(String runId, BacktestJobService.Run run) {
-        if (run.state() != BacktestJobService.State.RUNNING) {
-            return ToolResult.ok("回测 " + runId + " 已结束（" + run.state() + "），无需取消；结果"
-                + (run.state() == BacktestJobService.State.CANCELLED
-                    ? "不采用。" : "可用 get_task_result 查看。"));
-        }
-        if (jobs == null) return ToolResult.failed("回测引擎未就绪（部署问题）：BacktestJobService 未注入。");
-        boolean accepted;
-        try {
-            accepted = jobs.cancel(runId);
-        } catch (RuntimeException e) {
-            return ToolResult.failed("取消回测失败：" + e.getMessage());
-        }
-        if (!accepted) {
-            var after = jobs.status(runId);
-            if (after != null && after.state() != BacktestJobService.State.RUNNING) {
-                return ToolResult.ok("回测 " + runId + " 刚刚结束（" + after.state() + "），未再发起取消。");
-            }
-            return ToolResult.failed("取消请求未被接受（回测 " + runId + " 可能由其他副本管理）。");
-        }
-        return ToolResult.ok("已请求取消回测 " + runId + "。停止在下一个交易日边界生效"
-            + "（当前交易日会跑完，不会立刻中断），结果不采用；"
-            + "可用 get_task_status 确认最终状态。");
-    }
-
-    private RunHandle diagnosisHandle(String runId, String accountId) {
-        if (runStore == null) return null;
-        var id = RunId.of(runId);
-        return runStore.get(id)
-            .filter(h -> accountId != null && accountId.equals(h.accountId()))
-            .orElse(null);
-    }
-
     // ── aigu_signal_study ────────────────────────────────────
 
     /**
@@ -578,172 +333,9 @@ public final class BacktestAbility implements Ability {
                     "required", List.of("code"));
             }
             @Override public ToolResult invoke(Map<String, Object> args) {
-                return runEventStudy(market, args);
+                return signalStudy.run(market, args);
             }
         };
-    }
-
-    private ToolResult runEventStudy(Market market, Map<String, Object> args) {
-        if (market != Market.CN) {
-            return ToolResult.failed("aigu_signal_study 只支持 CN 市场（艾古规则与 000905 基准都是 A 股口径）；"
-                + "当前上下文是 " + market + "。");
-        }
-        if (klines == null) {
-            return ToolResult.failed("K 线读取未就绪（部署问题）：KlineReadPort 未注入。");
-        }
-        String code = normalizeCode(args.get("code"));
-        if (code == null) return ToolResult.failed("code 必须是 6 位 A 股代码（如 600519）。");
-
-        String eventId = args.get("event") == null ? "aigu_buy"
-            : String.valueOf(args.get("event")).strip().toLowerCase(Locale.ROOT);
-        if (!SingleStockEventStudy.EVENTS.contains(eventId)) {
-            return ToolResult.failed("未知事件：" + eventId + "（可选："
-                + String.join(", ", SingleStockEventStudy.EVENTS) + "）。");
-        }
-
-        LocalDate from, to;
-        try {
-            to = parseDateArg(args.get("to"));
-            from = parseDateArg(args.get("from"));
-        } catch (IllegalArgumentException e) {
-            return ToolResult.failed(e.getMessage());
-        }
-        if (to == null) to = lastTradingDay(LocalDate.now());
-        if (from == null) from = to.minusYears(3);
-        if (!to.isAfter(from)) return ToolResult.failed("截止日必须晚于起始日。");
-        if (from.plusYears(MAX_YEARS).isBefore(to)) {
-            return ToolResult.failed("区间过长（上限 " + MAX_YEARS + " 年）—— 请缩短，或分段跑。");
-        }
-        int maxEvents = intArg(args, "maxEvents", 20);
-        if (maxEvents < 1) return ToolResult.failed("maxEvents 必须 >= 1。");
-        if (maxEvents > 100) maxEvents = 100;
-
-        List<KLineBar> bars;
-        List<KLineBar> bench;
-        try {
-            // 回看 400 个自然日（≥60 根 + R4 形态窗口）；尾部 120 天覆盖 60 日的前向收益。
-            bars = klines.query(code, Market.CN, KlinePeriod.DAILY,
-                from.minusDays(400), to.plusDays(120));
-            bench = klines.queryIndex("000905", Market.CN, KlinePeriod.DAILY,
-                from.minusDays(30), to.plusDays(120));
-        } catch (RuntimeException e) {
-            return ToolResult.failed("读取日线失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()));
-        }
-        if (bars.isEmpty()) {
-            return ToolResult.failed("没有 " + code + " 的日线数据（代码不存在，或数据未覆盖 " + from + " ~ " + to + "）。");
-        }
-        if (bars.size() < 60) {
-            return ToolResult.failed(code + " 可用日线只有 " + bars.size()
-                + " 根（需要至少 60 根）。请缩短区间或先补数据。");
-        }
-
-        var study = SingleStockEventStudy.run(eventId, bars, bench, from, to);
-        String name = code;
-        if (stockIndex != null) {
-            var identity = stockIndex.getIdentity(code);
-            if (identity != null) name = identity.name();
-        }
-
-        var sb = new StringBuilder();
-        sb.append("艾古信号研究：").append(code).append(" ").append(name)
-            .append(" · ").append(eventLabel(eventId)).append("\n");
-        sb.append("区间：").append(from).append(" ~ ").append(to)
-            .append("｜可判定交易日 ").append(study.scanDays())
-            .append("｜事件 ").append(study.events().size()).append(" 次\n");
-
-        if (study.scanDays() == 0) {
-            sb.append("\n区间内没有可判定的交易日：该票在此区间不足 60 根日线，或区间太短。");
-            return ToolResult.ok(sb.toString());
-        }
-        if (study.events().isEmpty()) {
-            sb.append("\n区间内没有触发该事件。可以换一个事件（如 aigu_buy）、放宽区间，"
-                + "或先用 deep_diagnosis 看当前结构。");
-            return ToolResult.ok(sb.toString());
-        }
-
-        sb.append("\n前向表现：\n");
-        for (var s : study.stats()) {
-            sb.append(s.horizon()).append(" 日：样本 ").append(s.samples())
-                .append(" · 胜率 ").append(rate(s.winRate()))
-                .append(" · 平均 ").append(pct(s.mean()))
-                .append(" · 中位 ").append(pct(s.median()))
-                .append(" · 平均超额 ").append(s.excessSamples() == 0 ? "—" : pct(s.meanExcess()))
-                .append(" · 中位超额 ").append(s.excessSamples() == 0 ? "—" : pct(s.medianExcess()))
-                .append('\n');
-        }
-        sb.append("20 日 MAE：平均 ").append(pct(study.meanMae()))
-            .append(" · 中位 ").append(pct(study.medianMae()))
-            .append("（样本 ").append(study.maeSamples()).append("）\n");
-
-        int show = Math.min(maxEvents, study.events().size());
-        var recent = study.events().subList(study.events().size() - show, study.events().size());
-        sb.append("\n事件明细（最近 ").append(show).append(" 次，按时间升序）：\n");
-        for (var e : recent) {
-            sb.append(e.date()).append(" 收").append(price(e.close()))
-                .append(" 强").append(Math.round(e.strength()))
-                .append(" 止损").append(price(e.stopLoss())).append(" |")
-                .append(" 5日").append(pct(e.fwd5()))
-                .append(" 20日").append(pct(e.fwd20()));
-            if (e.excess20() != null) sb.append("(超").append(pct(e.excess20())).append(")");
-            sb.append(" 60日").append(pct(e.fwd60()))
-                .append(" MAE20 ").append(pct(e.mae20())).append('\n');
-        }
-        if (study.events().size() > show) {
-            sb.append("另有 ").append(study.events().size() - show).append(" 次较早事件未列出（已计入统计）。\n");
-        }
-
-        sb.append("\n说明：事件定义来自艾古规则引擎（与选股/诊断同源），只做历史描述，不构成预测；"
-            + "收益按收盘价、未计费用与滑点；超额基准 000905"
-            + (bench.isEmpty() ? "（当前缺基准日线，超额列不可用）" : "")
-            + "；样本少时结论不稳健。");
-        if ("r1".equals(eventId)) {
-            sb.append("\nR1 是回避信号：正收益表示“事后看该回避错过了上涨”，负收益表示回避有效。");
-        }
-        return ToolResult.ok(sb.toString());
-    }
-
-    private static String eventLabel(String id) {
-        return switch (id) {
-            case "r1" -> "R1 空头震荡（回避信号）";
-            case "r2" -> "R2 阳现反转买点";
-            case "r3" -> "R3 洗盘结束买点";
-            case "r4" -> "R4 双底确认买点";
-            case "r5" -> "R5 三浪+逆击买点";
-            case "r6" -> "R6 次新股买点";
-            case "r7" -> "R7 强势延续买点";
-            default -> "任意艾古买点（R2–R7）";
-        };
-    }
-
-    private static LocalDate parseDateArg(Object raw) { return ToolArgs.parseDate(raw); }
-
-    private static LocalDate lastTradingDay(LocalDate from) {
-        LocalDate d = from;
-        for (int i = 0; i < 10 && !TradingCalendar.isTradingDay(d, Market.CN); i++) {
-            d = d.minusDays(1);
-        }
-        return d;
-    }
-
-    private static String normalizeCode(Object raw) { return ToolArgs.normalizeCode(raw); }
-
-    private static Integer parseIntOrNull(Object raw) { return ToolArgs.intOrNull(raw); }
-
-    private static int intArg(Map<String, Object> args, String key, int def) {
-        return ToolArgs.intArg(args, key, def);
-    }
-
-    private static String pct(Double v) {
-        return v == null || !Double.isFinite(v) ? "—"
-            : String.format(Locale.ROOT, "%+.1f%%", v * 100);
-    }
-
-    private static String rate(double v) {
-        return Double.isFinite(v) ? String.format(Locale.ROOT, "%.1f%%", v * 100) : "—";
-    }
-
-    private static String price(double v) {
-        return Double.isFinite(v) ? String.format(Locale.ROOT, "%.2f", v) : "—";
     }
 
     /**
