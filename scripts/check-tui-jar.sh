@@ -17,6 +17,13 @@ if ! jar tf "$JAR" | grep -q '^com/jujin/agent/cli/TuiMain.class$'; then
     exit 1
 fi
 
+# 启动器不得再指向重构前的旧模块目录（否则源码态 TUI/build 会直接失败）。
+if grep -R -nE 'jujin-agent-app|jujin-agent-cli/target' "$ROOT/bin" >/dev/null 2>&1; then
+    echo "ERROR: bin/ 仍引用重构前旧模块路径：" >&2
+    grep -R -nE 'jujin-agent-app|jujin-agent-cli/target' "$ROOT/bin" >&2
+    exit 1
+fi
+
 # 启动器参数解析不能把 --base 当未知参数（曾与文档不一致）。
 bash "$ROOT/bin/tui.sh" --help >/dev/null
 echo "TUI jar/launcher smoke ok: $JAR"

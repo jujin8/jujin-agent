@@ -155,7 +155,7 @@ store / view 的响应类型直接 import `src/api/generated`（行情、K 线�
 3. 重新生成快照：
 
 ```bash
-mvn -o -pl jujin-agent-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.update=true
+mvn -o -pl jujin-local/local-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.update=true
 ```
 
 4. review `docs/openapi.json` 的 diff —— 那份 diff 就是 API 变更单。

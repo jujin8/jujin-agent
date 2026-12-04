@@ -15,7 +15,7 @@ set APP_DIR=%~dp0..
 set DATA_DIR=%USERPROFILE%\.jujin-agent
 set JAR=%DATA_DIR%\bin\jujin-agent.jar
 set CLI_JAR=%DATA_DIR%\bin\jujin-agent-cli.jar
-set SRC_JAR=%APP_DIR%\jujin-agent-app\target\jujin-agent.jar
+set SRC_JAR=%APP_DIR%\jujin-local\local-app\target\jujin-agent.jar
 set SRC_CLI_JAR=
 set LAUNCHER_PID_FILE=%DATA_DIR%\runtime\agent.launcher.pid
 set PORT_FILE=%DATA_DIR%\runtime\agent.port
@@ -82,7 +82,7 @@ rem ── 构建 ────────────────────�
 if not exist "%DATA_DIR%\bin" md "%DATA_DIR%\bin"
 copy /y "%SRC_JAR%" "%JAR%" >nul
 set SRC_CLI_JAR=
-for /f "delims=" %%J in ('dir /b /o-d "%APP_DIR%\jujin-agent-cli\target\jujin-agent-cli-*.jar" 2^>nul ^| findstr /V /I "sources javadoc original"') do if not defined SRC_CLI_JAR set "SRC_CLI_JAR=%APP_DIR%\jujin-agent-cli\target\%%J"
+for /f "delims=" %%J in ('dir /b /o-d "%APP_DIR%\jujin-local\local-cli\target\jujin-agent-cli-*.jar" 2^>nul ^| findstr /V /I "sources javadoc original"') do if not defined SRC_CLI_JAR set "SRC_CLI_JAR=%APP_DIR%\jujin-local\local-cli\target\%%J"
 if defined SRC_CLI_JAR (
     copy /y "%SRC_CLI_JAR%" "%CLI_JAR%" >nul
     echo TUI jar 已部署到 %CLI_JAR%
@@ -103,7 +103,7 @@ if "%SRC_TIME%"=="%JAR_TIME%" (
 :build_run
 echo 构建 jujin-agent + TUI ...
 pushd "%APP_DIR%"
-call mvn -pl jujin-agent-app,jujin-agent-cli package -DskipTests -q
+call mvn -pl jujin-local/local-app,jujin-local/local-cli package -DskipTests -q
 set RC=%errorlevel%
 popd
 if not "%RC%"=="0" (

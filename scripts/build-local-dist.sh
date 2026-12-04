@@ -61,7 +61,7 @@ if [ "$SKIP_BUILD" = "0" ]; then
     echo "==> 构建 app + cli（前端会打包进 app jar）"
     # 必须带 -am：否则 shade 从 ~/.m2 取依赖，工作树里 market/abilities 的新代码
     # 不会被带进 shaded jar，发行包会静默落后于当前源码。
-    (cd "$ROOT" && mvn -q -pl jujin-local/local-app,jujin-agent-cli -am package -DskipTests)
+    (cd "$ROOT" && mvn -q -pl jujin-local/local-app,jujin-local/local-cli -am package -DskipTests)
 fi
 if [ "$GIT_DIRTY" = "1" ]; then
     echo "WARN: 工作树有未提交改动，产物标记 dirty=1（${GIT_COMMIT}）" >&2

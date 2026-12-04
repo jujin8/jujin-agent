@@ -19,7 +19,7 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DATA_DIR="${JJ_HOME:-$HOME/.jujin-agent}"
 JAR="$DATA_DIR/bin/jujin-agent.jar"
 CLI_JAR="$DATA_DIR/bin/jujin-agent-cli.jar"
-SRC_JAR="$APP_DIR/jujin-agent-app/target/jujin-agent.jar"
+SRC_JAR="$APP_DIR/jujin-local/local-app/target/jujin-agent.jar"
 # App 自己写 runtime/agent.pid（纯 PID）；启动器用独立文件，避免格式互相覆盖。
 LAUNCHER_PID_FILE="$DATA_DIR/runtime/agent.launcher.pid"
 PORT_FILE="$DATA_DIR/runtime/agent.port"
@@ -76,7 +76,7 @@ health() {
 # ── 构建 ──────────────────────────────────────────────
 
 cli_src_jar() {
-    ls -t "$APP_DIR"/jujin-agent-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
+    ls -t "$APP_DIR"/jujin-local/local-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
         | grep -v -e sources -e javadoc -e original | head -1 || true
 }
 
@@ -105,7 +105,7 @@ cmd_build() {
     fi
     if [ ! -f "$JAR" ] || [ "$SRC_JAR" -nt "$JAR" ]; then
         echo "构建 jujin-agent + TUI ..."
-        (cd "$APP_DIR" && mvn -pl jujin-agent-app,jujin-agent-cli package -DskipTests -q)
+        (cd "$APP_DIR" && mvn -pl jujin-local/local-app,jujin-local/local-cli package -DskipTests -q)
         deploy_jar
     else
         echo "jar 已是最新，无需构建"

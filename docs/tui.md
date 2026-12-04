@@ -22,7 +22,7 @@ bin/tui.sh --help
 
 Unix 启动器使用 `jujin-agent-cli` 的 shaded jar（不是 app jar —— app 刻意不依赖 CLI）。
 部署版优先读 `<私有根>/bin/jujin-agent-cli.jar`，开发态回落到
-`jujin-agent-cli/target/jujin-agent-cli-*.jar`；缺失时执行
+`jujin-local/local-cli/target/jujin-agent-cli-*.jar`；缺失时执行
 `bin/jujin-agent.sh build` 重新构建并部署。
 
 也可以通过环境变量指定 API 地址（包含 `/api`）：

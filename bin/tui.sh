@@ -19,7 +19,7 @@ DATA_DIR="${JJ_HOME:-$HOME/.jujin-agent}"
 JAR_DEPLOYED="$DATA_DIR/bin/jujin-agent-cli.jar"
 # target 产物：直接 glob，不调 mvn（启动脚本不该因为 mvn 慢/离线而卡住）
 # 必须是 **CLI shaded jar**：app jar 里没有 TuiMain（app 刻意不依赖 cli）。
-JAR_TARGET="$(ls -t "$APP_DIR"/jujin-agent-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
+JAR_TARGET="$(ls -t "$APP_DIR"/jujin-local/local-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
     | grep -v -e sources -e javadoc -e original | head -1 || true)"
 PORT_FILE="$DATA_DIR/runtime/agent.port"
 PID_FILE="$DATA_DIR/runtime/agent.pid"

@@ -12,9 +12,9 @@ JJ_CONFIG="${JJ_HOME:-$HOME/.jujin-agent}/config.json"
 PORT_FROM_CONFIG="$(JJ_CONFIG="$JJ_CONFIG" python3 -c 'import json,os;d=json.load(open(os.path.expanduser(os.environ["JJ_CONFIG"])));print(d.get("freeway",{}).get("http",{}).get("server",{}).get("port",""))' 2>/dev/null || true)"
 PORT="${PORT:-${PORT_FROM_CONFIG:-8080}}"
 LOG="$APP_DIR/logs/backend-dev.log"
-MAIN_CLASS=com.jujin.agent.app.AgentApp
+MAIN_CLASS=com.jujin.agent.local.AgentApp
 FRONTEND_DIST="$APP_DIR/jujin-agent-frontend/dist"
-FRONTEND_TARGET="$APP_DIR/jujin-agent-app/target/classes/frontend"
+FRONTEND_TARGET="$APP_DIR/jujin-local/local-app/target/classes/frontend"
 
 # ── 公开数据根（开发环境）─────────────────────────────────────
 # exec:java 的程序根是仓库根；不设 JJ_DATA 时公开数据会落在 <repo>/data，
@@ -60,8 +60,8 @@ setup_hint() {
 
 cmd_build() {
     # -am 按 app 的依赖闭包构建：手写模块清单漏过 ledger/judgment（2026-11-11 实测直接 build 失败）
-    echo "==> mvn -pl jujin-agent-app -am install -DskipTests -DskipFrontend=true"
-    (cd "$APP_DIR" && mvn -pl jujin-agent-app -am install -DskipTests -DskipFrontend=true -q)
+    echo "==> mvn -pl jujin-local/local-app -am install -DskipTests -DskipFrontend=true"
+    (cd "$APP_DIR" && mvn -pl jujin-local/local-app -am install -DskipTests -DskipFrontend=true -q)
 }
 
 ensure_frontend() {
@@ -79,7 +79,7 @@ ensure_frontend() {
     fi
     echo "WARN: 未找到前端产物 $FRONTEND_TARGET/index.html" >&2
     echo "      当前启动后单端口页面会返回 404；需要页面请先运行：" >&2
-    echo "      (cd $APP_DIR && mvn -pl jujin-agent-app -am install -DskipTests)" >&2
+    echo "      (cd $APP_DIR && mvn -pl jujin-local/local-app -am install -DskipTests)" >&2
     return 0
 }
 
@@ -95,8 +95,8 @@ cmd_start() {
     pkill -f "freeway.*exec:java\|com.jujin.agent" 2>/dev/null || true # 只杀本项目（旧写法杀全机任何 maven exec:java） 2>/dev/null || true
     sleep 2
     mkdir -p "$APP_DIR/logs"
-    echo "==> starting: mvn -pl jujin-agent-app exec:java -Dexec.mainClass=$MAIN_CLASS"
-    nohup mvn -pl jujin-agent-app exec:java -Dexec.mainClass="$MAIN_CLASS" > "$LOG" 2>&1 &
+    echo "==> starting: mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=$MAIN_CLASS"
+    nohup mvn -pl jujin-local/local-app exec:java -Dexec.mainClass="$MAIN_CLASS" > "$LOG" 2>&1 &
     for i in $(seq 1 60); do
         sleep 2
         if health; then

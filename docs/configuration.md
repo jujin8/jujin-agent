@@ -11,7 +11,7 @@
 
 ```bash
 export LLM_API_KEY=sk-xxxx
-mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
+mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=com.jujin.agent.local.AgentApp
 ```
 
 启动 banner 打印 `LLM: enabled` 即表示 key 已被识别。其余配置项均有默认值,按需覆盖。
@@ -272,7 +272,7 @@ OpenAI 兼容地址。
 
 ### 5. 日志
 
-**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `jujin-agent-app/src/main/resources/freeway-logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
+**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `jujin-local/local-app/src/main/resources/freeway-logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
 
 **默认级别**(`freeway-logging.properties`,按包):
 

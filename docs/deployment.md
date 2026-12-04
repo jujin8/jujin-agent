@@ -94,7 +94,7 @@ mvn clean package -DskipTests
 # 2. 部署 jar（推荐用 `bin/jujin-agent.sh build`；手动方式如下）
 cp jujin-local/local-app/target/jujin-agent.jar ~/.jujin-agent/bin/
 # TUI 客户端是另一个 jar；app jar 里没有 TuiMain
-cp jujin-agent-cli/target/jujin-agent-cli-*.jar ~/.jujin-agent/bin/jujin-agent-cli.jar
+cp jujin-local/local-cli/target/jujin-agent-cli-*.jar ~/.jujin-agent/bin/jujin-agent-cli.jar
 
 # 3. 准备目录（首次）—— 公开数据根默认在 jar 所在的 bin/data，可稍后由服务初始化
 mkdir -p ~/.jujin-agent/{store,runtime,outputs,logs}
