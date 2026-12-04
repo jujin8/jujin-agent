@@ -15,16 +15,54 @@
 set -u
 fail=0
 
-MODULES="runtime effects storage indicators session content ledger market account quant judgment assess abilities harness app cloud cli"
+MODULES="runtime effects session storage indicators content ledger market account quant judgment assess abilities harness server app cloud cli"
+
+module_dir() {
+    case "$1" in
+        runtime) echo "jujin-engine/engine-runtime" ;;
+        effects) echo "jujin-engine/engine-effects" ;;
+        session) echo "jujin-engine/engine-session" ;;
+        indicators) echo "jujin-engine/engine-indicators" ;;
+        account) echo "jujin-engine/engine-account" ;;
+        content) echo "jujin-engine/engine-content" ;;
+        ledger) echo "jujin-engine/engine-ledger" ;;
+        judgment) echo "jujin-engine/engine-judgment" ;;
+        quant) echo "jujin-engine/engine-quant" ;;
+        assess) echo "jujin-engine/engine-assess" ;;
+        abilities) echo "jujin-engine/engine-abilities" ;;
+        harness) echo "jujin-engine/engine-harness" ;;
+        storage) echo "jujin-local/local-storage" ;;
+        server)  echo "jujin-local/local-web" ;;
+        app)     echo "jujin-local/local-app" ;;
+        cloud)   echo "jujin-cloud/cloud-core" ;;
+        cli)     echo "jujin-local/local-cli" ;;
+        market)  echo "jujin-local/local-market" ;;
+        *)       echo "jujin-agent-$1" ;;
+    esac
+}
+
 
 # 从 pom 里取内部依赖：dependency 块 + artifactId + 是否 test scope
 declared() { # $1=pom  $2=0(compile) | 1(test)
     local pom="$1" want="$2"
     WANT_TEST="$want" perl -0777 -ne '
+        my %engine_alias = (
+            model => "storage", ports => "storage", config => "storage",
+            runtime => "runtime", session => "session", effects => "effects",
+            indicators => "indicators", account => "account", ledger => "ledger", content => "content", judgment => "judgment", quant => "quant", harness => "harness", market => "market", assess => "assess", memory => "storage", abilities => "abilities", web => "server", app => "server", command => "server", scheduler => "server", watch => "server", testkit => "testkit"
+        );
         while (/<dependency>(.*?)<\/dependency>/gs) {
             my $d = $1;
-            next unless $d =~ /<artifactId>jujin-agent-([a-z]+)<\/artifactId>/;
-            my $a = $1;
+            my $a;
+            if ($d =~ /<artifactId>jujin-agent-([a-z]+)<\/artifactId>/) {
+                $a = $1;
+            } elsif ($d =~ /<artifactId>jujin-local-([a-z]+)<\/artifactId>/) {
+                $a = $1;
+            } elsif ($d =~ /<artifactId>jujin-engine-([a-z]+)<\/artifactId>/) {
+                $a = $engine_alias{$1};
+            }
+            next unless defined $a;
+            next if $d =~ /<scope>\s*runtime\s*<\/scope>/;
             my $isTest = ($d =~ /<scope>\s*test\s*<\/scope>/) ? 1 : 0;
             print "$a\n" if $isTest == $ENV{WANT_TEST};
         }
@@ -34,13 +72,29 @@ declared() { # $1=pom  $2=0(compile) | 1(test)
 # 主源码 / 测试源码里对某个兄弟模块的引用（跳过纯注释行）
 uses() { # $1=module  $2=sibling  $3=dir(main|test)
     local m="$1" x="$2" d="$3"
-    grep -rn --include='*.java' "com\.jujin\.agent\.$x\." "jujin-agent-$m/src/$d" 2>/dev/null \
+    local pattern
+    case "$x" in
+        # server 是共享服务层 umbrella；它拥有 analysis/web/scheduler/watch/command
+        # 和 app.* 共享服务，因此按包集合识别，而不是假设存在 com.jujin.agent.server.*。
+        server)
+            pattern='com\.jujin\.agent\.(analysis|command|scheduler|watch|web|app\.(AgentConfigLoader|BootstrapConfig|BuildFreshness|MetricsCollector|SharedAppModule|ToolFreshnessHealth|settings\.(AccountSecretResolver|AccountLlmSettingsResolver)))\.'
+            ;;
+        # app 现在只保留 local shell；不能把共享 app.* 类误判成 local app 依赖。
+        app)
+            pattern='com\.jujin\.agent\.(local\.|app\.tools\.)'
+            ;;
+        *)
+            pattern="com\.jujin\.agent\.$x\."
+            ;;
+    esac
+    local mdir; mdir=$(module_dir "$m")
+    grep -rn --include='*.java' -E "$pattern" "$mdir/src/$d" 2>/dev/null \
         | grep -vE ':[0-9]+: *(\*|//)' | grep -q . && echo "$x"
 }
 
 for m in $MODULES; do
-    pom="jujin-agent-$m/pom.xml"
-    [ -f "$pom" ] || continue
+    pom="$(module_dir "$m")/pom.xml"
+    if [ ! -f "$pom" ]; then echo "❌ 模块目录缺失: $(module_dir "$m")"; fail=1; continue; fi
 
     compile=$(declared "$pom" 0)
     testonly=$(declared "$pom" 1)
@@ -65,6 +119,9 @@ for m in $MODULES; do
 
     # ② 声明了但没人用（compile 与 test 分开算）
     for x in $compile; do
+        # Engine compatibility facades may depend on their engine twin; package
+        # names are intentionally identical, so don't report it as a dead self-dep.
+        [ "$x" = "$m" ] && continue
         case " $used_main $used_test " in
             *" $x "*) ;;
             *) echo "❌ jujin-agent-$m: pom 声明了 ${x}（compile）但主源码与测试都没用到 —— 死依赖"
@@ -72,6 +129,7 @@ for m in $MODULES; do
         esac
     done
     for x in $testonly; do
+        [ "$x" = "$m" ] && continue
         case " $used_test " in
             *" $x "*) ;;
             *) echo "❌ jujin-agent-$m: pom 声明了 ${x}（test）但测试没用到 —— 死依赖"

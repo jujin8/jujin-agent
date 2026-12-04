@@ -48,10 +48,10 @@ cp -p "$SRC" "$TARGET"
 echo "== 已复制源库到目标: $TARGET"
 echo "   源大小: $(wc -c <"$SRC" | tr -d ' ') 字节；目标大小: $(wc -c <"$TARGET" | tr -d ' ') 字节"
 
-JAR="$ROOT/jujin-agent-app/target/jujin-agent.jar"
+JAR="$ROOT/jujin-local/local-app/target/jujin-agent.jar"
 if [ ! -f "$JAR" ] || ! unzip -l "$JAR" 2>/dev/null | grep -q "FactorCompactTool.class"; then
     echo "== 工具 jar 缺失或版本过旧，先构建（skipFrontend）…"
-    (cd "$ROOT" && mvn -q -DskipTests -DskipFrontend=true -pl jujin-agent-app -am package)
+    (cd "$ROOT" && mvn -q -DskipTests -DskipFrontend=true -pl jujin-local/local-app -am package)
 fi
 
 ARGS=("--db=$TARGET")

@@ -1,0 +1,334 @@
+# 公共数据写入面迁移
+
+> 状态：Phase 8 已落地；default partition 迁移、per-dataset retention 已可用；后续剩 S3/OSS 与可视化。
+
+## 结论
+
+- 不做长期 `cloud-PG + local-SQLite` 双主写入。
+- local 模式：SQLite 单写。
+- cloud 模式：PostgreSQL / 对象存储单写。
+- 现有 SQLite 应做一次性导入，而不是重新全量回填。
+- 导入必须经过 staging + validation + atomic dataVersion promotion。
+
+## 为什么导入
+
+现有公开数据包含：
+
+| 数据 | 量级 |
+|---|---:|
+| `quote.bars` | 约 3712 万行 / 2.3GB |
+| `daily_universe` | 约 588 万行 |
+| `factor.db` | 约 17.5GB |
+| `reference.db` | 数十 MB |
+| `news/announcements` | 约 41 万行 |
+
+全量外部回填会受行情源限流、历史数据可得性和网络失败影响；因子重算成本也高。
+因此：
+
+```text
+SQLite snapshot
+  → staging
+  → row/date/checksum validation
+  → active dataVersion
+```
+
+## Phase 1a：reference.fin_data 导入
+
+新增：
+
+```text
+cloud_data_ingest
+cloud_data_version
+cloud_fin_data
+```
+
+导入器：
+
+```text
+ReferenceFinDataImporter
+```
+
+Cloud 财报读取切到：
+
+```text
+PostgresFundamentalStore
+```
+
+## Phase 1b：reference payload / sector 导入
+
+新增：
+
+```text
+cloud_news / cloud_announcements
+cloud_valuation / cloud_margin / cloud_fundflow / cloud_consensus
+cloud_sector_snapshot / cloud_sector_heat
+```
+
+读适配器：
+
+```text
+PostgresNewsStore / PostgresAnnouncementStore
+PostgresValuationStore / PostgresMarginStore
+PostgresFundFlowStore / PostgresConsensusStore / PostgresSectorStore
+```
+
+全量导入命令：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ReferenceSqliteImportApp \
+  -Dexec.args="--source /path/reference.db --data-version 2026-12-01-import-1"
+```
+
+## Phase 2：quote 导入
+
+新增：
+
+```text
+cloud_bars（按年分区 + default）
+cloud_adj_factor
+cloud_daily_universe
+```
+
+导入：
+
+```text
+QuoteSqliteImporter
+```
+
+命令：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.QuoteSqliteImportApp \
+  -Dexec.args="--source /path/quote.db --data-version 2026-12-02-import-1"
+```
+
+Cloud `KlineReadPort` 切到：
+
+```text
+PostgresKlineStore
+```
+
+## Phase 3：factor v2 compact 导入
+
+新增：
+
+```text
+cloud_factor_key
+cloud_factor_v2
+cloud_tech_v2
+```
+
+导入：
+
+```text
+FactorSqliteImporter
+```
+
+命令：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.FactorSqliteImportApp \
+  -Dexec.args="--source /path/factor.db --data-version 2026-12-02-import-1"
+```
+
+导入前校验：
+
+```text
+app_meta.caliber:factors == amount=wan|volume=lots|v7
+```
+
+## Phase 4a：K 线在线写端口
+
+新增：
+
+```text
+KlineWritePort
+```
+
+- local：`KlineStore`；
+- cloud：`PostgresKlineWriter`，写 active bars ingest；
+- `MarketBarIngestor` / `DataCollector` / `AdjustmentDriftDetector` 端口化。
+
+## Phase 4b：复权因子写端口
+
+新增：
+
+```text
+AdjFactorWritePort
+```
+
+- local：`AdjFactorStore`；
+- cloud：`PostgresAdjFactorWriter`；
+- 腾讯 K 线、复权因子重推和校验链路端口化。
+
+## Phase 4c：新闻/公告在线写
+
+新增：
+
+```text
+NewsWritePort
+AnnouncementWritePort
+```
+
+- local：`NewsCache` / `AnnouncementsCache`；
+- cloud：`PostgresNewsStore` / `PostgresAnnouncementStore`；
+- 新闻/公告采集、事件回填和 replay 写 active ingest。
+
+## Phase 4d：其余 reference 在线写
+
+新增：
+
+```text
+ValuationWritePort / MarginWritePort
+FundFlowWritePort / ConsensusWritePort / SectorWritePort
+```
+
+- local：对应 cache；
+- cloud：对应 `Postgres*Store`；
+- 估值/两融/资金流/一致预期/板块采集全部端口化。
+
+## Phase 5a：ingest 生命周期清理
+
+```text
+CloudDataRetention
+CloudDataRetentionApp
+```
+
+策略：
+
+```text
+每个 dataset 保留 active + 最近 N 个 ingest
+```
+
+执行：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.CloudDataRetentionApp \
+  -Dexec.args="--keep-versions 1 --dry-run"
+```
+
+`--dry-run` 只报告将删除的 ingest / 行数。确认后去掉 `--dry-run`。
+
+## Phase 5b：factor archive 导入
+
+```text
+FactorArchiveImporter
+FactorArchiveImportApp
+```
+
+执行：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.FactorArchiveImportApp \
+  -Dexec.args="--archive-dir /data/factor-archive --data-version 2026-12-02-archive-1"
+```
+
+每年一个 dataset：
+
+```text
+factor.archive.YYYY
+```
+
+`PostgresFactorStore` 按 `as_of.getYear()` 在活动版本和 archive 年度版本之间路由。
+
+## Phase 6：bars 分区滚动
+
+```text
+CloudBarPartitionManager
+```
+
+- 在线 K 线写入前幂等创建 `cloud_bars_yYYYY`；
+- default 中已有该年数据时只告警，不强迁、不阻塞写入。
+
+## Phase 8：default partition 迁移与 per-dataset retention
+
+新增：
+
+```text
+CloudBarPartitionMigrator
+CloudBarPartitionMigratorApp
+```
+
+命令：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.CloudBarPartitionMigratorApp \
+  -Dexec.args="--dry-run"
+```
+
+确认后执行全部年份：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.CloudBarPartitionMigratorApp
+```
+
+流程：
+
+```text
+default 年数据
+  → 同结构表
+  → 删除 default 年范围
+  → ATTACH 为 cloud_bars_yYYYY
+  → 行数校验
+```
+
+整个迁移在一个事务中；失败回滚。若年度分区已存在，则使用 `INSERT ... ON CONFLICT DO NOTHING`
+后删除 default 对应范围。
+
+`CloudDataRetention` 支持 per-dataset 覆盖：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.CloudDataRetentionApp \
+  -Dexec.args="--keep-versions 1 --keep reference.news=3 --dry-run"
+```
+
+## Phase 7：存储统计与自动 cleanup
+
+```text
+CloudStorageStats
+CloudStorageStatsApp
+PublicDataMaintenancePort
+```
+
+查看：
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.CloudStorageStatsApp
+```
+
+每日 `ScheduledTasks.cleanup` 通过 `PublicDataMaintenancePort` 执行：
+
+```text
+agent.cloud.ingest.keep-versions=1
+```
+
+local → no-op；cloud → `CloudDataRetention`。
+
+## 禁止事项
+
+- 业务事务中同时写 SQLite 和 PG；
+- 多个 Cloud API 副本各写自己的 SQLite；
+- 在 LIVE SQLite 上直接导入而不做一致性快照；
+- 未校验 active version 就覆盖 reader 正在读的数据。
+
+## Fundamentals 在线写
+
+`EastMoneyFundamentalsAdapter` / `InfowayFundamentalsAdapter`
+通过 `FundamentalStorePort` 写入；Local 落 `FinDataStore`，Cloud 落
+`PostgresFundamentalStore` 的 active ingest。
+
+## 并发管线验证
+
+`CloudPipelineConcurrencyTest` 使用独立 `CloudDatabase` 连接模拟两个 Worker：
+
+- 同时首次写 Kline，断言只有一个 live ingest、行数正确；
+- 同时抢一个 durable job，断言只有一个领取者。

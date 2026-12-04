@@ -17,7 +17,7 @@
 set -u
 fail=0
 
-SRC="jujin-agent-quant/src/main/java/com/jujin/agent/quant"
+SRC="jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant"
 
 # 层次：数字越小越底层。低层不得依赖高层（反向 = 底层认识上层，等于没分层）。
 #   contract / factor  同一个底层：Factor 既是"因子定义"也是契约里的词汇
@@ -95,7 +95,7 @@ fi
 # 端口化（C11）之后，quant 只认 data.port 的读契约。再冒出 `import ...data.db.X`
 # 就意味着又有人把"读 K 线"和"数据存在 quote.db.bars"绑在一起了 —— 换个存储要改一片。
 leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.storage\.db\.' \
-        jujin-agent-quant/src/main/java 2>/dev/null || true)
+        jujin-engine/engine-quant/src/main/java 2>/dev/null || true)
 if [ -n "$leaks" ]; then
     echo "❌ quant 主源码依赖了 data 的表级实现（应改用 data.port）："
     echo "$leaks" | sed 's/^/   /'
@@ -104,7 +104,7 @@ fi
 
 # assess 也已端口化（2026-11-10）：同样不允许直连表级实现
 assess_leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.storage\.db\.' \
-        jujin-agent-assess/src/main/java 2>/dev/null || true)
+        jujin-engine/engine-assess/src/main/java 2>/dev/null || true)
 if [ -n "$assess_leaks" ]; then
     echo "❌ assess 主源码依赖了 data 的表级实现（应改用 data.port）："
     echo "$assess_leaks" | sed 's/^/   /'
@@ -116,7 +116,7 @@ fi
 # 2026-11-18 审计抓到 storage.port → storage.db 的常量反向引用、
 # quant → storage.db.SectorCache。这里用去注释/字符串后的 FQN 扫描补上。
 python3 scripts/check_fqn_edges.py --self-test || fail=1
-for pair in     "jujin-agent-quant/src/main/java:com.jujin.agent.storage.db."     "jujin-agent-assess/src/main/java:com.jujin.agent.storage.db."     "jujin-agent-storage/src/main/java/com/jujin/agent/storage/port:com.jujin.agent.storage.db."; do
+for pair in     "jujin-engine/engine-quant/src/main/java:com.jujin.agent.storage.db."     "jujin-engine/engine-assess/src/main/java:com.jujin.agent.storage.db."     "jujin-engine/engine-ports/src/main/java:com.jujin.agent.storage.db."; do
     root="${pair%%:*}"; forbid="${pair#*:}"
     python3 scripts/check_fqn_edges.py --root "$root" --forbid "$forbid" || fail=1
 done
@@ -147,11 +147,11 @@ check_face() { # $1=目录  $2=标签  $3=禁止的正则
     fi
 }
 
-check_face "jujin-agent-storage/src/main/java/com/jujin/agent/storage/port" "storage.port" \
+check_face "jujin-engine/engine-ports/src/main/java" "engine.ports" \
     'import com\.jujin\.agent\.(storage\.db|market\.|content\.)'
-check_face "jujin-agent-storage/src/main/java/com/jujin/agent/storage/model" "storage.model" \
+check_face "jujin-engine/engine-model/src/main/java" "engine.model" \
     'import com\.jujin\.agent\.(storage\.db|market\.|content\.)'
-check_face "jujin-agent-market/src/main/java/com/jujin/agent/market/spi" "market.spi" \
+check_face "jujin-engine/engine-market/src/main/java/com/jujin/agent/market/spi" "market.spi" \
     'import com\.jujin\.agent\.(storage\.db|market\.(adapter|client|collect|derive|service|store|wiring)\.)'
 
 # ── ⑧ 内核不得认识效果层的实现（2026-11-11）────────────────────
@@ -176,7 +176,7 @@ fi
 #      否则又会长出第二条不受 run 状态机管理的执行路径。
 #
 # 反向验证过：把任一情况塞回去，脚本立刻红。
-full_calls=$(grep -rn --include='*.java' '\.full(' jujin-agent-abilities/src/main 2>/dev/null \
+full_calls=$(grep -rn --include='*.java' '\.full(' jujin-engine/engine-abilities/src/main 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' \
     | grep -v 'DiagnosisRunService.java' || true)
 if [ -n "$full_calls" ]; then
@@ -185,7 +185,7 @@ if [ -n "$full_calls" ]; then
     fail=1
 fi
 
-bare_threads=$(grep -rn --include='*.java' -E 'new Thread\(|Executors\.' jujin-agent-abilities/src/main 2>/dev/null \
+bare_threads=$(grep -rn --include='*.java' -E 'new Thread\(|Executors\.' jujin-engine/engine-abilities/src/main 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$bare_threads" ]; then
     echo "❌ abilities 不得裸建线程/池 —— 执行必须经 runs（RunStore + 虚拟线程）:"
@@ -208,10 +208,12 @@ if [ -f "$debt_list" ]; then
     # store（如 ScheduleStore）必须用它开自己的库，把它算成"绕过端口直连表"是误判。
     # 2026-11-10 收紧到"除这两个之外的 storage.db 导入"。
     # 2026-11-11（S5）扩到 harness/session：上层一律经端口，"这个状态属于谁"才有唯一答案。
-    find jujin-agent-abilities/src/main/java jujin-agent-app/src/main/java \
-         jujin-agent-harness/src/main/java jujin-agent-session/src/main/java \
+    find jujin-engine/engine-abilities/src/main/java jujin-local/local-web/src/main/java \
+         jujin-local/local-app/src/main/java jujin-agent-harness/src/main/java \
+         jujin-agent-session/src/main/java \
          -name '*.java' -print0 2>/dev/null \
         | xargs -0 -r perl -ne '
+            next if $ARGV =~ m{/com/jujin/agent/local/LocalAdapterModule\.java$};
             next unless /^import com\.jujin\.agent\.storage\.db\.(\w+);/;
             my $c = $1;
             next if $c eq "AccountDatabases" || $c eq "WriteGate";
@@ -244,7 +246,7 @@ fi
 # 规矩：assess/render 之外不得出现 PromptRules，装配只能经 SystemPrompts.system / .user
 # （前者纪律块在前，后者追加在末尾——两种用法都由这一个类决定）。
 # 反向验证过：在 debate 里写一行 PromptRules.JSON_OUT，脚本立刻红。
-prompt_leaks=$(grep -rn --include='*.java' 'PromptRules' jujin-agent-assess/src/main 2>/dev/null \
+prompt_leaks=$(grep -rn --include='*.java' 'PromptRules' jujin-engine/engine-assess/src/main 2>/dev/null \
     | grep -v '/assess/render/' | grep -v '/core/PromptRules.java:' \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$prompt_leaks" ]; then
@@ -257,7 +259,7 @@ fi
 # 判据是**调用**而不是 import —— 一句 `SystemPrompts.system(...)` 落在节点包里，
 # 就等于那段措辞又回到了节点（这与 ⑪ 的"正文"判据互补：一个管拼、一个管字）。
 asm_leaks=$(grep -rn --include='*.java' -E 'SystemPrompts\.(system|user)\(' \
-    jujin-agent-assess/src/main 2>/dev/null \
+    jujin-engine/engine-assess/src/main 2>/dev/null \
     | grep -v '/assess/render/' | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$asm_leaks" ]; then
     echo "❌ 提示词装配只许在 assess/render（节点包请调用 render 里的成品提示词）:"
@@ -267,7 +269,7 @@ fi
 
 # 扫不到东西 = 断言失效：render 里必须真有若干装配调用
 asm_calls=$(grep -rn --include='*.java' -E 'SystemPrompts\.(system|user)\(' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/render 2>/dev/null | wc -l | tr -d ' ')
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/render 2>/dev/null | wc -l | tr -d ' ')
 if [ "$asm_calls" -lt 8 ]; then
     echo "❌ assess/render 里只有 $asm_calls 处 SystemPrompts 装配（期望 ≥8）—— 这条断言可能扫空了"
     fail=1
@@ -283,7 +285,7 @@ fi
 #
 # 反向验证过：在 flow 里 import 一个 node 类 → 立刻红。
 flow_leaks=$(grep -rn --include='*.java' -E 'import com\.jujin\.agent\.assess\.(node|analyst|debate|manager|render|store|engine|assembly)\.' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/flow 2>/dev/null \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/flow 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$flow_leaks" ]; then
     echo "❌ flow 不得认识节点实现（图机只解析 @name，实现由 TaskProvider 提供）:"
@@ -292,7 +294,7 @@ if [ -n "$flow_leaks" ]; then
 fi
 
 # 扫不到东西 = 断言失效
-flow_files=$(find jujin-agent-assess/src/main/java/com/jujin/agent/assess/flow -name '*.java' 2>/dev/null | wc -l | tr -d ' ')
+flow_files=$(find jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/flow -name '*.java' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$flow_files" -lt 2 ]; then
     echo "❌ assess/flow 只有 $flow_files 个文件（期望 ≥2）—— 这条断言可能已经扫不到东西了"
     fail=1
@@ -301,7 +303,7 @@ fi
 # 装配器也不得认识具体分析师/节点：加一个分析师应当只动接线。
 # （它允许 import Analyst 接口与 NodeTasks —— 一个是池的契约，一个是名字表的提供者）
 asm_leaks=$(grep -rn --include='*.java' -E 'import com\.jujin\.agent\.assess\.(analyst\.Analyst[A-Z]|debate\.|manager\.)' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/assembly 2>/dev/null \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/assembly 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$asm_leaks" ]; then
     echo "❌ 装配器不得逐个认识分析师/节点类（它们该经 List<Analyst> / TaskProvider 进来）:"
@@ -322,10 +324,10 @@ fi
 # 已知残留（不在本轮）：`store/DiagnosisMemory` 里有 3 段记忆/复盘模板文本 ——
 # 那是"历史数据的展示口径"，随 store 的职责一起定，不跟着提示词走。
 prompt_leaks=$(grep -rn --include='*.java' -E '"""' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/analyst \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/debate \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/manager \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/node 2>/dev/null \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/analyst \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/debate \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/manager \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/node 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$prompt_leaks" ]; then
     echo "❌ 提示词正文只许出现在 assess/render（节点包只负责取数与调用）:"
@@ -334,7 +336,7 @@ if [ -n "$prompt_leaks" ]; then
 fi
 
 # 扫不到东西 = 断言失效：render 里必须真的有提示词正文
-render_prompts=$(find jujin-agent-assess/src/main/resources/prompts -maxdepth 1 -name '*.md' 2>/dev/null | wc -l | tr -d ' ')
+render_prompts=$(find jujin-engine/engine-assess/src/main/resources/prompts -maxdepth 1 -name '*.md' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$render_prompts" -lt 3 ]; then
     echo "❌ 提示词正文资源只有 $render_prompts 个 Markdown 文件（期望 ≥3）—— 这条断言可能扫空了"
     fail=1
@@ -350,7 +352,7 @@ fi
 # 留下的时间戳不算 —— 注入它只增加噪声，不增加可测性。
 clock_leaks=$(grep -rn --include='*.java' 'LocalDate\.now()' \
     jujin-agent-judgment/src/main \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/store 2>/dev/null \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/store 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$clock_leaks" ]; then
     echo "❌ 业务日期必须来自注入的 Clock（LocalDate.now(clock)），不得直接取墙上时间:"
@@ -360,7 +362,7 @@ fi
 
 # 扫不到东西 = 断言失效：这两处本来就有若干注入点
 clock_uses=$(grep -rn --include='*.java' 'LocalDate.now(clock)' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/store \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/store \
     jujin-agent-judgment/src/main 2>/dev/null | wc -l | tr -d ' ')
 if [ "$clock_uses" -lt 3 ]; then
     echo "❌ 只扫到 $clock_uses 处注入时钟的调用（期望 ≥3）—— 这条断言可能扫空了"
@@ -376,7 +378,7 @@ fi
 # 反向验证过：把任一处换回无上限写法，脚本立刻红。
 unbounded_wait=$(grep -rn --include='*.java' \
     -E '(GLOBAL_CONCURRENCY|globalConcurrency\(\)|sem)\.(acquire|acquireUninterruptibly)\(\)' \
-    jujin-agent-assess/src/main 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
+    jujin-engine/engine-assess/src/main 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$unbounded_wait" ]; then
     echo "❌ LLM 并发槽位不得无上限等待 —— 等不到要抛错，不能静默挂住:"
     echo "$unbounded_wait" | sed 's/^/   /'
@@ -385,10 +387,10 @@ fi
 # 扫不到东西 = 断言失效：这两个"有上限"的写法本来就必须在
 # 槽位实现已从 LlmClientDefault 移到 LlmHttpTransport，按包扫描才不会被下一次搬动骗过
 bounded_wait=$(grep -r --include='*.java' -c 'tryAcquire(' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/llm 2>/dev/null \
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/llm 2>/dev/null \
     | awk -F: '{ s += $2 } END { print s + 0 }')
 budgeted_call=$(grep -c 'future.get(owner.budgetSeconds()' \
-    jujin-agent-assess/src/main/java/com/jujin/agent/assess/analyst/AnalystRuntime.java 2>/dev/null || true)
+    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/analyst/AnalystRuntime.java 2>/dev/null || true)
 if [ "${bounded_wait:-0}" -lt 1 ] || [ "${budgeted_call:-0}" -lt 1 ]; then
     echo "❌ 扫不到有上限的等待（槽位 tryAcquire=${bounded_wait}，分析师预算=${budgeted_call}）—— 这条断言可能扫空了"
     fail=1

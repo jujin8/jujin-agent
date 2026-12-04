@@ -10,7 +10,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 17（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / app / cloud / cli`） |
+| 模块数 | 18（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / server / app / cloud / cli`） |
 | 测试 | `mvn -o -DskipFrontend=true verify` BUILD SUCCESS（数量见构建输出；3 skipped）；覆盖构建护栏 + 上下文压缩离线评测 + 启动守卫 |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）、
 `scripts/check-format.py`（行尾空白/EOF）、`scripts/check-pom-versions.py`（模块 pom 无字面版本）、`scripts/check-docs.py`（README/AGENTS 受控数字与代码一致）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
@@ -170,6 +170,49 @@
   `/api/backtest/progress`、`/api/batch/status`、`/api/precompute/status`、`/api/data/backfill/progress`
   可在任意副本查询，跨副本取消在执行边界生效；启动钩子 `agent.jobs.sweep` 把残留 RUNNING 改成 INTERRUPTED；
   执行仍在本副本，分布式互斥与结果正文共享留待下一轮；
+- **Cloud durable run queue（2026-12-01）**：新增 `RunJobDispatch` runtime 端口、
+  `cloud_run_job`（V26）与 `CloudJobRunner`；API 的 `deep_diagnosis` 通过
+  `PostgresRunJobSubmission` 在同一事务里创建 `cloud_run` + `cloud_run_job`，
+  `CloudRunnerApp` 用 `FOR UPDATE SKIP LOCKED` 领取、租约心跳、重试/完成，
+  API 重启不再盲清理共享 run/job 状态；跨进程取消由 Worker 轮询共享 `CANCELLED`
+  后在 DAG 节点边界协作停止；`backtest` 也已接入同一 generic `CloudJobHandler`
+  与 `cloud_run_job`，local 仍走 inline，业务编排只有一份 `BacktestJobService`；
+  backtest 的 `cloud_job + cloud_run_job` 由 `PostgresJobStoreSubmission` 同事务提交；
+  `batch-score` 已接入同一 generic handler，并通过 `BatchScoreRepository` 把评分结果
+  从 Worker 本地文件迁到 local 文件 / cloud 对象存储两种适配器；backtest 结果正文
+  也通过 `BacktestResultRepository` 共享（local 文件 / cloud 对象存储），API 不再读 Worker 本地盘；
+  `PostgresFactorStore` / `PostgresMarketSnapshotStore`（V27）把预计算因子、技术指标、
+  每日快照、市场上下文和口径标记迁到共享 PostgreSQL，local 仍使用原 PrecomputedFactorStore；
+  `precompute` 全量任务已接 `JobStoreSubmissionPort` + `PrecomputeCloudJobHandler`；
+  `data-backfill` 已接 `DataBackfillCloudJobHandler` 与 durable queue；
+  公共数据迁移 Phase 1a/1b：V28 增加 `cloud_data_ingest/cloud_data_version/cloud_fin_data`，
+  V29 增加 reference payload / sector 版本表；`ReferenceSqliteImportApp` 支持
+  SQLite `reference.db` staging 导入并原子 promote；cloud 财报/新闻/公告/估值/
+  两融/资金流/一致预期/板块读路径切到 PostgreSQL active ingest；
+  V30 增加 `cloud_bars/cloud_adj_factor/cloud_daily_universe`，`QuoteSqliteImportApp`
+  支持 SQLite `quote.db` 导入，cloud `KlineReadPort` 切到 `PostgresKlineStore`；
+  V31 增加 factor v2 compact / catalog 版本表，`FactorSqliteImportApp` 校验 caliber
+  后导入，cloud `PostgresFactorStore` 优先 active version；precompute 通过
+  `FactorWriteSessionPort` 将 factor/tech 写入独立 staging 后原子 promote，失败保留旧版本；
+  `KlineWritePort` 已接入 `MarketBarIngestor`/`DataCollector`，cloud 写入
+  `PostgresKlineWriter`（active ingest），local 仍写 `KlineStore`；
+  `AdjFactorWritePort` 已接入腾讯 K 线、复权因子重推与校验链路，cloud 写入
+  `PostgresAdjFactorWriter`，local 仍写 `AdjFactorStore`；
+  `NewsWritePort` / `AnnouncementWritePort` 已接入新闻/公告采集与事件回填，
+  cloud 写入 `PostgresNewsStore` / `PostgresAnnouncementStore` 的 active ingest；
+  `ValuationWritePort` / `MarginWritePort` / `FundFlowWritePort` /
+  `ConsensusWritePort` / `SectorWritePort` 已接入对应采集器，cloud 写 V29 active ingest；
+  `CloudDataRetention` 支持按 dataset 保留 active + 最近 N 个 ingest，清理旧行与账本；
+  `FactorArchiveImporter` 导入 `factor.archive.<year>`，`PostgresFactorStore` 按日期年份
+  在活动版本与归档年份之间路由；`CloudDataRetention` 扩展 archive/dry-run，
+  `CloudBarPartitionManager` 在写入前滚动 `cloud_bars` 年分区；
+  `CloudStorageStats` 提供 dataset/ingest/分区/对象容量概览；`ScheduledTasks.cleanup`
+  通过 `PublicDataMaintenancePort` 自动调用 cloud `CloudDataRetention`；
+  `CloudBarPartitionMigrator` 支持 default 年数据 dry-run/事务迁移到年度分区；
+  `CloudStorageStats` 接入文件对象审计；`cloud_object.content` 迁移为 BYTEA；
+  live ingest 使用 PostgreSQL advisory lock 跨副本唯一化；DataBackfill/Readiness
+  剩余 Kline/reference 读取改为端口；基本面在线 append/patchLatest 走
+  `FundamentalStorePort` → PostgreSQL active ingest；
 - P1-4 收口：LLM 历史重放改为异步 run（`diagnosis.replay`，复用 RunStore），
   路由移出 `/api/backtest`（改为 `/api/diagnosis-replay/*`）；提交前按"股票数 × 交易日"
   估算并限制总预算 60 次完整诊断；结果 JSON 落对象存储，状态/取消跨副本可见；

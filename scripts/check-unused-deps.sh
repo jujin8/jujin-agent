@@ -23,7 +23,7 @@ if [ ! -f "$mapfile" ]; then
     exit 1
 fi
 
-for pom in jujin-agent-*/pom.xml; do
+for pom in jujin-local/*/pom.xml jujin-cloud/*/pom.xml jujin-engine/*/pom.xml jujin-bff/pom.xml; do
     mod=$(dirname "$pom")
     arts=$(perl -0777 -ne '
         while (/<dependency>(.*?)<\/dependency>/gs) {

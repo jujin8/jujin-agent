@@ -10,17 +10,17 @@ import sys
 # 2026-11-18 实测：market 23.3% / indicators 7.0% / quant 50.9% / cloud 66.6%。
 # 门槛取略低于实测值的棘轮，新增未覆盖代码会把这里顶红。
 MINIMUMS = {
-    'jujin-agent-market': 20.0,
-    'jujin-agent-indicators': 5.0,
-    'jujin-agent-quant': 48.0,
-    'jujin-agent-cloud': 64.0,
+    'jujin-local/local-market': 20.0,
+    'jujin-engine/engine-indicators': 5.0,
+    'jujin-engine/engine-quant': 48.0,
+    'jujin-cloud/cloud-core': 64.0,
 }
 
 
 def main() -> int:
     seen = {}
-    for path in glob.glob('jujin-agent-*/target/site/jacoco/jacoco.csv'):
-        module = path.split('/')[0]
+    for path in glob.glob('jujin-*/**/target/site/jacoco/jacoco.csv', recursive=True):
+        module = path.split('/target/')[0]
         covered = missed = 0
         with open(path, newline='', encoding='utf-8') as fh:
             for row in csv.DictReader(fh):

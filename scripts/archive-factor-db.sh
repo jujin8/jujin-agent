@@ -69,12 +69,12 @@ done
 TARGET_BYTES_BEFORE=$(wc -c <"$TARGET_ABS/factor.db" | tr -d ' ')
 echo "== 已复制源库到 $TARGET_ABS/factor.db（$TARGET_BYTES_BEFORE 字节）"
 
-JAR="$ROOT/jujin-agent-app/target/jujin-agent.jar"
+JAR="$ROOT/jujin-local/local-app/target/jujin-agent.jar"
 if [ ! -f "$JAR" ] \
    || ! unzip -l "$JAR" 2>/dev/null | grep -q "FactorCompactTool.class" \
    || ! unzip -l "$JAR" 2>/dev/null | grep -q "FactorArchiveTool.class"; then
     echo "== 工具 jar 缺失或版本过旧，先构建（skipFrontend）…"
-    (cd "$ROOT" && mvn -q -DskipTests -DskipFrontend=true -pl jujin-agent-app -am package)
+    (cd "$ROOT" && mvn -q -DskipTests -DskipFrontend=true -pl jujin-local/local-app -am package)
 fi
 
 if [ "$SKIP_COMPACT" = "1" ]; then

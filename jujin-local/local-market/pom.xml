@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>jujin-agent</artifactId>
+        <version>0.1.12</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>jujin-local-market</artifactId>
+    <name>jujin-local :: Market</name>
+    <description>行情域：数据源 SPI 与适配器、直连客户端、采集与衍生计算、缓存与服务（原名 data；会话/存储/指标/文档已各自独立成模块）</description>
+
+    <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-market</artifactId><version>${project.version}</version></dependency>
+        <dependency>
+            <groupId>com.jujin8.freeway</groupId>
+            <artifactId>jujin-agent-storage</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- 证据源的 sensitivity / cost 用内核的两枚举（EvidenceSource 契约的一部分） -->
+        <dependency>
+            <groupId>com.jujin8.freeway</groupId>
+            <artifactId>jujin-engine-runtime</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- 采集要读自选（DataCollector/SectorDerivedService）：account 在下，market 在上 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-account</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-indicators</artifactId>
+            <version>${project.version}</version></dependency>
+        <!-- Freeway framework -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>
+
+        <!-- Third-party -->
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <dependency><groupId>com.belerweb</groupId><artifactId>pinyin4j</artifactId></dependency>
+        <!-- SQLite：换库目标引擎（驱动是纯 JVM 入口 + 各平台 native 打包在同一 jar 内，产物仍跨平台） -->
+
+        <!-- Test -->
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+    </dependencies>
+</project>

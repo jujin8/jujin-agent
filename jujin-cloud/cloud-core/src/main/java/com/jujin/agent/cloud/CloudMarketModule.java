@@ -1,0 +1,91 @@
+package com.jujin.agent.cloud;
+
+import com.jujin.freeway.ioc.Binder;
+import com.jujin.freeway.ioc.ModuleEx;
+import com.jujin.freeway.ioc.Container;
+import com.jujin.freeway.ioc.RuntimeHook;
+import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.client.NewsClient;
+import com.jujin.agent.market.client.CninfoClient;
+import com.jujin.agent.market.client.FundFlowClient;
+import com.jujin.agent.market.client.HttpGateway;
+import com.jujin.agent.market.client.DefaultHttpGateway;
+import com.jujin.agent.market.client.EastMoneyRateLimiter;
+import com.jujin.agent.market.port.LatestQuotePort;
+import com.jujin.agent.market.port.QuoteFetchPort;
+import com.jujin.agent.market.gateway.MarketDataGateway;
+import com.jujin.agent.market.service.FundamentalsRefreshPort;
+import com.jujin.agent.market.service.DataRefreshPort;
+import com.jujin.agent.market.service.SectorRSPort;
+import com.jujin.agent.storage.port.StockClassificationPort;
+import com.jujin.agent.storage.port.SectorPerfPort;
+import com.jujin.agent.storage.port.MarketCapPort;
+import com.jujin.agent.storage.port.ValuationSnapshotPort;
+import com.jujin.agent.storage.port.EventCoveragePort;
+import com.jujin.agent.storage.port.DataCoveragePort;
+import com.jujin.agent.storage.port.DataQualityPort;
+
+import java.util.List;
+
+import java.nio.file.Path;
+
+/**
+ * Cloud market wiring. Cloud does not own local SQLite caches or market collectors;
+ * its market data is supplied through engine-market ports backed by cloud storage.
+ * Concrete bindings are filled only where shared analysis/worker paths require them.
+ */
+public final class CloudMarketModule implements ModuleEx {
+    @Override public void bind(Binder b) {
+        // Cloud-owned roots. Override with -Dagent.cloud.home / JJ_CLOUD_HOME.
+        String configured = System.getProperty("agent.cloud.home",
+            System.getenv().getOrDefault("JJ_CLOUD_HOME",
+                Path.of(System.getProperty("user.home"), ".jujin-agent-cloud").toString()));
+        final Path home = Path.of(configured);
+        final Path data = home.resolve("data");
+        b.bind(Path.class).id("homeDir").to(c -> home);
+        b.contribute(RuntimeHook.class).add("data.warmup", new RuntimeHook() {
+            @Override public void start(Container c) { }
+            @Override public void stop(Container c) { }
+        });
+        b.contribute(RuntimeHook.class).add("data.infoway-enrich", new RuntimeHook() {
+            @Override public void start(Container c) { }
+            @Override public void stop(Container c) { }
+        });
+        b.contribute(RuntimeHook.class).add("data.cache.shutdown", new RuntimeHook() {
+            @Override public void start(Container c) { }
+            @Override public void stop(Container c) { }
+        });
+        b.bind(Path.class).id("dataDir").to(c -> data);
+        b.bind(StockCatalogPort.class).to(CloudStockCatalog.class);
+        b.bind(DataFeed.class).to(c -> new DataFeed(List.of()));
+        b.bind(NewsClient.class).to(NewsClient.class);
+        b.bind(CninfoClient.class).to(CninfoClient.class);
+        b.bind(HttpGateway.class).to(DefaultHttpGateway.class);
+        b.bind(EastMoneyRateLimiter.class).to(EastMoneyRateLimiter.class);
+        b.bind(FundFlowClient.class).to(FundFlowClient.class);
+        b.bind(LatestQuotePort.class).to(CloudLatestQuote.class);
+        b.bind(MarketDataGateway.class).to(CloudMarketDataGateway.class);
+        b.bind(QuoteFetchPort.class).to(c -> new QuoteFetchPort() {
+            @Override public java.util.Map<String, com.jujin.agent.market.model.GlobalQuote> fetch(
+                    java.util.List<String> codes, com.jujin.agent.storage.Market market) { return java.util.Map.of(); }
+            @Override public java.util.Map<String, com.jujin.agent.market.model.GlobalQuote> fetchBySymbols(
+                    java.util.List<String> symbols) { return java.util.Map.of(); }
+            @Override public java.util.List<String[]> fetchDailyVolumes(
+                    String code, com.jujin.agent.storage.Market market, int days) { return java.util.List.of(); }
+        });
+        b.bind(FundamentalsRefreshPort.class).to(c -> code -> { });
+        b.bind(DataRefreshPort.class).to(CloudDataRefresh.class);
+        b.bind(SectorRSPort.class).to(c -> (code, asOf) -> 0.0);
+        b.bind(StockClassificationPort.class).to(CloudStockClassification.class);
+        b.bind(SectorPerfPort.class).to(CloudSectorPerf.class);
+        b.bind(MarketCapPort.class).to(c -> date -> java.util.Optional.empty());
+        b.bind(ValuationSnapshotPort.class).to(c -> date -> java.util.Optional.empty());
+        b.bind(EventCoveragePort.class)
+            .to(c -> table -> new EventCoveragePort.Coverage(0, 0, null, null));
+        b.bind(DataCoveragePort.class)
+            .to(c -> dataset -> new DataCoveragePort.Coverage(dataset, 0, 0, null));
+        b.bind(DataQualityPort.class)
+            .to(c -> () -> new com.jujin.agent.storage.model.DataQualityReport(0, java.util.Map.of()));
+    }
+}

@@ -1,0 +1,65 @@
+package com.jujin.agent.cloud.store;
+
+import com.jujin.agent.cloud.PostgresTestSupport;
+import com.jujin.freeway.commons.coercion.CoercerDefault;
+import com.jujin.freeway.ioc.symbol.SymbolProvider;
+import com.jujin.freeway.ioc.symbol.SymbolSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CloudStorageStatsTest {
+
+    private CloudDatabase db;
+    private CloudDataVersionStore versions;
+    private CloudStorageStats stats;
+
+    @BeforeEach
+    void setUp() {
+        PostgresTestSupport.configure();
+        db = new CloudDatabase(SymbolSource.of(new CoercerDefault(),
+            SymbolProvider.systemProperties()));
+        versions = new CloudDataVersionStore(db);
+        stats = new CloudStorageStats(db, versions);
+        db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?",
+            ReferencePayloadImporter.NEWS);
+        db.db().execute("DELETE FROM cloud_data_ingest WHERE dataset = ?",
+            ReferencePayloadImporter.NEWS);
+        db.db().execute("DELETE FROM cloud_news");
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (db != null) {
+            db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?",
+                ReferencePayloadImporter.NEWS);
+            db.db().execute("DELETE FROM cloud_data_ingest WHERE dataset = ?",
+                ReferencePayloadImporter.NEWS);
+            db.db().execute("DELETE FROM cloud_news");
+            db.close();
+        }
+        PostgresTestSupport.clear();
+    }
+
+    @Test
+    void reportsActiveRowsAndIngestCount() {
+        long ingest = versions.begin(ReferencePayloadImporter.NEWS, "test:stats", null);
+        db.db().execute("INSERT INTO cloud_news(code, as_of, id, payload, ingest_id) "
+            + "VALUES ('600519', ?, 'n1', '{}', ?)", LocalDate.parse("2026-01-01"), ingest);
+        versions.loaded(ingest, 1, "2026-01-01", "2026-01-01");
+        versions.promote(ReferencePayloadImporter.NEWS, ingest, "v1");
+
+        var snapshot = stats.snapshot();
+        var news = snapshot.datasets().stream()
+            .filter(d -> d.dataset().equals(ReferencePayloadImporter.NEWS))
+            .findFirst().orElseThrow();
+        assertEquals(1, news.activeRows());
+        assertEquals(1, news.totalRows());
+        assertEquals(1, news.ingestCount());
+        assertEquals("v1", news.dataVersion());
+    }
+}

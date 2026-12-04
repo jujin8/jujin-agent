@@ -26,10 +26,15 @@ jujin-bff :8081
     │ 身份、账户、钱包、支付
     │ BFF_AGENT_URL 固定指向 Agent
     ▼
-jujin-agent (cloud profile) :8082
-    │ 内部 JWT、执行、LLM、计价、账单
+jujin-agent Cloud API :8082
+    │ 内部 JWT、SSE、执行、LLM、计价、账单
     ▼
 LLM / 行情 / 公告 / 资金流 Provider
+
+jujin-agent Cloud Worker
+    │ 无 BFF internal API；durable 诊断/回测/批量评分/预计算/回填队列 / 用户定时任务
+    ▼
+PostgreSQL / 共享对象存储
 ```
 
 规则：
@@ -42,6 +47,9 @@ LLM / 行情 / 公告 / 资金流 Provider
   双副本 LB 冒烟步骤见 [`deploy/multi-replica/README.md`](../deploy/multi-replica/README.md)；
 - **默认不加载 Fleet / RegistrationModule**。只有出现动态扩缩容、跨机自动发现、
   注册中心治理等真实需求时，才增加 `freeway-ext` 与对应适配器，并单独评审；
+- **Cloud API 只承载 BFF internal API**；durable 诊断队列和用户定时任务
+  跑 `CloudRunnerApp`，Worker 不接收 BFF 流量；可用
+  `agent.cloud.run-worker.enabled=false` 暂时停掉 runner 消费；
 - 多 Agent 时，基础设施 scheduler 默认自动选主：所有副本共用一个 PostgreSQL
   `cloud_scheduler_lease`，只有 leader 启动任务；任务级 `cloud_scheduler_job_lock`
   防止 leader 切换窗口重复执行。`AGENT_SCHEDULER_ENABLED=false` 仅用于让某副本
@@ -78,7 +86,7 @@ export BFF_AGENT_JWT_SECRET='<32+ 字符随机值>' # 与 Agent 的 JJ_CLOUD_JWT
 mvn clean package -DskipTests
 
 # 2. 部署 jar（推荐用 `bin/jujin-agent.sh build`；手动方式如下）
-cp jujin-agent-app/target/jujin-agent.jar ~/.jujin-agent/bin/
+cp jujin-local/local-app/target/jujin-agent.jar ~/.jujin-agent/bin/
 # TUI 客户端是另一个 jar；app jar 里没有 TuiMain
 cp jujin-agent-cli/target/jujin-agent-cli-*.jar ~/.jujin-agent/bin/jujin-agent-cli.jar
 

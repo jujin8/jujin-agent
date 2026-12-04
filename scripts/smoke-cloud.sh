@@ -3,7 +3,7 @@
 # 需要本机 PostgreSQL（默认 jujin8/dzb/root），不需要真实 LLM key。
 #
 # 用法：bash scripts/smoke-cloud.sh
-# 前置：mvn -pl jujin-agent-cloud -am install -DskipTests -DskipFrontend=true
+# 前置：mvn -pl jujin-cloud/cloud-api -am install -DskipTests -DskipFrontend=true
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,7 +42,7 @@ fi
 MVN_ARGS=(-q)
 if [ "${MVN_OFFLINE:-1}" = "1" ]; then MVN_ARGS+=(-o); fi
 echo "▶ cloud agent smoke :$PORT"
-(cd "$ROOT" && mvn "${MVN_ARGS[@]}" -pl jujin-agent-cloud exec:java \
+(cd "$ROOT" && mvn "${MVN_ARGS[@]}" -pl jujin-cloud/cloud-api exec:java \
     -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
     -Dfreeway.http.server.port="$PORT") > "$LOG" 2>&1 &
 PID=$!

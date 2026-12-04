@@ -112,25 +112,13 @@
     </dependencyManagement>
 
     <modules>
-        <module>jujin-agent-storage</module>
-        <module>jujin-agent-session</module>
-        <module>jujin-agent-indicators</module>
-        <module>jujin-agent-content</module>
-        <module>jujin-agent-market</module>
-        <module>jujin-agent-account</module>
-        <module>jujin-agent-ledger</module>
+        <!-- Phase 1: engine project reactor; child modules contain pure model/ports. -->
+        <module>jujin-engine</module>
+        <module>jujin-local</module>
+        <module>jujin-cloud</module>
+        <module>jujin-bff</module>
         <!-- runtime 只依赖 freeway-commons，排在 data 之后、quant/assess 之前：
              它是 agent 与 harness 之间的契约层，不得反向依赖领域模块 -->
-        <module>jujin-agent-runtime</module>
-        <module>jujin-agent-effects</module>
-        <module>jujin-agent-quant</module>
-        <module>jujin-agent-judgment</module>
-        <module>jujin-agent-assess</module>
-        <module>jujin-agent-abilities</module>
-        <module>jujin-agent-harness</module>
-        <module>jujin-agent-app</module>
-        <module>jujin-agent-cloud</module>
-        <module>jujin-agent-cli</module>
     </modules>
 
     <!-- Freeway 2.0.1 正式版发布在 Maven Central release 仓库；
@@ -304,6 +292,16 @@
                       没有守卫时只能靠人肉审计发现。
                     -->
                     <execution>
+                        <id>check-contracts</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>python3</executable>
+                            <arguments><argument>${project.basedir}/scripts/check-contracts.py</argument></arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>check-docs</id>
                         <phase>verify</phase>
                         <goals><goal>exec</goal></goals>
@@ -311,6 +309,18 @@
                             <executable>python3</executable>
                             <arguments>
                                 <argument>${project.basedir}/scripts/check-docs.py</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>check-project-boundaries</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-project-boundaries.sh</argument>
                             </arguments>
                             <workingDirectory>${project.basedir}</workingDirectory>
                         </configuration>

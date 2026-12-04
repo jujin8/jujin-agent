@@ -1,0 +1,21 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Jujin BFF external app API",
+    "version": "0.1.12",
+    "description": "External multi-account BFF contract. It depends on HTTP contracts only, never on engine/cloud Java artifacts."
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "bffHealth",
+        "responses": {
+          "200": {
+            "description": "BFF is alive",
+            "content": {"application/json": {"schema": {"type": "object"}}}
+          }
+        }
+      }
+    }
+  }
+}

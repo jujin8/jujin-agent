@@ -21,7 +21,7 @@ check() {
     #      后者会让真正的复活也漏过去。
     # 注释形态要覆盖三种：`//`、续行 `* ...`、以及单行 `/** ... */`
     # （最后一种原先漏了 —— 断言一命中只在 Javadoc 里被提到的符号就会误报）
-    hits=$(grep -rn --include='*.java' "$symbol" jujin-agent-*/src/main 2>/dev/null \
+    hits=$(grep -rn --include='*.java' "$symbol" jujin-engine/*/src/main jujin-local/*/src/main jujin-cloud/*/src/main jujin-bff/src/main 2>/dev/null \
         | grep -vE ':[0-9]+: *(/\*|\*|//)' \
         | grep -v 'LegacyTables.java' || true)
     if [ -n "$hits" ]; then
@@ -36,7 +36,7 @@ check() {
 check "DEEPSEEK_API_KEY" "LLM key 只认 LLM_API_KEY；厂商别名回退已删除"
 check "valuecontrarian" "策略别名已删除，只接受 canonical strategy id"
 
-legacy_root_links=$(grep -n 'createSymbolicLink'     jujin-agent-market/src/main/java/com/jujin/agent/market/wiring/StorageWiring.java 2>/dev/null || true)
+legacy_root_links=$(grep -n 'createSymbolicLink'     jujin-local/local-market/src/main/java/com/jujin/agent/market/wiring/StorageWiring.java 2>/dev/null || true)
 if [ -n "$legacy_root_links" ]; then
     echo "❌ 旧私有根又恢复自动符号链接（必须先手动迁移，不能双根并存）:"
     echo "$legacy_root_links" | sed 's/^/   /'
@@ -75,7 +75,7 @@ check "defaultProfile"        "已改名 defaultStyle()，与新类型名一致"
 # 根因是引擎留了"不带 accountId"的便捷重载，默认落重放账户，而 HTTP 实时路径恰好调它们。
 # 重载已删除（编译器守住了），这里再补一条静态断言：**app 侧不得出现重放账户**。
 replay_leaks=$(grep -rn --include='*.java' 'REPLAY_ACCOUNT\|"_replay"' \
-    jujin-agent-app/src/main jujin-agent-abilities/src/main 2>/dev/null \
+    jujin-local/local-web/src/main jujin-local/local-app/src/main jujin-engine/engine-abilities/src/main 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$replay_leaks" ]; then
     echo "❌ 实时路径不得使用重放账户（_replay）：归因/账本会写错账户"
@@ -149,7 +149,7 @@ fi
 # `jujin-agent-data/.../db/schema`，而 schema 在拆模块时已搬到 storage：
 # glob 匹配不到任何文件 → 循环跑 0 次 → 这条断言**静默失效**了好几天。
 # 所以下面先断言"读到了表"，读不到就报错：一条永不执行的断言比没有断言更危险。
-schema_sql="jujin-agent-storage/src/main/resources/db/schema"
+schema_sql="jujin-local/local-storage/src/main/resources/db/schema"
 tables=$(grep -rhoE 'CREATE TABLE IF NOT EXISTS [a-z_]+' $schema_sql/*/*.sql 2>/dev/null \
     | awk '{print $NF}' | sort -u)
 if [ -z "$tables" ]; then
@@ -228,16 +228,16 @@ layers() {
 # 2026-11-11：从禁向上清单里去掉 runtime —— storage 现在实现 runtime 定义的端口
 # （FileRunStore implements RunStore）。方向是「适配器 → 端口」，runtime 本身零内部依赖，
 # 不是"上层"；把它算作越界，等于要求适配器住进内核。
-for up in quant assess abilities harness app; do
-    layers jujin-agent-storage "$up" "storage 不得依赖 $up"
+for up in quant assess abilities harness web app; do
+    layers jujin-local/local-storage "$up" "storage 不得依赖 $up"
 done
 
 # judgment 是"判断闭环"的唯一落点：回填 → 履历 → 校准 → 心法沉淀。
 # 它只认存储端口与账本，**不认识分析、工具面与界面** —— 一旦回头认识 assess，
 # "谁负责判断被兑现"就又有两个答案（PmProfile 留在 assess 只是因为档案要带流派配置，
 # 它消费 judgment，不是 judgment 的上级）。
-for up in assess abilities harness app content market indicators session effects runtime account cli; do
-    layers jujin-agent-judgment "$up" "judgment 不得依赖 $up"
+for up in assess abilities harness web app content market indicators session effects runtime account cli; do
+    layers jujin-engine/engine-judgment "$up" "judgment 不得依赖 $up"
 done
 
 # ── 调度器只负责"什么时候跑"（2026-11-11）──────────────────────
@@ -246,7 +246,7 @@ done
 # 写业务步骤，换个入口（CLI/独立 worker）就得把这段抄一遍。
 # 反向验证过：塞一句 DataCollector 进去，脚本立刻红。
 sched_leaks=$(grep -nE 'DataCollector|SectorCollector|MarginCollector|ValuationCollector|ConsensusCollector|BatchScoringService|FactorPrecomputeService|PayloadStore' \
-    jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduledTasks.java 2>/dev/null \
+    jujin-local/local-web/src/main/java/com/jujin/agent/scheduler/ScheduledTasks.java 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$sched_leaks" ]; then
     echo "❌ 调度器里出现了具体的域服务（任务定义应放在所属域，见 MarketCollectionTasks / PrecomputeTasks / RetentionSweep）:"
@@ -254,19 +254,19 @@ if [ -n "$sched_leaks" ]; then
     fail=1
 fi
 
-layers jujin-agent-abilities harness  "abilities 不得依赖 harness"
-layers jujin-agent-abilities web      "abilities 不得依赖 web"
-layers jujin-agent-harness   web      "harness 不得依赖 web"
+layers jujin-engine/engine-abilities harness  "abilities 不得依赖 harness"
+layers jujin-engine/engine-abilities web   "abilities 不得依赖 web/scheduler"
+layers jujin-engine/engine-harness   web   "harness 不得依赖 web/scheduler"
 # app 曾声明依赖 cli，但一处都没 import —— 代价是把 JLine（TUI 的行编辑库）
 # 一路带进了服务端的 shaded jar。cli 是终端传输层，服务端不需要它。
-layers jujin-agent-app       cli      "app 不得依赖 cli（会把 JLine 打进服务端 jar）"
+layers jujin-local/local-app       cli      "app 不得依赖 cli（会把 JLine 打进服务端 jar）"
 
 
 # 外壳层不得认识领域实现：harness 只许依赖 runtime 的 AgentModel 端口。
 # 曾经用 `model instanceof com.jujin.agent.assess.runtime.LlmAgentModel` 开流式增量 ——
 # 全限定名绕过了 import 审查，check-deps 看不见，IDE 的依赖矩阵也看不见。
 harness_leaks=$(grep -rn --include='*.java' 'com\.jujin\.agent\.assess\.' \
-    jujin-agent-harness/src/main/java 2>/dev/null \
+    jujin-engine/engine-harness/src/main/java 2>/dev/null \
     | grep -vE ':[0-9]+: *\*|:[0-9]+: *//' || true)
 if [ -n "$harness_leaks" ]; then
     echo "❌ harness 主源码引用了 assess 的具体实现（应只用 runtime 的端口）："
@@ -288,14 +288,14 @@ fi
 # Handler 只能经 RequestAccounts 从 RequestContext 取账户；存储/服务必须显式收 accountId。
 # Java 侧还有 AccountBoundaryGuardTest / AccountKeyGuardTest，这里再加一道源码 grep：
 # 两条断言都便宜，且能在“没跑测试”的 verify 阶段先拦住。
-handler_accounts=$(grep -rn --include='*.java' -E '\baccounts\s*\.\s*current(Id)?\s*\('     jujin-agent-app/src/main/java/com/jujin/agent/web/handler 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
+handler_accounts=$(grep -rn --include='*.java' -E '\baccounts\s*\.\s*current(Id)?\s*\('     jujin-local/local-web/src/main/java/com/jujin/agent/web/handler 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
 if [ -n "$handler_accounts" ]; then
     echo "❌ Handler 又出现隐式当前账户（必须用 RequestAccounts 从 RequestContext 取）:"
     echo "$handler_accounts" | sed 's/^/   /'
     fail=1
 fi
 
-account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-agent-account/src/main/java/com/jujin/agent/account/WatchlistStore.java     jujin-agent-abilities/src/main/java/com/jujin/agent/abilities/portfolio/PortfolioService.java     jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-agent-app/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
+account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-agent-account/src/main/java/com/jujin/agent/account/WatchlistStore.java     jujin-engine/engine-abilities/src/main/java/com/jujin/agent/abilities/portfolio/PortfolioService.java     jujin-local/local-web/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-local/local-web/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
 if [ -n "$account_store_leaks" ]; then
     echo "❌ 账户存储/服务又依赖当前账户（应显式接收 accountId）:"
     echo "$account_store_leaks" | sed 's/^/   /'

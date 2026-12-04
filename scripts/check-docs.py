@@ -48,7 +48,7 @@ check_group("README.md", r"## 模块结构（(\d+) 个 Maven 模块）", [module
 check_group("AGENTS.md", r"^(\d+) 个 Maven 模块", [module_count], "模块数")
 
 # ── 2) 诊断 DAG：节点总数、类型分布、分析师数 ──
-dag = json.loads(read("jujin-agent-assess/src/main/resources/graphs/stock-diagnosis.json"))
+dag = json.loads(read("jujin-engine/engine-assess/src/main/resources/graphs/stock-diagnosis.json"))
 nodes = dag.get("nodes", [])
 kinds = Counter(str(n.get("type", "")) for n in nodes)
 analyst_count = len([n for n in nodes if str(n.get("id", "")).startswith("analyst_")])
@@ -64,7 +64,7 @@ check_group(
 # ── 3) 路由：注册条数与唯一路径数（与 AGENTS 的 grep 口径一致）──
 route_calls = 0
 route_paths = set()
-for f in (ROOT / "jujin-agent-app/src/main/java").rglob("*.java"):
+for f in (ROOT / "jujin-local/local-app/src/main/java").rglob("*.java"):
     text = f.read_text(encoding="utf-8")
     route_calls += len(re.findall(r"Route\.(?:get|post|put|delete|patch)\(", text))
     route_paths.update(re.findall(r"Route\.(?:get|post|put|delete|patch)\(\"([^\"]+)\"", text))

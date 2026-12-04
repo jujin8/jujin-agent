@@ -32,3 +32,27 @@ jline              org.jline.
 # 一处 import 都不会有，删了会在**运行期**才炸 "No suitable driver"。
 sqlite-jdbc        runtime
 postgresql         runtime
+
+# ── Phase 1 engine library modules ────────────────────────────────
+jujin-engine-model com.jujin.agent.storage.,com.jujin.agent.storage.cron.
+jujin-engine-ports com.jujin.agent.account,com.jujin.agent.storage.evidence.,com.jujin.agent.storage.port.,com.jujin.agent.storage.object.,com.jujin.agent.scheduler.
+
+jujin-engine-config runtime
+jujin-engine-runtime com.jujin.agent.runtime.
+jujin-engine-session runtime
+jujin-engine-effects runtime
+jujin-engine-indicators runtime
+jujin-engine-account com.jujin.agent.account.,com.jujin.agent.storage.db
+jujin-engine-ledger com.jujin.agent.ledger,com.jujin.agent.storage.db
+jujin-engine-content com.jujin.agent.content.
+jujin-engine-judgment com.jujin.agent.judgment
+jujin-engine-quant com.jujin.agent.quant.
+jujin-engine-harness com.jujin.agent.harness.
+jujin-engine-market com.jujin.agent.market.
+jujin-engine-assess com.jujin.agent.assess.
+jujin-engine-memory com.jujin.agent.storage.memory
+jujin-engine-abilities com.jujin.agent.abilities.
+jujin-engine-web com.jujin.agent.web.
+jujin-engine-app com.jujin.agent.analysis.,com.jujin.agent.app.,com.jujin.agent.scheduler.,com.jujin.agent.watch.,com.jujin.agent.command.
+
+jujin-local-market com.jujin.agent.market.

@@ -5,29 +5,24 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 
 > 设计取舍：见 [TASTE.md](TASTE.md)（组合优先、少继承、实验不冒充生产）。
 
-## 模块结构（17 个 Maven 模块）
+## 模块结构（4 个 Maven 模块）
 
-| 模块 | 职责 |
+| 工程 | 职责 |
 |---|---|
-| `jujin-agent-runtime` | 与框架无关的循环原语，分五层：`core`（值类型与模型契约）/ `tool`（工具协议）/ `context`（上下文压缩）/ `event`（事件与流解析）/ `loop`（`AgentLoop`） |
-| `jujin-agent-effects` | 效果层：审批策略（permissive/readOnly/confirmWrites/unattended）与会话级授权；内核只认 `ToolGate` 端口 |
-| `jujin-agent-storage` | 表结构 / 迁移 / 读写 / 三个根 —— **唯一碰 SQLite 的模块**（`com.jujin.agent.storage.*`，不依赖任何内部模块）；`storage.memory` 是**状态归属账本**（每处落盘状态属于哪个作用域） |
-| `jujin-agent-indicators` | 技术指标计算（MA/EMA/MACD/RSI/KDJ/BOLL + 技术面摘要）—— 纯计算零 IO，只依赖 storage |
-| `jujin-agent-content` | 外部内容与本地文档：抓取（含 SSRF 防护）/ 抽取（HTML、PDF）/ 文档与报告存档 / 本地检索。只依赖 storage |
-| `jujin-agent-session` | 会话事件流：seq 续接、三态、按账户分区落盘（只依赖 runtime + storage） |
-| `jujin-agent-ledger` | 决策账本与归因（`decision_ledger` / `node_attribution`，账户私有库）—— 回填口径与归因维度是业务规则 |
-| `jujin-agent-account` | 账户域：账户身份与切换、自选、告警（`QuoteLookup` 取最新价）。私有根 `accounts/` 下的用户偏好 |
-| `jujin-agent-market` | 行情域：数据源 SPI 与适配器、直连客户端、采集编排、衍生计算、缓存与服务（原名 `data`） |
-| `jujin-agent-quant` | 回测域：选股 / 评分（四策略 momentum·value·garp·aigu）、回测引擎 |
-| `jujin-agent-judgment` | 判断的闭环：到期回填 → 履历统计 → 置信度校准 → 心法沉淀。只认存储端口与账本，不认识分析/工具面/界面 |
-| `jujin-agent-assess` | 诊断域：LLM 诊断引擎（46 节点 DAG、7 分析师、多轮辩论、提示词装配、记忆 / 反思） |
-| `jujin-agent-abilities` | Agent 能力 / 工具：选股、组合、回测、报告、账本回填、**长期记忆**（`memory_search`/`memory_write`/`memory_forget` + 回合末抽取） |
-| `jujin-agent-harness` | 一轮对话的执行骨架：`TurnRunner`、会话上下文、心跳；`prompt`（对话系统提示，静态正文 + 本轮上下文）、`guard`（数字接地校验）、`memory`（回合末沉淀口） |
-| `jujin-agent-app` | local 应用壳：共享装配 + 本地账户过滤器 + 统一 HTTP 层（`web/HttpModule`）+ 聊天 / 画像 / 调度 |
-| `jujin-agent-cloud` | cloud 入口：内部 JWT 鉴权、Postgres 端口实现（Watchlist/Portfolio/Memory/Session/Account/Profile/Schedule/Diagnosis/Attribution）、连接池与 `db/schema/cloud` 迁移、`/internal/v1/*` 别名 |
-| `jujin-agent-cli` | 终端 TUI（纯 JDK HttpClient 访问后端） |
+| `jujin-engine` | 可嵌入业务核心 library：model/runtime/config/session/effects/indicators/ports/account/ledger/content/market/quant/judgment/assess/harness/memory/abilities/web/app/testkit；诊断（46 节点 DAG、7 分析师），不拥有 HTTP server/TUI/数据库生命周期 |
+| `jujin-local` | 独立本地应用：`local-market`（本地采集/cache/wiring）、`local-storage`（SQLite/文件 adapter）、`local-web`（/api 路由）、`local-app`（发行入口）、`local-cli`（TUI） |
+| `jujin-cloud` | Cloud core/api/runner：`cloud-core`（Postgres/object storage/JWT/market ports/shared composition）、`cloud-api`（`/internal/v1/*` BFF 入口）、`cloud-runner`（durable job lease/handlers/scheduler loop） |
+| `jujin-bff` | 独立多账户 BFF：认证、`/bff/v1/*`、限流、SSE 代理；只依赖 contracts/HTTP，不依赖 engine/cloud Java |
 
-依赖链：`runtime / storage / indicators → session / content / ledger / account → market → quant / assess → abilities → harness → app(umbrella)`；`cli` 只经 HTTP 访问后端。
+`contracts/` 是 BFF 与 Cloud 共用的 OpenAPI 契约源。依赖方向固定为：
+
+```text
+jujin-local ─┐
+             ├─→ jujin-engine
+jujin-cloud ─┘
+
+jujin-bff ── contracts/HTTP ──→ cloud-api
+```
 
 ## 存储
 
@@ -53,7 +48,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 **H2 已退役**，运行期只用 SQLite。旧 H2 库文件（`store/market.db`、`store/fundamentals.db`）
 **不搬也不读**：`LayoutMigration` 只在启动日志里 WARN 一句「已被五库布局取代，确认无用后可删除」——
 搬过去没有消费者，连「数据根是否已初始化」的判定都不认它们，等于把垃圾换个地方放。
-需要把旧库里的数据取出来，用 `jujin-agent-app` 测试作用域里的一次性迁移工具。
+需要把旧库里的数据取出来，用 `jujin-local/local-app` 测试作用域里的一次性迁移工具。
 
 ## 构建与运行
 
@@ -64,7 +59,7 @@ A 股 AI 量化 Agent 平台：行情数据采集 → 53 因子 × 4 策略评�
 mvn -DskipFrontend=true verify           # 全量：编译 + 测试 + 五道架构断言（数量见输出）
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
-mvn -pl jujin-agent-app -am install -DskipTests
+mvn -pl jujin-local/local-app -am install -DskipTests
 bin/jujin.sh start                     # 默认 http://127.0.0.1:8080
 
 # jujin.sh 的开发构建固定跳过前端；若 target 里没有前端产物，会优先从
@@ -99,9 +94,10 @@ cd jujin-agent-frontend && npm install && npm run dev   # http://127.0.0.1:3000
 `/api/**` 通过一个最具体的无资源 mount 保留 JSON 404；带扩展名的静态资源缺失也不会被 SPA shell 吞掉。
 新增前端顶层路由不再需要同步后端白名单，也不需要运行路由同步脚本。
 
-cloud profile 入口（`CloudApp`）使用共享 Postgres 存储：需要 `JJ_CLOUD_POSTGRES_URL`（或
+cloud profile 拆成两个进程角色：`CloudApp` 只做 BFF API 入口，`CloudRunnerApp`
+承载 durable 诊断/回测/批量评分/预计算/数据回填队列和用户定时任务。两者使用同一套共享 Postgres 存储：需要 `JJ_CLOUD_POSTGRES_URL`（或
 `agent.cloud.postgres.url`）以及部署时提供的 PostgreSQL JDBC 驱动；迁移脚本在
-`jujin-agent-cloud/src/main/resources/db/schema/cloud/`，连接池参数见 `CloudDatabase`。
+`jujin-cloud/cloud-core/src/main/resources/db/schema/cloud/`，连接池参数见 `CloudDatabase`。
 
 BFF 调用 cloud profile 时使用短时内部 JWT：`JJ_CLOUD_JWT_SECRET` 必须与 BFF 的
 `BFF_AGENT_JWT_SECRET` 一致，`JJ_CLOUD_JWT_AUDIENCE` 默认为 `jujin-agent`，
@@ -112,11 +108,13 @@ cloud profile 与其他 profile 一样，在 Agent 侧配置 `LLM_API_KEY` 与
 `LLM_BASE_URL`。provider key 不再经过 BFF/Gateway；
 Agent 自己调用上游、采集 usage、计价并生成账单。
 
-cloud 部署拓扑固定为 **Nginx → BFF → Agent**：
+cloud 部署拓扑固定为 **Nginx → BFF → Cloud API**；Cloud Runner 不接收 BFF 流量：
 ```text
 Nginx（入口/负载均衡）
   └─ BFF（身份/账户/钱包，BFF_AGENT_URL 固定 Agent 地址）
-       └─ Agent（内部 JWT + 执行/计价）
+       └─ Cloud API（内部 JWT + SSE + 执行/计价）
+            └─ PostgreSQL / Object Storage
+       └─ Cloud Runner（durable 诊断/回测/批量评分/预计算/数据回填 + 定时任务；结果走共享存储）
 ```
 Agent 只加载 freeway-cloud 的通用能力，不启用 Fleet 或服务注册中心；
 多副本时由 Nginx upstream 静态列 Agent 实例，BFF 侧继续使用固定 `BFF_AGENT_URL`。

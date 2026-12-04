@@ -1,10 +1,10 @@
 #!/bin/bash
-# TUI 入口回归：启动器必须使用 jujin-agent-cli 的 shaded jar，而不是 app jar。
+# TUI 入口回归：启动器必须使用 jujin-local/local-cli 的 shaded jar，而不是 app jar。
 # app 刻意不依赖 cli；把 app jar 当 TUI classpath 会在运行时 NoClassDefFoundError。
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAR="$(ls -t "$ROOT"/jujin-agent-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
+JAR="$(ls -t "$ROOT"/jujin-local/local-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
     | grep -v -e sources -e javadoc -e original | head -1 || true)"
 
 if [ -z "$JAR" ] || [ ! -f "$JAR" ]; then

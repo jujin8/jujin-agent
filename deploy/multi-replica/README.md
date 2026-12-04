@@ -213,7 +213,8 @@ curl -sN -m 3 \
    用 `curl -s http://127.0.0.1:18082/api/scheduler` 与 `18092` 对比 `leader`/`owner`，
    并用 `recentRuns` 确认跨副本 run 账本；`AGENT_SCHEDULER_ENABLED=false` 仍可让
    某副本永不成为 leader（灰度/隔离），但不再是多副本的必需配置。
-   `ScheduleLoop` 的用户定时任务有数据库租约，不受此开关影响。
+   `ScheduleLoop` 的用户定时任务有数据库租约，不受此开关影响；生产部署应运行
+   独立 `CloudWorkerApp` 承载定时任务/长任务，本 HTTP SSE 冒烟只验证 Cloud API。
 3. BFF `BillingMaintenance` 每个进程都会启动；当前对账按 `turnId`/订单幂等，
    但多副本仍应观察日志与数据库状态。
 4. 本配置是 HTTP 冒烟，不含 TLS/真实公网入口；生产入口用
@@ -225,6 +226,7 @@ curl -sN -m 3 \
 ```bash
 nginx -p /tmp/jujin-multi/nginx -c nginx.conf -s quit
 pkill -f 'com.jujin.agent.cloud.CloudApp'
+pkill -f 'com.jujin.agent.cloud.CloudWorkerApp'
 pkill -f 'jujin-bff-0.1.0-SNAPSHOT.jar'
 rm -rf /tmp/jujin-multi
 ```

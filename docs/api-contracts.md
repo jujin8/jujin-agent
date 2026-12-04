@@ -6,7 +6,7 @@
 ## 唯一来源
 
 ```text
-HttpModule（真实路由表：method/path/handler）
+HttpModule（local API 真实路由表：method/path/handler）
         +
 ApiContracts（schema 清单：components / 参数 / 请求体 / 响应）
         ↓
@@ -15,7 +15,11 @@ OpenApiDocument（渲染）
 docs/openapi.json（快照，OpenApiSnapshotTest 比对）
 ```
 
-- `jujin-agent-app/src/main/java/com/jujin/agent/web/openapi/ApiContracts.java`：契约清单。
+- 本快照覆盖 local `/api/**`；cloud 的 `/internal/v1/*` 由
+  `jujin-cloud/cloud-api/src/main/java/com/jujin/agent/cloud/api/CloudInternalApiModule.java`
+  独立维护，不纳入本地 API 快照。
+- local 路由表在 `jujin-local/local-app/src/main/java/com/jujin/agent/local/web/HttpModule.java`；
+  契约清单在 `jujin-local/local-web/src/main/java/com/jujin/agent/web/openapi/ApiContracts.java`。
 - `OpenApiDocument.java`：生成器；未建模路由自动补通用 JSON 对象并打 `x-unmodeled`。
 - `docs/openapi.json`：**生成物**，不要手改。
 

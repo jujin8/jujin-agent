@@ -1,0 +1,147 @@
+package com.jujin.agent.cloud.store;
+
+import com.jujin.agent.runtime.run.RunId;
+import com.jujin.agent.runtime.run.RunJobDispatch;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.Row;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Postgres durable run queue。
+ *
+ * <p>API 只负责 {@link #enqueue(Job)}；Worker 用一条 {@code FOR UPDATE SKIP LOCKED}
+ * 的原子 UPDATE 领取任务。租约过期/Worker 崩溃后，任务可被另一个副本重新领取。
+ * 队列只保存可重建执行所需的最小 payload，run 的可观察状态仍在 {@code cloud_run}。
+ */
+public final class PostgresRunJobQueue implements RunJobDispatch {
+
+    private static final String PENDING = "PENDING";
+    private static final String LEASED = "LEASED";
+    private static final String DONE = "DONE";
+    private static final String FAILED = "FAILED";
+    private static final String CANCELLED = "CANCELLED";
+
+    private final Database db;
+
+    @Inject
+    public PostgresRunJobQueue(CloudDatabase database) {
+        this.db = database.db();
+    }
+
+    @Override
+    public boolean enqueue(Job job) {
+        long now = System.currentTimeMillis();
+        db.execute("INSERT INTO cloud_run_job(run_id, kind, account_id, payload, state, attempts, "
+                + "available_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            job.runId().value(), job.kind(), job.accountId(), JsonUtils.toJson(job.payload()),
+            PENDING, now, now, now);
+        return true;
+    }
+
+    /**
+     * 领取一条可执行任务。UPDATE 与候选 SELECT 在同一个语句里，依赖 PostgreSQL
+     * {@code SKIP LOCKED} 做多 Worker 无锁竞争。
+     */
+    public Optional<Claimed> claim(String workerId, String kind, Duration lease) {
+        return claim(workerId, java.util.Set.of(kind), lease);
+    }
+
+    public Optional<Claimed> claim(String workerId, java.util.Set<String> kinds, Duration lease) {
+        if (kinds == null || kinds.isEmpty()) return Optional.empty();
+        long now = System.currentTimeMillis();
+        long leaseUntil = now + Math.max(1_000, lease.toMillis());
+        String placeholders = String.join(", ", java.util.Collections.nCopies(kinds.size(), "?"));
+        var args = new java.util.ArrayList<Object>();
+        args.addAll(kinds);
+        args.add(PENDING);
+        args.add(now);
+        args.add(LEASED);
+        args.add(now);
+        args.add(LEASED);
+        args.add(workerId);
+        args.add(leaseUntil);
+        args.add(now);
+        String sql = """
+                WITH candidate AS (
+                    SELECT run_id
+                      FROM cloud_run_job
+                     WHERE kind IN (%s)
+                       AND ((state = ? AND available_at <= ?)
+                            OR (state = ? AND lease_until < ?))
+                     ORDER BY available_at, created_at
+                     LIMIT 1
+                     FOR UPDATE SKIP LOCKED
+                )
+                UPDATE cloud_run_job j
+                   SET state = ?, lease_owner = ?, lease_until = ?,
+                       attempts = attempts + 1, updated_at = ?
+                  FROM candidate c
+                 WHERE j.run_id = c.run_id
+                RETURNING j.*
+                """.formatted(placeholders);
+        var row = db.query(sql, args.toArray()).one(Row.class);
+        return row.map(r -> new Claimed(toJob(r), r.asInt("attempts") == null ? 0 : r.asInt("attempts")));
+    }
+
+    /** 延长租约；返回 false 表示租约已经丢失（可能被另一个 Worker 领取）。 */
+    public boolean heartbeat(RunId id, String workerId, Duration lease) {
+        long now = System.currentTimeMillis();
+        long leaseUntil = now + Math.max(1_000, lease.toMillis());
+        return db.execute("UPDATE cloud_run_job SET lease_until = ?, updated_at = ? "
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ?",
+            leaseUntil, now, id.value(), LEASED, workerId).rows() > 0;
+    }
+
+    public boolean complete(RunId id, String workerId) {
+        return finish(id, workerId, DONE, null);
+    }
+
+    public boolean fail(RunId id, String workerId, String error) {
+        return finish(id, workerId, FAILED, error);
+    }
+
+    /** 未到最大重试次数时重新入队，保留 attempts 供 Worker 做上限判断。 */
+    public boolean retry(RunId id, String workerId, Duration delay, String error) {
+        long now = System.currentTimeMillis();
+        long availableAt = now + Math.max(0, delay.toMillis());
+        return db.execute("UPDATE cloud_run_job SET state = ?, available_at = ?, lease_owner = NULL, "
+                + "lease_until = NULL, last_error = ?, updated_at = ? "
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ?",
+            PENDING, availableAt, error, now, id.value(), LEASED, workerId).rows() > 0;
+    }
+
+    public Optional<Row> inspect(RunId id) {
+        return db.query("SELECT * FROM cloud_run_job WHERE run_id = ?", id.value()).one(Row.class);
+    }
+
+    private boolean finish(RunId id, String workerId, String state, String error) {
+        long now = System.currentTimeMillis();
+        return db.execute("UPDATE cloud_run_job SET state = ?, lease_owner = NULL, lease_until = NULL, "
+                + "last_error = ?, updated_at = ? "
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ?",
+            state, error, now, id.value(), LEASED, workerId).rows() > 0;
+    }
+
+    private static Job toJob(Row row) {
+        Map<String, String> payload = new LinkedHashMap<>();
+        String raw = row.asString("payload");
+        if (raw != null && !raw.isBlank()) {
+            JsonObject object = JsonUtils.parseObject(raw);
+            if (object != null) {
+                object.toMap().forEach((key, value) ->
+                    payload.put(key, value == null ? "" : String.valueOf(value)));
+            }
+        }
+        return new Job(RunId.of(row.asString("run_id")), row.asString("kind"),
+            row.asString("account_id") == null ? "" : row.asString("account_id"), payload);
+    }
+
+    public record Claimed(Job job, int attempts) {}
+}

@@ -1,0 +1,105 @@
+package com.jujin.agent.storage.object;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class FileObjectStorageTest {
+
+    @TempDir
+    Path root;
+
+    @Test
+    void writesReadsListsAndDeletesWithChecksum() throws Exception {
+        var store = FileObjectStorage.at(root);
+        store.put("reports", "a/b.json", "{\"ok\":true}".getBytes(), "application/json");
+        assertEquals("{\"ok\":true}", new String(store.get("reports", "a/b.json").orElseThrow()));
+        assertEquals(1, store.list("reports", "a/").size());
+        assertTrue(store.checksum("reports", "a/b.json").isPresent());
+        assertFalse(Files.exists(root.resolve("reports").resolve(".meta")));
+        store.delete("reports", "a/b.json");
+        assertTrue(store.get("reports", "a/b.json").isEmpty());
+        assertTrue(store.checksum("reports", "a/b.json").isEmpty());
+    }
+
+    @Test
+    void detectsCorruptedObject() throws Exception {
+        var store = FileObjectStorage.at(root);
+        store.put("reports", "a.json", "good".getBytes(), "text/plain");
+        Files.writeString(root.resolve("reports").resolve("a.json"), "corrupt");
+        assertThrows(IOException.class, () -> store.get("reports", "a.json"));
+    }
+
+    @Test
+    void deleteMovesToTrashAndPurgeRemovesIt() throws Exception {
+        var store = FileObjectStorage.at(root);
+        store.put("reports", "a.json", "a".getBytes(), "text/plain");
+        store.delete("reports", "a.json");
+        assertTrue(store.get("reports", "a.json").isEmpty());
+        assertTrue(store.list("reports", "").isEmpty());
+        try (var files = Files.walk(root.resolve(".trash"))) {
+            assertTrue(files.anyMatch(Files::isRegularFile));
+        }
+        int removed = store.purgeTrash(java.time.Instant.now().plusSeconds(1));
+        assertTrue(removed > 0);
+    }
+
+    @Test
+    void listsAndRestoresTrashWithoutOverwriting() throws Exception {
+        var store = FileObjectStorage.at(root);
+        store.put("reports", "a.json", "a".getBytes(), "text/plain");
+        store.delete("reports", "a.json");
+        var trash = store.listTrash();
+        assertEquals(1, trash.size());
+        var item = trash.get(0);
+        assertEquals("reports", item.bucket());
+        assertEquals("a.json", item.key());
+        store.put("reports", "a.json", "new".getBytes(), "text/plain");
+        assertThrows(IOException.class, () -> store.restore("reports", "a.json", item.id()));
+        store.delete("reports", "a.json");
+        assertTrue(store.restore(item.bucket(), item.key(), item.id()));
+        assertEquals("a", new String(store.get("reports", "a.json").orElseThrow()));
+    }
+
+    @Test
+    void enforcesMaxObjectBytes() throws Exception {
+        var store = FileObjectStorage.at(root, 3);
+        assertThrows(IOException.class, () -> store.put("reports", "big", new byte[4], ""));
+        store.put("reports", "ok", new byte[3], "");
+    }
+
+    @Test
+    void enforcesBucketQuotaAndAllowsOverwriteWithinQuota() throws Exception {
+        var store = FileObjectStorage.at(root, 100, 5);
+        store.put("reports", "a", new byte[3], "");
+        assertThrows(IOException.class, () -> store.put("reports", "b", new byte[3], ""));
+        store.put("reports", "a", new byte[3], "");
+        assertThrows(IOException.class, () -> store.put("reports", "c", new byte[5], ""));
+        store.delete("reports", "a");
+        store.put("reports", "c", new byte[5], "");
+    }
+
+    @Test
+    void enforcesPerBucketLimits() throws Exception {
+        var store = FileObjectStorage.at(root, 100, 0,
+            Map.of("reports", 5L, "runs", 10L));
+        store.put("reports", "a", new byte[5], "");
+        assertThrows(IOException.class, () -> store.put("reports", "b", new byte[1], ""));
+        store.put("runs", "r", new byte[10], "");
+        // 未单独配置的 bucket 不受全局上限影响
+        store.put("other", "x", new byte[20], "");
+    }
+
+    @Test
+    void rejectsPathTraversal() {
+        var store = FileObjectStorage.at(root);
+        assertThrows(IOException.class, () -> store.put("reports", "../escape", new byte[]{1}, ""));
+        assertThrows(IOException.class, () -> store.put("../reports", "a", new byte[]{1}, ""));
+    }
+}

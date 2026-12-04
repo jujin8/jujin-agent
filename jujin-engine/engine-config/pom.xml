@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>jujin-engine</artifactId>
+        <version>0.1.12</version>
+    </parent>
+    <artifactId>jujin-engine-config</artifactId>
+    <name>jujin-engine :: Config</name>
+    <description>Host-injected config/path primitives; still a library, no application lifecycle</description>
+    <properties><maven.compiler.release>25</maven.compiler.release></properties>
+    <dependencies>
+        <dependency>
+            <groupId>com.jujin8.freeway</groupId>
+            <artifactId>jujin-engine-model</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-boot</artifactId><version>${freeway.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId><version>${freeway.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId><version>${freeway.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+    </dependencies>
+</project>

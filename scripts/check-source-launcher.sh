@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAR="$ROOT/jujin-agent-app/target/jujin-agent.jar"
+JAR="$ROOT/jujin-local/local-app/target/jujin-agent.jar"
 START="$ROOT/bin/jujin-agent.sh"
 [ -f "$JAR" ] || { echo "ERROR: 缺少 ${JAR}（先 mvn package）" >&2; exit 1; }
 

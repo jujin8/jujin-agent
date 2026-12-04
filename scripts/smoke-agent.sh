@@ -3,12 +3,12 @@
 # 不需要 LLM key / 真实行情：用临时 JJ_HOME/JJ_DATA，跳过数据预热。
 #
 # 用法：bash scripts/smoke-agent.sh
-# 前置：mvn -pl jujin-agent-app -am package -DskipTests -DskipFrontend=true
+# 前置：mvn -pl jujin-local/local-app -am package -DskipTests -DskipFrontend=true
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${SMOKE_PORT:-18080}"
-JAR="${SMOKE_JAR:-$ROOT/jujin-agent-app/target/jujin-agent.jar}"
+JAR="${SMOKE_JAR:-$ROOT/jujin-local/local-app/target/jujin-agent.jar}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/jujin-agent-smoke.XXXXXX")"
 BASE="http://127.0.0.1:$PORT"
 PID=""
@@ -23,7 +23,7 @@ cleanup() {
 trap cleanup EXIT
 
 if [ ! -f "$JAR" ]; then
-    echo "✗ 缺少 ${JAR}；先跑：mvn -pl jujin-agent-app -am package -DskipTests -DskipFrontend=true" >&2
+    echo "✗ 缺少 ${JAR}；先跑：mvn -pl jujin-local/local-app -am package -DskipTests -DskipFrontend=true" >&2
     exit 2
 fi
 

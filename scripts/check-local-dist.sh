@@ -94,7 +94,7 @@ JAR="$DIST/bin/jujin-agent.jar"
 [ -f "$JAR" ] || fail "缺少 $JAR"
 FRONTEND_DS_CHUNKS="$(unzip -l "$JAR" 2>/dev/null | grep -c 'frontend/assets/DataSourcesView-.*\.js' || true)"
 [ "${FRONTEND_DS_CHUNKS:-0}" = "1" ] \
-    || fail "jar 内 frontend/assets/DataSourcesView-*.js 应有且仅有 1 个（实际 ${FRONTEND_DS_CHUNKS:-0}）：先删除 jujin-agent-app/target/classes/frontend 并重新构建（scripts/build-local-dist.sh）"
+    || fail "jar 内 frontend/assets/DataSourcesView-*.js 应有且仅有 1 个（实际 ${FRONTEND_DS_CHUNKS:-0}）：先删除 jujin-local/local-app/target/classes/frontend 并重新构建（scripts/build-local-dist.sh）"
 "$START" start 0 >"$TMP/start.log" 2>&1 || { cat "$TMP/start.log" >&2; fail "启动失败"; }
 cat "$TMP/start.log"
 

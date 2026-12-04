@@ -58,10 +58,10 @@ hash_sources() {
 BEFORE="$(hash_sources)"
 echo "== 源库指纹（迁移前）: $BEFORE"
 
-JAR="$ROOT/jujin-agent-app/target/jujin-agent.jar"
+JAR="$ROOT/jujin-local/local-app/target/jujin-agent.jar"
 if [ ! -f "$JAR" ] || ! unzip -l "$JAR" 2>/dev/null | grep -q "FourDbMigrate.class"; then
     echo "== 工具 jar 缺失或版本过旧，先构建（skipFrontend）…"
-    (cd "$ROOT" && mvn -q -DskipTests -DskipFrontend=true -pl jujin-agent-app -am package)
+    (cd "$ROOT" && mvn -q -DskipTests -DskipFrontend=true -pl jujin-local/local-app -am package)
 fi
 
 LIVE_WAL=""

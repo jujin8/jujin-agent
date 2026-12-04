@@ -45,13 +45,14 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
 
 ```bash
 mvn -o -DskipFrontend=true verify        # 全量后端验证（本机无 npm 时必须带 skipFrontend）
-mvn -o -pl jujin-agent-app -am install -DskipTests
-mvn -o -pl jujin-agent-app test -Dtest=XxxTest    # 单项测试
-mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp   # local :8080
+mvn -o -pl jujin-local/local-app -am install -DskipTests
+mvn -o -pl jujin-local/local-app test -Dtest=XxxTest    # 单项测试
+mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=com.jujin.agent.local.AgentApp   # local :8080
 bash scripts/smoke-agent.sh                      # 真实进程冒烟（local）
 bash scripts/smoke-cloud.sh                      # 真实进程冒烟（cloud，需 PostgreSQL）
 bash scripts/smoke-nginx.sh                      # 生产 Nginx 配置冒烟
-mvn -pl jujin-agent-cloud exec:java -Dexec.mainClass=com.jujin.agent.cloud.CloudApp # cloud 入口
+mvn -pl jujin-cloud/cloud-api exec:java -Dexec.mainClass=com.jujin.agent.cloud.CloudApp       # cloud API 入口
+mvn -pl jujin-cloud/cloud-runner exec:java -Dexec.mainClass=com.jujin.agent.cloud.CloudRunnerApp # cloud runner
 bin/jujin.sh start|stop|status          # 开发后端管理
 bin/jujin-agent.sh start|stop|status      # 生产 uber-jar
 cd jujin-agent-frontend && npm run dev    # 前端 :3000
@@ -62,12 +63,12 @@ cd jujin-agent-frontend && npm run dev    # 前端 :3000
 
 ```bash
 JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data \
-  java -jar jujin-agent-app/target/jujin-agent.jar
+  java -jar jujin-local/local-app/target/jujin-agent.jar
 ```
 
   `bin/jujin.sh` 会自动探测同级 `../jujin-agent-data/data`；显式 `JJ_DATA` 优先。
   启动首行 `[layout]` 若出现 `APP_ROOT_IN_BUILD_DIR` / `DATA_ROOT_IGNORED`，说明没生效。
-- 日志：SLF4J→JUL，配置在 `jujin-agent-app/src/main/resources/freeway-logging.properties`；
+- 日志：SLF4J→JUL，配置在 `jujin-local/local-app/src/main/resources/freeway-logging.properties`；
   `scheduler.log` / `backtest-trade.log` 在 `~/.jujin-agent/logs/`。
 
 ## 配置
@@ -87,7 +88,7 @@ JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data \
 
 ## 架构
 
-17 个 Maven 模块，包路径 `com.jujin.agent.*`。依赖主链：
+4 个 Maven 模块，包路径 `com.jujin.agent.*`。目标依赖主链：
 
 ```text
 runtime / storage / indicators
@@ -96,7 +97,9 @@ runtime / storage / indicators
   → quant / assess
   → abilities
   → harness
-  → app(umbrella) → cloud(entry)
+  → server
+     ├── app(local shell)
+     └── cloud(entry)
 cli 只经 HTTP 访问后端
 ```
 
@@ -111,13 +114,17 @@ cli 只经 HTTP 访问后端
 | `assess` | LLM 诊断 DAG、分析师、辩论、记忆、PM 校准 |
 | `abilities` | Agent 工具：选股、组合、回测、报告、账本、记忆 |
 | `harness` | `TurnRunner`/`TurnFactory`、提示词、 grounding、会话上下文 |
-| `app` | local 应用壳、装配、HTTP handler、前端静态资源 |
-| `cloud` | 内部 JWT、Postgres 端口、`/internal/v1/*`，入口 `CloudApp` |
+| `server` | 共享服务层：analysis 装配、HTTP handler/DTO/OpenAPI、scheduler、watch、共享 settings resolver |
+| `app` | local shell：AgentApp、LocalAppModule、本地账户过滤器、setup/settings handler、前端静态资源与发行包 |
+| `jujin-cloud/cloud-core` | Postgres/object storage/JWT/market ports/shared composition |
+| `jujin-cloud/cloud-api` | 内部 JWT、`/internal/v1/*`；入口 `CloudApp` |
+| `jujin-cloud/cloud-runner` | durable run runner、job handlers、scheduler loop；入口 `CloudRunnerApp` |
 | `cli` | TUI，纯 HTTP 客户端 |
 
 其余 `ledger` / `account` / `indicators` / `content` / `session` 按名称即职责。
-`web/HttpModule.java` 是**唯一路由注册点**；`AgentApp` 组合
-`AppModule + DbModule + DataModule + AnalysisModule + web.HttpModule + FlowModule + HttpModule`。
+`jujin-local/local-app/src/main/java/com/jujin/agent/local/web/HttpModule.java` 是 **local `/api/**` 的路由注册点**；cloud 的 BFF 契约由
+`jujin-cloud/cloud-api/src/main/java/com/jujin/agent/cloud/api/CloudInternalApiModule.java` 独立注册，两边共用 `WebSupportModule` 的账户/SSE/LLM 门控基座。
+`AgentApp` 组合 `AppModule + DbModule + DataModule + AnalysisModule + web.HttpModule + FlowModule + HttpModule`。
 
 - IoC：`@Inject` 构造器；`.to(Xxx.class)` 不用 lambda；路由/钩子用
   `b.contribute(Route.class | RuntimeHook.class)`；插件用 `@Inject List<T>`。
@@ -170,6 +177,23 @@ cli 只经 HTTP 访问后端
 - turnId：每轮在抢到会话闸后生成稳定 id（SSE 入口显式传入同一个值）；会话记录器绑定后
   message/工具/模型/状态事件都带 `turnId`。HITL resume 是新轮次，不复用暂停轮；
   steer 挂当前活动轮；历史 API 与 `/api/chat` 响应也要带回，前端不得靠顺序猜归属。
+- cloud 的 `deep_diagnosis` 与 `backtest` 由 `cloud_run_job` durable queue 交给
+  `diagnosis.full` / `backtest` / `batch-score` / `precompute` / `data-backfill` 由 `cloud_run_job` 交给
+  `CloudRunnerApp`：API 只入队，Runner 用 `SKIP LOCKED` 领取、心跳/租约、重试；
+  BFF 的 SSE 进程不再执行分钟级 DAG/回测。能力实现只有一份，local 走 inline adapter。
+- 公共数据迁移：参考 `docs/public-data-migration.md`；Phase 1b/2/3 已导入 reference payload、`fin_data`、`quote.bars/adj_factor/daily_universe`
+  与 factor v2 compact payload；cloud 通过 active ingest 读取；precompute 已使用
+  FactorWriteSessionPort 做 factor/tech 双 version 原子 promote；K 线/复权因子/新闻/公告/估值/两融/资金流/一致预期/板块在线写入均已端口化；
+  cloud 写 active ingest，local 写 SQLite cache；ingest 生命周期清理走
+  `CloudDataRetention`（active + 最近 N 版）；factor archive 可通过
+  `FactorArchiveImporter` 按年导入并按 as_of 年份路由；对象存储优先读 `agent.object.root` 共享卷，未配置时回落 PG；
+  共享卷对象可用 `ObjectStorageAuditApp` 做 SHA-256/孤儿审计并进入 `CloudStorageStats`；
+  PG 对象兜底使用 BYTEA；`CloudDataRetention`
+  支持 archive 与 dry-run，`CloudBarPartitionManager` 负责 bars 年分区滚动；`CloudStorageStats` 提供容量概览；
+  `ScheduledTasks.cleanup` 通过 `PublicDataMaintenancePort` 自动清理旧 ingest；
+  `CloudBarPartitionMigrator` 支持 default 年分区迁移；对象卷恢复演练脚本 `scripts/restore-drill.sh`；PostgreSQL 演练脚本
+  `scripts/postgres-restore-drill.sh`；服务恢复后 smoke 用
+  `scripts/restore-smoke.sh`；生产恢复顺序见 `docs/backup-restore.md`；禁止长期双主写入。
 - 长任务结果：`run_status` 只给状态+摘要；完整正文写对象存储，用
   `run_result(runId, offset, maxChars)` 分页取（默认 4k/上限 8k）。不要把全文塞回主上下文，
   也不要把摘要冒充全文（对象缺失必须明确说明）。
@@ -233,7 +257,7 @@ cli 只经 HTTP 访问后端
 
 ## API 与前端
 
-路由全部在 `web/HttpModule.java`（160 条注册 / 151 个唯一路径），用 `grep 'Route\.'` 查精确签名；
+local 路由全部在 `jujin-local/local-app/src/main/java/com/jujin/agent/local/web/HttpModule.java`（160 条注册 / 151 个唯一路径），用 `grep 'Route\.'` 查精确签名；cloud 只装配 `CloudInternalApiModule` 的 `/internal/v1/*`，不加载 local `/api/**`；
 前端请求只走 `src/api/client.ts`：base URL、JSON 头、错误 envelope `{error, code, details}` 解析成 `ApiError(status, code, message, details)`；其他文件出现裸 `fetch` 会被 `scripts/check-api-fetch.mjs` 拦下（`npm run build` 内）。
 响应类型由 `npm run gen:api` 从 `docs/openapi.json` 生成到 `src/api/generated.ts`，不要手写重复 DTO；`npm run check:api-types` 防漂移（也在 `npm run build` 内）。
 不要在本文件维护端点清单。健康检查 `GET /healthz`。
