@@ -1,6 +1,6 @@
 package com.jujin.agent.indicators;
 
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.storage.KLineBar;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -34,9 +34,15 @@ class TechnicalSummaryWeeklyTest {
         assertEquals(LocalDate.of(2025, 1, 8), ws.bars().get(1).date());
     }
 
-    private static KlineStore.Bar bar(String date, double c) {
-        return new KlineStore.Bar(LocalDate.parse(date),
-            BigDecimal.valueOf(c - 0.2), BigDecimal.valueOf(c + 0.5), BigDecimal.valueOf(c - 0.5),
-            BigDecimal.valueOf(c), 100L, BigDecimal.valueOf(100 * c));
+    private static KLineBar bar(String date, double c) {
+        return new KLineBar() {
+            public LocalDate date() { return LocalDate.parse(date); }
+            public BigDecimal open() { return BigDecimal.valueOf(c - 0.2); }
+            public BigDecimal high() { return BigDecimal.valueOf(c + 0.5); }
+            public BigDecimal low() { return BigDecimal.valueOf(c - 0.5); }
+            public BigDecimal close() { return BigDecimal.valueOf(c); }
+            public long volume() { return 100L; }
+            public BigDecimal amount() { return BigDecimal.valueOf(100 * c); }
+        };
     }
 }

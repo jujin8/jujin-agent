@@ -34,8 +34,31 @@
             <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-flow</artifactId><version>${freeway.version}</version></dependency>
             <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId><version>${freeway.version}</version></dependency>
             <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-cloud</artifactId><version>${freeway.version}</version></dependency>
+            <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>2.0.18</version></dependency>
+            <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>1.24.1</version></dependency>
+            <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>3.0.8</version></dependency>
+            <dependency><groupId>com.github.ben-manes.caffeine</groupId><artifactId>caffeine</artifactId><version>3.3.1</version></dependency>
         </dependencies>
     </dependencyManagement>
+
+    <profiles>
+        <profile>
+            <id>coverage</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <version>0.8.16</version>
+                        <executions>
+                            <execution><id>prepare-agent</id><goals><goal>prepare-agent</goal></goals></execution>
+                            <execution><id>report</id><phase>verify</phase><goals><goal>report</goal></goals></execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
     <modules>
         <module>engine-model</module>

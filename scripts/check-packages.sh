@@ -160,7 +160,7 @@ check_face "jujin-engine/engine-market/src/main/java/com/jujin/agent/market/spi"
 # 反向验证过：在 runtime 里 import effects → 立刻红。
 # 同时认 import 与**全限定名**：只用 FQN 不 import 是这类断言的经典漏网（本项目在 harness 上踩过）
 kernel_leaks=$(grep -rn --include='*.java' -E 'import com\.jujin\.agent\.effects\.|\bcom\.jujin\.agent\.effects\.[A-Z]' \
-    jujin-agent-runtime/src/main 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
+    jujin-engine/engine-runtime/src/main/java 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$kernel_leaks" ]; then
     echo "❌ runtime 不得依赖 effects（内核只认 ToolGate 端口，策略在效果层）:"
     echo "$kernel_leaks" | sed 's/^/   /'
@@ -209,8 +209,8 @@ if [ -f "$debt_list" ]; then
     # 2026-11-10 收紧到"除这两个之外的 storage.db 导入"。
     # 2026-11-11（S5）扩到 harness/session：上层一律经端口，"这个状态属于谁"才有唯一答案。
     find jujin-engine/engine-abilities/src/main/java jujin-local/local-web/src/main/java \
-         jujin-local/local-app/src/main/java jujin-agent-harness/src/main/java \
-         jujin-agent-session/src/main/java \
+         jujin-local/local-app/src/main/java jujin-engine/engine-harness/src/main/java \
+         jujin-engine/engine-session/src/main/java \
          -name '*.java' -print0 2>/dev/null \
         | xargs -0 -r perl -ne '
             next if $ARGV =~ m{/com/jujin/agent/local/LocalAdapterModule\.java$};
@@ -351,7 +351,7 @@ fi
 # 判据只收 LocalDate.now()（**日期决策**）。Instant.now() 那种"这行是什么时候写的"
 # 留下的时间戳不算 —— 注入它只增加噪声，不增加可测性。
 clock_leaks=$(grep -rn --include='*.java' 'LocalDate\.now()' \
-    jujin-agent-judgment/src/main \
+    jujin-engine/engine-judgment/src/main/java \
     jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/store 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$clock_leaks" ]; then
@@ -363,7 +363,7 @@ fi
 # 扫不到东西 = 断言失效：这两处本来就有若干注入点
 clock_uses=$(grep -rn --include='*.java' 'LocalDate.now(clock)' \
     jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/store \
-    jujin-agent-judgment/src/main 2>/dev/null | wc -l | tr -d ' ')
+    jujin-engine/engine-judgment/src/main/java 2>/dev/null | wc -l | tr -d ' ')
 if [ "$clock_uses" -lt 3 ]; then
     echo "❌ 只扫到 $clock_uses 处注入时钟的调用（期望 ≥3）—— 这条断言可能扫空了"
     fail=1

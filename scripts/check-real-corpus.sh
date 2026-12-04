@@ -71,9 +71,9 @@ fi
 echo "结论：已到触发线；退出码 0。按顺序跑："
 cat <<'NEXT'
   1) python3 scripts/export-session-fixture.py \
-       --out jujin-agent-harness/src/test/resources/eval/context-recall/real
+       --out jujin-engine/engine-harness/src/test/resources/eval/context-recall/real
   2) 逐条人工确认 facts（脚本自动挑的只是候选；结论依赖的数字才算）
-  3) mvn -o -pl jujin-agent-harness -am test -Dtest=ContextRecallEvalTest
+  3) mvn -o -pl jujin-engine/engine-harness -am test -Dtest=ContextRecallEvalTest
      P1 跨轮摘要需真模型：追加 -Djj.eval.digest=true，
      并导出 LLM_API_KEY / LLM_BASE_URL / LLM_FAST_MODEL
   4) 记忆真实语料：≥20 条有机记忆 + ≥10 个真实提问后再做检索/rerank 复测

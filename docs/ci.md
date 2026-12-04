@@ -36,7 +36,7 @@ python3 scripts/check-pom-versions.py
 | `jujin-agent-market` | 20% |
 | `jujin-agent-indicators` | 5% |
 | `jujin-agent-quant` | 48% |
-| `jujin-agent-cloud` | 64% |
+| `jujin-cloud/cloud-core` | 64% |
 
 前端 Vitest 覆盖 `safeHttpUrl`、`escapeHtml`、`renderMarkdown`、引用渲染
 （`javascript:`/`data:`/相对路径退化、HTML 转义）；`npm run build` 与 Maven
@@ -49,11 +49,11 @@ python3 scripts/check-pom-versions.py
 
 ```bash
 # 1) local Agent：起 jar，检查 health/sessions/scheduler/metrics/history
-mvn -pl jujin-agent-app -am package -DskipTests -DskipFrontend=true
+mvn -pl jujin-local/local-app -am package -DskipTests -DskipFrontend=true
 bash scripts/smoke-agent.sh
 
 # 2) cloud Agent：需要本机 PostgreSQL；检查 JWT 保护的 scheduler leader/recentRuns
-mvn -pl jujin-agent-cloud -am install -DskipTests -DskipFrontend=true
+mvn -pl jujin-cloud/cloud-api -am install -DskipTests -DskipFrontend=true
 bash scripts/smoke-cloud.sh
 
 # 3) Nginx 生产配置：临时证书 + stub BFF；检查 301/health/internal 404/SSE no-buffer

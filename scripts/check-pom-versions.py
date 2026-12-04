@@ -13,7 +13,7 @@ NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
 
 def main() -> int:
     violations = []
-    for pom in sorted(Path('.').glob('jujin-agent-*/pom.xml')):
+    for pom in sorted(list(Path('jujin-engine').glob('*/pom.xml')) + list(Path('jujin-local').glob('*/pom.xml')) + list(Path('jujin-cloud').glob('*/pom.xml')) + [Path('jujin-bff/pom.xml')]):
         root = ET.parse(pom).getroot()
         for dep in root.findall('.//m:dependencies/m:dependency', NS):
             group = dep.findtext('m:groupId', default='', namespaces=NS)

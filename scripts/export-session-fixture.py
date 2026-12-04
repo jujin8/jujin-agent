@@ -13,7 +13,7 @@
     python3 scripts/export-session-fixture.py --list
 
     # 导出（默认阈值：≥8 条消息且 ≥3000 字符 —— 低于这个长度压缩根本不会触发）
-    python3 scripts/export-session-fixture.py --out jujin-agent-harness/src/test/resources/eval/context-recall/real
+    python3 scripts/export-session-fixture.py --out jujin-engine/engine-harness/src/test/resources/eval/context-recall/real
 
     # 指定账户 / 强制导出短会话（做快速验证时用）
     python3 scripts/export-session-fixture.py --account local --min-chars 0 --out /tmp/fx

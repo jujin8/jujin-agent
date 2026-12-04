@@ -26,7 +26,7 @@ jobs:
           java-version: '25'
           cache: maven
       - name: Build app jar
-        run: mvn -B -ntp -pl jujin-agent-app -am package -DskipTests -DskipFrontend=true
+        run: mvn -B -ntp -pl jujin-local/local-app -am package -DskipTests -DskipFrontend=true
       - name: Local Agent smoke
         run: bash scripts/smoke-agent.sh
 
@@ -60,7 +60,7 @@ jobs:
           java-version: '25'
           cache: maven
       - name: Build cloud classes
-        run: mvn -B -ntp -pl jujin-agent-cloud -am install -DskipTests -DskipFrontend=true
+        run: mvn -B -ntp -pl jujin-cloud/cloud-api -am install -DskipTests -DskipFrontend=true
       - name: Cloud Agent smoke
         run: bash scripts/smoke-cloud.sh
 

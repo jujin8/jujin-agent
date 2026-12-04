@@ -5,6 +5,7 @@
 """
 import csv
 import glob
+from pathlib import Path
 import sys
 
 # 2026-11-18 实测：market 23.3% / indicators 7.0% / quant 50.9% / cloud 66.6%。
@@ -19,6 +20,13 @@ MINIMUMS = {
 
 def main() -> int:
     seen = {}
+
+    def add_module(module, covered, missed):
+        total = covered + missed
+        if total:
+            seen[module] = covered / total * 100
+
+    # 普通模块报告：每个模块自己的 src/main + src/test。
     for path in glob.glob('jujin-*/**/target/site/jacoco/jacoco.csv', recursive=True):
         module = path.split('/target/')[0]
         covered = missed = 0
@@ -26,9 +34,23 @@ def main() -> int:
             for row in csv.DictReader(fh):
                 covered += int(row['LINE_COVERED'])
                 missed += int(row['LINE_MISSED'])
-        total = covered + missed
-        if total:
-            seen[module] = covered / total * 100
+        add_module(module, covered, missed)
+
+    # local-app 是 engine 的主要测试宿主：aggregate 报告才能看到 engine 类。
+    aggregate = 'jujin-local/local-app/target/site/jacoco-aggregate/jacoco.csv'
+    if Path(aggregate).exists():
+        by_group = {}
+        with open(aggregate, newline='', encoding='utf-8') as fh:
+            for row in csv.DictReader(fh):
+                group = row.get('GROUP', '').split('/')[-1]
+                module = aggregate_module(group)
+                if module is None:
+                    continue
+                c, m = by_group.get(module, (0, 0))
+                by_group[module] = (c + int(row['LINE_COVERED']),
+                                    m + int(row['LINE_MISSED']))
+        for module, (c, m) in by_group.items():
+            add_module(module, c, m)
 
     missing = [m for m in MINIMUMS if m not in seen]
     if missing:
@@ -51,6 +73,18 @@ def main() -> int:
     print('✅ 关键模块覆盖率门通过')
     return 0
 
+
+def aggregate_module(artifact):
+    """把 aggregate 报告的 artifactId 映射回新项目路径。"""
+    if artifact.startswith('jujin-engine-'):
+        return 'jujin-engine/engine-' + artifact[len('jujin-engine-'):]
+    return {
+        'jujin-local-market': 'jujin-local/local-market',
+        'jujin-local-storage': 'jujin-local/local-storage',
+        'jujin-agent-storage': 'jujin-local/local-storage',
+        'jujin-agent-server': 'jujin-local/local-web',
+        'jujin-agent-app': 'jujin-local/local-app',
+    }.get(artifact)
 
 if __name__ == '__main__':
     sys.exit(main())
