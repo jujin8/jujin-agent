@@ -57,6 +57,7 @@
         <module>engine-app</module>
         <module>engine-config</module>
         <module>engine-ports</module>
+        <module>engine-object</module>
         <module>engine-testkit</module>
     </modules>
 

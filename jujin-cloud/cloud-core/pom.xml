@@ -22,7 +22,11 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-ledger</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-market</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-session</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-ports</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-config</artifactId><version>${project.version}</version></dependency>
+        <!-- 仅测试：FileJob/RunStore 等端口契约需要 local 文件实现对照；生产运行时不含 local/SQLite -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId><version>${project.version}</version><scope>test</scope></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-object</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-account</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-runtime</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-effects</artifactId><version>${project.version}</version></dependency>

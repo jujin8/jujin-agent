@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.object;
 
+import com.jujin.agent.storage.object.ObjectStoragePort;
+
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.io.IOException;

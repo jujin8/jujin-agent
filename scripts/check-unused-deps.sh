@@ -30,7 +30,7 @@ for pom in jujin-local/*/pom.xml jujin-cloud/*/pom.xml jujin-engine/*/pom.xml ju
             my $d = $1;
             next unless $d =~ /<artifactId>\s*([^<]+?)\s*<\/artifactId>/;
             my $a = $1;
-            next if $a =~ /^jujin-agent-/;      # 内部模块交给 check-deps.sh
+            next if $a =~ /^jujin-(agent|engine|local|cloud|bff)-/;  # 内部模块交给 check-deps.sh
             print "$a\n";
         }
     ' "$pom" | sort -u)

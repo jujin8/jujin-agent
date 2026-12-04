@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>jujin-engine</artifactId>
+        <version>0.1.12</version>
+    </parent>
+    <artifactId>jujin-engine-object</artifactId>
+    <name>jujin-engine :: Object storage adapter</name>
+    <description>共享文件对象存储实现（local 共享卷 / cloud 文件卷均可绑定）</description>
+    <properties><maven.compiler.release>25</maven.compiler.release></properties>
+    <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-ports</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
+    </dependencies>
+</project>
