@@ -3,17 +3,49 @@
   "info": {
     "title": "Jujin BFF external app API",
     "version": "0.1.12",
-    "description": "External multi-account BFF contract. It depends on HTTP contracts only, never on engine/cloud Java artifacts."
+    "description": "External multi-account BFF contract. BFF verifies the user JWT, mints a short-lived internal agent JWT, and streams Cloud SSE responses without buffering."
   },
+  "components": {
+    "securitySchemes": {
+      "userBearer": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+    }
+  },
+  "security": [{"userBearer": []}],
   "paths": {
     "/healthz": {
       "get": {
         "operationId": "bffHealth",
+        "security": [],
         "responses": {
-          "200": {
-            "description": "BFF is alive",
-            "content": {"application/json": {"schema": {"type": "object"}}}
-          }
+          "200": {"description": "BFF is alive",
+            "content": {"application/json": {"schema": {"type": "object"}}}}
+        }
+      }
+    },
+    "/bff/v1/chat/stream": {
+      "post": {
+        "operationId": "bffChatStream",
+        "description": "代理到 Cloud /internal/v1/chat/stream；原样流式转发 text/event-stream。",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+        "responses": {
+          "200": {"description": "SSE stream",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}}},
+          "401": {"description": "用户 JWT 缺失或非法"},
+          "429": {"description": "超过每账户速率限制"}
+        }
+      }
+    },
+    "/bff/v1/billing/turns/{sessionId}/{turnId}": {
+      "get": {
+        "operationId": "bffTurnBill",
+        "parameters": [
+          {"name": "sessionId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "turnId", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "账单",
+            "content": {"application/json": {"schema": {"type": "object"}}}},
+          "401": {"description": "用户 JWT 缺失或非法"}
         }
       }
     }

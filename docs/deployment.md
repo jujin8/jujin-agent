@@ -76,7 +76,13 @@ BFF 侧关键配置：
 
 ```bash
 export BFF_AGENT_URL='http://agent:8082'       # BFF → Agent 固定地址
+export BFF_USER_JWT_SECRET='<32+ 字符随机值>'  # 外部用户 JWT（BFF 签发）
+export BFF_USER_JWT_ISSUER='jujin-users'
+export BFF_USER_JWT_AUDIENCE='jujin-bff'
 export BFF_AGENT_JWT_SECRET='<32+ 字符随机值>' # 与 Agent 的 JJ_CLOUD_JWT_SECRET 一致
+export BFF_AGENT_JWT_ISSUER='jujin-bff'
+export BFF_AGENT_JWT_AUDIENCE='jujin-agent'
+export BFF_RATE_LIMIT_PER_MINUTE=120
 ```
 
 ## 快速启动

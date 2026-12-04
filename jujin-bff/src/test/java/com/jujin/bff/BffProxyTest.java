@@ -10,15 +10,32 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class BffProxyTest {
 
+    private static final String USER_SECRET = "u".repeat(32);
+    private static final String AGENT_SECRET = "a".repeat(32);
+
+    private static BffApplication.Config config(String cloudBase, int rateLimit) {
+        return new BffApplication.Config(cloudBase, USER_SECRET, "jujin-users", "jujin-bff",
+            AGENT_SECRET, "jujin-bff", "jujin-agent", rateLimit, Duration.ofSeconds(10));
+    }
+
+    private static String userToken(String account, String user) {
+        return BffJwt.mint(USER_SECRET, "jujin-users", "jujin-bff", user, account,
+            "req-1", Instant.now(), 60);
+    }
+
     @Test
     void healthIsPublicAndStable() throws Exception {
-        var bff = BffApplication.start(0, "http://127.0.0.1:1", "");
+        var bff = BffApplication.start(0, config("http://127.0.0.1:1", 120));
         try {
             var response = get(bff.getAddress().getPort(), "/healthz", null);
             assertEquals(200, response.statusCode());
@@ -27,23 +44,26 @@ class BffProxyTest {
     }
 
     @Test
-    void externalRouteRequiresSubject() throws Exception {
-        var bff = BffApplication.start(0, "http://127.0.0.1:1", "");
+    void externalRouteRequiresSignedUserToken() throws Exception {
+        var bff = BffApplication.start(0, config("http://127.0.0.1:1", 120));
         try {
             var response = get(bff.getAddress().getPort(), "/bff/v1/ping", null);
             assertEquals(401, response.statusCode());
             assertTrue(response.body().contains("unauthenticated"));
+
+            var invalid = get(bff.getAddress().getPort(), "/bff/v1/ping", "not-a-jwt");
+            assertEquals(401, invalid.statusCode());
         } finally { bff.stop(0); }
     }
 
     @Test
-    void proxiesToCloudInternalWithSubjectAndToken() throws Exception {
-        var seenSubject = new AtomicReference<String>();
+    void proxiesWithFreshInternalJwtAndDoesNotTrustSubjectHeader() throws Exception {
         var seenAuth = new AtomicReference<String>();
+        var seenSubject = new AtomicReference<String>();
         var cloud = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         cloud.createContext("/internal/v1/ping", exchange -> {
-            seenSubject.set(exchange.getRequestHeaders().getFirst("X-BFF-Subject"));
             seenAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            seenSubject.set(exchange.getRequestHeaders().getFirst("X-BFF-Subject"));
             byte[] body = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
@@ -51,24 +71,100 @@ class BffProxyTest {
             exchange.close();
         });
         cloud.start();
-        var bff = BffApplication.start(0, "http://127.0.0.1:" + cloud.getAddress().getPort(), "secret-token");
+        var bff = BffApplication.start(0, config(
+            "http://127.0.0.1:" + cloud.getAddress().getPort(), 120));
         try {
-            var response = get(bff.getAddress().getPort(), "/bff/v1/ping", "family");
+            var response = get(bff.getAddress().getPort(), "/bff/v1/ping", userToken("acct-1", "user-1"));
             assertEquals(200, response.statusCode());
             assertEquals("{\"ok\":true}", response.body());
-            assertEquals("family", seenSubject.get());
-            assertEquals("Bearer secret-token", seenAuth.get());
+            assertTrue(seenAuth.get().startsWith("Bearer "), seenAuth.get());
+            var internal = seenAuth.get().substring(7);
+            var claims = BffJwt.verify(internal, AGENT_SECRET, "jujin-bff", "jujin-agent");
+            assertEquals("acct-1", claims.accountId());
+            assertEquals("user-1", claims.userId());
+            assertNull(seenSubject.get(), "外部 X-BFF-Subject 不得被信任或转发");
         } finally {
             bff.stop(0);
             cloud.stop(0);
         }
     }
 
-    private static HttpResponse<String> get(int port, String path, String subject)
+    @Test
+    void streamsSseBeforeUpstreamCompletes() throws Exception {
+        var finished = new AtomicBoolean(false);
+        var cloud = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        cloud.createContext("/internal/v1/chat/stream", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            var out = exchange.getResponseBody();
+            out.write("data: first\n\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            out.write("data: second\n\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.close();
+            finished.set(true);
+            exchange.close();
+        });
+        cloud.start();
+        var bff = BffApplication.start(0, config(
+            "http://127.0.0.1:" + cloud.getAddress().getPort(), 120));
+        try {
+            var request = HttpRequest.newBuilder(URI.create(
+                    "http://127.0.0.1:" + bff.getAddress().getPort() + "/bff/v1/chat/stream"))
+                .header("Authorization", "Bearer " + userToken("acct-1", "user-1"))
+                .POST(HttpRequest.BodyPublishers.ofString("{}"))
+                .build();
+            var response = HttpClient.newHttpClient().send(request,
+                HttpResponse.BodyHandlers.ofInputStream());
+            assertEquals(200, response.statusCode());
+            assertEquals("text/event-stream", response.headers().firstValue("Content-Type").orElse(""));
+            try (var in = response.body()) {
+                byte[] buf = new byte[64];
+                int n = in.read(buf);
+                assertTrue(n > 0, "expected first SSE chunk");
+                assertTrue(new String(buf, 0, n, StandardCharsets.UTF_8).contains("first"));
+                assertFalse(finished.get(), "BFF 必须先转发首个 chunk，而不是等上游结束");
+            }
+        } finally {
+            bff.stop(0);
+            cloud.stop(0);
+        }
+    }
+
+    @Test
+    void rateLimitReturns429() throws Exception {
+        var cloud = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        cloud.createContext("/internal/v1/ping", exchange -> {
+            byte[] body = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        cloud.start();
+        var bff = BffApplication.start(0, config(
+            "http://127.0.0.1:" + cloud.getAddress().getPort(), 1));
+        try {
+            var token = userToken("acct-rate", "user-rate");
+            assertEquals(200, get(bff.getAddress().getPort(), "/bff/v1/ping", token).statusCode());
+            var second = get(bff.getAddress().getPort(), "/bff/v1/ping", token);
+            assertEquals(429, second.statusCode());
+            assertTrue(second.body().contains("rate_limited"));
+        } finally {
+            bff.stop(0);
+            cloud.stop(0);
+        }
+    }
+
+    private static HttpResponse<String> get(int port, String path, String token)
             throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .timeout(Duration.ofSeconds(5)).GET();
-        if (subject != null) builder.header("X-BFF-Subject", subject);
+        if (token != null) builder.header("Authorization", "Bearer " + token);
         return HttpClient.newHttpClient().send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 }
