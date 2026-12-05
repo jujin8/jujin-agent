@@ -83,5 +83,8 @@ objects backend=postgres liveCount=... liveBytes=...
 LZ4 只对超过 TOAST 阈值的对象生效；已有对象在 `VACUUM FULL`/表重写后才按 LZ4
 重新压缩，新写入立即使用。
 
+新报告只存 Markdown，HTML 在 `ReportStore.bodyOf` 读取时渲染；对象表中不再为
+每份报告保存两份正文。
+
 归档任务和 `restore` 也按当前上限执行：超过上限的 live 对象不会被搬进归档，
 归档对象恢复时会被拒绝，不会把超大对象重新写回 live 表。

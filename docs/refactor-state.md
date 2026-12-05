@@ -1054,7 +1054,8 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   raw/stored/压缩比。
 - 回测 `latest-<strategy>.json` 改为 runId 指针，读取时回到完整 `runs/<runId>.json`；
   旧完整 latest 兼容读取。
-- 报告同时保留 Markdown 与 HTML，因为导出接口显式提供 HTML 正文；本轮不改契约。
+- 新报告只落 Markdown；HTML 由 `ReportStore.bodyOf` 按需渲染，导出接口仍能拿到
+  htmlKey/html 正文。旧报告已存的 HTML 对象继续兼容读取。
 
 ## 5. 归档
 

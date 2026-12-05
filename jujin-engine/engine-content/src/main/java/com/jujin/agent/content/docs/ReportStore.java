@@ -128,10 +128,7 @@ public final class ReportStore {
 
         objects.put(BUCKET, mdKey, mdContent(d).getBytes(StandardCharsets.UTF_8),
             "text/markdown; charset=utf-8");
-        objects.put(BUCKET, htmlKey,
-            MarkdownHtml.renderWithCards(d.title(), d.markdown(),
-                sourceCardsFor(accountId, d.sources())).getBytes(StandardCharsets.UTF_8),
-            "text/html; charset=utf-8");
+        // HTML 是 Markdown 的派生视图：不再落第二份对象，读取时按需渲染。
 
         boolean indexed = false;
         if (index && docs != null) {
@@ -259,7 +256,13 @@ public final class ReportStore {
                         r.asString("report_id"), "索引没有 HTML 对象键"));
                 } else {
                     indexed.add(html);
-                    checkBody(objects, html, issues);
+                    // 新报告只落 Markdown，HTML 由 bodyOf 按需渲染；只有旧对象存在时才检查正文。
+                    if (exists(html)) {
+                        checkBody(objects, html, issues);
+                    } else if (md == null || md.isBlank() || !exists(md)) {
+                        issues.add(new IndexAudit.Issue("MISSING_REPORT_BODY", html,
+                            "HTML 是派生视图，但找不到对应 Markdown"));
+                    }
                 }
             }
         } catch (RuntimeException e) {
@@ -309,8 +312,10 @@ public final class ReportStore {
                 String id = r.asString("report_id");
                 String md = r.asString("md_key");
                 String html = r.asString("html_key");
-                boolean missing = (md != null && !md.isBlank() && !exists(md))
-                    || (html != null && !html.isBlank() && !exists(html));
+                boolean mdMissing = md != null && !md.isBlank() && !exists(md);
+                boolean htmlMissing = html != null && !html.isBlank() && !exists(html)
+                    && (md == null || md.isBlank() || !exists(md));
+                boolean missing = mdMissing || htmlMissing;
                 if (missing && pruneDangling) {
                     actions.add(new IndexRepair.Action("PRUNE_DANGLING_REPORT", id,
                         "报告正文缺失，删除悬空索引行"));
@@ -391,14 +396,51 @@ public final class ReportStore {
             .toList();
     }
 
-    /** 按对象键读取正文（导出时可选内联）。 */
+    /** 按对象键读取正文；HTML key 在对象不存在时由 Markdown 按需渲染。 */
     public Optional<byte[]> bodyOf(String accountId, String key) {
         requireAccount(accountId);
         try {
-            return objects.get(BUCKET, key);
+            var raw = objects.get(BUCKET, key);
+            if (raw.isPresent() || key == null || !key.endsWith(".html")) return raw;
+            String mdKey = key.substring(0, key.length() - ".html".length()) + ".md";
+            var md = objects.get(BUCKET, mdKey);
+            if (md.isEmpty()) return Optional.empty();
+            String text = new String(md.get(), StandardCharsets.UTF_8);
+            String html = MarkdownHtml.renderWithCards(titleOf(text, mdKey),
+                markdownBody(text), sourceCardsFor(accountId, sourcesOfMarkdown(text)));
+            return Optional.of(html.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             return Optional.empty();
         }
+    }
+
+    private static String titleOf(String markdown, String mdKey) {
+        String[] lines = markdown.replace("\r\n", "\n").split("\n", -1);
+        if (lines.length > 0 && "---".equals(lines[0].strip())) {
+            for (int i = 1; i < lines.length && !"---".equals(lines[i].strip()); i++) {
+                String line = lines[i];
+                if (line.startsWith("title:")) {
+                    String title = line.substring("title:".length()).strip();
+                    if (!title.isBlank()) return title;
+                }
+            }
+        }
+        String name = fileName(mdKey);
+        return name.endsWith(".md") ? name.substring(0, name.length() - 3) : name;
+    }
+
+    private static String markdownBody(String markdown) {
+        String[] lines = markdown.replace("\r\n", "\n").split("\n", -1);
+        if (lines.length == 0 || !"---".equals(lines[0].strip())) return markdown;
+        int end = -1;
+        for (int i = 1; i < lines.length; i++) {
+            if ("---".equals(lines[i].strip())) {
+                end = i;
+                break;
+            }
+        }
+        if (end < 0) return markdown;
+        return String.join("\n", java.util.Arrays.copyOfRange(lines, end + 1, lines.length));
     }
 
     private String prefix(String accountId) {

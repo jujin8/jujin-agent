@@ -49,7 +49,7 @@ class ReportAbilityTest {
     }
 
     @Test
-    void saveReport_writesMdAndHtml(@TempDir Path homeDir) throws Exception {
+    void saveReport_writesMdAndDerivesHtml(@TempDir Path homeDir) throws Exception {
         var store = store(homeDir);
         var r = reg(homeDir, store);
 
@@ -74,8 +74,10 @@ class ReportAbilityTest {
 
         var html = store.savedReports("local").stream()
             .filter(p -> p.endsWith(".html")).findFirst().orElseThrow();
-        String htmlContent = new String(new com.jujin.agent.storage.object.FileObjectStorage(homeDir)
-            .get("accounts", html).orElseThrow(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(new com.jujin.agent.storage.object.FileObjectStorage(homeDir)
+            .get("accounts", html).isEmpty(), "HTML 应是读取时派生，不落第二份对象");
+        String htmlContent = new String(store.bodyOf("local", html).orElseThrow(),
+            java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(htmlContent.contains("<h1>"), "HTML 应渲染标题");
         assertTrue(htmlContent.contains("<li>"), "HTML 应渲染列表");
         assertTrue(htmlContent.contains("charset=\"utf-8\""), "必须声明编码，否则中文乱码");
@@ -165,8 +167,8 @@ class ReportAbilityTest {
 
         var htmlKey = store.savedReports("local").stream()
             .filter(p -> p.endsWith(".html")).findFirst().orElseThrow();
-        String html = new String(new com.jujin.agent.storage.object.FileObjectStorage(homeDir)
-            .get("accounts", htmlKey).orElseThrow(), java.nio.charset.StandardCharsets.UTF_8);
+        String html = new String(store.bodyOf("local", htmlKey).orElseThrow(),
+            java.nio.charset.StandardCharsets.UTF_8);
 
         assertTrue(html.contains("source-card"), html);
         assertTrue(html.contains("来源标题"), html);
