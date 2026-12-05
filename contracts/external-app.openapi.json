@@ -185,6 +185,19 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "nextAttemptAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastError": {
+            "type": "string"
           }
         }
       },

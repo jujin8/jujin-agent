@@ -26,7 +26,7 @@ class BffAuthHttpTest {
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
             dir.resolve("refresh.properties"), 900, 3600, 2,
             dir.resolve("wallet.properties"), dir.resolve("bills.properties"),
-            "p".repeat(32), "https://pay.example/checkout");
+            "p".repeat(32), "https://pay.example/checkout", 0);
     }
 
     private static HttpResponse<String> post(int port, String path, String body)

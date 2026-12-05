@@ -21,7 +21,7 @@ class BffApiOnlyTest {
             "jujin-users", "jujin-bff", "a".repeat(32), "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(2), dir.resolve("users.properties"),
             dir.resolve("refresh.properties"), 900, 3600, 10,
-            dir.resolve("wallet.properties"), dir.resolve("bills.properties"), "", "");
+            dir.resolve("wallet.properties"), dir.resolve("bills.properties"), "", "", 0);
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();

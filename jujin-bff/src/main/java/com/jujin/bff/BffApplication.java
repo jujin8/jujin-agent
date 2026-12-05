@@ -19,6 +19,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 独立 BFF 入口：验证外部用户 JWT，为每次 Cloud 调用签发短时内部 JWT，并原样流式
@@ -50,7 +52,8 @@ public final class BffApplication {
                   Path userStorePath, Path refreshStorePath,
                   long accessTokenTtlSeconds, long refreshTokenTtlSeconds,
                   int loginRateLimitPerMinute, Path walletStorePath, Path billStorePath,
-                  String paymentCallbackSecret, String paymentUrl) {
+                  String paymentCallbackSecret, String paymentUrl,
+                  long reconcileIntervalSeconds) {
 
         /** 兼容旧测试/嵌入调用：用户/refresh 存储落到默认私有目录。 */
         Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
@@ -63,7 +66,7 @@ public final class BffApplication {
                 900, 30L * 24 * 60 * 60, 10,
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "wallet.properties"),
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "bills.properties"),
-                "", "");
+                "", "", 0);
         }
     }
 
@@ -93,7 +96,8 @@ public final class BffApplication {
             Path.of(env("BFF_WALLET_STORE", dataDir.resolve("wallet.properties").toString())),
             Path.of(env("BFF_BILL_STORE", dataDir.resolve("bills.properties").toString())),
             env("BFF_PAYMENT_CALLBACK_SECRET", ""),
-            env("BFF_PAYMENT_URL", ""));
+            env("BFF_PAYMENT_URL", ""),
+            Long.parseLong(env("BFF_RECONCILE_INTERVAL_SECONDS", "60")));
         start(port, config);
         System.out.println("jujin-bff listening on 0.0.0.0:" + port);
     }
@@ -106,9 +110,9 @@ public final class BffApplication {
         var bills = new BffBillStore(config.billStorePath());
         var topups = new BffTopupStore(config.walletStorePath().resolveSibling("topups.properties"));
         var topupService = new BffTopupService(topups, wallets);
-        var billing = new BffBillingService(bills, wallets, new BffBillingClient(
-            config.cloudBase(), config.agentJwtSecret(), config.agentIssuer(),
-            config.agentAudience()));
+        var billingClient = new BffBillingClient(config.cloudBase(), config.agentJwtSecret(),
+            config.agentIssuer(), config.agentAudience());
+        var billing = new BffBillingService(bills, wallets, billingClient::fetch);
         var auth = new BffAuthService(
             new BffUserStore(config.userStorePath()),
             new BffRefreshTokenStore(config.refreshStorePath(), config.refreshTokenTtlSeconds()),
@@ -117,6 +121,21 @@ public final class BffApplication {
         server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter,
             auth, wallets, bills, billing, topups, topupService));
         server.start();
+        if (config.reconcileIntervalSeconds() > 0) {
+            var scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+                var t = new Thread(r, "bff-billing-reconcile");
+                t.setDaemon(true);
+                return t;
+            });
+            long seconds = Math.max(10, config.reconcileIntervalSeconds());
+            scheduler.scheduleWithFixedDelay(() -> {
+                try {
+                    billing.reconcileAll();
+                } catch (RuntimeException e) {
+                    System.err.println("[bff] 账单对账任务失败: " + e.getMessage());
+                }
+            }, seconds, seconds, TimeUnit.SECONDS);
+        }
         return server;
     }
 

@@ -2,6 +2,7 @@ package com.jujin.bff;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,12 @@ import java.util.Map;
  */
 final class BffBillingService {
 
+    @FunctionalInterface
+    interface CloudFetcher {
+        BffBillingClient.CloudBill fetch(String userId, String accountId,
+                                         String sessionId, String turnId);
+    }
+
     record ReconcileResult(int checked, int settled, int failed, int pending) {
         Map<String, Object> toMap() {
             var m = new LinkedHashMap<String, Object>();
@@ -25,11 +32,16 @@ final class BffBillingService {
         }
     }
 
+    private static final int MAX_ATTEMPTS = 5;
+    private static final long BASE_BACKOFF_SECONDS = 30;
+    private static final long MAX_BACKOFF_SECONDS = 3600;
+    private static final int BATCH = 50;
+
     private final BffBillStore bills;
     private final BffWalletStore wallets;
-    private final BffBillingClient client;
+    private final CloudFetcher client;
 
-    BffBillingService(BffBillStore bills, BffWalletStore wallets, BffBillingClient client) {
+    BffBillingService(BffBillStore bills, BffWalletStore wallets, CloudFetcher client) {
         this.bills = bills;
         this.wallets = wallets;
         this.client = client;
@@ -57,17 +69,20 @@ final class BffBillingService {
         }
         var bill = bills.create(userId, accountId, sessionId, turnId, amount,
             fields.getOrDefault("currency", "CNY"));
-        if (amount.signum() <= 0) return bill;
         if (bill.status() == BffBill.Status.SETTLED || bill.status() == BffBill.Status.FAILED) {
             return bill;
+        }
+        if (amount.signum() <= 0) {
+            return bills.retryLater(bill.id(), "MISSING_AMOUNT", MAX_ATTEMPTS,
+                Instant.now().plusSeconds(backoffSeconds(bill.attempts() + 1)));
         }
         try {
             wallets.debit(accountId, amount, reference(sessionId, turnId));
             return bills.settleWithAmount(bill.id(), amount, bill.currency());
         } catch (BffWalletStore.InsufficientFunds e) {
-            // 余额不足不是不可恢复的账单错误：保留 PENDING，充值后对账可重试；
-            // 钱包 reference 保证重试不会重复扣款。
-            return bill;
+            // 保留 PENDING 并退避；充值后对账仍可重试，钱包 reference 保证不会重复扣款。
+            return bills.retryLater(bill.id(), "INSUFFICIENT_FUNDS", MAX_ATTEMPTS,
+                Instant.now().plusSeconds(backoffSeconds(bill.attempts() + 1)));
         }
     }
 
@@ -99,8 +114,16 @@ final class BffBillingService {
     }
 
     ReconcileResult reconcile(String accountId) {
+        return reconcileBills(bills.pendingDue(accountId, Instant.now(), BATCH));
+    }
+
+    /** 定时后台任务入口：扫描全部账户中到期可重试的 PENDING 账单。 */
+    ReconcileResult reconcileAll() {
+        return reconcileBills(bills.pendingDue(Instant.now(), BATCH));
+    }
+
+    private ReconcileResult reconcileBills(List<BffBill> open) {
         int checked = 0, settled = 0, failed = 0, pending = 0;
-        List<BffBill> open = bills.pending(accountId);
         for (var bill : open) {
             checked++;
             if (client == null) {
@@ -108,12 +131,18 @@ final class BffBillingService {
                 continue;
             }
             var cloud = client.fetch(bill.userId(), bill.accountId(), bill.sessionId(), bill.turnId());
-            if (cloud.status() == 404 || cloud.status() == 0) {
-                pending++;
-                continue;
-            }
             if (cloud.status() != 200) {
-                pending++;
+                String reason = cloud.status() == 404 ? "BILL_NOT_FOUND"
+                    : cloud.status() == 0 ? "UPSTREAM_UNAVAILABLE"
+                    : "CLOUD_HTTP_" + cloud.status();
+                try {
+                    var updated = bills.retryLater(bill.id(), reason, MAX_ATTEMPTS,
+                        Instant.now().plusSeconds(backoffSeconds(bill.attempts() + 1)));
+                    if (updated.status() == BffBill.Status.FAILED) failed++;
+                    else pending++;
+                } catch (IOException e) {
+                    pending++;
+                }
                 continue;
             }
             try {
@@ -123,10 +152,19 @@ final class BffBillingService {
                 else if (updated.status() == BffBill.Status.FAILED) failed++;
                 else pending++;
             } catch (IOException e) {
+                try {
+                    bills.retryLater(bill.id(), "LOCAL_IO", MAX_ATTEMPTS,
+                        Instant.now().plusSeconds(backoffSeconds(bill.attempts() + 1)));
+                } catch (IOException ignored) {}
                 pending++;
             }
         }
         return new ReconcileResult(checked, settled, failed, pending);
+    }
+
+    private static long backoffSeconds(int attempts) {
+        long delay = BASE_BACKOFF_SECONDS << Math.min(6, Math.max(0, attempts - 1));
+        return Math.min(delay, MAX_BACKOFF_SECONDS);
     }
 
     private static String reference(String sessionId, String turnId) {

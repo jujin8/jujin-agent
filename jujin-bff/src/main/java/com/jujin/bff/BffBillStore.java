@@ -34,7 +34,7 @@ final class BffBillStore {
         if (existing != null) return existing;
         var bill = new BffBill("bill_" + java.util.UUID.randomUUID(), userId, accountId, sessionId,
             turnId, amount, currency == null ? "CNY" : currency, BffBill.Status.PENDING,
-            Instant.now(), null);
+            Instant.now(), null, 0, null, "");
         byId.put(bill.id(), bill);
         byTurn.put(key, bill);
         save();
@@ -55,7 +55,7 @@ final class BffBillStore {
         if (bill.status() == BffBill.Status.REFUNDED) return bill;
         var refunded = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
             bill.turnId(), bill.amount(), bill.currency(), BffBill.Status.REFUNDED,
-            bill.createdAt(), Instant.now());
+            bill.createdAt(), Instant.now(), bill.attempts(), bill.nextAttemptAt(), bill.lastError());
         byId.put(id, refunded);
         byTurn.put(turnKey(bill.sessionId(), bill.turnId()), refunded);
         save();
@@ -75,7 +75,8 @@ final class BffBillStore {
         if (bill.status() == BffBill.Status.SETTLED) return bill;
         var settled = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
             bill.turnId(), amount, currency == null ? bill.currency() : currency,
-            BffBill.Status.SETTLED, bill.createdAt(), Instant.now());
+            BffBill.Status.SETTLED, bill.createdAt(), Instant.now(), bill.attempts(),
+            null, "");
         byId.put(id, settled);
         byTurn.put(turnKey(bill.sessionId(), bill.turnId()), settled);
         save();
@@ -87,11 +88,51 @@ final class BffBillStore {
         if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
         var failed = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
             bill.turnId(), bill.amount(), bill.currency(), BffBill.Status.FAILED,
-            bill.createdAt(), Instant.now());
+            bill.createdAt(), Instant.now(), bill.attempts(), null, bill.lastError());
         byId.put(id, failed);
         byTurn.put(turnKey(bill.sessionId(), bill.turnId()), failed);
         save();
         return failed;
+    }
+
+    /** 记录一次失败并安排下一次重试；达到 maxAttempts 后转 FAILED。 */
+    synchronized BffBill retryLater(String id, String error, int maxAttempts,
+                                    Instant nextAttemptAt) throws IOException {
+        var bill = byId.get(id);
+        if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
+        int attempts = bill.attempts() + 1;
+        BffBill next;
+        if (attempts >= Math.max(1, maxAttempts)) {
+            next = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
+                bill.turnId(), bill.amount(), bill.currency(), BffBill.Status.FAILED,
+                bill.createdAt(), Instant.now(), attempts, null,
+                error == null ? "" : error);
+        } else {
+            next = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
+                bill.turnId(), bill.amount(), bill.currency(), BffBill.Status.PENDING,
+                bill.createdAt(), bill.settledAt(), attempts, nextAttemptAt,
+                error == null ? "" : error);
+        }
+        byId.put(id, next);
+        byTurn.put(turnKey(bill.sessionId(), bill.turnId()), next);
+        save();
+        return next;
+    }
+
+    synchronized List<BffBill> pendingDue(Instant now, int limit) {
+        return byId.values().stream()
+            .filter(b -> b.status() == BffBill.Status.PENDING)
+            .filter(b -> b.nextAttemptAt() == null || !b.nextAttemptAt().isAfter(now))
+            .sorted(Comparator.comparing(BffBill::createdAt))
+            .limit(Math.max(1, limit))
+            .toList();
+    }
+
+    synchronized List<BffBill> pendingDue(String accountId, Instant now, int limit) {
+        return pendingDue(now, Integer.MAX_VALUE).stream()
+            .filter(b -> accountId.equals(b.accountId()))
+            .limit(Math.max(1, limit))
+            .toList();
     }
 
     synchronized List<BffBill> pending(String accountId) {
@@ -132,7 +173,11 @@ final class BffBillStore {
                 BffBill.Status.valueOf(props.getProperty(p + "status", "PENDING")),
                 Instant.parse(props.getProperty(p + "createdAt")),
                 props.getProperty(p + "settledAt") == null ? null
-                    : Instant.parse(props.getProperty(p + "settledAt")));
+                    : Instant.parse(props.getProperty(p + "settledAt")),
+                Integer.parseInt(props.getProperty(p + "attempts", "0")),
+                props.getProperty(p + "nextAttemptAt") == null ? null
+                    : Instant.parse(props.getProperty(p + "nextAttemptAt")),
+                props.getProperty(p + "lastError", ""));
             byId.put(bill.id(), bill);
             byTurn.put(turnKey(bill.sessionId(), bill.turnId()), bill);
         }
@@ -156,6 +201,11 @@ final class BffBillStore {
             props.setProperty(p + "status", b.status().name());
             props.setProperty(p + "createdAt", b.createdAt().toString());
             if (b.settledAt() != null) props.setProperty(p + "settledAt", b.settledAt().toString());
+            props.setProperty(p + "attempts", Integer.toString(b.attempts()));
+            if (b.nextAttemptAt() != null) {
+                props.setProperty(p + "nextAttemptAt", b.nextAttemptAt().toString());
+            }
+            props.setProperty(p + "lastError", b.lastError() == null ? "" : b.lastError());
             i++;
         }
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");

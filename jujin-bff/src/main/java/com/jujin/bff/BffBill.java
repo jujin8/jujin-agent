@@ -8,7 +8,8 @@ import java.util.Map;
 /** 一轮 Agent 调用的账单；金额由 Agent 计量，BFF 只负责账户归属与状态。 */
 record BffBill(String id, String userId, String accountId, String sessionId, String turnId,
                BigDecimal amount, String currency, Status status,
-               Instant createdAt, Instant settledAt) {
+               Instant createdAt, Instant settledAt,
+               int attempts, Instant nextAttemptAt, String lastError) {
     enum Status { PENDING, SETTLED, FAILED, REFUNDED }
 
     Map<String, Object> toMap() {
@@ -23,6 +24,9 @@ record BffBill(String id, String userId, String accountId, String sessionId, Str
         m.put("status", status.name());
         m.put("createdAt", createdAt.toString());
         m.put("settledAt", settledAt == null ? null : settledAt.toString());
+        m.put("attempts", attempts);
+        m.put("nextAttemptAt", nextAttemptAt == null ? null : nextAttemptAt.toString());
+        m.put("lastError", lastError == null ? "" : lastError);
         return m;
     }
 }

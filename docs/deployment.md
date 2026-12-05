@@ -93,6 +93,7 @@ export BFF_WALLET_STORE="$BFF_DATA_DIR/wallet.properties"
 export BFF_BILL_STORE="$BFF_DATA_DIR/bills.properties"
 export BFF_PAYMENT_URL='<支付页面 URL>'
 export BFF_PAYMENT_CALLBACK_SECRET='<32+ 字符随机值>' # 与支付机构回调签名一致
+export BFF_RECONCILE_INTERVAL_SECONDS=60
 # 仅首次空用户库：export BFF_BOOTSTRAP_USER='admin'
 #                   export BFF_BOOTSTRAP_PASSWORD='<强密码>'
 #                   export BFF_BOOTSTRAP_ACCOUNT='local'

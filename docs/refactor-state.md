@@ -964,6 +964,13 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   reference 幂等入账。
 - 新增 Topup/Refund/TopupStore/TopupService/Signature 与集成测试。
 
+## 4.ay BFF 对账定时任务与失败重试（2026-12-05）
+
+- BFF 启动后按 `BFF_RECONCILE_INTERVAL_SECONDS`（默认 60）扫描全部账户到期账单。
+- 失败按 30s 指数退避（上限 1h），最多 5 次；到期前不重复请求。
+- 账单记录 attempts/nextAttemptAt/lastError；退款按 bill reference 幂等。
+- 显式 `POST /bff/v1/billing/reconcile` 保留用于立即重试。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

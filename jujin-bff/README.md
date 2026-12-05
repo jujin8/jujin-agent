@@ -33,6 +33,7 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `BFF_BILL_STORE` (default `<data>/bills.properties`)
   - `BFF_PAYMENT_URL` (充值页面/支付网关 URL，可选)
   - `BFF_PAYMENT_CALLBACK_SECRET` (支付回调 HMAC 密钥，至少 32 字符)
+  - `BFF_RECONCILE_INTERVAL_SECONDS` (默认 60；0 关闭后台对账)
   - `BFF_BOOTSTRAP_USER` / `BFF_BOOTSTRAP_PASSWORD` / `BFF_BOOTSTRAP_ACCOUNT`
     (仅空用户库首次启动用；生产由用户/运维预置 users.properties)
 - auth endpoints:
@@ -47,7 +48,9 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `GET/POST /bff/v1/wallet/topups`：创建/查询充值订单（创建不直接加余额）
   - `POST /bff/v1/bills/{billId}/refund`：对已结算账单退款
   - `POST /bff/v1/payments/callback`：支付机构签名回调，推进 PAID/FAILED
-  - `POST /bff/v1/billing/reconcile`：重试当前账户 PENDING 账单
+  - `POST /bff/v1/billing/reconcile`：立即重试当前账户 PENDING 账单
+  - 后台每 `BFF_RECONCILE_INTERVAL_SECONDS` 扫描全部账户到期账单；失败按
+    30s/60s/120s… 退避，最多 5 次后置为 FAILED
   - SSE 的 `turn_end` 会触发 BFF 拉取 Cloud `turn_bill`、创建/结算账单并扣钱包
   - 钱包资金入账/扣费目前由后续订单/计费流程驱动，尚无公开充值接口
 - refresh token 只以 SHA-256 哈希落盘，轮换后旧 token 立即失效
