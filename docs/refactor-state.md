@@ -929,6 +929,11 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - AnalysisSerialization：eventMap extra 有无、URL decode。
 - `engine-web` 行覆盖率 61.4% → 63.7%。
 
+## 4.at 诊断报告落盘测试（2026-12-05）
+
+- persistReport 写 HTML，latestReport 按市场/代码/时间找最新报告。
+- `engine-web` 行覆盖率 63.7% → 64.8%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
