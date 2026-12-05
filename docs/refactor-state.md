@@ -835,6 +835,18 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 验证：`mvn -Pcoverage -DskipFrontend=true verify`、`scripts/check-coverage.py`、
   `mvn -f jujin-engine/pom.xml test` 均通过。
 
+## 4.ag engine 独立单测补齐（2026-12-05）
+
+- `engine-memory`：5 个 memory 测试从 local-storage 迁回，覆盖率 91.3%。
+- `engine-account`：新增 AlertService/AlertJson/WatchlistDefaults 单测，
+  覆盖率 50%；顺手修复 AlertJson 旧版裸数组被解析为空的问题。
+- `engine-ledger`：新增 AttributionDb 归一/时间兼容/失效条件/分桶单测，
+  覆盖率 7.6%（其余为需要账户库的 SQL 表）。
+- `engine-market`：新增代码归一、路由策略、错误脱敏、DataSpec、巨潮分类、
+  DataSession、TopicCache、TopicNormalizer 单测，覆盖率 10%。
+- `engine-web`：新增 LlmGate/AnalysisLimits 单测与全部 DTO 序列化冒烟，
+  覆盖率 19.4% → 30.4%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

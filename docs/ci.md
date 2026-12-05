@@ -35,14 +35,18 @@ python3 scripts/check-pom-versions.py
 |---|---|
 | `jujin-local/local-market` | 20% |
 | `jujin-engine/engine-abilities` | 45% |
+| `jujin-engine/engine-account` | 45% |
 | `jujin-engine/engine-app` | 12% |
 | `jujin-engine/engine-assess` | 50% |
 | `jujin-engine/engine-content` | 40% |
 | `jujin-engine/engine-harness` | 80% |
 | `jujin-engine/engine-indicators` | 5% |
 | `jujin-engine/engine-judgment` | 40% |
+| `jujin-engine/engine-ledger` | 5% |
+| `jujin-engine/engine-market` | 8% |
+| `jujin-engine/engine-memory` | 85% |
 | `jujin-engine/engine-quant` | 48% |
-| `jujin-engine/engine-web` | 15% |
+| `jujin-engine/engine-web` | 25% |
 | `jujin-cloud/cloud-core` | 64% |
 
 engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数据库集成测试留在
