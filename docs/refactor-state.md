@@ -923,6 +923,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - SessionLifecycleHandlers.Events：缺会话 id、非法 after、会话不存在 400。
 - `engine-web` 行覆盖率 59.6% → 61.4%。
 
+## 4.as SSE 广播与事件序列化测试（2026-12-05）
+
+- SseBroadcaster：注册/广播/注销/关闭/空客户端。
+- AnalysisSerialization：eventMap extra 有无、URL decode。
+- `engine-web` 行覆盖率 61.4% → 63.7%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
