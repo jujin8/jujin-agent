@@ -1,10 +1,17 @@
 package com.jujin.bff;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.regex.Pattern;
 
 /** BFF PostgreSQL 连接与最小 schema 初始化；每操作短连接，事务由各 store 控制。 */
 final class BffPg implements AutoCloseable {
@@ -31,91 +38,112 @@ final class BffPg implements AutoCloseable {
 
     private record Migration(int version, String[] statements) {}
 
-    private static final java.util.List<Migration> MIGRATIONS = java.util.List.of(
-        new Migration(1, new String[]{
-            "CREATE TABLE IF NOT EXISTS bff_wallet (" +
-                "account_id TEXT PRIMARY KEY," +
-                "currency TEXT NOT NULL DEFAULT 'CNY'," +
-                "balance NUMERIC(20,8) NOT NULL DEFAULT 0," +
-                "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())",
-            "CREATE TABLE IF NOT EXISTS bff_wallet_tx (" +
-                "id TEXT PRIMARY KEY," +
-                "account_id TEXT NOT NULL," +
-                "type TEXT NOT NULL," +
-                "amount NUMERIC(20,8) NOT NULL," +
-                "currency TEXT NOT NULL," +
-                "balance_after NUMERIC(20,8) NOT NULL," +
-                "reference TEXT," +
-                "created_at TIMESTAMPTZ NOT NULL)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_bff_wallet_tx_ref " +
-                "ON bff_wallet_tx(account_id, reference) WHERE reference IS NOT NULL AND reference <> ''",
-            "CREATE TABLE IF NOT EXISTS bff_bill (" +
-                "id TEXT PRIMARY KEY," +
-                "user_id TEXT NOT NULL," +
-                "account_id TEXT NOT NULL," +
-                "session_id TEXT NOT NULL," +
-                "turn_id TEXT NOT NULL," +
-                "amount NUMERIC(20,8) NOT NULL DEFAULT 0," +
-                "currency TEXT NOT NULL DEFAULT 'CNY'," +
-                "status TEXT NOT NULL DEFAULT 'PENDING'," +
-                "created_at TIMESTAMPTZ NOT NULL," +
-                "settled_at TIMESTAMPTZ," +
-                "attempts INT NOT NULL DEFAULT 0," +
-                "next_attempt_at TIMESTAMPTZ," +
-                "last_error TEXT NOT NULL DEFAULT ''," +
-                "UNIQUE(session_id, turn_id))",
-            "CREATE INDEX IF NOT EXISTS idx_bff_bill_pending " +
-                "ON bff_bill(status, next_attempt_at)",
-            "CREATE TABLE IF NOT EXISTS bff_topup (" +
-                "id TEXT PRIMARY KEY," +
-                "account_id TEXT NOT NULL," +
-                "amount NUMERIC(20,8) NOT NULL," +
-                "currency TEXT NOT NULL DEFAULT 'CNY'," +
-                "status TEXT NOT NULL DEFAULT 'PENDING'," +
-                "idempotency_key TEXT NOT NULL," +
-                "provider_ref TEXT," +
-                "created_at TIMESTAMPTZ NOT NULL," +
-                "paid_at TIMESTAMPTZ," +
-                "UNIQUE(account_id, idempotency_key))"
-        }),
-        new Migration(2, new String[]{
-            "CREATE TABLE IF NOT EXISTS bff_refresh_token (" +
-                "token_hash TEXT PRIMARY KEY," +
-                "user_id TEXT NOT NULL," +
-                "account_id TEXT NOT NULL," +
-                "expires_at TIMESTAMPTZ NOT NULL," +
-                "created_at TIMESTAMPTZ NOT NULL)"
-        }),
-        new Migration(3, new String[]{
-            "CREATE TABLE IF NOT EXISTS bff_user (" +
-                "user_id TEXT PRIMARY KEY," +
-                "account_id TEXT NOT NULL," +
-                "username TEXT NOT NULL UNIQUE," +
-                "password_hash TEXT NOT NULL," +
-                "created_at TIMESTAMPTZ NOT NULL)"
-        }),
-        new Migration(4, new String[]{
-            "CREATE INDEX IF NOT EXISTS idx_bff_wallet_tx_account_created " +
-                "ON bff_wallet_tx(account_id, created_at DESC)",
-            "CREATE INDEX IF NOT EXISTS idx_bff_bill_account_created " +
-                "ON bff_bill(account_id, created_at DESC)",
-            "CREATE INDEX IF NOT EXISTS idx_bff_topup_account_created " +
-                "ON bff_topup(account_id, created_at DESC)",
-            "CREATE INDEX IF NOT EXISTS idx_bff_refresh_expires " +
-                "ON bff_refresh_token(expires_at)",
-            "CREATE INDEX IF NOT EXISTS idx_bff_user_account " +
-                "ON bff_user(account_id)"
-        }),
-        new Migration(5, new String[]{
-            "CREATE TABLE IF NOT EXISTS bff_login_rate (" +
-                "bucket TEXT PRIMARY KEY," +
-                "window_start BIGINT NOT NULL," +
-                "count INT NOT NULL," +
-                "updated_at TIMESTAMPTZ NOT NULL)",
-            "CREATE INDEX IF NOT EXISTS idx_bff_login_rate_window " +
-                "ON bff_login_rate(window_start)"
-        })
-    );
+    private static final String MIGRATION_ROOT = "db/schema/bff";
+
+    /**
+     * 迁移文件清单由 resources 下的 migrations.txt 显式列出；不扫描 classpath 目录，
+     * 因为打包成 jar 后目录枚举不可靠。
+     */
+    private static List<Migration> loadMigrations() throws IOException {
+        String manifest = readResource(MIGRATION_ROOT + "/migrations.txt");
+        var out = new ArrayList<Migration>();
+        var versions = new HashSet<Integer>();
+        for (String raw : manifest.split("\\R")) {
+            String line = raw.strip();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            var matcher = MIGRATION_FILE.matcher(line);
+            if (!matcher.matches()) {
+                throw new IOException("非法 BFF 迁移文件名: " + line);
+            }
+            int version = Integer.parseInt(matcher.group(1));
+            if (!versions.add(version)) {
+                throw new IOException("重复 BFF 迁移版本: " + version);
+            }
+            String sql = readResource(MIGRATION_ROOT + "/" + line);
+            out.add(new Migration(version, splitStatements(sql)));
+        }
+        out.sort(Comparator.comparingInt(Migration::version));
+        return out;
+    }
+
+    private static final Pattern MIGRATION_FILE = Pattern.compile("V(\\d+)__[A-Za-z0-9_-]+\\.sql");
+
+    private static String readResource(String path) throws IOException {
+        try (InputStream in = BffPg.class.getClassLoader().getResourceAsStream(path)) {
+            if (in == null) throw new IOException("找不到 BFF 迁移资源: " + path);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** SQL 文件内的分号拆分；忽略单引号、双引号和注释中的分号。 */
+    static String[] splitStatements(String sql) throws IOException {
+        var out = new ArrayList<String>();
+        var current = new StringBuilder();
+        boolean single = false, doubleQuote = false, lineComment = false, blockComment = false;
+        for (int i = 0; i < sql.length(); i++) {
+            char ch = sql.charAt(i);
+            char next = i + 1 < sql.length() ? sql.charAt(i + 1) : '\0';
+            if (lineComment) {
+                current.append(ch);
+                if (ch == '\n') lineComment = false;
+                continue;
+            }
+            if (blockComment) {
+                current.append(ch);
+                if (ch == '*' && next == '/') {
+                    current.append(next);
+                    i++;
+                    blockComment = false;
+                }
+                continue;
+            }
+            if (!single && !doubleQuote && ch == '-' && next == '-') {
+                current.append(ch).append(next);
+                i++;
+                lineComment = true;
+                continue;
+            }
+            if (!single && !doubleQuote && ch == '/' && next == '*') {
+                current.append(ch).append(next);
+                i++;
+                blockComment = true;
+                continue;
+            }
+            if (ch == '\'' && !doubleQuote) {
+                current.append(ch);
+                if (single && next == '\'') {
+                    current.append(next);
+                    i++;
+                } else {
+                    single = !single;
+                }
+                continue;
+            }
+            if (ch == '"' && !single) {
+                current.append(ch);
+                if (doubleQuote && next == '"') {
+                    current.append(next);
+                    i++;
+                } else {
+                    doubleQuote = !doubleQuote;
+                }
+                continue;
+            }
+            if (ch == ';' && !single && !doubleQuote) {
+                String statement = current.toString().strip();
+                if (!statement.isEmpty()) out.add(statement);
+                current.setLength(0);
+                continue;
+            }
+            current.append(ch);
+        }
+        if (single || doubleQuote || blockComment) {
+            throw new IOException("BFF 迁移 SQL 引号/注释未闭合");
+        }
+        String tail = current.toString().strip();
+        if (!tail.isEmpty()) out.add(tail);
+        return out.toArray(String[]::new);
+    }
 
     /** 版本化迁移：advisory lock 串行化多副本启动，每个版本单事务提交。 */
     void migrate() throws IOException {
@@ -137,7 +165,7 @@ final class BffPg implements AutoCloseable {
                     rs.next();
                     current = rs.getInt(1);
                 }
-                for (Migration m : MIGRATIONS) {
+                for (Migration m : loadMigrations()) {
                     if (m.version() <= current) continue;
                     try (Statement s = c.createStatement()) {
                         for (String sql : m.statements()) s.execute(sql);

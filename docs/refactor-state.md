@@ -1075,6 +1075,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 维护任务顺带清理旧窗口；普通请求限流仍是进程内，登录限流不再按副本放大。
 - 新增跨实例共享计数测试；BFF 测试表清单加入 `bff_login_rate`。
 
+## 4.bm BFF 迁移资源化（2026-12-05）
+
+- BFF V1–V5 从 `BffPg` 内嵌字符串迁到 `jujin-bff/src/main/resources/db/schema/bff/`；
+  `migrations.txt` 显式列出文件，避免 jar 目录枚举不可靠。
+- `BffPg` 读取资源、按版本排序、用同一 `bff_schema_version` 账本和 advisory lock 执行。
+- SQL 拆分支持单引号、双引号、行注释和块注释中的分号；补迁移资源测试。
+- 后续 BFF schema 变更只需新增 `V<n>__name.sql` 并登记到 `migrations.txt`。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

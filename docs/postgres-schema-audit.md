@@ -1,7 +1,7 @@
 # PostgreSQL schema 审计与打磨
 
 审计范围：`jujin-cloud` 的 `db/schema/cloud`（V1–V35）、`cloud-account`（V1–V9）
-以及 `jujin-bff` 的内嵌迁移（V1–V4）。目标不是把所有类型重写一遍，而是先消除
+以及 `jujin-bff` 的资源迁移（V1–V5，`db/schema/bff`）。目标不是把所有类型重写一遍，而是先消除
 会直接影响正确性、清理任务和常用查询的缺口。
 
 ## 本轮已处理
