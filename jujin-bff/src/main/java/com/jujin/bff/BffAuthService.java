@@ -22,6 +22,13 @@ final class BffAuthService {
         }
     }
 
+    record Profile(String userId, String accountId, String username) {
+        String toJson() {
+            return BffJson.object(Map.of("userId", userId, "accountId", accountId,
+                "username", username));
+        }
+    }
+
     static final class AuthException extends RuntimeException {
         final int status;
         final String code;
@@ -70,6 +77,14 @@ final class BffAuthService {
 
     boolean logout(String rawRefreshToken) throws IOException {
         return refreshTokens.revoke(rawRefreshToken);
+    }
+
+    Profile me(BffJwt.Claims claims) {
+        var user = users.findByUserId(claims.userId());
+        if (user == null || !user.accountId().equals(claims.accountId())) {
+            throw new AuthException(401, "INVALID_TOKEN", "用户不存在或账户已变化");
+        }
+        return new Profile(user.userId(), user.accountId(), user.username());
     }
 
     long accessTtlSeconds() { return accessTtlSeconds; }

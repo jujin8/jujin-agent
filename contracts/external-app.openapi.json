@@ -71,6 +71,25 @@
             "type": "string"
           }
         }
+      },
+      "AuthProfile": {
+        "type": "object",
+        "required": [
+          "userId",
+          "accountId",
+          "username"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
       }
     }
   },
@@ -264,6 +283,27 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/bff/v1/auth/me": {
+      "get": {
+        "operationId": "bffMe",
+        "description": "当前 access token 对应的用户资料",
+        "responses": {
+          "200": {
+            "description": "用户资料",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "access token 缺失或无效"
           }
         }
       }

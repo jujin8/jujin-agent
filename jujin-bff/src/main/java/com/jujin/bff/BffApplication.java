@@ -34,6 +34,7 @@ public final class BffApplication {
     static final String LOGIN_PATH = EXTERNAL_PREFIX + "auth/login";
     static final String REFRESH_PATH = EXTERNAL_PREFIX + "auth/refresh";
     static final String LOGOUT_PATH = EXTERNAL_PREFIX + "auth/logout";
+    static final String ME_PATH = EXTERNAL_PREFIX + "auth/me";
 
     private static final HttpClient UPSTREAM = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5))
@@ -46,7 +47,8 @@ public final class BffApplication {
                   String agentJwtSecret, String agentIssuer, String agentAudience,
                   int rateLimitPerMinute, Duration upstreamTimeout,
                   Path userStorePath, Path refreshStorePath,
-                  long accessTokenTtlSeconds, long refreshTokenTtlSeconds) {
+                  long accessTokenTtlSeconds, long refreshTokenTtlSeconds,
+                  int loginRateLimitPerMinute) {
 
         /** 兼容旧测试/嵌入调用：用户/refresh 存储落到默认私有目录。 */
         Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
@@ -56,7 +58,7 @@ public final class BffApplication {
                 agentJwtSecret, agentIssuer, agentAudience, rateLimitPerMinute, upstreamTimeout,
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "users.properties"),
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "refresh-tokens.properties"),
-                900, 30L * 24 * 60 * 60);
+                900, 30L * 24 * 60 * 60, 10);
         }
     }
 
@@ -81,7 +83,8 @@ public final class BffApplication {
             Path.of(env("BFF_USER_STORE", dataDir.resolve("users.properties").toString())),
             Path.of(env("BFF_REFRESH_STORE", dataDir.resolve("refresh-tokens.properties").toString())),
             Long.parseLong(env("BFF_ACCESS_TOKEN_TTL_SECONDS", "900")),
-            Long.parseLong(env("BFF_REFRESH_TOKEN_TTL_SECONDS", "2592000")));
+            Long.parseLong(env("BFF_REFRESH_TOKEN_TTL_SECONDS", "2592000")),
+            Integer.parseInt(env("BFF_LOGIN_RATE_LIMIT_PER_MINUTE", "10")));
         start(port, config);
         System.out.println("jujin-bff listening on 0.0.0.0:" + port);
     }
@@ -89,18 +92,19 @@ public final class BffApplication {
     static HttpServer start(int port, Config config) throws IOException {
         var server = HttpServer.create(new InetSocketAddress(port), 0);
         var limiter = new RateLimiter(config.rateLimitPerMinute());
+        var loginLimiter = new RateLimiter(config.loginRateLimitPerMinute());
         var auth = new BffAuthService(
             new BffUserStore(config.userStorePath()),
             new BffRefreshTokenStore(config.refreshStorePath(), config.refreshTokenTtlSeconds()),
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
-        server.createContext("/", exchange -> route(exchange, config, limiter, auth));
+        server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter, auth));
         server.start();
         return server;
     }
 
     static void route(HttpExchange exchange, Config config, RateLimiter limiter,
-                      BffAuthService auth) throws IOException {
+                      RateLimiter loginLimiter, BffAuthService auth) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
             if ("/healthz".equals(path)) {
@@ -113,7 +117,7 @@ public final class BffApplication {
                 return;
             }
             if (path.equals(LOGIN_PATH) || path.equals(REFRESH_PATH) || path.equals(LOGOUT_PATH)) {
-                handleAuth(exchange, auth, path);
+                handleAuth(exchange, auth, loginLimiter, path);
                 return;
             }
             String authorization = exchange.getRequestHeaders().getFirst("Authorization");
@@ -132,6 +136,14 @@ public final class BffApplication {
                     json("error", "rate_limited", "detail", "请求过于频繁，请稍后重试"));
                 return;
             }
+            if (path.equals(ME_PATH)) {
+                try {
+                    sendJson(exchange, 200, auth.me(claims).toJson());
+                } catch (BffAuthService.AuthException e) {
+                    sendJson(exchange, e.status, BffJson.error(e.code, e.getMessage()));
+                }
+                return;
+            }
             String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
             if (requestId == null || requestId.isBlank()) requestId = UUID.randomUUID().toString();
             String internal = BffJwt.mint(config.agentJwtSecret(), config.agentIssuer(),
@@ -142,7 +154,7 @@ public final class BffApplication {
     }
 
     private static void handleAuth(HttpExchange exchange, BffAuthService auth,
-                                   String path) throws IOException {
+                                   RateLimiter loginLimiter, String path) throws IOException {
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
             sendJson(exchange, 405,
                 BffJson.error("METHOD_NOT_ALLOWED", "认证端点只接受 POST"));
@@ -154,6 +166,11 @@ public final class BffApplication {
             if (path.equals(LOGIN_PATH)) {
                 String username = required(fields, "username");
                 String password = required(fields, "password");
+                if (!loginLimiter.allow("login:" + username.toLowerCase(Locale.ROOT))) {
+                    sendJson(exchange, 429, BffJson.error("RATE_LIMITED",
+                        "登录尝试过于频繁，请稍后重试"));
+                    return;
+                }
                 sendJson(exchange, 200, auth.login(username, password).toJson());
                 return;
             }

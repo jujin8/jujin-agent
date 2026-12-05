@@ -46,6 +46,12 @@ final class BffUserStore {
         save();
     }
 
+    synchronized User findByUserId(String userId) {
+        if (userId == null || userId.isBlank()) return null;
+        return users.values().stream()
+            .filter(u -> userId.equals(u.userId())).findFirst().orElse(null);
+    }
+
     synchronized int size() { return users.size(); }
 
     private void load() throws IOException {

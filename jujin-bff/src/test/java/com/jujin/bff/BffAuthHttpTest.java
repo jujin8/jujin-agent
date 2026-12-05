@@ -24,7 +24,7 @@ class BffAuthHttpTest {
         return new BffApplication.Config("http://127.0.0.1:1", USER_SECRET,
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
-            dir.resolve("refresh.properties"), 900, 3600);
+            dir.resolve("refresh.properties"), 900, 3600, 2);
     }
 
     private static HttpResponse<String> post(int port, String path, String body)
@@ -33,6 +33,14 @@ class BffAuthHttpTest {
             .timeout(Duration.ofSeconds(5))
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpResponse<String> get(int port, String path, String token)
+            throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+            .timeout(Duration.ofSeconds(5))
+            .header("Authorization", "Bearer " + token).GET().build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
     }
 
@@ -56,6 +64,11 @@ class BffAuthHttpTest {
             assertEquals("u1", claims.userId());
             assertEquals("acct-1", claims.accountId());
 
+            var me = get(port, "/bff/v1/auth/me", access);
+            assertEquals(200, me.statusCode(), me.body());
+            assertTrue(me.body().contains("\"username\":\"alice\""));
+            assertEquals(401, get(port, "/bff/v1/auth/me", "bad").statusCode());
+
             var refreshed = post(port, "/bff/v1/auth/refresh",
                 "{\"refreshToken\":\"" + refresh + "\"}");
             assertEquals(200, refreshed.statusCode(), refreshed.body());
@@ -75,6 +88,26 @@ class BffAuthHttpTest {
             var afterLogout = post(port, "/bff/v1/auth/refresh",
                 "{\"refreshToken\":\"" + next.get("refreshToken") + "\"}");
             assertEquals(401, afterLogout.statusCode());
+        } finally {
+            bff.stop(0);
+        }
+    }
+
+    @Test
+    void loginAttemptsAreRateLimitedPerUsername() throws Exception {
+        new BffUserStore(dir.resolve("users.properties"))
+            .add("alice", "u1", "acct-1", "secret-1");
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            for (int i = 0; i < 2; i++) {
+                assertEquals(401, post(port, "/bff/v1/auth/login",
+                    "{\"username\":\"alice\",\"password\":\"wrong\"}").statusCode());
+            }
+            var limited = post(port, "/bff/v1/auth/login",
+                "{\"username\":\"alice\",\"password\":\"wrong\"}");
+            assertEquals(429, limited.statusCode());
+            assertTrue(limited.body().contains("RATE_LIMITED"));
         } finally {
             bff.stop(0);
         }

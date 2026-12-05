@@ -88,6 +88,7 @@ export BFF_USER_STORE="$BFF_DATA_DIR/users.properties"
 export BFF_REFRESH_STORE="$BFF_DATA_DIR/refresh-tokens.properties"
 export BFF_ACCESS_TOKEN_TTL_SECONDS=900
 export BFF_REFRESH_TOKEN_TTL_SECONDS=2592000
+export BFF_LOGIN_RATE_LIMIT_PER_MINUTE=10
 # 仅首次空用户库：export BFF_BOOTSTRAP_USER='admin'
 #                   export BFF_BOOTSTRAP_PASSWORD='<强密码>'
 #                   export BFF_BOOTSTRAP_ACCOUNT='local'
