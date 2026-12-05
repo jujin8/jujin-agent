@@ -21,6 +21,7 @@ MINIMUMS = {
     'jujin-engine/engine-indicators': 5.0,
     'jujin-engine/engine-judgment': 40.0,
     'jujin-engine/engine-ledger': 5.0,
+    'jujin-engine/engine-market': 8.0,
     'jujin-engine/engine-memory': 85.0,
     'jujin-engine/engine-web': 15.0,
     'jujin-engine/engine-quant': 48.0,
