@@ -62,6 +62,35 @@ java -cp <cloud-classpath> com.jujin.agent.cloud.CloudObjectRetentionApp \
 `--restore` 的格式是 `bucket/key`。归档操作在单个事务内完成“复制到 archive →
 删除 live”，多副本通过 `cloud_archive_lease` 选主。
 
+### 启用前的最小检查
+
+1. 先看 live/archive/oversized：
+
+```bash
+java -cp <cloud-classpath> com.jujin.agent.cloud.CloudStorageStatsApp
+```
+
+2. 用相同参数 dry-run，确认 archived/purged 数量符合预期：
+
+```bash
+java -cp <cloud-classpath> com.jujin.agent.cloud.CloudObjectRetentionApp   --live-days 180 --archive-days 730 --dry-run
+```
+
+3. 再设置：
+
+```text
+agent.object.retention.enabled=true
+```
+
+4. 归档任务日志会输出：
+
+```text
+[cloud] 对象归档完成 archived=... purged=... oversized=...（owner=...）
+```
+
+5. 跑完后再次对比 `liveCount/archiveCount/totalBytes`，并抽样恢复一份旧报告确认可用。
+   多副本环境下同一轮只有一个副本持有 `cloud_archive_lease`，不会重复处理。
+
 ## 运维概览
 
 `CloudStorageStatsApp` 同时输出 live、archive 和 total：

@@ -11,10 +11,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.InetAddress;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 对象归档/清理定时任务。默认关闭（避免未经确认删除历史对象）；开启后按
@@ -34,6 +36,8 @@ public final class CloudObjectArchiver implements RuntimeHook {
     private final int batch;
     private final long intervalMinutes;
     private final String ownerId = ownerId();
+    private final AtomicReference<CloudObjectRetention.Report> lastReport = new AtomicReference<>();
+    private volatile Instant lastRunAt;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().daemon(true).name("cloud-object-archive").factory());
     private final ScheduledExecutorService renewalExecutor = Executors.newSingleThreadScheduledExecutor(
@@ -65,11 +69,11 @@ public final class CloudObjectArchiver implements RuntimeHook {
             LOG.info("[cloud] 对象归档跳过：当前对象后端为 {}", objects.backend());
             return;
         }
+        LOG.info("[cloud] 对象归档已启动：live={}d archive={}d interval={}m batch={}",
+            liveDays, archiveDays, intervalMinutes, batch);
         runOnce();
         executor.scheduleWithFixedDelay(this::runOnce, intervalMinutes, intervalMinutes,
             TimeUnit.MINUTES);
-        LOG.info("[cloud] 对象归档已启动：live={}d archive={}d interval={}m",
-            liveDays, archiveDays, intervalMinutes);
     }
 
     /** 选主后执行一轮；异常不终止后续周期。 */
@@ -82,16 +86,25 @@ public final class CloudObjectArchiver implements RuntimeHook {
         }, LEASE_TTL_MS / 3, LEASE_TTL_MS / 3, TimeUnit.MILLISECONDS);
         try {
             var report = retention.archiveAndPurge(liveDays, archiveDays, batch, false);
-            if (report.archived() > 0 || report.purged() > 0) {
-                LOG.info("[cloud] 对象归档 archived={} purged={}（owner={}）",
-                    report.archived(), report.purged(), ownerId);
-            }
+            lastReport.set(report);
+            lastRunAt = Instant.now();
+            LOG.info("[cloud] 对象归档完成 archived={} purged={} oversized={}（owner={}）",
+                report.archived(), report.purged(), report.oversized(), ownerId);
         } catch (RuntimeException e) {
             LOG.warn("[cloud] 对象归档失败: {}", e.getMessage());
         } finally {
             renewal.cancel(false);
             retention.releaseLease(ownerId);
         }
+    }
+
+    /** 最近一次成功归档的结果；进程内观测/测试用。 */
+    CloudObjectRetention.Report lastReport() {
+        return lastReport.get();
+    }
+
+    Instant lastRunAt() {
+        return lastRunAt;
     }
 
     @Override

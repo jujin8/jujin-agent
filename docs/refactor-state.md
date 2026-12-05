@@ -1083,6 +1083,13 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - SQL 拆分支持单引号、双引号、行注释和块注释中的分号；补迁移资源测试。
 - 后续 BFF schema 变更只需新增 `V<n>__name.sql` 并登记到 `migrations.txt`。
 
+## 4.bn Cloud 对象归档运维收口（2026-12-05）
+
+- `CloudObjectArchiver` 记录最近一次 `Report` 与运行时间；每轮日志输出
+  archived/purged/oversized，便于确认归档是否真正推进。
+- 新增 `CloudObjectArchiverTest`：旧对象归档、未到期 live 不动、lastReport 可观测。
+- `docs/cloud-object-storage.md` 增加启用前 dry-run、统计对比和恢复检查步骤。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
