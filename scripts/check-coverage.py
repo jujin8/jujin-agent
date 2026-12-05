@@ -24,6 +24,9 @@ MINIMUMS = {
     'jujin-cloud/cloud-core': 64.0,
 }
 
+# local-app 仍承载 engine-quant 的数据库集成测试；其 aggregate 覆盖对 quant 是有效补充。
+AGGREGATE_SUPPLEMENT = {'jujin-engine/engine-quant'}
+
 
 def main() -> int:
     seen = {}
@@ -56,8 +59,11 @@ def main() -> int:
                 c, m = by_group.get(module, (0, 0))
                 by_group[module] = (c + int(row['LINE_COVERED']),
                                     m + int(row['LINE_MISSED']))
+        # local-app 仍保留 engine 的集成测试：只对明确需要的模块补 aggregate，
+        # 其余模块以自身单测覆盖率为准，避免把 local-app 的覆盖算到 engine 头上。
         for module, (c, m) in by_group.items():
-            add_module(module, c, m)
+            if module not in seen or module in AGGREGATE_SUPPLEMENT:
+                add_module(module, c, m)
 
     missing = [m for m in MINIMUMS if m not in seen]
     if missing:

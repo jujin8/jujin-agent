@@ -279,10 +279,16 @@ class MomentumStrategyTest {
                 var bars = new java.util.ArrayList<com.jujin.agent.storage.KLineBar>();
                 double p = 10.0;
                 for (int i = 0; i <= 5; i++) {
-                    bars.add(new com.jujin.agent.storage.db.KlineStore.Bar(
-                        DATE.minusDays(5 - i), java.math.BigDecimal.valueOf(p),
-                        java.math.BigDecimal.valueOf(p), java.math.BigDecimal.valueOf(p),
-                        java.math.BigDecimal.valueOf(p), 100_000, java.math.BigDecimal.ZERO));
+                    final double price = p;
+                    final int idx = i;
+                    bars.add(new com.jujin.agent.storage.KLineBar() {
+                        public LocalDate date() { return DATE.minusDays(5 - idx); }
+                        public java.math.BigDecimal open() { return java.math.BigDecimal.valueOf(price); }
+                        public java.math.BigDecimal high() { return java.math.BigDecimal.valueOf(price); }
+                        public java.math.BigDecimal low() { return java.math.BigDecimal.valueOf(price); }
+                        public java.math.BigDecimal close() { return java.math.BigDecimal.valueOf(price); }
+                        public long volume() { return 100_000; }
+                    });
                     p += 0.6;
                 }
                 return bars;
@@ -317,10 +323,16 @@ class MomentumStrategyTest {
                 var bars = new java.util.ArrayList<com.jujin.agent.storage.KLineBar>();
                 double p = 10.0;
                 for (int i = 0; i <= 5; i++) {
-                    bars.add(new com.jujin.agent.storage.db.KlineStore.Bar(
-                        DATE.minusDays(5 - i), java.math.BigDecimal.valueOf(p),
-                        java.math.BigDecimal.valueOf(p), java.math.BigDecimal.valueOf(p),
-                        java.math.BigDecimal.valueOf(p), 100_000, java.math.BigDecimal.ZERO));
+                    final double price = p;
+                    final int idx = i;
+                    bars.add(new com.jujin.agent.storage.KLineBar() {
+                        public LocalDate date() { return DATE.minusDays(5 - idx); }
+                        public java.math.BigDecimal open() { return java.math.BigDecimal.valueOf(price); }
+                        public java.math.BigDecimal high() { return java.math.BigDecimal.valueOf(price); }
+                        public java.math.BigDecimal low() { return java.math.BigDecimal.valueOf(price); }
+                        public java.math.BigDecimal close() { return java.math.BigDecimal.valueOf(price); }
+                        public long volume() { return 100_000; }
+                    });
                     p += 0.16;
                 }
                 return bars;
