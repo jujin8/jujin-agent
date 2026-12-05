@@ -1,6 +1,7 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.account.AccountDirectoryPort;
+import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.harness.approval.PendingApprovals;
 import com.jujin.agent.harness.loop.AsyncTurns;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -33,7 +35,13 @@ class SessionRewindRoutesTest {
     private static final String SID = "s-rewind-api";
 
     private static RequestAccounts accounts(Path dir) {
-        return new RequestAccounts(new AccountStore(dir));
+        var account = AccountContext.local();
+        return new RequestAccounts(new AccountDirectoryPort() {
+            public Optional<AccountContext> find(String id) {
+                return ACC.equals(id) ? Optional.of(account) : Optional.empty();
+            }
+            public List<AccountContext> list() { return List.of(account); }
+        });
     }
 
     private static void call(SessionLifecycleHandlers.Rewind handler, FakeCtx ctx) throws Exception {
