@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.factor;
 
 import com.jujin.agent.storage.KLineBar;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.quant.TestBars;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -114,10 +114,10 @@ class AiguRuleEngineTest {
         var d = LocalDate.of(2026, 1, 1);
         for (int i = 0; i < lows.length; i++) {
             double low = lows[i];
-            out.add(new KlineStore.Bar(d.plusDays(i),
+            out.add(TestBars.bar(d.plusDays(i),
                 BigDecimal.valueOf(low + 2), BigDecimal.valueOf(low + 3),
                 BigDecimal.valueOf(low), BigDecimal.valueOf(low + 2),
-                1000L, BigDecimal.ZERO));
+                1000L, 0));
         }
         return out;
     }

@@ -2,7 +2,7 @@ package com.jujin.agent.quant.factor;
 
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.quant.TestBars;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.KlineReadPort;
 import org.junit.jupiter.api.Test;
@@ -39,10 +39,10 @@ class AiguDiagnosisServiceTest {
         var out = new ArrayList<KLineBar>(n);
         for (int i = 0; i < n; i++) {
             var d = start.plusDays(i);
-            out.add(new KlineStore.Bar(d,
+            out.add(TestBars.bar(d,
                 new BigDecimal("100"), new BigDecimal("101"),
                 new BigDecimal("99"), new BigDecimal("100"),
-                1000L, BigDecimal.ZERO));
+                1000L, 0));
         }
         return out;
     }

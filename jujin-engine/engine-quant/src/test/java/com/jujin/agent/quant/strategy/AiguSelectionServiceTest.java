@@ -7,7 +7,7 @@ import com.jujin.agent.quant.factor.AiguDecision;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.quant.TestBars;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.KlineReadPort;
 import org.junit.jupiter.api.Test;
@@ -228,10 +228,10 @@ class AiguSelectionServiceTest {
                                          double[] close, double[] volume, LocalDate start) {
         var out = new ArrayList<KLineBar>(open.length);
         for (int i = 0; i < open.length; i++) {
-            out.add(new KlineStore.Bar(start.plusDays(i),
+            out.add(TestBars.bar(start.plusDays(i),
                 BigDecimal.valueOf(open[i]), BigDecimal.valueOf(high[i]),
                 BigDecimal.valueOf(low[i]), BigDecimal.valueOf(close[i]),
-                (long) volume[i], BigDecimal.valueOf(1000)));
+                (long) volume[i], 1000));
         }
         return out;
     }
