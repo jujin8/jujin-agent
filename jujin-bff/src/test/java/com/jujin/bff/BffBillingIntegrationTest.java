@@ -72,7 +72,7 @@ class BffBillingIntegrationTest {
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
             dir.resolve("refresh.properties"), 900, 3600, 2,
-            walletFile, billFile);
+            walletFile, billFile, "p".repeat(32), "");
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();
@@ -125,7 +125,7 @@ class BffBillingIntegrationTest {
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
             dir.resolve("refresh.properties"), 900, 3600, 2,
-            walletFile, billFile);
+            walletFile, billFile, "p".repeat(32), "");
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();

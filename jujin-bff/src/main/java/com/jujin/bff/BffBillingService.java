@@ -83,6 +83,21 @@ final class BffBillingService {
         return recordFromCloud(userId, accountId, sessionId, turnId, cloud.body());
     }
 
+    /** 对已结算账单退款：先按 bill 级 reference 入账，再标 REFUNDED；重复调用幂等。 */
+    BffBill refund(String accountId, String billId) throws IOException {
+        var bill = bills.findById(billId)
+            .orElseThrow(() -> new IllegalArgumentException("账单不存在: " + billId));
+        if (!bill.accountId().equals(accountId)) {
+            throw new IllegalArgumentException("账单不属于当前账户");
+        }
+        if (bill.status() == BffBill.Status.REFUNDED) return bill;
+        if (bill.status() != BffBill.Status.SETTLED) {
+            throw new IllegalStateException("只有已结算账单可以退款");
+        }
+        wallets.credit(accountId, bill.amount(), "refund:" + bill.id());
+        return bills.markRefunded(bill.id());
+    }
+
     ReconcileResult reconcile(String accountId) {
         int checked = 0, settled = 0, failed = 0, pending = 0;
         List<BffBill> open = bills.pending(accountId);

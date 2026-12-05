@@ -1,5 +1,7 @@
 # jujin-bff
 
+**API-only boundary:** BFF 只提供 JSON/SSE API 与支付回调，不包含任何运维/用户操作 UI、静态页面或 HTML 路由。
+
 External multi-account BFF. It owns authentication, external App/UI contracts,
 rate limiting, SSE proxying, aggregation and billing query adaptation.
 
@@ -29,6 +31,8 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `BFF_LOGIN_RATE_LIMIT_PER_MINUTE` (default 10，按用户名限流)
   - `BFF_WALLET_STORE` (default `<data>/wallet.properties`)
   - `BFF_BILL_STORE` (default `<data>/bills.properties`)
+  - `BFF_PAYMENT_URL` (充值页面/支付网关 URL，可选)
+  - `BFF_PAYMENT_CALLBACK_SECRET` (支付回调 HMAC 密钥，至少 32 字符)
   - `BFF_BOOTSTRAP_USER` / `BFF_BOOTSTRAP_PASSWORD` / `BFF_BOOTSTRAP_ACCOUNT`
     (仅空用户库首次启动用；生产由用户/运维预置 users.properties)
 - auth endpoints:
@@ -40,6 +44,9 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `GET /bff/v1/wallet`
   - `GET /bff/v1/wallet/transactions?limit=20`
   - `GET /bff/v1/bills?limit=20`
+  - `GET/POST /bff/v1/wallet/topups`：创建/查询充值订单（创建不直接加余额）
+  - `POST /bff/v1/bills/{billId}/refund`：对已结算账单退款
+  - `POST /bff/v1/payments/callback`：支付机构签名回调，推进 PAID/FAILED
   - `POST /bff/v1/billing/reconcile`：重试当前账户 PENDING 账单
   - SSE 的 `turn_end` 会触发 BFF 拉取 Cloud `turn_bill`、创建/结算账单并扣钱包
   - 钱包资金入账/扣费目前由后续订单/计费流程驱动，尚无公开充值接口

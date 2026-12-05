@@ -25,7 +25,8 @@ class BffAuthHttpTest {
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
             dir.resolve("refresh.properties"), 900, 3600, 2,
-            dir.resolve("wallet.properties"), dir.resolve("bills.properties"));
+            dir.resolve("wallet.properties"), dir.resolve("bills.properties"),
+            "p".repeat(32), "https://pay.example/checkout");
     }
 
     private static HttpResponse<String> post(int port, String path, String body)
@@ -37,12 +38,80 @@ class BffAuthHttpTest {
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
     }
 
+    private static HttpResponse<String> postAuth(int port, String path, String body, String token)
+            throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+            .timeout(Duration.ofSeconds(5))
+            .header("Content-Type", "application/json")
+            .header("Authorization", "Bearer " + token)
+            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     private static HttpResponse<String> get(int port, String path, String token)
             throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .timeout(Duration.ofSeconds(5))
             .header("Authorization", "Bearer " + token).GET().build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void topupCallbackCreditsWalletAndRefundCreditsBack() throws Exception {
+        new BffUserStore(dir.resolve("users.properties"))
+            .add("alice", "u1", "acct-1", "secret-1");
+        var bills = new BffBillStore(dir.resolve("bills.properties"));
+        var bill = bills.create("u1", "acct-1", "s1", "t1",
+            new java.math.BigDecimal("0.25"), "CNY");
+        bills.settle(bill.id());
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            var login = post(port, "/bff/v1/auth/login",
+                "{\"username\":\"alice\",\"password\":\"secret-1\"}");
+            String access = BffJson.stringFields(login.body()).get("accessToken");
+
+            var topup = postAuth(port, "/bff/v1/wallet/topups",
+                "{\"amount\":\"5.00\",\"idempotencyKey\":\"topup-1\"}", access);
+            assertEquals(201, topup.statusCode(), topup.body());
+            var topupId = BffJson.stringFields(topup.body()).get("id");
+            assertNotNull(topupId);
+            assertTrue(topup.body().contains("PENDING"));
+            assertTrue(topup.body().contains("https://pay.example/checkout"));
+
+            String callbackBody = "{\"topupId\":\"" + topupId
+                + "\",\"status\":\"PAID\",\"providerRef\":\"pay-1\"}";
+            String signature = BffSignature.sign("p".repeat(32), callbackBody);
+            var callback = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/bff/v1/payments/callback"))
+                    .header("Content-Type", "application/json")
+                    .header("X-BFF-Payment-Signature", signature)
+                    .POST(HttpRequest.BodyPublishers.ofString(callbackBody)).build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, callback.statusCode(), callback.body());
+            assertEquals(0, new java.math.BigDecimal("5.00").compareTo(
+                new BffWalletStore(dir.resolve("wallet.properties")).wallet("acct-1").balance()));
+
+            var duplicate = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/bff/v1/payments/callback"))
+                    .header("X-BFF-Payment-Signature", signature)
+                    .POST(HttpRequest.BodyPublishers.ofString(callbackBody)).build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, duplicate.statusCode());
+            assertEquals(0, new java.math.BigDecimal("5.00").compareTo(
+                new BffWalletStore(dir.resolve("wallet.properties")).wallet("acct-1").balance()),
+                "重复回调不能重复入账");
+
+            var refund = postAuth(port, "/bff/v1/bills/" + bill.id() + "/refund", "{}", access);
+            assertEquals(200, refund.statusCode(), refund.body());
+            assertTrue(refund.body().contains("REFUNDED"));
+            assertEquals(0, new java.math.BigDecimal("5.25").compareTo(
+                new BffWalletStore(dir.resolve("wallet.properties")).wallet("acct-1").balance()));
+        } finally {
+            bff.stop(0);
+        }
     }
 
     @Test

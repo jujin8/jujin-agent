@@ -13,6 +13,21 @@ final class BffJson {
 
     private BffJson() {}
 
+    private static final Pattern SCALAR = Pattern.compile(
+        "\"((?:\\\\.|[^\"\\\\])*)\"\\s*:\\s*(?:\"((?:\\\\.|[^\"\\\\])*)\"|(-?\\d+(?:\\.\\d+)?)|(true|false))");
+
+    static Map<String, String> scalarFields(String json) {
+        var out = new LinkedHashMap<String, String>();
+        if (json == null || json.isBlank()) return out;
+        Matcher m = SCALAR.matcher(json);
+        while (m.find()) {
+            String value = m.group(2) != null ? unescape(m.group(2))
+                : m.group(3) != null ? m.group(3) : m.group(4);
+            out.put(unescape(m.group(1)), value);
+        }
+        return out;
+    }
+
     static Map<String, String> stringFields(String json) {
         var out = new LinkedHashMap<String, String>();
         if (json == null || json.isBlank()) return out;

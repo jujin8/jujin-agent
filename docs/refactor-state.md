@@ -955,6 +955,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `POST /bff/v1/billing/reconcile` 重试 PENDING；余额不足保留 PENDING，充值后可重试。
 - 新增 BffBillingClient/Service、SSE tap 与集成测试。
 
+## 4.ax BFF 公开充值订单与退款（2026-12-05）
+
+- BFF 明确为 API-only：只提供 JSON/SSE/API 回调，不提供操作 UI 或静态页面。
+- 新增充值订单模型/存储与 `GET/POST /bff/v1/wallet/topups`；创建订单为 PENDING，
+  需支付机构通过 `POST /bff/v1/payments/callback` 的 HMAC 验签回调推进 PAID。
+- 新增 `POST /bff/v1/bills/{billId}/refund`：仅已结算账单可退，钱包按 bill 级
+  reference 幂等入账。
+- 新增 Topup/Refund/TopupStore/TopupService/Signature 与集成测试。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

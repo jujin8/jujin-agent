@@ -45,6 +45,23 @@ final class BffBillStore {
         return Optional.ofNullable(byTurn.get(turnKey(sessionId, turnId)));
     }
 
+    synchronized Optional<BffBill> findById(String id) {
+        return Optional.ofNullable(byId.get(id));
+    }
+
+    synchronized BffBill markRefunded(String id) throws IOException {
+        var bill = byId.get(id);
+        if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
+        if (bill.status() == BffBill.Status.REFUNDED) return bill;
+        var refunded = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
+            bill.turnId(), bill.amount(), bill.currency(), BffBill.Status.REFUNDED,
+            bill.createdAt(), Instant.now());
+        byId.put(id, refunded);
+        byTurn.put(turnKey(bill.sessionId(), bill.turnId()), refunded);
+        save();
+        return refunded;
+    }
+
     synchronized BffBill settle(String id) throws IOException {
         var bill = byId.get(id);
         if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);

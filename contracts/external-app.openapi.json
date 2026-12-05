@@ -187,6 +187,60 @@
             "format": "date-time"
           }
         }
+      },
+      "Topup": {
+        "type": "object",
+        "required": [
+          "id",
+          "accountId",
+          "amount",
+          "currency",
+          "status",
+          "idempotencyKey"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PAID",
+              "FAILED",
+              "CANCELLED"
+            ]
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "providerRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
       }
     }
   },
@@ -527,6 +581,185 @@
           },
           "401": {
             "description": "未认证"
+          }
+        }
+      }
+    },
+    "/bff/v1/wallet/topups": {
+      "get": {
+        "operationId": "bffListTopups",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "充值订单列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "topups": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Topup"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证"
+          }
+        }
+      },
+      "post": {
+        "operationId": "bffCreateTopup",
+        "description": "创建充值订单；资金到账由签名支付回调推进，接口本身不直接加余额。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount",
+                  "idempotencyKey"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "string"
+                  },
+                  "idempotencyKey": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "充值订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "金额或幂等键非法"
+          },
+          "401": {
+            "description": "未认证"
+          }
+        }
+      }
+    },
+    "/bff/v1/bills/{billId}/refund": {
+      "post": {
+        "operationId": "bffRefundBill",
+        "parameters": [
+          {
+            "name": "billId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "退款后的账单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bill"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "账单不存在或不属于当前账户"
+          },
+          "409": {
+            "description": "账单未结算，不能退款"
+          }
+        }
+      }
+    },
+    "/bff/v1/payments/callback": {
+      "post": {
+        "operationId": "bffPaymentCallback",
+        "security": [],
+        "description": "支付机构回调；请求体 HMAC 签名放在 X-BFF-Payment-Signature。",
+        "parameters": [
+          {
+            "name": "X-BFF-Payment-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "topupId",
+                  "status"
+                ],
+                "properties": {
+                  "topupId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "PAID",
+                      "FAILED"
+                    ]
+                  },
+                  "providerRef": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "回调处理后的充值订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "签名无效"
+          },
+          "503": {
+            "description": "回调未配置"
           }
         }
       }
