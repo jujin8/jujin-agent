@@ -66,6 +66,29 @@ class CloudObjectRetentionTest {
     }
 
     @Test
+    void oversizedObjectsStayLiveAndCannotBeRestored() throws Exception {
+        String bucket = "ret-big-" + UUID.randomUUID();
+        String key = "big.bin";
+        byte[] data = new byte[8];
+        insertOld(bucket, key, data, 10);
+        var retention = new CloudObjectRetention(db, 4);
+        var report = retention.archiveAndPurge(1, 365, 10_000, false);
+        assertTrue(report.oversized() >= 1);
+        assertArrayEquals(data, objects.get(bucket, key).orElseThrow());
+        assertEquals(0, count("SELECT COUNT(*) AS n FROM cloud_object_archive "
+            + "WHERE bucket = ? AND object_key = ?", bucket, key));
+
+        db.db().execute("INSERT INTO cloud_object_archive(bucket, object_key, content, "
+                + "content_type, size_bytes, updated_at, archived_at) "
+                + "VALUES (?, 'archived.bin', ?, 'application/octet-stream', 8, ?, ?)",
+            bucket, data, Timestamp.from(Instant.now().minus(10, ChronoUnit.DAYS)),
+            Timestamp.from(Instant.now()));
+        assertThrows(IllegalStateException.class,
+            () -> retention.restore(bucket, "archived.bin"));
+        assertTrue(objects.get(bucket, "archived.bin").isEmpty());
+    }
+
+    @Test
     void dryRunDoesNotMoveObjects() throws Exception {
         String bucket = "ret-dry-" + UUID.randomUUID();
         String key = "old.txt";

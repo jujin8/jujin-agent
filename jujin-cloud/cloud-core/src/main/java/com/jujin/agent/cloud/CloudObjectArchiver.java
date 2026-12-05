@@ -46,7 +46,7 @@ public final class CloudObjectArchiver implements RuntimeHook {
             @Symbol("${agent.object.retention.archive-days:730}") int archiveDays,
             @Symbol("${agent.object.retention.batch-size:500}") int batch,
             @Symbol("${agent.object.retention.interval-minutes:1440}") int intervalMinutes) {
-        this.retention = new CloudObjectRetention(database);
+        this.retention = new CloudObjectRetention(database, objects.maxObjectBytes());
         this.objects = objects;
         this.enabled = enabled;
         this.liveDays = Math.max(0, liveDays);

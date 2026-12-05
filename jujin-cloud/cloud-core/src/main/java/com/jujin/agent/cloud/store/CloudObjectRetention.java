@@ -13,13 +13,20 @@ import java.util.Optional;
  */
 public final class CloudObjectRetention {
 
-    /** dryRun 时 archived/purged 表示“将处理”的数量。 */
-    public record Report(boolean dryRun, int archived, int purged, int restored) {}
+    /** dryRun 时 archived/purged 表示“将处理”的数量；oversized 是本轮因超过上限未归档的 live 数。 */
+    public record Report(boolean dryRun, int archived, int purged, int oversized) {}
 
     private final CloudDatabase database;
+    private final long maxObjectBytes;
 
     public CloudObjectRetention(CloudDatabase database) {
+        this(database, PostgresObjectStorage.DEFAULT_MAX_OBJECT_BYTES);
+    }
+
+    public CloudObjectRetention(CloudDatabase database, long maxObjectBytes) {
         this.database = database;
+        this.maxObjectBytes = maxObjectBytes <= 0
+            ? PostgresObjectStorage.DEFAULT_MAX_OBJECT_BYTES : maxObjectBytes;
     }
 
     /**
@@ -33,14 +40,16 @@ public final class CloudObjectRetention {
         Instant now = Instant.now();
         Instant liveCutoff = now.minus(live, ChronoUnit.DAYS);
         Instant archiveCutoff = now.minus(archive, ChronoUnit.DAYS);
+        int oversized = countLiveOversized(liveCutoff);
         if (dryRun) {
-            return new Report(true, countLiveBefore(liveCutoff), countArchiveBefore(archiveCutoff), 0);
+            return new Report(true, countLiveBefore(liveCutoff), countArchiveBefore(archiveCutoff),
+                oversized);
         }
         int archived = archiveBatch(liveCutoff, limit);
         int purged = database.db().execute(
             "DELETE FROM cloud_object_archive WHERE archived_at < ?",
             Timestamp.from(archiveCutoff)).rows();
-        return new Report(false, archived, Math.max(0, purged), 0);
+        return new Report(false, archived, Math.max(0, purged), oversized);
     }
 
     /** 从归档恢复最新版本到 live；找不到返回 false。恢复后删除对应的归档行。 */
@@ -53,6 +62,11 @@ public final class CloudObjectRetention {
             .one(Row.class);
         if (found.isEmpty()) return false;
         Row row = found.get();
+        long size = row.asLong("size_bytes");
+        if (size > maxObjectBytes) {
+            throw new IllegalStateException("归档对象超过当前单对象上限：" + size
+                + " 字节（上限 " + maxObjectBytes + "）: " + bucket + "/" + key);
+        }
         database.db().transaction(() -> {
             database.db().execute("""
                 INSERT INTO cloud_object(bucket, object_key, content, content_type, size_bytes, updated_at)
@@ -103,11 +117,11 @@ public final class CloudObjectRetention {
                 SELECT bucket, object_key, content, content_type, size_bytes, updated_at,
                        CURRENT_TIMESTAMP
                 FROM cloud_object
-                WHERE updated_at < ?
+                WHERE updated_at < ? AND size_bytes <= ?
                 ORDER BY updated_at
                 LIMIT ?
                 ON CONFLICT (bucket, object_key, updated_at) DO NOTHING
-                """, Timestamp.from(cutoff), limit).rows();
+                """, Timestamp.from(cutoff), maxObjectBytes, limit).rows();
             archived.set(Math.max(0, inserted));
             database.db().execute("""
                 DELETE FROM cloud_object o
@@ -123,12 +137,20 @@ public final class CloudObjectRetention {
         return count("SELECT COUNT(*) AS n FROM cloud_object WHERE updated_at < ?", cutoff);
     }
 
+    private int countLiveOversized(Instant cutoff) {
+        return count("SELECT COUNT(*) AS n FROM cloud_object WHERE updated_at < ? "
+            + "AND size_bytes > ?", cutoff, maxObjectBytes);
+    }
+
     private int countArchiveBefore(Instant cutoff) {
         return count("SELECT COUNT(*) AS n FROM cloud_object_archive WHERE archived_at < ?", cutoff);
     }
 
-    private int count(String sql, Instant cutoff) {
-        return database.db().query(sql, Timestamp.from(cutoff)).one(Row.class)
+    private int count(String sql, Instant cutoff, Object... extra) {
+        Object[] args = new Object[extra.length + 1];
+        args[0] = Timestamp.from(cutoff);
+        System.arraycopy(extra, 0, args, 1, extra.length);
+        return database.db().query(sql, args).one(Row.class)
             .map(r -> r.asInt("n")).orElse(0);
     }
 }

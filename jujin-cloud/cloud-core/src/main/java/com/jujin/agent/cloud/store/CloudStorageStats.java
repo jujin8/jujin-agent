@@ -23,6 +23,7 @@ public final class CloudStorageStats {
                            long objectCount, long objectBytes,
                            long objectArchiveCount, long objectArchiveBytes,
                            long objectTotalCount, long objectTotalBytes,
+                           long objectOversized, long objectArchiveOversized,
                            String objectBackend, long objectCorrupt,
                            long objectMissingMetadata, long objectOrphanMetadata,
                            List<BucketStats> objectBuckets) {}
@@ -49,17 +50,27 @@ public final class CloudStorageStats {
     private final Database db;
     private final CloudDataVersionStore versions;
     private final ObjectStoragePort objectStorage;
+    private final long maxObjectBytes;
 
     public CloudStorageStats(CloudDatabase database, CloudDataVersionStore versions) {
-        this(database, versions, null);
+        this(database, versions, null, PostgresObjectStorage.DEFAULT_MAX_OBJECT_BYTES);
     }
 
     @Inject
     public CloudStorageStats(CloudDatabase database, CloudDataVersionStore versions,
                              ObjectStoragePort objectStorage) {
+        this(database, versions, objectStorage,
+            objectStorage instanceof CloudObjectStorage objects
+                ? objects.maxObjectBytes() : PostgresObjectStorage.DEFAULT_MAX_OBJECT_BYTES);
+    }
+
+    public CloudStorageStats(CloudDatabase database, CloudDataVersionStore versions,
+                             ObjectStoragePort objectStorage, long maxObjectBytes) {
         this.db = database.db();
         this.versions = versions;
         this.objectStorage = objectStorage;
+        this.maxObjectBytes = maxObjectBytes <= 0
+            ? PostgresObjectStorage.DEFAULT_MAX_OBJECT_BYTES : maxObjectBytes;
     }
 
     public Snapshot snapshot() {
@@ -92,6 +103,10 @@ public final class CloudStorageStats {
             "SELECT COALESCE(SUM(size_bytes), 0) AS n FROM cloud_object_archive");
         long objectTotalCount = objectCount + objectArchiveCount;
         long objectTotalBytes = objectBytes + objectArchiveBytes;
+        long objectOversized = count("SELECT COUNT(*) AS n FROM cloud_object "
+            + "WHERE size_bytes > ?", maxObjectBytes);
+        long objectArchiveOversized = count("SELECT COUNT(*) AS n FROM cloud_object_archive "
+            + "WHERE size_bytes > ?", maxObjectBytes);
         String objectBackend = "postgres";
         long objectCorrupt = 0, objectMissingMeta = 0, objectOrphans = 0;
         List<BucketStats> objectBuckets = List.of();
@@ -105,11 +120,13 @@ public final class CloudStorageStats {
             objectArchiveBytes = 0;
             objectTotalCount = -1;
             objectTotalBytes = -1;
+            objectOversized = 0;
+            objectArchiveOversized = 0;
         }
         return new Snapshot(Instant.now(), List.copyOf(datasets), partitions,
             defaultRows, objectCount, objectBytes, objectArchiveCount, objectArchiveBytes,
-            objectTotalCount, objectTotalBytes, objectBackend,
-            objectCorrupt, objectMissingMeta, objectOrphans, objectBuckets);
+            objectTotalCount, objectTotalBytes, objectOversized, objectArchiveOversized,
+            objectBackend, objectCorrupt, objectMissingMeta, objectOrphans, objectBuckets);
     }
 
     private long countWhere(String table, long ingestId) {

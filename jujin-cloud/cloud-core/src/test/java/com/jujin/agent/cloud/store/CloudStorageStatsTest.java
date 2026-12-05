@@ -46,6 +46,22 @@ class CloudStorageStatsTest {
     }
 
     @Test
+    void reportsObjectsAboveCurrentLimit() {
+        String bucket = "stats-big-" + java.util.UUID.randomUUID();
+        db.db().execute("INSERT INTO cloud_object(bucket, object_key, content, content_type, "
+                + "size_bytes, updated_at) VALUES (?, 'live.bin', ?, '', 5, CURRENT_TIMESTAMP)",
+            bucket, new byte[5]);
+        db.db().execute("INSERT INTO cloud_object_archive(bucket, object_key, content, "
+                + "content_type, size_bytes, updated_at, archived_at) "
+                + "VALUES (?, 'archive.bin', ?, '', 5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            bucket, new byte[5]);
+        var small = new CloudStorageStats(db, versions, null, 4);
+        var snapshot = small.snapshot();
+        assertTrue(snapshot.objectOversized() >= 1);
+        assertTrue(snapshot.objectArchiveOversized() >= 1);
+    }
+
+    @Test
     void countsLiveAndArchiveObjectTotals() {
         var before = stats.snapshot();
         String bucket = "stats-" + java.util.UUID.randomUUID();

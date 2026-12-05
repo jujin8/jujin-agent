@@ -93,7 +93,14 @@ java -cp <cloud-classpath> com.jujin.agent.cloud.CloudObjectFileImportApp \
 ```text
 objects backend=postgres liveCount=... liveBytes=...
         archiveCount=... archiveBytes=... totalCount=... totalBytes=...
+        oversized=... archiveOversized=...
 ```
+
+`oversized` / `archiveOversized` 是相对**当前** `agent.object.max-bytes` 的超限对象数；
+调小上限后可以先用它识别历史大对象。
 
 `objectBuckets` 仍只展开 live 表的 bucket；归档按全局总量统计，避免运维为归档
 单独跑 SQL。S3 后端不做全量对象遍历，`live/total` 输出 `-1`。
+
+归档任务和 `restore` 也按当前上限执行：超过上限的 live 对象不会被搬进归档，
+归档对象恢复时会被拒绝，不会把超大对象重新写回 live 表。
