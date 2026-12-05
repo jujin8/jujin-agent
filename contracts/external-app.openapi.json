@@ -3,22 +3,98 @@
   "info": {
     "title": "Jujin BFF external app API",
     "version": "0.1.12",
-    "description": "External multi-account BFF contract. BFF verifies the user JWT, mints a short-lived internal agent JWT, and streams Cloud SSE responses without buffering."
+    "description": "External multi-account BFF contract. BFF owns user login, refresh-token rotation, user JWT verification, rate limiting, streaming SSE proxy, and billing query adaptation."
   },
   "components": {
     "securitySchemes": {
-      "userBearer": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+      "userBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "AuthTokenRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
+      },
+      "RefreshTokenRequest": {
+        "type": "object",
+        "required": [
+          "refreshToken"
+        ],
+        "properties": {
+          "refreshToken": {
+            "type": "string"
+          }
+        }
+      },
+      "TokenPair": {
+        "type": "object",
+        "required": [
+          "accessToken",
+          "tokenType",
+          "expiresIn",
+          "refreshToken",
+          "userId",
+          "accountId"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "tokenType": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
-  "security": [{"userBearer": []}],
+  "security": [
+    {
+      "userBearer": []
+    }
+  ],
   "paths": {
     "/healthz": {
       "get": {
         "operationId": "bffHealth",
         "security": [],
         "responses": {
-          "200": {"description": "BFF is alive",
-            "content": {"application/json": {"schema": {"type": "object"}}}}
+          "200": {
+            "description": "BFF is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -26,12 +102,33 @@
       "post": {
         "operationId": "bffChatStream",
         "description": "代理到 Cloud /internal/v1/chat/stream；原样流式转发 text/event-stream。",
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
         "responses": {
-          "200": {"description": "SSE stream",
-            "content": {"text/event-stream": {"schema": {"type": "string"}}}},
-          "401": {"description": "用户 JWT 缺失或非法"},
-          "429": {"description": "超过每账户速率限制"}
+          "200": {
+            "description": "SSE stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "用户 JWT 缺失或非法"
+          },
+          "429": {
+            "description": "超过每账户速率限制"
+          }
         }
       }
     },
@@ -39,13 +136,135 @@
       "get": {
         "operationId": "bffTurnBill",
         "parameters": [
-          {"name": "sessionId", "in": "path", "required": true, "schema": {"type": "string"}},
-          {"name": "turnId", "in": "path", "required": true, "schema": {"type": "string"}}
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "turnId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "账单",
-            "content": {"application/json": {"schema": {"type": "object"}}}},
-          "401": {"description": "用户 JWT 缺失或非法"}
+          "200": {
+            "description": "账单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "用户 JWT 缺失或非法"
+          }
+        }
+      }
+    },
+    "/bff/v1/auth/login": {
+      "post": {
+        "operationId": "bffLogin",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "缺少字段"
+          },
+          "401": {
+            "description": "用户名或密码错误"
+          }
+        }
+      }
+    },
+    "/bff/v1/auth/refresh": {
+      "post": {
+        "operationId": "bffRefresh",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "轮换后的新 token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "refresh token 无效、过期或已使用"
+          }
+        }
+      }
+    },
+    "/bff/v1/auth/logout": {
+      "post": {
+        "operationId": "bffLogout",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "撤销结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revoked": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

@@ -6,8 +6,8 @@ rate limiting, SSE proxying, aggregation and billing query adaptation.
 It depends on contracts/HTTP only, not on `jujin-engine` or `jujin-cloud` Java
 artifacts.
 
-Status: independent JDK HTTP BFF with signed user JWT, short-lived internal JWT,
-rate limiting and streaming SSE proxy.
+Status: independent JDK HTTP BFF with user login, refresh-token rotation,
+signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy.
 
 - entry: `com.jujin.bff.BffApplication`
 - external prefix: `/bff/v1/`
@@ -21,4 +21,17 @@ rate limiting and streaming SSE proxy.
   - `BFF_AGENT_JWT_SECRET` / `BFF_AGENT_JWT_ISSUER` / `BFF_AGENT_JWT_AUDIENCE`
   - `BFF_RATE_LIMIT_PER_MINUTE` (default 120; 0 disables)
   - `BFF_UPSTREAM_TIMEOUT_SECONDS` (default 600)
+  - `BFF_DATA_DIR` (default `~/.jujin-bff`)
+  - `BFF_USER_STORE` (default `<data>/users.properties`)
+  - `BFF_REFRESH_STORE` (default `<data>/refresh-tokens.properties`)
+  - `BFF_ACCESS_TOKEN_TTL_SECONDS` (default 900)
+  - `BFF_REFRESH_TOKEN_TTL_SECONDS` (default 2592000)
+  - `BFF_BOOTSTRAP_USER` / `BFF_BOOTSTRAP_PASSWORD` / `BFF_BOOTSTRAP_ACCOUNT`
+    (仅空用户库首次启动用；生产由用户/运维预置 users.properties)
+- auth endpoints:
+  - `POST /bff/v1/auth/login` `{username,password}` → access + refresh token
+  - `POST /bff/v1/auth/refresh` `{refreshToken}` → 轮换后的新 access/refresh
+  - `POST /bff/v1/auth/logout` `{refreshToken}` → 撤销
+- refresh token 只以 SHA-256 哈希落盘，轮换后旧 token 立即失效
+- 用户密码以 PBKDF2-HMAC-SHA256 哈希保存，不存明文
 - no engine/cloud Java imports or dependencies

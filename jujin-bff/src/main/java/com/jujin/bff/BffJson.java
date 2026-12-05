@@ -1,0 +1,57 @@
+package com.jujin.bff;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** BFF 的最小平面 JSON 读写；登录/刷新请求只有一层字符串字段，不引入 JSON 依赖。 */
+final class BffJson {
+
+    private static final Pattern STRING = Pattern.compile(
+        "\"((?:\\\\.|[^\"\\\\])*)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+
+    private BffJson() {}
+
+    static Map<String, String> stringFields(String json) {
+        var out = new LinkedHashMap<String, String>();
+        if (json == null || json.isBlank()) return out;
+        Matcher m = STRING.matcher(json);
+        while (m.find()) out.put(unescape(m.group(1)), unescape(m.group(2)));
+        return out;
+    }
+
+    static String object(Map<String, ?> values) {
+        var sb = new StringBuilder("{");
+        boolean first = true;
+        for (var e : values.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(escape(e.getKey())).append("\":");
+            Object v = e.getValue();
+            if (v == null) sb.append("null");
+            else if (v instanceof Number || v instanceof Boolean) sb.append(v);
+            else sb.append('"').append(escape(String.valueOf(v))).append('"');
+        }
+        return sb.append('}').toString();
+    }
+
+    static final class MissingField extends Exception {
+        MissingField(String message) { super(message); }
+    }
+
+    static String error(String code, String message) {
+        return object(Map.of("error", message, "code", code));
+    }
+
+    private static String escape(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    private static String unescape(String s) {
+        return s.replace("\\\"", "\"").replace("\\\\", "\\")
+            .replace("\\n", "\n").replace("\\r", "\r").replace("\\t", "\t");
+    }
+}

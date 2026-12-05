@@ -10,6 +10,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +31,9 @@ public final class BffApplication {
     public static final String HEALTH_JSON = "{\"status\":\"ok\",\"service\":\"jujin-bff\"}";
     public static final String INTERNAL_PREFIX = "/internal/v1/";
     public static final String EXTERNAL_PREFIX = "/bff/v1/";
+    static final String LOGIN_PATH = EXTERNAL_PREFIX + "auth/login";
+    static final String REFRESH_PATH = EXTERNAL_PREFIX + "auth/refresh";
+    static final String LOGOUT_PATH = EXTERNAL_PREFIX + "auth/logout";
 
     private static final HttpClient UPSTREAM = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5))
@@ -40,7 +44,21 @@ public final class BffApplication {
 
     record Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
                   String agentJwtSecret, String agentIssuer, String agentAudience,
-                  int rateLimitPerMinute, Duration upstreamTimeout) {}
+                  int rateLimitPerMinute, Duration upstreamTimeout,
+                  Path userStorePath, Path refreshStorePath,
+                  long accessTokenTtlSeconds, long refreshTokenTtlSeconds) {
+
+        /** 兼容旧测试/嵌入调用：用户/refresh 存储落到默认私有目录。 */
+        Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
+               String agentJwtSecret, String agentIssuer, String agentAudience,
+               int rateLimitPerMinute, Duration upstreamTimeout) {
+            this(cloudBase, userJwtSecret, userIssuer, userAudience,
+                agentJwtSecret, agentIssuer, agentAudience, rateLimitPerMinute, upstreamTimeout,
+                Path.of(System.getProperty("user.home"), ".jujin-bff", "users.properties"),
+                Path.of(System.getProperty("user.home"), ".jujin-bff", "refresh-tokens.properties"),
+                900, 30L * 24 * 60 * 60);
+        }
+    }
 
     public static void main(String[] args) throws IOException {
         int port = Integer.parseInt(System.getenv().getOrDefault("BFF_PORT", "8081"));
@@ -50,6 +68,8 @@ public final class BffApplication {
         if (userSecret.length() < 32 || agentSecret.length() < 32) {
             throw new IllegalStateException("BFF 未配置 BFF_USER_JWT_SECRET / BFF_AGENT_JWT_SECRET（各至少 32 字符），拒绝启动");
         }
+        Path dataDir = Path.of(env("BFF_DATA_DIR",
+            Path.of(System.getProperty("user.home"), ".jujin-bff").toString()));
         var config = new Config(cloudBase, userSecret,
             env("BFF_USER_JWT_ISSUER", "jujin-users"),
             env("BFF_USER_JWT_AUDIENCE", "jujin-bff"),
@@ -57,7 +77,11 @@ public final class BffApplication {
             env("BFF_AGENT_JWT_ISSUER", "jujin-bff"),
             env("BFF_AGENT_JWT_AUDIENCE", "jujin-agent"),
             Integer.parseInt(env("BFF_RATE_LIMIT_PER_MINUTE", "120")),
-            Duration.ofSeconds(Long.parseLong(env("BFF_UPSTREAM_TIMEOUT_SECONDS", "600"))));
+            Duration.ofSeconds(Long.parseLong(env("BFF_UPSTREAM_TIMEOUT_SECONDS", "600"))),
+            Path.of(env("BFF_USER_STORE", dataDir.resolve("users.properties").toString())),
+            Path.of(env("BFF_REFRESH_STORE", dataDir.resolve("refresh-tokens.properties").toString())),
+            Long.parseLong(env("BFF_ACCESS_TOKEN_TTL_SECONDS", "900")),
+            Long.parseLong(env("BFF_REFRESH_TOKEN_TTL_SECONDS", "2592000")));
         start(port, config);
         System.out.println("jujin-bff listening on 0.0.0.0:" + port);
     }
@@ -65,20 +89,31 @@ public final class BffApplication {
     static HttpServer start(int port, Config config) throws IOException {
         var server = HttpServer.create(new InetSocketAddress(port), 0);
         var limiter = new RateLimiter(config.rateLimitPerMinute());
-        server.createContext("/", exchange -> route(exchange, config, limiter));
+        var auth = new BffAuthService(
+            new BffUserStore(config.userStorePath()),
+            new BffRefreshTokenStore(config.refreshStorePath(), config.refreshTokenTtlSeconds()),
+            config.userJwtSecret(), config.userIssuer(), config.userAudience(),
+            config.accessTokenTtlSeconds());
+        server.createContext("/", exchange -> route(exchange, config, limiter, auth));
         server.start();
         return server;
     }
 
-    static void route(HttpExchange exchange, Config config, RateLimiter limiter) throws IOException {
+    static void route(HttpExchange exchange, Config config, RateLimiter limiter,
+                      BffAuthService auth) throws IOException {
         try (exchange) {
-            if ("/healthz".equals(exchange.getRequestURI().getPath())) {
+            String path = exchange.getRequestURI().getPath();
+            if ("/healthz".equals(path)) {
                 send(exchange, 200, "application/json", HEALTH_JSON.getBytes(StandardCharsets.UTF_8));
                 return;
             }
-            if (!exchange.getRequestURI().getPath().startsWith(EXTERNAL_PREFIX)) {
+            if (!path.startsWith(EXTERNAL_PREFIX)) {
                 send(exchange, 404, "application/json",
                     "{\"error\":\"not_found\"}".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (path.equals(LOGIN_PATH) || path.equals(REFRESH_PATH) || path.equals(LOGOUT_PATH)) {
+                handleAuth(exchange, auth, path);
                 return;
             }
             String authorization = exchange.getRequestHeaders().getFirst("Authorization");
@@ -104,6 +139,48 @@ public final class BffApplication {
                 Instant.now(), 60);
             proxy(exchange, config, internal, requestId);
         }
+    }
+
+    private static void handleAuth(HttpExchange exchange, BffAuthService auth,
+                                   String path) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405,
+                BffJson.error("METHOD_NOT_ALLOWED", "认证端点只接受 POST"));
+            return;
+        }
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        var fields = BffJson.stringFields(body);
+        try {
+            if (path.equals(LOGIN_PATH)) {
+                String username = required(fields, "username");
+                String password = required(fields, "password");
+                sendJson(exchange, 200, auth.login(username, password).toJson());
+                return;
+            }
+            if (path.equals(REFRESH_PATH)) {
+                String refresh = required(fields, "refreshToken");
+                sendJson(exchange, 200, auth.refresh(refresh).toJson());
+                return;
+            }
+            String refresh = required(fields, "refreshToken");
+            boolean revoked = auth.logout(refresh);
+            sendJson(exchange, 200, BffJson.object(Map.of("revoked", revoked)));
+        } catch (BffJson.MissingField e) {
+            sendJson(exchange, 400, BffJson.error("INVALID_REQUEST", e.getMessage()));
+        } catch (BffAuthService.AuthException e) {
+            sendJson(exchange, e.status, BffJson.error(e.code, e.getMessage()));
+        }
+    }
+
+    private static String required(Map<String, String> fields, String key)
+            throws BffJson.MissingField {
+        String v = fields.get(key);
+        if (v == null || v.isBlank()) throw new BffJson.MissingField("缺少 " + key);
+        return v;
+    }
+
+    private static void sendJson(HttpExchange exchange, int status, String json) throws IOException {
+        send(exchange, status, "application/json", json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void proxy(HttpExchange exchange, Config config,

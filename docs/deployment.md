@@ -83,6 +83,14 @@ export BFF_AGENT_JWT_SECRET='<32+ 字符随机值>' # 与 Agent 的 JJ_CLOUD_JWT
 export BFF_AGENT_JWT_ISSUER='jujin-bff'
 export BFF_AGENT_JWT_AUDIENCE='jujin-agent'
 export BFF_RATE_LIMIT_PER_MINUTE=120
+export BFF_DATA_DIR='<BFF 私有目录>'
+export BFF_USER_STORE="$BFF_DATA_DIR/users.properties"
+export BFF_REFRESH_STORE="$BFF_DATA_DIR/refresh-tokens.properties"
+export BFF_ACCESS_TOKEN_TTL_SECONDS=900
+export BFF_REFRESH_TOKEN_TTL_SECONDS=2592000
+# 仅首次空用户库：export BFF_BOOTSTRAP_USER='admin'
+#                   export BFF_BOOTSTRAP_PASSWORD='<强密码>'
+#                   export BFF_BOOTSTRAP_ACCOUNT='local'
 ```
 
 ## 快速启动
