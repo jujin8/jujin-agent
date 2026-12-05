@@ -691,6 +691,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-BFF-Refund-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "超过自动退款额度时由运维/财务签发"
           }
         ],
         "responses": {
@@ -710,22 +719,33 @@
           "409": {
             "description": "账单未结算，不能退款"
           }
-        }
+        },
+        "description": "仅已结算且未超过退款窗口的账单；超过自动额度需要审批签名。"
       }
     },
     "/bff/v1/payments/callback": {
       "post": {
         "operationId": "bffPaymentCallback",
         "security": [],
-        "description": "支付机构回调；请求体 HMAC 签名放在 X-BFF-Payment-Signature。",
+        "description": "支付机构回调；timestamp + body 的 HMAC 签名放在 X-BFF-Payment-Signature，时间戳超过窗口直接拒绝。",
         "parameters": [
+          {
+            "name": "X-BFF-Payment-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "epoch seconds"
+          },
           {
             "name": "X-BFF-Payment-Signature",
             "in": "header",
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "HMAC-SHA256(timestamp + \"\\n\" + body)"
           }
         ],
         "requestBody": {

@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -53,7 +54,9 @@ public final class BffApplication {
                   long accessTokenTtlSeconds, long refreshTokenTtlSeconds,
                   int loginRateLimitPerMinute, Path walletStorePath, Path billStorePath,
                   String paymentCallbackSecret, String paymentUrl,
-                  long reconcileIntervalSeconds) {
+                  long reconcileIntervalSeconds, long paymentCallbackToleranceSeconds,
+                  long refundWindowHours, BigDecimal refundAutoApproveLimit,
+                  String refundApprovalSecret) {
 
         /** 兼容旧测试/嵌入调用：用户/refresh 存储落到默认私有目录。 */
         Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
@@ -66,7 +69,7 @@ public final class BffApplication {
                 900, 30L * 24 * 60 * 60, 10,
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "wallet.properties"),
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "bills.properties"),
-                "", "", 0);
+                "", "", 0, 300, 24, new BigDecimal("10.00"), "");
         }
     }
 
@@ -97,7 +100,11 @@ public final class BffApplication {
             Path.of(env("BFF_BILL_STORE", dataDir.resolve("bills.properties").toString())),
             env("BFF_PAYMENT_CALLBACK_SECRET", ""),
             env("BFF_PAYMENT_URL", ""),
-            Long.parseLong(env("BFF_RECONCILE_INTERVAL_SECONDS", "60")));
+            Long.parseLong(env("BFF_RECONCILE_INTERVAL_SECONDS", "60")),
+            Long.parseLong(env("BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS", "300")),
+            Long.parseLong(env("BFF_REFUND_WINDOW_HOURS", "24")),
+            new BigDecimal(env("BFF_REFUND_AUTO_APPROVE_LIMIT", "10.00")),
+            env("BFF_REFUND_APPROVAL_SECRET", ""));
         start(port, config);
         System.out.println("jujin-bff listening on 0.0.0.0:" + port);
     }
@@ -112,7 +119,9 @@ public final class BffApplication {
         var topupService = new BffTopupService(topups, wallets);
         var billingClient = new BffBillingClient(config.cloudBase(), config.agentJwtSecret(),
             config.agentIssuer(), config.agentAudience());
-        var billing = new BffBillingService(bills, wallets, billingClient::fetch);
+        var billing = new BffBillingService(bills, wallets, billingClient::fetch,
+            new BffRefundPolicy(config.refundWindowHours(), config.refundAutoApproveLimit(),
+                config.refundApprovalSecret()));
         var auth = new BffAuthService(
             new BffUserStore(config.userStorePath()),
             new BffRefreshTokenStore(config.refreshStorePath(), config.refreshTokenTtlSeconds()),
@@ -223,13 +232,14 @@ public final class BffApplication {
                 }
                 String billId = path.substring((EXTERNAL_PREFIX + "bills/").length(),
                     path.length() - "/refund".length());
+                String approval = exchange.getRequestHeaders().getFirst("X-BFF-Refund-Approval");
                 try {
-                    var bill = billing.refund(claims.accountId(), billId);
+                    var bill = billing.refund(claims.accountId(), billId, approval);
                     sendJson(exchange, 200, BffJson.object(bill.toMap()));
+                } catch (BffBillingService.RefundException e) {
+                    sendJson(exchange, e.status, BffJson.error(e.code, e.getMessage()));
                 } catch (IllegalArgumentException e) {
                     sendJson(exchange, 404, BffJson.error("BILL_NOT_FOUND", e.getMessage()));
-                } catch (IllegalStateException e) {
-                    sendJson(exchange, 409, BffJson.error("BILL_NOT_SETTLED", e.getMessage()));
                 }
                 return;
             }
@@ -284,8 +294,11 @@ public final class BffApplication {
         byte[] raw = exchange.getRequestBody().readAllBytes();
         String body = new String(raw, StandardCharsets.UTF_8);
         String signature = exchange.getRequestHeaders().getFirst("X-BFF-Payment-Signature");
-        if (!BffSignature.verify(config.paymentCallbackSecret(), body, signature)) {
-            sendJson(exchange, 401, BffJson.error("INVALID_SIGNATURE", "回调签名无效"));
+        String timestamp = exchange.getRequestHeaders().getFirst("X-BFF-Payment-Timestamp");
+        if (!BffSignature.verify(config.paymentCallbackSecret(), timestamp, body, signature,
+                Instant.now().getEpochSecond(), config.paymentCallbackToleranceSeconds())) {
+            sendJson(exchange, 401, BffJson.error("INVALID_SIGNATURE",
+                "回调签名无效或时间戳超出重放窗口"));
             return;
         }
         var fields = BffJson.scalarFields(body);

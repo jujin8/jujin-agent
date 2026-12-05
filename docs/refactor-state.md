@@ -971,6 +971,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 账单记录 attempts/nextAttemptAt/lastError；退款按 bill reference 幂等。
 - 显式 `POST /bff/v1/billing/reconcile` 保留用于立即重试。
 
+## 4.az 支付回调重放窗口与退款审批（2026-12-05）
+
+- 回调签名改为 `HMAC(timestamp + "\n" + body)`，默认 300s 时间窗；
+- 退款默认 24h 窗口；超过自动额度（10 CNY）需要 `X-BFF-Refund-Approval`
+  HMAC 审批签名；
+- 退款仍按 bill reference 幂等；
+- 新增 BffRefundPolicy 与重放/审批/幂等测试。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

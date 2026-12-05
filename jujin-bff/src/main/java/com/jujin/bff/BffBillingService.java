@@ -37,14 +37,32 @@ final class BffBillingService {
     private static final long MAX_BACKOFF_SECONDS = 3600;
     private static final int BATCH = 50;
 
+    static final class RefundException extends RuntimeException {
+        final int status;
+        final String code;
+
+        RefundException(int status, String code, String message) {
+            super(message);
+            this.status = status;
+            this.code = code;
+        }
+    }
+
     private final BffBillStore bills;
     private final BffWalletStore wallets;
     private final CloudFetcher client;
+    private final BffRefundPolicy refundPolicy;
 
     BffBillingService(BffBillStore bills, BffWalletStore wallets, CloudFetcher client) {
+        this(bills, wallets, client, BffRefundPolicy.permissive());
+    }
+
+    BffBillingService(BffBillStore bills, BffWalletStore wallets, CloudFetcher client,
+                      BffRefundPolicy refundPolicy) {
         this.bills = bills;
         this.wallets = wallets;
         this.client = client;
+        this.refundPolicy = refundPolicy == null ? BffRefundPolicy.permissive() : refundPolicy;
     }
 
     /** Cloud 返回 404 时也落一条 PENDING，后台/显式对账可按 turn 重试。 */
@@ -100,6 +118,10 @@ final class BffBillingService {
 
     /** 对已结算账单退款：先按 bill 级 reference 入账，再标 REFUNDED；重复调用幂等。 */
     BffBill refund(String accountId, String billId) throws IOException {
+        return refund(accountId, billId, null);
+    }
+
+    BffBill refund(String accountId, String billId, String approvalToken) throws IOException {
         var bill = bills.findById(billId)
             .orElseThrow(() -> new IllegalArgumentException("账单不存在: " + billId));
         if (!bill.accountId().equals(accountId)) {
@@ -107,7 +129,14 @@ final class BffBillingService {
         }
         if (bill.status() == BffBill.Status.REFUNDED) return bill;
         if (bill.status() != BffBill.Status.SETTLED) {
-            throw new IllegalStateException("只有已结算账单可以退款");
+            throw new RefundException(409, "BILL_NOT_SETTLED", "只有已结算账单可以退款");
+        }
+        if (!refundPolicy.withinWindow(bill, Instant.now())) {
+            throw new RefundException(409, "REFUND_WINDOW_EXPIRED", "已超过可退款时间窗口");
+        }
+        if (refundPolicy.requiresApproval(bill.amount())
+                && !refundPolicy.approvalValid(approvalToken, bill.id(), accountId, bill.amount())) {
+            throw new RefundException(403, "REFUND_APPROVAL_REQUIRED", "该金额退款需要审批");
         }
         wallets.credit(accountId, bill.amount(), "refund:" + bill.id());
         return bills.markRefunded(bill.id());

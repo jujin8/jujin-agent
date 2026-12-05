@@ -34,6 +34,10 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `BFF_PAYMENT_URL` (充值页面/支付网关 URL，可选)
   - `BFF_PAYMENT_CALLBACK_SECRET` (支付回调 HMAC 密钥，至少 32 字符)
   - `BFF_RECONCILE_INTERVAL_SECONDS` (默认 60；0 关闭后台对账)
+  - `BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS` (默认 300，回调重放窗口)
+  - `BFF_REFUND_WINDOW_HOURS` (默认 24；0 关闭时间窗)
+  - `BFF_REFUND_AUTO_APPROVE_LIMIT` (默认 10.00 CNY)
+  - `BFF_REFUND_APPROVAL_SECRET` (高金额退款审批 HMAC 密钥，至少 32 字符)
   - `BFF_BOOTSTRAP_USER` / `BFF_BOOTSTRAP_PASSWORD` / `BFF_BOOTSTRAP_ACCOUNT`
     (仅空用户库首次启动用；生产由用户/运维预置 users.properties)
 - auth endpoints:
@@ -46,8 +50,9 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `GET /bff/v1/wallet/transactions?limit=20`
   - `GET /bff/v1/bills?limit=20`
   - `GET/POST /bff/v1/wallet/topups`：创建/查询充值订单（创建不直接加余额）
-  - `POST /bff/v1/bills/{billId}/refund`：对已结算账单退款
-  - `POST /bff/v1/payments/callback`：支付机构签名回调，推进 PAID/FAILED
+  - `POST /bff/v1/bills/{billId}/refund`：对已结算账单退款；超过自动额度需要
+    `X-BFF-Refund-Approval` 审批签名
+  - `POST /bff/v1/payments/callback`：支付机构签名回调（timestamp + body HMAC，默认 300s 重放窗口），推进 PAID/FAILED
   - `POST /bff/v1/billing/reconcile`：立即重试当前账户 PENDING 账单
   - 后台每 `BFF_RECONCILE_INTERVAL_SECONDS` 扫描全部账户到期账单；失败按
     30s/60s/120s… 退避，最多 5 次后置为 FAILED

@@ -26,7 +26,8 @@ class BffAuthHttpTest {
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
             dir.resolve("refresh.properties"), 900, 3600, 2,
             dir.resolve("wallet.properties"), dir.resolve("bills.properties"),
-            "p".repeat(32), "https://pay.example/checkout", 0);
+            "p".repeat(32), "https://pay.example/checkout", 0, 300, 24,
+            new java.math.BigDecimal("10.00"), "");
     }
 
     private static HttpResponse<String> post(int port, String path, String body)
@@ -81,11 +82,13 @@ class BffAuthHttpTest {
 
             String callbackBody = "{\"topupId\":\"" + topupId
                 + "\",\"status\":\"PAID\",\"providerRef\":\"pay-1\"}";
-            String signature = BffSignature.sign("p".repeat(32), callbackBody);
+            String timestamp = Long.toString(java.time.Instant.now().getEpochSecond());
+            String signature = BffSignature.sign("p".repeat(32), timestamp, callbackBody);
             var callback = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
                         + "/bff/v1/payments/callback"))
                     .header("Content-Type", "application/json")
+                    .header("X-BFF-Payment-Timestamp", timestamp)
                     .header("X-BFF-Payment-Signature", signature)
                     .POST(HttpRequest.BodyPublishers.ofString(callbackBody)).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -96,6 +99,7 @@ class BffAuthHttpTest {
             var duplicate = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
                         + "/bff/v1/payments/callback"))
+                    .header("X-BFF-Payment-Timestamp", timestamp)
                     .header("X-BFF-Payment-Signature", signature)
                     .POST(HttpRequest.BodyPublishers.ofString(callbackBody)).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -103,6 +107,18 @@ class BffAuthHttpTest {
             assertEquals(0, new java.math.BigDecimal("5.00").compareTo(
                 new BffWalletStore(dir.resolve("wallet.properties")).wallet("acct-1").balance()),
                 "重复回调不能重复入账");
+
+            String staleTs = Long.toString(java.time.Instant.now().getEpochSecond() - 1000);
+            String staleSig = BffSignature.sign("p".repeat(32), staleTs, callbackBody);
+            var stale = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/bff/v1/payments/callback"))
+                    .header("X-BFF-Payment-Timestamp", staleTs)
+                    .header("X-BFF-Payment-Signature", staleSig)
+                    .POST(HttpRequest.BodyPublishers.ofString(callbackBody)).build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(401, stale.statusCode(), stale.body());
+            assertTrue(stale.body().contains("INVALID_SIGNATURE"));
 
             var refund = postAuth(port, "/bff/v1/bills/" + bill.id() + "/refund", "{}", access);
             assertEquals(200, refund.statusCode(), refund.body());
