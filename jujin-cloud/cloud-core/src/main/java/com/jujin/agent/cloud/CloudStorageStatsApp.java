@@ -26,13 +26,20 @@ public final class CloudStorageStatsApp {
                 stats.barPartitionCount(), stats.barDefaultRows());
             System.out.printf("objects backend=%s liveCount=%d liveBytes=%d "
                     + "archiveCount=%d archiveBytes=%d totalCount=%d totalBytes=%d "
+                    + "storedBytes=%d archiveStoredBytes=%d "
                     + "oversized=%d archiveOversized=%d "
                     + "corrupt=%d missingMeta=%d orphanMeta=%d%n",
                 stats.objectBackend(), stats.objectCount(), stats.objectBytes(),
                 stats.objectArchiveCount(), stats.objectArchiveBytes(),
                 stats.objectTotalCount(), stats.objectTotalBytes(),
+                stats.objectStoredBytes(), stats.objectArchiveStoredBytes(),
                 stats.objectOversized(), stats.objectArchiveOversized(),
                 stats.objectCorrupt(), stats.objectMissingMetadata(), stats.objectOrphanMetadata());
+            for (var t : stats.objectTypes()) {
+                System.out.printf("  type=%-32s objects=%d rawBytes=%d storedBytes=%d compression=%.2f%n",
+                    t.contentType(), t.objects(), t.rawBytes(), t.storedBytes(),
+                    t.rawBytes() == 0 ? 0.0 : (double) t.storedBytes() / t.rawBytes());
+            }
             for (var b : stats.objectBuckets()) {
                 System.out.printf("  bucket=%s objects=%d bytes=%d limit=%d used=%.1f%%%n",
                     b.bucket(), b.objects(), b.bytes(), b.limitBytes(), b.usedPercent());

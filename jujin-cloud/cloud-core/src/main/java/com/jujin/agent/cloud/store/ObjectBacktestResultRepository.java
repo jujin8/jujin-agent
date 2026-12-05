@@ -39,8 +39,10 @@ public final class ObjectBacktestResultRepository implements BacktestResultRepos
             var full = JsonUtils.toJson(body);
             objects.put(BUCKET, runKey(runId), full.getBytes(StandardCharsets.UTF_8),
                 "application/json; charset=utf-8");
-            objects.put(BUCKET, latestKey(result.strategyId()), full.getBytes(StandardCharsets.UTF_8),
-                "application/json; charset=utf-8");
+            var pointer = JsonUtils.toJson(Map.of(
+                "runId", runId, "strategyId", result.strategyId()));
+            objects.put(BUCKET, latestKey(result.strategyId()),
+                pointer.getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8");
             var summary = JsonUtils.toJson(summary(result, runId, diagnostics));
             objects.put(BUCKET, indexKey(runId), summary.getBytes(StandardCharsets.UTF_8),
                 "application/json; charset=utf-8");
@@ -86,8 +88,13 @@ public final class ObjectBacktestResultRepository implements BacktestResultRepos
             var latest = objects.list(BUCKET, "latest-").stream()
                 .max(Comparator.comparing(ObjectStoragePort.ObjectInfo::modifiedAt));
             if (latest.isEmpty()) return Optional.empty();
-            return objects.get(BUCKET, latest.get().key())
-                .map(bytes -> JsonUtils.parseObject(new String(bytes, StandardCharsets.UTF_8)));
+            var bytes = objects.get(BUCKET, latest.get().key());
+            if (bytes.isEmpty()) return Optional.empty();
+            var obj = JsonUtils.parseObject(new String(bytes.get(), StandardCharsets.UTF_8));
+            if (obj == null) return Optional.empty();
+            var runId = obj.getString("runId");
+            // 新布局 latest-* 只存指针；旧布局可能仍是完整结果，直接兼容读取。
+            return runId == null || runId.isBlank() ? Optional.of(obj) : find(runId);
         } catch (IOException e) {
             return Optional.empty();
         }

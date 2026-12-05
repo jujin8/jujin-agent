@@ -20,7 +20,7 @@ public final class CloudObjectStorage implements com.jujin.agent.storage.object.
 
     @Inject
     public CloudObjectStorage(CloudDatabase database, SymbolSource symbols) {
-        this.maxObjectBytes = parsePositive(symbols.resolve("agent.object.max-bytes", "33554432"),
+        this.maxObjectBytes = parsePositive(symbols.resolve("agent.object.max-bytes", "8388608"),
             PostgresObjectStorage.DEFAULT_MAX_OBJECT_BYTES);
         String type = symbols.resolve("agent.object.type", "").strip();
         String s3Endpoint = symbols.resolve("agent.object.s3.endpoint", "").strip();

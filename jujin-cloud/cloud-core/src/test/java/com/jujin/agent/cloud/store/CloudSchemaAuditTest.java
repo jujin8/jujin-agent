@@ -33,6 +33,8 @@ class CloudSchemaAuditTest {
         assertFalse(nullable("cloud_object", "content_type"));
         assertFalse(nullable("cloud_object_archive", "content_type"));
         assertTrue(indexExists("idx_cloud_object_updated_at"));
+        assertEquals("l", compression("cloud_object", "content"));
+        assertEquals("l", compression("cloud_object_archive", "content"));
         assertTrue(indexExists("idx_cloud_session_account_updated"));
         assertTrue(indexExists("idx_cloud_schedule_due"));
         assertTrue(indexExists("idx_cloud_schedule_run_history"));
@@ -46,6 +48,13 @@ class CloudSchemaAuditTest {
                 + "WHERE table_schema='public' AND table_name=? AND column_name=?",
             table, column).one(com.jujin.freeway.db.Row.class)
             .map(r -> "YES".equals(r.asString("is_nullable"))).orElse(true);
+    }
+
+    private String compression(String table, String column) {
+        return db.db().query("SELECT attcompression FROM pg_attribute "
+                + "WHERE attrelid = ?::regclass AND attname=? AND attnum > 0",
+            table, column).one(com.jujin.freeway.db.Row.class)
+            .map(r -> r.asString("attcompression")).orElse("");
     }
 
     private boolean indexExists(String name) {

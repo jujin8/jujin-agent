@@ -74,6 +74,9 @@ class CloudStorageStatsTest {
         assertTrue(after.objectArchiveBytes() >= before.objectArchiveBytes() + 1);
         assertEquals(after.objectCount() + after.objectArchiveCount(), after.objectTotalCount());
         assertEquals(after.objectBytes() + after.objectArchiveBytes(), after.objectTotalBytes());
+        assertTrue(after.objectStoredBytes() >= 0);
+        assertTrue(after.objectArchiveStoredBytes() >= 0);
+        assertFalse(after.objectTypes().isEmpty());
     }
 
     @Test

@@ -18,15 +18,20 @@ public final class CloudStorageStats {
     public record BucketStats(String bucket, long objects, long bytes,
                               long limitBytes, double usedPercent) {}
 
+    public record ObjectTypeStats(String contentType, long objects, long rawBytes,
+                                  long storedBytes) {}
+
     public record Snapshot(Instant generatedAt, List<DatasetStats> datasets,
                            long barPartitionCount, long barDefaultRows,
                            long objectCount, long objectBytes,
                            long objectArchiveCount, long objectArchiveBytes,
                            long objectTotalCount, long objectTotalBytes,
+                           long objectStoredBytes, long objectArchiveStoredBytes,
                            long objectOversized, long objectArchiveOversized,
                            String objectBackend, long objectCorrupt,
                            long objectMissingMetadata, long objectOrphanMetadata,
-                           List<BucketStats> objectBuckets) {}
+                           List<BucketStats> objectBuckets,
+                           List<ObjectTypeStats> objectTypes) {}
 
     private record Binding(String dataset, String table) {}
 
@@ -103,6 +108,10 @@ public final class CloudStorageStats {
             "SELECT COALESCE(SUM(size_bytes), 0) AS n FROM cloud_object_archive");
         long objectTotalCount = objectCount + objectArchiveCount;
         long objectTotalBytes = objectBytes + objectArchiveBytes;
+        long objectStoredBytes = count("SELECT COALESCE(SUM(pg_column_size(content)), 0) AS n "
+            + "FROM cloud_object");
+        long objectArchiveStoredBytes = count(
+            "SELECT COALESCE(SUM(pg_column_size(content)), 0) AS n FROM cloud_object_archive");
         long objectOversized = count("SELECT COUNT(*) AS n FROM cloud_object "
             + "WHERE size_bytes > ?", maxObjectBytes);
         long objectArchiveOversized = count("SELECT COUNT(*) AS n FROM cloud_object_archive "
@@ -110,6 +119,7 @@ public final class CloudStorageStats {
         String objectBackend = "postgres";
         long objectCorrupt = 0, objectMissingMeta = 0, objectOrphans = 0;
         List<BucketStats> objectBuckets = List.of();
+        List<ObjectTypeStats> objectTypes = objectTypes("cloud_object");
         if (objectStorage instanceof CloudObjectStorage cloudObjects
                 && "s3".equals(cloudObjects.backend())) {
             // S3 对象统计交给 S3 清单/CloudWatch，CLI 不遍历整个物理 bucket。
@@ -120,13 +130,28 @@ public final class CloudStorageStats {
             objectArchiveBytes = 0;
             objectTotalCount = -1;
             objectTotalBytes = -1;
+            objectStoredBytes = 0;
+            objectArchiveStoredBytes = 0;
             objectOversized = 0;
             objectArchiveOversized = 0;
+            objectTypes = List.of();
         }
         return new Snapshot(Instant.now(), List.copyOf(datasets), partitions,
             defaultRows, objectCount, objectBytes, objectArchiveCount, objectArchiveBytes,
-            objectTotalCount, objectTotalBytes, objectOversized, objectArchiveOversized,
-            objectBackend, objectCorrupt, objectMissingMeta, objectOrphans, objectBuckets);
+            objectTotalCount, objectTotalBytes, objectStoredBytes, objectArchiveStoredBytes,
+            objectOversized, objectArchiveOversized, objectBackend,
+            objectCorrupt, objectMissingMeta, objectOrphans, objectBuckets, objectTypes);
+    }
+
+    private List<ObjectTypeStats> objectTypes(String table) {
+        return db.query("SELECT COALESCE(NULLIF(content_type, ''), '(empty)') AS content_type, "
+                + "COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS raw_bytes, "
+                + "COALESCE(SUM(pg_column_size(content)), 0) AS stored_bytes "
+                + "FROM " + table + " GROUP BY content_type ORDER BY raw_bytes DESC")
+            .list(Row.class).stream()
+            .map(r -> new ObjectTypeStats(r.asString("content_type"), r.asLong("n"),
+                r.asLong("raw_bytes"), r.asLong("stored_bytes")))
+            .toList();
     }
 
     private long countWhere(String table, long ingestId) {

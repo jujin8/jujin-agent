@@ -1,6 +1,6 @@
 # PostgreSQL schema 审计与打磨
 
-审计范围：`jujin-cloud` 的 `db/schema/cloud`（V1–V34）、`cloud-account`（V1–V9）
+审计范围：`jujin-cloud` 的 `db/schema/cloud`（V1–V35）、`cloud-account`（V1–V9）
 以及 `jujin-bff` 的内嵌迁移（V1–V4）。目标不是把所有类型重写一遍，而是先消除
 会直接影响正确性、清理任务和常用查询的缺口。
 
@@ -67,6 +67,11 @@ V34 先回填历史 NULL，再改为 `NOT NULL`；`cloud_object_archive.content_
    Freeway 的迁移在一个事务里执行，V34 的 `CREATE INDEX` 会短暂阻塞写入。
    大数据量生产库应在维护窗口执行，并在上线后用 `pg_stat_user_indexes` 观察
    命中率；不要在没有备份的情况下直接跑。
+
+## 对象压缩
+
+V35 将 `cloud_object.content` 与 `cloud_object_archive.content` 的 TOAST 压缩设为
+LZ4。只对超过 TOAST 阈值的对象有效；已有行需要表重写后才会重新压缩。
 
 ## 验收
 

@@ -1023,7 +1023,8 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 
 ## 4.bf Cloud 对象存储边界（2026-12-05）
 
-- `PostgresObjectStorage` 默认单对象 32 MiB 上限，`put/putStream` 超限拒绝。
+- `PostgresObjectStorage` 默认单对象 8 MiB 上限，`put/putStream` 超限拒绝；
+  V35 将对象内容 TOAST 压缩设为 LZ4。
 - 新增 `cloud_object_archive`（V33）与 `CloudObjectRetention`：
   live → archive → 最终删除；默认关闭，按 `agent.object.retention.*` 开启。
 - 新增 `CloudObjectArchiver` 每日选主归档/清理。
@@ -1044,6 +1045,16 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 保留 BIGINT/TIMESTAMP 混用、无外键等既有设计；原因与后续治理见
   `docs/postgres-schema-audit.md`。
 - 新增 Cloud/BFF schema 审计测试；实际库已迁移到 cloud V34 / BFF V4。
+
+## 4.bj 对象存储优化（2026-12-05）
+
+- 单对象默认上限 32 MiB → 8 MiB，符合报告/正文/JSON 场景。
+- V35 将 `cloud_object.content` 和归档内容设为 LZ4 TOAST 压缩。
+- `CloudStorageStats` 增加 live/archive 实际存储字节、按 contentType 的
+  raw/stored/压缩比。
+- 回测 `latest-<strategy>.json` 改为 runId 指针，读取时回到完整 `runs/<runId>.json`；
+  旧完整 latest 兼容读取。
+- 报告同时保留 Markdown 与 HTML，因为导出接口显式提供 HTML 正文；本轮不改契约。
 
 ## 5. 归档
 

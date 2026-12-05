@@ -35,7 +35,7 @@ public final class CloudObjectRetentionApp {
         var symbols = SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties());
         try (var database = new CloudDatabase(symbols)) {
             long limit = maxBytes > 0 ? maxBytes
-                : parseLong(symbols.resolve("agent.object.max-bytes", "33554432"),
+                : parseLong(symbols.resolve("agent.object.max-bytes", "8388608"),
                     com.jujin.agent.cloud.store.PostgresObjectStorage.DEFAULT_MAX_OBJECT_BYTES);
             var retention = new CloudObjectRetention(database, limit);
             if (restore != null) {

@@ -16,8 +16,8 @@ import java.util.Optional;
  */
 public final class PostgresObjectStorage implements ObjectStoragePort {
 
-    /** 单对象默认上限：32 MiB；大文件应走后续 S3/对象存储，而不是无限塞进 PG。 */
-    public static final long DEFAULT_MAX_OBJECT_BYTES = 32L * 1024 * 1024;
+    /** 报告/JSON/正文场景的单对象默认上限：8 MiB。 */
+    public static final long DEFAULT_MAX_OBJECT_BYTES = 8L * 1024 * 1024;
 
     private final CloudDatabase database;
     private final long maxObjectBytes;

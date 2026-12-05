@@ -12,14 +12,14 @@ PostgreSQL cloud_object（默认，无 S3 时的兜底）
 
 ## 单对象大小上限
 
-PostgreSQL 后端默认单对象 **32 MiB**，防止大文件把 `cloud_object` 和 JVM 堆拖垮：
+PostgreSQL 后端默认单对象 **8 MiB**，按报告/正文/JSON 的实际场景收紧：
 
 ```bash
--Dagent.object.max-bytes=33554432
+-Dagent.object.max-bytes=8388608
 ```
 
 `put` / `putStream` 超限直接抛 `IOException`。报告、JSON、回测结果适合放 PG；
-超过上限的大文件应等 S3/对象存储接入，或先拆分/压缩，不能无限写入 `bytea`。
+对象内容使用 TOAST，当前列压缩为 LZ4（V35），小文本不额外压缩，大文本解压更快。
 
 ## 归档与清理
 
@@ -69,7 +69,9 @@ java -cp <cloud-classpath> com.jujin.agent.cloud.CloudObjectRetentionApp \
 ```text
 objects backend=postgres liveCount=... liveBytes=...
         archiveCount=... archiveBytes=... totalCount=... totalBytes=...
+        storedBytes=... archiveStoredBytes=...
         oversized=... archiveOversized=...
+  type=text/markdown; charset=utf-8 objects=... rawBytes=... storedBytes=...
 ```
 
 `oversized` / `archiveOversized` 是相对**当前** `agent.object.max-bytes` 的超限对象数；
@@ -77,6 +79,9 @@ objects backend=postgres liveCount=... liveBytes=...
 
 `objectBuckets` 仍只展开 live 表的 bucket；归档按全局总量统计，避免运维为归档
 单独跑 SQL。S3 后端不做全量对象遍历，`live/total` 输出 `-1`。
+
+LZ4 只对超过 TOAST 阈值的对象生效；已有对象在 `VACUUM FULL`/表重写后才按 LZ4
+重新压缩，新写入立即使用。
 
 归档任务和 `restore` 也按当前上限执行：超过上限的 live 对象不会被搬进归档，
 归档对象恢复时会被拒绝，不会把超大对象重新写回 live 表。
