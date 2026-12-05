@@ -83,8 +83,7 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(ValuationSnapshotPort.class).to(c -> date -> java.util.Optional.empty());
         b.bind(EventCoveragePort.class)
             .to(c -> table -> new EventCoveragePort.Coverage(0, 0, null, null));
-        b.bind(DataCoveragePort.class)
-            .to(c -> dataset -> new DataCoveragePort.Coverage(dataset, 0, 0, null));
+        b.bind(DataCoveragePort.class).to(CloudDataCoverage.class);
         b.bind(DataQualityPort.class)
             .to(c -> () -> new com.jujin.agent.storage.model.DataQualityReport(0, java.util.Map.of()));
     }

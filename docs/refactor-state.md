@@ -1132,6 +1132,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增只读 `CloudDataAuditApp`，按 dataset 查看 active 版本和 ingest 状态分布。
 - cloud-core 增加 sqlite-jdbc 运行期依赖，保证一次性 SQLite 导入 CLI 可直接运行。
 
+## 4.bu Cloud 读取闭环（2026-12-05）
+
+- 新增 `CloudDataCoverage`：按 active ingest 统计 quote/fundamental/factor/event/snapshot
+  的行数、代码数和最新日期，替换空实现。
+- `CloudStockCatalog` 从 active `cloud_bars` 的 distinct code 提供目录；名称暂用代码占位。
+- 新增对应用例测试；实际 PG 已有 bars 时，工具不再误报无覆盖。
+- 仍待补：股票名称/行业/概念表、reference 数据集、sector 派生性能。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

@@ -315,6 +315,14 @@ agent.cloud.ingest.keep-versions=1
 
 local → no-op；cloud → `CloudDataRetention`。
 
+## Cloud 读取闭环
+
+- `CloudDataCoverage` 只统计 active ingest：QUOTE/FUNDAMENTAL/FACTOR/EVENT/SNAPSHOT
+  分别查询对应 PG 表；
+- `CloudStockCatalog` 从 active `cloud_bars` 的 distinct code 提供代码目录；
+  名称暂用代码占位，等股票名录/富化表导入后再补名称；
+- 这两项替换了原来的空实现，避免“数据已导入 PG，但工具仍报告 0 覆盖/无股票”。
+
 ## 数据集审计
 
 ```bash
