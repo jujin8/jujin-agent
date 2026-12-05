@@ -33,10 +33,20 @@ python3 scripts/check-pom-versions.py
 
 | 模块 | 最低行覆盖率 |
 |---|---|
-| `jujin-agent-market` | 20% |
-| `jujin-agent-indicators` | 5% |
-| `jujin-agent-quant` | 48% |
+| `jujin-local/local-market` | 20% |
+| `jujin-engine/engine-abilities` | 45% |
+| `jujin-engine/engine-app` | 12% |
+| `jujin-engine/engine-assess` | 50% |
+| `jujin-engine/engine-content` | 40% |
+| `jujin-engine/engine-harness` | 80% |
+| `jujin-engine/engine-indicators` | 5% |
+| `jujin-engine/engine-judgment` | 40% |
+| `jujin-engine/engine-quant` | 48% |
+| `jujin-engine/engine-web` | 15% |
 | `jujin-cloud/cloud-core` | 64% |
+
+engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数据库集成测试留在
+`local-app`，仅该模块允许用 local-app aggregate 补充。
 
 前端 Vitest 覆盖 `safeHttpUrl`、`escapeHtml`、`renderMarkdown`、引用渲染
 （`javascript:`/`data:`/相对路径退化、HTML 转义）；`npm run build` 与 Maven

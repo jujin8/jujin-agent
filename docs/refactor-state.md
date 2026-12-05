@@ -823,6 +823,18 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `StockEventStudyToolTest`、`PrefixStabilityTest`、`ModuleAssemblyShapeTest` 全绿。
 - 全量 `mvn verify`（无排除）通过。
 
+## 4.af engine 测试归位与覆盖率门恢复（2026-12-05）
+
+- 测试宿主从 `local-app` 拆回 engine：assess 77、content 16、quant 37、abilities 22、
+  judgment 5、harness 38、web 6、app/watch 8。
+- `local-app` 仅保留需要 SQLite/本地 adapter 的集成测试（web 33、abilities 18、app 13、
+  scheduler 9、content 7、quant 4、analysis 6、ledger/command 等）。
+- 各处补 JUnit / engine-object 测试依赖；harness 评测语料随测试迁入。
+- 覆盖率门改为优先读取各模块自己的 JaCoCo 报告；只有 `engine-quant` 允许用
+  `local-app` aggregate 补充仍留在本地的数据库集成覆盖。
+- 验证：`mvn -Pcoverage -DskipFrontend=true verify`、`scripts/check-coverage.py`、
+  `mvn -f jujin-engine/pom.xml test` 均通过。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
