@@ -886,6 +886,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   历史会话禁止 live fetch、search cache 键/TTL。
 - `engine-market` 行覆盖率 34.4% → 51.4%。
 
+## 4.am EventBackfillService 回填测试（2026-12-05）
+
+- 用 HttpGateway stub + fake catalog/write ports 覆盖公告按日期分页、新闻按 limit
+  回填、进度文件持久化与重载提示、新闻游标、非法日期区间。
+- `engine-market` 行覆盖率 51.4% → 59.0%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
