@@ -871,6 +871,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 覆盖 interrupt/continue 202、暂停状态、缺会话 400、空/超长补充 400。
 - `engine-web` 行覆盖率 35.5% → 37.9%。
 
+## 4.ak 会话生命周期端点测试（2026-12-05）
+
+- `SessionRewindRoutesTest` 从 local-app 迁回 engine-web，用 `AccountDirectoryPort` fake
+  替代 local `AccountStore`。
+- 覆盖 rewind 成功、目标不存在、排队占用、会话租约冲突。
+- 覆盖 status 快照、缺会话 404、会话列表 live/queued/queuePaused 字段。
+- `engine-web` 行覆盖率 37.9% → 45.2%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
