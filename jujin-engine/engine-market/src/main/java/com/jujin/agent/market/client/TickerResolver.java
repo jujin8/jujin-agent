@@ -41,7 +41,8 @@ public final class TickerResolver {
 
         // SH/SZ prefixed or .SH suffix
         String normalized = TickerNormalizer.normalize(s);
-        if (!normalized.isEmpty()) return normalized;
+        // 只接受归一后的 6 位数字代码；中文名不能被 normalizeCn 当成代码返回。
+        if (normalized.matches("[0-9]{6}")) return normalized;
 
         // Chinese name — exact match
         if (NAME_TO_CODE.containsKey(s)) return NAME_TO_CODE.get(s);
