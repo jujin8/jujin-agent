@@ -23,7 +23,7 @@ MINIMUMS = {
     'jujin-engine/engine-ledger': 75.0,
     'jujin-engine/engine-market': 30.0,
     'jujin-engine/engine-memory': 85.0,
-    'jujin-engine/engine-web': 25.0,
+    'jujin-engine/engine-web': 32.0,
     'jujin-engine/engine-quant': 48.0,
     'jujin-cloud/cloud-core': 64.0,
 }
