@@ -865,6 +865,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 覆盖 pending 过滤、非法 status、缺会话、重复回答、已撤回、已回答撤回冲突。
 - `engine-web` 行覆盖率 30.4% → 35.5%。
 
+## 4.aj SessionQueueHandlers 队列端点测试（2026-12-05）
+
+- 用真实 `SessionStore`/`TurnRunner`/`AsyncTurns` 构造 `TurnFactory`，不启动真实轮次。
+- 覆盖 interrupt/continue 202、暂停状态、缺会话 400、空/超长补充 400。
+- `engine-web` 行覆盖率 35.5% → 37.9%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
