@@ -11,12 +11,12 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** 无网络 HTTP gateway：固定状态/响应体，记录调用次数。 */
-final class StubHttpGateway implements HttpGateway {
+public final class StubHttpGateway implements HttpGateway {
     private final int status;
     private final String body;
     final AtomicInteger calls = new AtomicInteger();
 
-    StubHttpGateway(int status, String body) {
+    public StubHttpGateway(int status, String body) {
         this.status = status;
         this.body = body;
     }
@@ -30,7 +30,7 @@ final class StubHttpGateway implements HttpGateway {
         return send(request);
     }
 
-    static HttpResponse<String> response(HttpRequest request, int status, String body) {
+    public static HttpResponse<String> response(HttpRequest request, int status, String body) {
         return new HttpResponse<>() {
             public int statusCode() { return status; }
             public HttpRequest request() { return request; }
