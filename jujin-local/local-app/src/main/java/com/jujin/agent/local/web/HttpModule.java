@@ -104,11 +104,11 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/memory/{code}", AnalysisMemoryHandlers.MemoryGet.class));
         r.add(Route.delete("/api/memory/{code}", AnalysisMemoryHandlers.MemoryDelete.class));
         // History
-        r.add(Route.get("/api/analysis/{code}/history", AnalysisCnDiagnosisHandlers.GetDiagnosisHistory.class));
+        r.add(Route.get("/api/analysis/{code}/history", DiagnoseCnHandlers.GetDiagnosisHistory.class));
         r.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
         // Latest diagnosis + batch status（纯 store 读，无 LLM 依赖）
-        r.add(Route.get("/api/analysis/{code}/latest", AnalysisCnDiagnosisHandlers.GetLatestDiagnosis.class));
-        r.add(Route.post("/api/analysis/batch/status", AnalysisCnDiagnosisHandlers.BatchDiagnosisStatus.class));
+        r.add(Route.get("/api/analysis/{code}/latest", DiagnoseCnHandlers.GetLatestDiagnosis.class));
+        r.add(Route.post("/api/analysis/batch/status", DiagnoseCnHandlers.BatchDiagnosisStatus.class));
         // System
         r.add(Route.get("/api/analysis/stats", SystemHandlers.Stats.class));
         r.add(Route.get("/api/analysis/latest", SystemHandlers.Latest.class));
@@ -156,10 +156,10 @@ public final class HttpModule implements ModuleEx {
         addLlm(r,
             Route.get("/api/analysis/health", SystemHandlers.Health.class),
             // Diagnosis — CN
-            Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class),
-            Route.get("/api/analysis/{code}/stream", AnalysisCnDiagnosisHandlers.DiagnoseStream.class),
-            Route.get("/api/analysis/{code}/trend", AnalysisCnDiagnosisHandlers.Trend.class),
-            Route.get("/api/analysis/{code}/report", AnalysisCnDiagnosisHandlers.Report.class),
+            Route.get("/api/analysis/{code}", DiagnoseCnHandlers.Diagnose.class),
+            Route.get("/api/analysis/{code}/stream", DiagnoseCnHandlers.DiagnoseStream.class),
+            Route.get("/api/analysis/{code}/trend", DiagnoseCnHandlers.Trend.class),
+            Route.get("/api/analysis/{code}/report", DiagnoseCnHandlers.Report.class),
             Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class),
             // Diagnosis — US / HK
             Route.get("/api/us/analysis/{ticker}", AnalysisMarketHandlers.UsDiagnose.class),

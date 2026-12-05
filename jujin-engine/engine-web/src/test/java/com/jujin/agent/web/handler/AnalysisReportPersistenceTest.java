@@ -18,10 +18,10 @@ class AnalysisReportPersistenceTest {
             List.of(), "", "", "", "", new BigDecimal("20"),
             "", "", "", null, "[]", false, "");
 
-        var path = AnalysisCnDiagnosisHandlers.persistReport(result, "600519", Market.CN, "value");
+        var path = DiagnoseCnHandlers.persistReport(result, "600519", Market.CN, "value");
         assertTrue(path.isPresent());
         assertTrue(path.get().toString().endsWith(".html"));
-        var latest = AnalysisCnDiagnosisHandlers.latestReport("600519", Market.CN);
+        var latest = DiagnoseCnHandlers.latestReport("600519", Market.CN);
         assertTrue(latest.isPresent());
         assertEquals(path.get().getFileName(), latest.get().getFileName());
         try { java.nio.file.Files.deleteIfExists(path.get()); } catch (Exception ignored) {}

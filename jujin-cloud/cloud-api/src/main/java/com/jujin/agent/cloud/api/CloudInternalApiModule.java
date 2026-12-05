@@ -2,7 +2,7 @@ package com.jujin.agent.cloud.api;
 
 import com.jujin.agent.web.LlmRouteRegistry;
 import com.jujin.agent.web.handler.AgentBillingHandlers;
-import com.jujin.agent.web.handler.AnalysisCnDiagnosisHandlers;
+import com.jujin.agent.web.handler.DiagnoseCnHandlers;
 import com.jujin.agent.web.handler.ChatHandlers;
 import com.jujin.agent.web.handler.ChatStreamHandlers;
 import com.jujin.agent.web.handler.SessionApprovalHandlers;
@@ -62,8 +62,8 @@ public final class CloudInternalApiModule implements ModuleEx {
             Route.post("/internal/v1/chat/stream", ChatStreamHandlers.Stream.class),
             Route.post("/internal/v1/chat/async", ChatHandlers.SendMessageAsync.class),
             Route.get("/internal/v1/diagnose/{code}",
-                AnalysisCnDiagnosisHandlers.Diagnose.class),
+                DiagnoseCnHandlers.Diagnose.class),
             Route.get("/internal/v1/diagnose/{code}/stream",
-                AnalysisCnDiagnosisHandlers.DiagnoseStream.class));
+                DiagnoseCnHandlers.DiagnoseStream.class));
     }
 }

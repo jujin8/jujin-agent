@@ -914,7 +914,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 ## 4.aq 账单查询与诊断缓存辅助测试（2026-12-05）
 
 - AgentBillingHandlers：按 turnId 命中、缺参、缺会话、账单未落盘。
-- AnalysisCnDiagnosisHandlers：缓存完整性判定、result 事件默认字段。
+- DiagnoseCnHandlers：缓存完整性判定、result 事件默认字段。
 - `engine-web` 行覆盖率 57.6% → 59.6%。
 
 ## 4.ar LLM 门控与事件流入口测试（2026-12-05）

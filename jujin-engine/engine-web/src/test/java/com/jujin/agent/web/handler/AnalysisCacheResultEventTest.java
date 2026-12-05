@@ -23,7 +23,7 @@ class AnalysisCacheResultEventTest {
         cached.put("calibrationSamples", 24);
         cached.put("position", 5);
 
-        Map<String, Object> event = AnalysisCnDiagnosisHandlers.cacheResultEvent(cached);
+        Map<String, Object> event = DiagnoseCnHandlers.cacheResultEvent(cached);
         @SuppressWarnings("unchecked")
         Map<String, Object> extra = (Map<String, Object>) event.get("extra");
 

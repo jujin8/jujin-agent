@@ -52,12 +52,17 @@ import static com.jujin.agent.web.support.AnalysisSerialization.Serialize.eventM
 
 /**
  * CN diagnosis routes.
+ *
+ * <p>市场不在这里做参数合并：CN 的路由是 {@code /api/analysis/{code}}，US/HK 是
+ * {@code /api/us/analysis/{ticker}} / {@code /api/hk/analysis/{code}}，路径变量与
+ * 现有客户端契约不同；US/HK 由 {@code AnalysisMarketHandlers} 单独承载。因此本类
+ * 按市场命名，避免把只服务 CN 的 handler 说成通用诊断入口。
  */
-public final class AnalysisCnDiagnosisHandlers {
+public final class DiagnoseCnHandlers {
 
-    private static final Logger LOG = LoggerFactory.getLogger(AnalysisCnDiagnosisHandlers.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DiagnoseCnHandlers.class);
 
-    private AnalysisCnDiagnosisHandlers() {}
+    private DiagnoseCnHandlers() {}
 
     /** 诊股完成后落盘完整 HTML 报告到 {@code outputs/reports/}，文件名带时间戳。
      *  styleId 随档案进入报告（策略卡与决策口径标注）。 */
@@ -82,7 +87,7 @@ public final class AnalysisCnDiagnosisHandlers {
                     String n = f.getFileName().toString();
                     return n.startsWith(prefix) && n.endsWith(".html");
                 })
-                .max(java.util.Comparator.comparing(AnalysisCnDiagnosisHandlers::mtime));
+                .max(java.util.Comparator.comparing(DiagnoseCnHandlers::mtime));
         } catch (Exception e) {
             return Optional.empty(); // 目录不存在 = 从未落盘
         }
