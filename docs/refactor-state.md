@@ -899,6 +899,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 覆盖 permanent delete 的 confirm、未归档、成功清理。
 - `engine-web` 行覆盖率 45.2% → 52.9%。
 
+## 4.ao ChatStreamHandlers 入口校验测试（2026-12-05）
+
+- 覆盖 message 缺失/空白/超长、账户字段入 body、附件、options 能力开关、
+  非法 sessionId、空 JSON body。
+- `engine-web` 行覆盖率 52.9% → 54.9%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
