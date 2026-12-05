@@ -17,12 +17,10 @@ import java.util.Properties;
  * 空库 + {@code BFF_BOOTSTRAP_USER/BFF_BOOTSTRAP_PASSWORD} 时创建一个引导账户，
  * 仅用于本地首次启动。
  */
-final class BffUserStore {
-
-    record User(String userId, String accountId, String username, String passwordHash) {}
+final class BffUserStore implements BffUserStorePort {
 
     private final Path file;
-    private final Map<String, User> users = new LinkedHashMap<>();
+    private final Map<String, BffUser> users = new LinkedHashMap<>();
     private static final String DUMMY_HASH = BffPassword.hash("dummy-password");
 
     BffUserStore(Path file) throws IOException {
@@ -31,8 +29,8 @@ final class BffUserStore {
         bootstrapIfEmpty();
     }
 
-    synchronized User authenticate(String username, String password) {
-        User user = users.get(username == null ? "" : username);
+    public synchronized BffUser authenticate(String username, String password) {
+        BffUser user = users.get(username == null ? "" : username);
         if (user == null) {
             BffPassword.matches(password, DUMMY_HASH); // 保持相近的计算成本，避免用户名枚举时序
             return null;
@@ -40,19 +38,19 @@ final class BffUserStore {
         return BffPassword.matches(password, user.passwordHash()) ? user : null;
     }
 
-    synchronized void add(String username, String userId, String accountId, String password)
+    public synchronized void add(String username, String userId, String accountId, String password)
             throws IOException {
-        users.put(username, new User(userId, accountId, username, BffPassword.hash(password)));
+        users.put(username, new BffUser(userId, accountId, username, BffPassword.hash(password)));
         save();
     }
 
-    synchronized User findByUserId(String userId) {
+    public synchronized BffUser findByUserId(String userId) {
         if (userId == null || userId.isBlank()) return null;
         return users.values().stream()
             .filter(u -> userId.equals(u.userId())).findFirst().orElse(null);
     }
 
-    synchronized int size() { return users.size(); }
+    public synchronized int size() { return users.size(); }
 
     private void load() throws IOException {
         if (!Files.isRegularFile(file)) return;
@@ -68,7 +66,7 @@ final class BffUserStore {
             String password = properties.getProperty("user." + i + ".password", "").strip();
             if (!username.isBlank() && !userId.isBlank() && !accountId.isBlank()
                     && !password.isBlank()) {
-                users.put(username, new User(userId, accountId, username, password));
+                users.put(username, new BffUser(userId, accountId, username, password));
             }
         }
     }
@@ -88,7 +86,7 @@ final class BffUserStore {
         var properties = new Properties();
         properties.setProperty("users", Integer.toString(users.size()));
         int i = 0;
-        for (User user : users.values()) {
+        for (BffUser user : users.values()) {
             properties.setProperty("user." + i + ".username", user.username());
             properties.setProperty("user." + i + ".userId", user.userId());
             properties.setProperty("user." + i + ".accountId", user.accountId());

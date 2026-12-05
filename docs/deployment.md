@@ -84,7 +84,8 @@ export BFF_AGENT_JWT_ISSUER='jujin-bff'
 export BFF_AGENT_JWT_AUDIENCE='jujin-agent'
 export BFF_RATE_LIMIT_PER_MINUTE=120
 export BFF_DATA_DIR='<BFF 私有目录>'
-export BFF_USER_STORE="$BFF_DATA_DIR/users.properties"
+# file 模式使用；postgres 模式由 bff_user 表承载
+# export BFF_USER_STORE="$BFF_DATA_DIR/users.properties"
 export BFF_REFRESH_STORE="$BFF_DATA_DIR/refresh-tokens.properties"
 export BFF_ACCESS_TOKEN_TTL_SECONDS=900
 export BFF_REFRESH_TOKEN_TTL_SECONDS=2592000

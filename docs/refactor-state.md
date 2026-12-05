@@ -996,6 +996,13 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `BFF_STORAGE=postgres` 时四类状态全部共享 PostgreSQL。
 - 补充 PostgreSQL refresh/迁移测试。
 
+## 4.bc BFF 用户目录迁入 PostgreSQL（2026-12-05）
+
+- 新增 BffUserStorePort；file 实现保留，PostgreSQL 实现使用 bff_user 表。
+- 迁移 V3 创建 bff_user(user_id, account_id, username unique, password_hash)。
+- `BFF_STORAGE=postgres` 时用户、钱包、账单、充值、refresh token 全部共享 PostgreSQL。
+- 补充 PostgreSQL 用户认证/查询测试。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

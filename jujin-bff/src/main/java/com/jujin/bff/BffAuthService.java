@@ -40,14 +40,14 @@ final class BffAuthService {
         }
     }
 
-    private final BffUserStore users;
+    private final BffUserStorePort users;
     private final BffRefreshTokenStorePort refreshTokens;
     private final String secret;
     private final String issuer;
     private final String audience;
     private final long accessTtlSeconds;
 
-    BffAuthService(BffUserStore users, BffRefreshTokenStorePort refreshTokens,
+    BffAuthService(BffUserStorePort users, BffRefreshTokenStorePort refreshTokens,
                    String secret, String issuer, String audience, long accessTtlSeconds) {
         this.users = users;
         this.refreshTokens = refreshTokens;
@@ -70,7 +70,7 @@ final class BffAuthService {
         if (rotated == null) {
             throw new AuthException(401, "INVALID_REFRESH_TOKEN", "refresh token 无效或已过期");
         }
-        var user = new BffUserStore.User(rotated.session().userId(),
+        var user = new BffUser(rotated.session().userId(),
             rotated.session().accountId(), "", "");
         return issue(user, rotated.newToken());
     }
@@ -89,7 +89,7 @@ final class BffAuthService {
 
     long accessTtlSeconds() { return accessTtlSeconds; }
 
-    private Tokens issue(BffUserStore.User user, String refreshToken) {
+    private Tokens issue(BffUser user, String refreshToken) {
         String access = BffJwt.mint(secret, issuer, audience, user.userId(),
             user.accountId(), "login", Instant.now(), accessTtlSeconds);
         return new Tokens(access, "Bearer", accessTtlSeconds, refreshToken,

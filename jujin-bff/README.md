@@ -24,7 +24,7 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `BFF_RATE_LIMIT_PER_MINUTE` (default 120; 0 disables)
   - `BFF_UPSTREAM_TIMEOUT_SECONDS` (default 600)
   - `BFF_DATA_DIR` (default `~/.jujin-bff`)
-  - `BFF_USER_STORE` (default `<data>/users.properties`)
+  - `BFF_USER_STORE` (file 模式；默认 `<data>/users.properties`；postgres 模式忽略)
   - `BFF_REFRESH_STORE` (default `<data>/refresh-tokens.properties`)
   - `BFF_ACCESS_TOKEN_TTL_SECONDS` (default 900)
   - `BFF_REFRESH_TOKEN_TTL_SECONDS` (default 2592000)
@@ -41,7 +41,7 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `BFF_STORAGE` (`file` 默认 / `postgres`)
   - `BFF_DB_URL` / `BFF_DB_USERNAME` / `BFF_DB_PASSWORD` (postgres 模式)
   - `BFF_BOOTSTRAP_USER` / `BFF_BOOTSTRAP_PASSWORD` / `BFF_BOOTSTRAP_ACCOUNT`
-    (仅空用户库首次启动用；生产由用户/运维预置 users.properties)
+    (仅空用户库首次启动用；生产由用户/运维预置用户表或 users.properties)
 - auth endpoints:
   - `POST /bff/v1/auth/login` `{username,password}` → access + refresh token
   - `POST /bff/v1/auth/refresh` `{refreshToken}` → 轮换后的新 access/refresh
@@ -60,8 +60,8 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
     30s/60s/120s… 退避，最多 5 次后置为 FAILED
   - SSE 的 `turn_end` 会触发 BFF 拉取 Cloud `turn_bill`、创建/结算账单并扣钱包
   - 钱包资金入账/扣费目前由后续订单/计费流程驱动，尚无公开充值接口
-- `BFF_STORAGE=postgres` 时钱包/账单/充值订单/refresh token 使用 PostgreSQL
-  事务与唯一约束，适合多副本；启动时执行版本化迁移并自动建表
+- `BFF_STORAGE=postgres` 时用户目录、钱包、账单、充值订单、refresh token 全部使用
+  PostgreSQL 事务与唯一约束，适合多副本；启动时执行版本化迁移并自动建表
 - `BffRuntime.close()` 会同时停止 HTTP、对账调度器并关闭存储；main 注册了
   JVM shutdown hook
 - refresh token 只以 SHA-256 哈希存储（file 或 PostgreSQL），轮换后旧 token 立即失效

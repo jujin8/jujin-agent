@@ -60,11 +60,25 @@ class PostgresBffStoreTest {
     }
 
     @Test
+    void usersAuthenticateAndLookupById() throws Exception {
+        var store = new PostgresBffUserStore(pg);
+        String username = "user-" + UUID.randomUUID();
+        String userId = "uid-" + UUID.randomUUID();
+        store.add(username, userId, "acct", "secret-1");
+        var user = store.authenticate(username, "secret-1");
+        assertNotNull(user);
+        assertEquals(userId, user.userId());
+        assertNull(store.authenticate(username, "wrong"));
+        assertEquals(userId, store.findByUserId(userId).userId());
+        assertTrue(store.size() >= 1);
+    }
+
+    @Test
     void refreshTokensRotateAtomicallyAndMigrationVersionExists() throws Exception {
         try (var c = pg.open(); var st = c.createStatement();
              var rs = st.executeQuery("SELECT COALESCE(MAX(version),0) FROM bff_schema_version")) {
             rs.next();
-            assertTrue(rs.getInt(1) >= 2);
+            assertTrue(rs.getInt(1) >= 3);
         }
         var store = new PostgresBffRefreshTokenStore(pg, 3600);
         String first = store.issue("u1", "acct");

@@ -132,7 +132,7 @@ public final class BffApplication {
             new BffRefundPolicy(config.refundWindowHours(), config.refundAutoApproveLimit(),
                 config.refundApprovalSecret()));
         var auth = new BffAuthService(
-            new BffUserStore(config.userStorePath()),
+            stores.users(),
             stores.refresh(),
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
