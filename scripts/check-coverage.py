@@ -12,6 +12,7 @@ import sys
 # 门槛取略低于实测值的棘轮，新增未覆盖代码会把这里顶红。
 MINIMUMS = {
     'jujin-local/local-market': 20.0,
+    'jujin-engine/engine-abilities': 45.0,
     'jujin-engine/engine-assess': 50.0,
     'jujin-engine/engine-content': 40.0,
     'jujin-engine/engine-indicators': 5.0,
