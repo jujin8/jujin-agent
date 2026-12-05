@@ -40,8 +40,16 @@ public final class CninfoClient {
     private static final Logger LOG = LoggerFactory.getLogger(CninfoClient.class);
     private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
+    private final HttpGateway http;
 
+    /** IoC 默认：复用共享 HttpExecutor（连接池/超时/重试）。 */
     public CninfoClient() {
+        this(HttpGateways.shared());
+    }
+
+    /** 测试/其他调用方可注入无网络 gateway。 */
+    public CninfoClient(HttpGateway http) {
+        this.http = http;
     }
 
     /**
@@ -65,7 +73,7 @@ public final class CninfoClient {
             .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
             .build();
 
-        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = http.send(req);
         if (resp.statusCode() != 200) {
             LOG.warn("Cninfo query returned {}", resp.statusCode());
             return List.of();
@@ -98,7 +106,7 @@ public final class CninfoClient {
             .timeout(Duration.ofSeconds(20))
             .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
             .build();
-        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = http.send(req);
         if (resp.statusCode() != 200) {
             LOG.warn("Cninfo hisAnnouncement returned {}", resp.statusCode());
             return new Page(List.of(), 0);

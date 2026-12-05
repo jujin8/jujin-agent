@@ -48,7 +48,17 @@ public final class NewsClient {
     }
 
 
-    public NewsClient() {}
+    private final HttpGateway http;
+
+    /** IoC 默认：复用共享 HttpExecutor（连接池/超时/重试）。 */
+    public NewsClient() {
+        this(HttpGateways.shared());
+    }
+
+    /** 测试/其他调用方可注入无网络 gateway。 */
+    public NewsClient(HttpGateway http) {
+        this.http = http;
+    }
 
     // ═══════════════════════════════════════════════════════════════
     // Public API
@@ -91,7 +101,7 @@ public final class NewsClient {
             .header("Referer", "https://so.eastmoney.com/")
             .GET().build();
         try {
-            var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var resp = http.send(req);
             Matcher m = JSONP.matcher(resp.body());
             return m.find() ? m.group(1) : "";
         } catch (InterruptedException e) {
@@ -101,6 +111,7 @@ public final class NewsClient {
     }
 
     private List<NewsArticle> parseEastMoneyResult(String json) {
+        if (json == null || json.isBlank()) return List.of();
         JsonObject root = JsonUtils.parseObject(json);
         if (root == null) return List.of();
         Integer status = root.getInt("code");
@@ -304,7 +315,7 @@ public final class NewsClient {
                 .header("User-Agent", DataUtils.UA)
                 .GET().build();
 
-        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
 
         return parseYahooRss(resp.body());
@@ -382,7 +393,7 @@ public final class NewsClient {
         var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://so.eastmoney.com/").GET().build();
-        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
 
         java.util.regex.Matcher m = JSONP.matcher(resp.body());
