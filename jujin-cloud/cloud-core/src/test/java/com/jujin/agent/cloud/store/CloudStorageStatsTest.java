@@ -46,6 +46,21 @@ class CloudStorageStatsTest {
     }
 
     @Test
+    void countsLiveAndArchiveObjectTotals() {
+        var before = stats.snapshot();
+        String bucket = "stats-" + java.util.UUID.randomUUID();
+        db.db().execute("INSERT INTO cloud_object_archive(bucket, object_key, content, "
+                + "content_type, size_bytes, updated_at, archived_at) "
+                + "VALUES (?, 'x.json', ?, 'application/json', 1, CURRENT_TIMESTAMP, "
+                + "CURRENT_TIMESTAMP)", bucket, new byte[]{1});
+        var after = stats.snapshot();
+        assertEquals(before.objectArchiveCount() + 1, after.objectArchiveCount());
+        assertTrue(after.objectArchiveBytes() >= before.objectArchiveBytes() + 1);
+        assertEquals(after.objectCount() + after.objectArchiveCount(), after.objectTotalCount());
+        assertEquals(after.objectBytes() + after.objectArchiveBytes(), after.objectTotalBytes());
+    }
+
+    @Test
     void reportsActiveRowsAndIngestCount() {
         long ingest = versions.begin(ReferencePayloadImporter.NEWS, "test:stats", null);
         db.db().execute("INSERT INTO cloud_news(code, as_of, id, payload, ingest_id) "

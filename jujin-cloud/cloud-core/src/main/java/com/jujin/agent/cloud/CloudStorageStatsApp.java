@@ -24,8 +24,12 @@ public final class CloudStorageStatsApp {
             System.out.println("generatedAt=" + stats.generatedAt());
             System.out.printf("bars partitions=%d defaultRows=%d%n",
                 stats.barPartitionCount(), stats.barDefaultRows());
-            System.out.printf("objects backend=%s count=%d bytes=%d corrupt=%d missingMeta=%d orphanMeta=%d%n",
+            System.out.printf("objects backend=%s liveCount=%d liveBytes=%d "
+                    + "archiveCount=%d archiveBytes=%d totalCount=%d totalBytes=%d "
+                    + "corrupt=%d missingMeta=%d orphanMeta=%d%n",
                 stats.objectBackend(), stats.objectCount(), stats.objectBytes(),
+                stats.objectArchiveCount(), stats.objectArchiveBytes(),
+                stats.objectTotalCount(), stats.objectTotalBytes(),
                 stats.objectCorrupt(), stats.objectMissingMetadata(), stats.objectOrphanMetadata());
             for (var b : stats.objectBuckets()) {
                 System.out.printf("  bucket=%s objects=%d bytes=%d limit=%d used=%.1f%%%n",

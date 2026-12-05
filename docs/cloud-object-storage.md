@@ -85,3 +85,15 @@ java -cp <cloud-classpath> com.jujin.agent.cloud.CloudObjectFileImportApp \
 - 支持重复执行；失败项会输出路径，修复后可重跑。
 
 导入完成并核对对象数/抽样读取后，旧文件卷可以下线；不要在此之前删除源文件。
+
+## 运维概览
+
+`CloudStorageStatsApp` 同时输出 live、archive 和 total：
+
+```text
+objects backend=postgres liveCount=... liveBytes=...
+        archiveCount=... archiveBytes=... totalCount=... totalBytes=...
+```
+
+`objectBuckets` 仍只展开 live 表的 bucket；归档按全局总量统计，避免运维为归档
+单独跑 SQL。S3 后端不做全量对象遍历，`live/total` 输出 `-1`。

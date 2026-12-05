@@ -21,6 +21,8 @@ public final class CloudStorageStats {
     public record Snapshot(Instant generatedAt, List<DatasetStats> datasets,
                            long barPartitionCount, long barDefaultRows,
                            long objectCount, long objectBytes,
+                           long objectArchiveCount, long objectArchiveBytes,
+                           long objectTotalCount, long objectTotalBytes,
                            String objectBackend, long objectCorrupt,
                            long objectMissingMetadata, long objectOrphanMetadata,
                            List<BucketStats> objectBuckets) {}
@@ -85,6 +87,11 @@ public final class CloudStorageStats {
         long defaultRows = countAll("cloud_bars_default");
         long objectCount = count("SELECT COUNT(*) AS n FROM cloud_object");
         long objectBytes = count("SELECT COALESCE(SUM(size_bytes), 0) AS n FROM cloud_object");
+        long objectArchiveCount = count("SELECT COUNT(*) AS n FROM cloud_object_archive");
+        long objectArchiveBytes = count(
+            "SELECT COALESCE(SUM(size_bytes), 0) AS n FROM cloud_object_archive");
+        long objectTotalCount = objectCount + objectArchiveCount;
+        long objectTotalBytes = objectBytes + objectArchiveBytes;
         String objectBackend = "postgres";
         long objectCorrupt = 0, objectMissingMeta = 0, objectOrphans = 0;
         List<BucketStats> objectBuckets = List.of();
@@ -94,9 +101,14 @@ public final class CloudStorageStats {
             objectBackend = "s3";
             objectCount = -1;
             objectBytes = -1;
+            objectArchiveCount = 0;
+            objectArchiveBytes = 0;
+            objectTotalCount = -1;
+            objectTotalBytes = -1;
         }
         return new Snapshot(Instant.now(), List.copyOf(datasets), partitions,
-            defaultRows, objectCount, objectBytes, objectBackend,
+            defaultRows, objectCount, objectBytes, objectArchiveCount, objectArchiveBytes,
+            objectTotalCount, objectTotalBytes, objectBackend,
             objectCorrupt, objectMissingMeta, objectOrphans, objectBuckets);
     }
 
