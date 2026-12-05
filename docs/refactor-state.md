@@ -892,6 +892,13 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   回填、进度文件持久化与重载提示、新闻游标、非法日期区间。
 - `engine-market` 行覆盖率 51.4% → 59.0%。
 
+## 4.an ChatHandlers 会话管理测试（2026-12-05）
+
+- 覆盖 history 消息投影、归档默认隐藏、includeArchived。
+- 覆盖 clear 归档/重复归档、restore、缺会话 404。
+- 覆盖 permanent delete 的 confirm、未归档、成功清理。
+- `engine-web` 行覆盖率 45.2% → 52.9%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
