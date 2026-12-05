@@ -337,9 +337,26 @@ java -cp <cloud-classpath> com.jujin.agent.cloud.StockJsonlImportApp \
 - 单独重跑任一侧不会清空另一侧已有的名称/行业/概念。
 - `CloudStockCatalog` 优先读 `cloud_stock`，缺失代码回落到 active bars。
 
-本机当前只有 `stock_info.jsonl`，`stocks.jsonl` 未生成；因此 `cloud_stock`
-当前只有 600519，名称为代码占位，概念标签已导入。需要先生成/导入 `stocks.jsonl`
-才能补全中文名称。
+2026-12-05 已从本机数据根
+
+```text
+/Users/dzb/Projects/jujin-agent-data/data/market/
+  stocks.jsonl
+  stock_info.jsonl
+```
+
+导入 5225 只股票。`cloud_stock` 核对结果：
+
+```text
+stocks=5225
+named=5225
+with_industry=5219
+with_concepts=5223
+numeric_area=0
+```
+
+`600519` 的行业源数据为空，概念标签正常；`600036`、`600809` 等名称和行业已补齐。
+旧版 `stocks.jsonl` 中把现价写进 `area` 的纯数字脏值已在导入时清理。
 
 ## 数据集审计
 

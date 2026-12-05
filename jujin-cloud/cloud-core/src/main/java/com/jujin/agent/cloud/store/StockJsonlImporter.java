@@ -45,8 +45,10 @@ public final class StockJsonlImporter {
                 String market = string(obj, "market", Market.detect(code).name());
                 String exchange = string(obj, "exchange", Exchange.detect(code).name());
                 String board = string(obj, "board", Board.detect(code).name());
-                byCode.put(code, new Row(code, name, market, exchange, board,
-                    string(obj, "area", ""), "", List.of()));
+                String area = string(obj, "area", "");
+                // 旧版 stocks.jsonl 曾把接口 f15（现价）写进 area；纯数字不是地区。
+                if (area.strip().matches("\\d+(\\.\\d+)?")) area = "";
+                byCode.put(code, new Row(code, name, market, exchange, board, area, "", List.of()));
                 stocksRead++;
             }
         }

@@ -1147,7 +1147,8 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `CloudStockCatalog` 优先读 `cloud_stock`，缺失代码回落到 active bars。
 - `CloudStockClassification` 从 cloud_stock 读取 industry/concepts，替换空实现，
   支持行业/概念反向索引、匹配和个股归属。
-- 本机 stock_info 已导入 600519；stocks.jsonl 不存在，名称暂用代码占位。
+- 本机 5225 只股票已导入：named=5225、industry=5219、concepts=5223；
+  纯数字 area 已在导入时清理；600519 行业源数据为空。
 
 ## 5. 归档
 
