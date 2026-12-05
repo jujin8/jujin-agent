@@ -1116,6 +1116,13 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `/healthz` 保持纯 liveness，避免数据库短暂波动导致容器被反复重启。
 - 新增 `PostgresBffReadiness` 与可达/不可达测试；BFF Proxy smoke 同时检查 `/readyz`。
 
+## 4.bs 会话归档观测（2026-12-05）
+
+- `CloudSessionArchiver` 记录 `lastArchived` / `lastRunAt` / `lastError`；
+  每轮（即使 0 行）输出完成日志，便于确认选主归档仍在推进。
+- 新增 `CloudSessionArchiverTest`：无待归档数据时也能观测到最近运行时间。
+- 与对象归档保持相同的运维观测口径。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

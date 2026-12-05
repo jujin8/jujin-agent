@@ -7,6 +7,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -28,6 +29,9 @@ public final class CloudSessionArchiver implements RuntimeHook {
     private final int retentionMonths;
     private final long intervalMinutes;
     private final String ownerId = ownerId();
+    private volatile int lastArchived;
+    private volatile Instant lastRunAt;
+    private volatile String lastError;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().daemon(true).name("cloud-session-archive").factory());
     /** 归档本身可能超过 30 分钟；续租必须跑在独立线程，不能被归档任务堵住。 */
@@ -76,16 +80,31 @@ public final class CloudSessionArchiver implements RuntimeHook {
         }, LEASE_TTL_MS / 3, LEASE_TTL_MS / 3, TimeUnit.MILLISECONDS);
         try {
             int archived = store.archiveOldPartitions(retentionMonths);
-            if (archived > 0) {
-                LOG.info("[cloud] 会话事件归档 {} 行（owner={}，保留 {} 个月）",
-                    archived, ownerId, retentionMonths);
-            }
+            lastArchived = archived;
+            lastRunAt = Instant.now();
+            lastError = null;
+            LOG.info("[cloud] 会话事件归档完成 archived={} owner={} retentionMonths={}",
+                archived, ownerId, retentionMonths);
         } catch (RuntimeException e) {
+            lastError = e.getMessage();
             LOG.warn("[cloud] 会话事件归档跳过: {}", e.getMessage());
         } finally {
             renewal.cancel(false);
             store.releaseArchiveLease(ownerId);
         }
+    }
+
+    /** 最近一轮归档结果；进程内观测/测试用。 */
+    int lastArchived() {
+        return lastArchived;
+    }
+
+    Instant lastRunAt() {
+        return lastRunAt;
+    }
+
+    String lastError() {
+        return lastError;
     }
 
     @Override
