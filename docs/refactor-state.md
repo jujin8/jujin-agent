@@ -1181,6 +1181,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增 `CloudDataRefreshTest`：腾讯响应解析、代码校验、写入端口和 source 台账。
 - 其他数据集仍走各自采集链路，刷新失败不会伪装成功。
 
+## 4.bz 行情刷新自动重建派生表（2026-12-05）
+
+- 新增 `CloudDerivedDataRefresher`：行情刷新写入后，按实际 bar 日期区间自动重建
+  `cloud_snapshot` 和 `cloud_market_context`。
+- 多次刷新按 1.5s 合并为一次，`refreshAll` 不会每只股票重算全表；只处理被刷新
+  的日期区间，而不是全历史。
+- `MarketContextRebuilder` 提供只重建 market_context 的公开入口，不触发个股因子计算。
+- 实机 600519 刷新 33 根后自动重建 snapshot/context 33 个交易日；全量 verify 通过。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

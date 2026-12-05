@@ -45,14 +45,22 @@ public final class CloudDataRefresh implements DataRefreshPort {
     private final KlineWritePort write;
     private final StockCatalogPort catalog;
     private final HttpGateway http;
+    private final CloudDerivedDataRefresherPort derived;
+
+    public CloudDataRefresh(KlineReadPort read, KlineWritePort write,
+                            StockCatalogPort catalog, HttpGateway http) {
+        this(read, write, catalog, http, null);
+    }
 
     @Inject
     public CloudDataRefresh(KlineReadPort read, KlineWritePort write,
-                            StockCatalogPort catalog, HttpGateway http) {
+                            StockCatalogPort catalog, HttpGateway http,
+                            CloudDerivedDataRefresherPort derived) {
         this.read = read;
         this.write = write;
         this.catalog = catalog;
         this.http = http;
+        this.derived = derived;
     }
 
     @Override public List<DataFeed.SourceInfo> sources() {
@@ -80,6 +88,9 @@ public final class CloudDataRefresh implements DataRefreshPort {
                 LocalDate.now());
             if (bars.isEmpty()) return 0;
             write.upsert(bars, normalized, Market.CN, KlinePeriod.DAILY);
+            if (derived != null) {
+                derived.schedule(bars.getFirst().date(), bars.getLast().date());
+            }
             return bars.size();
         } catch (IllegalArgumentException e) {
             throw e;

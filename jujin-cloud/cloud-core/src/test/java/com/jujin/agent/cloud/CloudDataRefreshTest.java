@@ -31,13 +31,26 @@ class CloudDataRefreshTest {
     @Test
     void refreshOneWritesTencentBarsToCloudPort() throws Exception {
         var write = new RecordingWrite();
+        var derived = new FakeDerived();
         var source = new CloudDataRefresh(new EmptyRead(), write, new OneStockCatalog(),
-            new FakeGateway());
+            new FakeGateway(), derived);
         int count = source.refreshOne("600519", RouteProfile.QUALITY, Set.of());
         assertEquals(1, count);
         assertEquals(1, write.bars.size());
         assertEquals(LocalDate.of(2026, 12, 4), write.bars.getFirst().date());
+        assertEquals(LocalDate.of(2026, 12, 4), derived.from);
+        assertEquals(LocalDate.of(2026, 12, 4), derived.to);
         assertEquals("tencent-kline", source.sources().getFirst().id());
+    }
+
+    private static final class FakeDerived implements CloudDerivedDataRefresherPort {
+        LocalDate from;
+        LocalDate to;
+        @Override public void schedule(LocalDate from, LocalDate to) {
+            this.from = from;
+            this.to = to;
+        }
+        @Override public void runNow() { }
     }
 
     private static final class FakeGateway implements HttpGateway {
