@@ -10,8 +10,7 @@ import com.jujin.agent.storage.StockInfo;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 /** Cloud stock catalog：从 active bars 的代码集合提供可搜索目录（名称未知时用代码占位）。 */
@@ -69,18 +68,40 @@ public final class CloudStockCatalog implements StockCatalogPort {
     }
 
     private List<StockIdentity> load() {
-        var active = versions.active(QuoteSqliteImporter.BARS);
-        if (active.isEmpty()) return List.of();
+        var byCode = new LinkedHashMap<String, StockIdentity>();
         try {
-            var out = new ArrayList<StockIdentity>();
-            for (Row row : database.db().query("SELECT DISTINCT code FROM cloud_bars "
-                    + "WHERE ingest_id = ? ORDER BY code", active.get().ingestId()).list(Row.class)) {
+            for (Row row : database.db().query("SELECT code,name,market FROM cloud_stock "
+                    + "ORDER BY code").list(Row.class)) {
                 String code = row.asString("code");
-                if (code != null && !code.isBlank()) out.add(StockIdentity.of(code, Market.CN));
+                if (code == null || code.isBlank()) continue;
+                String name = row.asString("name");
+                Market market;
+                try {
+                    market = Market.valueOf(row.asString("market"));
+                } catch (RuntimeException e) {
+                    market = Market.detect(code);
+                }
+                byCode.put(code, StockIdentity.of(code,
+                    name == null || name.isBlank() ? code : name, market));
             }
-            return List.copyOf(new LinkedHashSet<>(out));
-        } catch (RuntimeException e) {
-            return List.of();
+        } catch (RuntimeException ignored) {
+            // cloud_stock 未迁移/为空时退回到 bars 代码。
         }
+        var active = versions.active(QuoteSqliteImporter.BARS);
+        if (active.isPresent()) {
+            try {
+                for (Row row : database.db().query("SELECT DISTINCT code FROM cloud_bars "
+                        + "WHERE ingest_id = ? ORDER BY code", active.get().ingestId())
+                    .list(Row.class)) {
+                    String code = row.asString("code");
+                    if (code != null && !code.isBlank()) {
+                        byCode.putIfAbsent(code, StockIdentity.of(code, Market.CN));
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // 目录仍至少包含 cloud_stock 中已导入的部分。
+            }
+        }
+        return List.copyOf(byCode.values());
     }
 }

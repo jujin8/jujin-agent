@@ -26,6 +26,13 @@ public final class CloudDataAuditApp {
                     statuses(db, dataset));
             }
             System.out.println();
+            var stock = db.query("SELECT COUNT(*) AS n, "
+                    + "COUNT(*) FILTER (WHERE industry <> '' OR concepts <> '[]') AS classified "
+                    + "FROM cloud_stock").one(Row.class).orElse(null);
+            if (stock != null) {
+                System.out.printf("stocks total=%d classified=%d%n",
+                    stock.asLong("n"), stock.asLong("classified"));
+            }
             System.out.println("ingest 状态:");
             for (Row row : db.query("SELECT dataset, status, COUNT(*) AS n "
                     + "FROM cloud_data_ingest GROUP BY dataset, status ORDER BY dataset, status")

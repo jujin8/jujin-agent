@@ -1140,6 +1140,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增对应用例测试；实际 PG 已有 bars 时，工具不再误报无覆盖。
 - 仍待补：股票名称/行业/概念表、reference 数据集、sector 派生性能。
 
+## 4.bv 股票名录/分类入库（2026-12-05）
+
+- 新增 `cloud_stock`（V37）与 `StockJsonlImporter`/`StockJsonlImportApp`：
+  stocks.jsonl 与 stock_info.jsonl 按 code 合并，单侧重跑不清空另一侧字段。
+- `CloudStockCatalog` 优先读 `cloud_stock`，缺失代码回落到 active bars。
+- `CloudStockClassification` 从 cloud_stock 读取 industry/concepts，替换空实现，
+  支持行业/概念反向索引、匹配和个股归属。
+- 本机 stock_info 已导入 600519；stocks.jsonl 不存在，名称暂用代码占位。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

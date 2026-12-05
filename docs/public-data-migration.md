@@ -323,6 +323,24 @@ local → no-op；cloud → `CloudDataRetention`。
   名称暂用代码占位，等股票名录/富化表导入后再补名称；
 - 这两项替换了原来的空实现，避免“数据已导入 PG，但工具仍报告 0 覆盖/无股票”。
 
+## 股票名录与分类导入
+
+```bash
+java -cp <cloud-classpath> com.jujin.agent.cloud.StockJsonlImportApp \
+  --stocks ~/.jujin-agent/market/stocks.jsonl \
+  --stock-info ~/.jujin-agent/market/stock_info.jsonl
+```
+
+- `stocks.jsonl` 提供 code/name/market/exchange/board/area；
+- `stock_info.jsonl` 提供 industry/conceptTags；
+- 两边按 code 合并写入 `cloud_stock`；
+- 单独重跑任一侧不会清空另一侧已有的名称/行业/概念。
+- `CloudStockCatalog` 优先读 `cloud_stock`，缺失代码回落到 active bars。
+
+本机当前只有 `stock_info.jsonl`，`stocks.jsonl` 未生成；因此 `cloud_stock`
+当前只有 600519，名称为代码占位，概念标签已导入。需要先生成/导入 `stocks.jsonl`
+才能补全中文名称。
+
 ## 数据集审计
 
 ```bash
