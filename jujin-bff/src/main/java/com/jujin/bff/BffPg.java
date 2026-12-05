@@ -3,6 +3,8 @@ package com.jujin.bff;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -10,7 +12,9 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /** BFF PostgreSQL 连接与最小 schema 初始化；每操作短连接，事务由各 store 控制。 */
@@ -36,7 +40,7 @@ final class BffPg implements AutoCloseable {
         return DriverManager.getConnection(url, username, password);
     }
 
-    private record Migration(int version, String[] statements) {}
+    private record Migration(int version, String checksum, String[] statements) {}
 
     private static final String MIGRATION_ROOT = "db/schema/bff";
 
@@ -60,13 +64,23 @@ final class BffPg implements AutoCloseable {
                 throw new IOException("重复 BFF 迁移版本: " + version);
             }
             String sql = readResource(MIGRATION_ROOT + "/" + line);
-            out.add(new Migration(version, splitStatements(sql)));
+            out.add(new Migration(version, sha256(sql), splitStatements(sql)));
         }
         out.sort(Comparator.comparingInt(Migration::version));
         return out;
     }
 
     private static final Pattern MIGRATION_FILE = Pattern.compile("V(\\d+)__[A-Za-z0-9_-]+\\.sql");
+
+    private static String sha256(String value) throws IOException {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("当前 JVM 不支持 SHA-256", e);
+        }
+    }
 
     private static String readResource(String path) throws IOException {
         try (InputStream in = BffPg.class.getClassLoader().getResourceAsStream(path)) {
@@ -154,6 +168,8 @@ final class BffPg implements AutoCloseable {
                     s.execute("CREATE TABLE IF NOT EXISTS bff_schema_version (" +
                         "version INT PRIMARY KEY," +
                         "applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+                    s.execute("ALTER TABLE bff_schema_version " +
+                        "ADD COLUMN IF NOT EXISTS checksum TEXT");
                 }
                 try (var lock = c.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
                     lock.setLong(1, 0x4A554A494EL); // "JUJIN"
@@ -165,14 +181,35 @@ final class BffPg implements AutoCloseable {
                     rs.next();
                     current = rs.getInt(1);
                 }
+                Map<Integer, String> appliedChecksums = new LinkedHashMap<>();
+                try (Statement s = c.createStatement();
+                     var rs = s.executeQuery("SELECT version, checksum FROM bff_schema_version")) {
+                    while (rs.next()) appliedChecksums.put(rs.getInt(1), rs.getString(2));
+                }
                 for (Migration m : loadMigrations()) {
-                    if (m.version() <= current) continue;
+                    if (m.version() <= current) {
+                        String previous = appliedChecksums.get(m.version());
+                        if (previous == null) {
+                            // 旧账本没有 checksum：首次升级时补齐，之后编辑迁移文件会被拒绝。
+                            try (var ps = c.prepareStatement(
+                                "UPDATE bff_schema_version SET checksum=? WHERE version=?")) {
+                                ps.setString(1, m.checksum());
+                                ps.setInt(2, m.version());
+                                ps.executeUpdate();
+                            }
+                        } else if (!previous.equals(m.checksum())) {
+                            throw new IOException("BFF 迁移文件已被修改: V" + m.version()
+                                + "（已应用 checksum 不匹配）");
+                        }
+                        continue;
+                    }
                     try (Statement s = c.createStatement()) {
                         for (String sql : m.statements()) s.execute(sql);
                     }
                     try (var ps = c.prepareStatement(
-                        "INSERT INTO bff_schema_version(version) VALUES (?)")) {
+                        "INSERT INTO bff_schema_version(version, checksum) VALUES (?, ?)")) {
                         ps.setInt(1, m.version());
+                        ps.setString(2, m.checksum());
                         ps.executeUpdate();
                     }
                 }

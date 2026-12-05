@@ -76,6 +76,12 @@ class PostgresBffStoreTest {
             rs.next();
             assertTrue(rs.getInt(1) >= 5);
         }
+        try (var c = pg.open(); var st = c.createStatement();
+             var rs = st.executeQuery("SELECT COUNT(*) FROM bff_schema_version "
+                 + "WHERE checksum IS NULL")) {
+            rs.next();
+            assertEquals(0, rs.getInt(1), "迁移账本必须带 checksum");
+        }
         var store = new PostgresBffRefreshTokenStore(pg, 3600);
         String first = store.issue("u1", "acct");
         var rotated = store.rotate(first);
