@@ -1,0 +1,114 @@
+package com.jujin.bff;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** PostgreSQL 充值订单：account_id+idempotency_key 唯一。 */
+final class PostgresBffTopupStore implements BffTopupStorePort {
+
+    private final BffPg db;
+
+    PostgresBffTopupStore(BffPg db) { this.db = db; }
+
+    @Override public BffTopup create(String accountId, BigDecimal amount, String currency,
+                                     String idempotencyKey) throws IOException {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO bff_topup(id,account_id,amount,currency,status,idempotency_key," +
+                     "created_at) VALUES (?,?,?,?, 'PENDING',?,?) " +
+                     "ON CONFLICT (account_id,idempotency_key) DO NOTHING")) {
+            ps.setString(1, "topup_" + UUID.randomUUID());
+            ps.setString(2, accountId);
+            ps.setBigDecimal(3, amount);
+            ps.setString(4, currency == null ? "CNY" : currency);
+            ps.setString(5, idempotencyKey);
+            ps.setTimestamp(6, Timestamp.from(Instant.now()));
+            ps.executeUpdate();
+            try (PreparedStatement select = c.prepareStatement(
+                "SELECT * FROM bff_topup WHERE account_id=? AND idempotency_key=?")) {
+                select.setString(1, accountId);
+                select.setString(2, idempotencyKey);
+                try (ResultSet rs = select.executeQuery()) {
+                    if (!rs.next()) throw new IOException("创建充值订单后读不到记录");
+                    return map(rs);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IOException("创建充值订单失败", e);
+        }
+    }
+
+    @Override public Optional<BffTopup> find(String id) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement("SELECT * FROM bff_topup WHERE id=?")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("读取充值订单失败", e);
+        }
+    }
+
+    @Override public BffTopup markPaid(String id, String providerRef) throws IOException {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET status='PAID',provider_ref=?,paid_at=? " +
+                     "WHERE id=? AND status<>'PAID'")) {
+            ps.setString(1, providerRef);
+            ps.setTimestamp(2, Timestamp.from(Instant.now()));
+            ps.setString(3, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("更新充值订单失败", e);
+        }
+        return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override public BffTopup markFailed(String id) throws IOException {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET status='FAILED' WHERE id=? AND status NOT IN ('PAID','FAILED')")) {
+            ps.setString(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("更新充值订单失败", e);
+        }
+        return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override public List<BffTopup> list(String accountId, int limit) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "SELECT * FROM bff_topup WHERE account_id=? ORDER BY created_at DESC LIMIT ?")) {
+            ps.setString(1, accountId);
+            ps.setInt(2, Math.max(1, limit <= 0 ? 20 : limit));
+            var out = new ArrayList<BffTopup>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.add(map(rs));
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException("读取充值订单失败", e);
+        }
+    }
+
+    private static BffTopup map(ResultSet rs) throws SQLException {
+        return new BffTopup(rs.getString("id"), rs.getString("account_id"),
+            rs.getBigDecimal("amount"), rs.getString("currency"),
+            BffTopup.Status.valueOf(rs.getString("status")),
+            rs.getString("idempotency_key"), rs.getString("provider_ref"),
+            rs.getTimestamp("created_at").toInstant(),
+            rs.getTimestamp("paid_at") == null ? null : rs.getTimestamp("paid_at").toInstant());
+    }
+}

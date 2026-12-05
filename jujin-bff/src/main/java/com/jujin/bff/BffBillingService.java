@@ -48,16 +48,16 @@ final class BffBillingService {
         }
     }
 
-    private final BffBillStore bills;
-    private final BffWalletStore wallets;
+    private final BffBillStorePort bills;
+    private final BffWalletStorePort wallets;
     private final CloudFetcher client;
     private final BffRefundPolicy refundPolicy;
 
-    BffBillingService(BffBillStore bills, BffWalletStore wallets, CloudFetcher client) {
+    BffBillingService(BffBillStorePort bills, BffWalletStorePort wallets, CloudFetcher client) {
         this(bills, wallets, client, BffRefundPolicy.permissive());
     }
 
-    BffBillingService(BffBillStore bills, BffWalletStore wallets, CloudFetcher client,
+    BffBillingService(BffBillStorePort bills, BffWalletStorePort wallets, CloudFetcher client,
                       BffRefundPolicy refundPolicy) {
         this.bills = bills;
         this.wallets = wallets;
@@ -97,7 +97,7 @@ final class BffBillingService {
         try {
             wallets.debit(accountId, amount, reference(sessionId, turnId));
             return bills.settleWithAmount(bill.id(), amount, bill.currency());
-        } catch (BffWalletStore.InsufficientFunds e) {
+        } catch (BffInsufficientFundsException e) {
             // 保留 PENDING 并退避；充值后对账仍可重试，钱包 reference 保证不会重复扣款。
             return bills.retryLater(bill.id(), "INSUFFICIENT_FUNDS", MAX_ATTEMPTS,
                 Instant.now().plusSeconds(backoffSeconds(bill.attempts() + 1)));

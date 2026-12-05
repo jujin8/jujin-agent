@@ -98,6 +98,11 @@ export BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS=300
 export BFF_REFUND_WINDOW_HOURS=24
 export BFF_REFUND_AUTO_APPROVE_LIMIT='10.00'
 export BFF_REFUND_APPROVAL_SECRET='<32+ 字符随机值>' # 高金额退款审批签名
+# 多副本：钱包/账单/充值订单落 PostgreSQL
+export BFF_STORAGE=postgres
+export BFF_DB_URL='jdbc:postgresql://<pg-host>:5432/<db>'
+export BFF_DB_USERNAME='<user>'
+export BFF_DB_PASSWORD='<password>' 
 # 仅首次空用户库：export BFF_BOOTSTRAP_USER='admin'
 #                   export BFF_BOOTSTRAP_PASSWORD='<强密码>'
 #                   export BFF_BOOTSTRAP_ACCOUNT='local'

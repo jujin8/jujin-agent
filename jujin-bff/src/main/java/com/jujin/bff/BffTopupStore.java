@@ -15,7 +15,7 @@ import java.util.Optional;
 import java.util.Properties;
 
 /** 充值订单文件存储；accountId+idempotencyKey 创建幂等。 */
-final class BffTopupStore {
+final class BffTopupStore implements BffTopupStorePort {
 
     private final Path file;
     private final Map<String, BffTopup> byId = new LinkedHashMap<>();
@@ -26,7 +26,7 @@ final class BffTopupStore {
         load();
     }
 
-    synchronized BffTopup create(String accountId, BigDecimal amount, String currency,
+    public synchronized BffTopup create(String accountId, BigDecimal amount, String currency,
                                   String idempotencyKey) throws IOException {
         String key = accountId + "\u0000" + idempotencyKey;
         var existing = byKey.get(key);
@@ -40,11 +40,11 @@ final class BffTopupStore {
         return topup;
     }
 
-    synchronized Optional<BffTopup> find(String id) {
+    public synchronized Optional<BffTopup> find(String id) {
         return Optional.ofNullable(byId.get(id));
     }
 
-    synchronized BffTopup markPaid(String id, String providerRef) throws IOException {
+    public synchronized BffTopup markPaid(String id, String providerRef) throws IOException {
         var topup = byId.get(id);
         if (topup == null) throw new IllegalArgumentException("充值订单不存在: " + id);
         if (topup.status() == BffTopup.Status.PAID) return topup;
@@ -57,7 +57,7 @@ final class BffTopupStore {
         return paid;
     }
 
-    synchronized BffTopup markFailed(String id) throws IOException {
+    public synchronized BffTopup markFailed(String id) throws IOException {
         var topup = byId.get(id);
         if (topup == null) throw new IllegalArgumentException("充值订单不存在: " + id);
         if (topup.status() == BffTopup.Status.PAID
@@ -71,7 +71,7 @@ final class BffTopupStore {
         return failed;
     }
 
-    synchronized List<BffTopup> list(String accountId, int limit) {
+    public synchronized List<BffTopup> list(String accountId, int limit) {
         int n = Math.max(0, Math.min(limit <= 0 ? 20 : limit, byId.size()));
         return byId.values().stream()
             .filter(t -> accountId.equals(t.accountId()))

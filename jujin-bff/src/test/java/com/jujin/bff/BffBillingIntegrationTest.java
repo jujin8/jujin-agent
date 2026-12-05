@@ -73,7 +73,8 @@ class BffBillingIntegrationTest {
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
             dir.resolve("refresh.properties"), 900, 3600, 2,
             walletFile, billFile, "p".repeat(32), "", 0, 300, 24,
-            new java.math.BigDecimal("10.00"), "");
+            new java.math.BigDecimal("10.00"), "",
+            "file", "", "", "");
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();
@@ -127,7 +128,8 @@ class BffBillingIntegrationTest {
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
             dir.resolve("refresh.properties"), 900, 3600, 2,
             walletFile, billFile, "p".repeat(32), "", 0, 300, 24,
-            new java.math.BigDecimal("10.00"), "");
+            new java.math.BigDecimal("10.00"), "",
+            "file", "", "", "");
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();

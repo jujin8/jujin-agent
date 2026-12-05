@@ -979,6 +979,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 退款仍按 bill reference 幂等；
 - 新增 BffRefundPolicy 与重放/审批/幂等测试。
 
+## 4.ba BFF 存储端口化与 PostgreSQL（2026-12-05）
+
+- 钱包/账单/充值订单抽象为 BffWalletStorePort/BffBillStorePort/BffTopupStorePort，
+  file 实现保留，新增 PostgreSQL 实现（行锁、唯一 reference、唯一 turn/key）。
+- `BFF_STORAGE=postgres` + `BFF_DB_*` 启用；schema 启动时自动创建。
+- 新增 `BffRuntime`，`close()` 统一停止 HTTP、对账调度器和存储；main 注册 shutdown hook。
+- 新增 PostgreSQL 集成测试（`BFF_TEST_PG_URL` 环境变量控制）。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

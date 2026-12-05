@@ -20,15 +20,7 @@ import java.util.UUID;
  * 账户钱包 + 流水，本地 properties 文件实现；金额以 BigDecimal 字符串保存。
  * 单 BFF 实例内串行写入；多副本部署应替换为共享事务存储。
  */
-final class BffWalletStore {
-
-    static final class InsufficientFunds extends RuntimeException {
-        final BigDecimal balance;
-        InsufficientFunds(BigDecimal balance) {
-            super("余额不足：当前 " + balance);
-            this.balance = balance;
-        }
-    }
+final class BffWalletStore implements BffWalletStorePort {
 
     private static final class Account {
         BigDecimal balance = BigDecimal.ZERO;
@@ -45,22 +37,22 @@ final class BffWalletStore {
         load();
     }
 
-    synchronized BffWallet wallet(String accountId) {
+    public synchronized BffWallet wallet(String accountId) {
         var account = account(accountId);
         return new BffWallet(accountId, "CNY", account.balance, account.updatedAt);
     }
 
-    synchronized BffWalletTransaction credit(String accountId, BigDecimal amount,
+    public synchronized BffWalletTransaction credit(String accountId, BigDecimal amount,
                                               String reference) throws IOException {
         return apply(accountId, amount, reference, true);
     }
 
-    synchronized BffWalletTransaction debit(String accountId, BigDecimal amount,
+    public synchronized BffWalletTransaction debit(String accountId, BigDecimal amount,
                                              String reference) throws IOException {
         return apply(accountId, amount, reference, false);
     }
 
-    synchronized List<BffWalletTransaction> transactions(String accountId, int limit) {
+    public synchronized List<BffWalletTransaction> transactions(String accountId, int limit) {
         var a = account(accountId);
         int n = Math.max(0, Math.min(limit <= 0 ? 50 : limit, a.transactions.size()));
         var out = new ArrayList<BffWalletTransaction>(n);
@@ -86,7 +78,7 @@ final class BffWalletStore {
             }
         }
         BigDecimal next = credit ? a.balance.add(amount) : a.balance.subtract(amount);
-        if (!credit && next.signum() < 0) throw new InsufficientFunds(a.balance);
+        if (!credit && next.signum() < 0) throw new BffInsufficientFundsException(a.balance);
         a.balance = next;
         a.updatedAt = Instant.now();
         var tx = new BffWalletTransaction("wt_" + UUID.randomUUID(), accountId,

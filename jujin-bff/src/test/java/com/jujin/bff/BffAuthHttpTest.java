@@ -27,7 +27,8 @@ class BffAuthHttpTest {
             dir.resolve("refresh.properties"), 900, 3600, 2,
             dir.resolve("wallet.properties"), dir.resolve("bills.properties"),
             "p".repeat(32), "https://pay.example/checkout", 0, 300, 24,
-            new java.math.BigDecimal("10.00"), "");
+            new java.math.BigDecimal("10.00"), "",
+            "file", "", "", "");
     }
 
     private static HttpResponse<String> post(int port, String path, String body)

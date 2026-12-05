@@ -56,7 +56,8 @@ public final class BffApplication {
                   String paymentCallbackSecret, String paymentUrl,
                   long reconcileIntervalSeconds, long paymentCallbackToleranceSeconds,
                   long refundWindowHours, BigDecimal refundAutoApproveLimit,
-                  String refundApprovalSecret) {
+                  String refundApprovalSecret, String storageMode,
+                  String dbUrl, String dbUser, String dbPassword) {
 
         /** 兼容旧测试/嵌入调用：用户/refresh 存储落到默认私有目录。 */
         Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
@@ -69,7 +70,8 @@ public final class BffApplication {
                 900, 30L * 24 * 60 * 60, 10,
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "wallet.properties"),
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "bills.properties"),
-                "", "", 0, 300, 24, new BigDecimal("10.00"), "");
+                "", "", 0, 300, 24, new BigDecimal("10.00"), "",
+                "file", "", "", "");
         }
     }
 
@@ -104,18 +106,25 @@ public final class BffApplication {
             Long.parseLong(env("BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS", "300")),
             Long.parseLong(env("BFF_REFUND_WINDOW_HOURS", "24")),
             new BigDecimal(env("BFF_REFUND_AUTO_APPROVE_LIMIT", "10.00")),
-            env("BFF_REFUND_APPROVAL_SECRET", ""));
-        start(port, config);
+            env("BFF_REFUND_APPROVAL_SECRET", ""),
+            env("BFF_STORAGE", "file"),
+            env("BFF_DB_URL", ""),
+            env("BFF_DB_USERNAME", ""),
+            env("BFF_DB_PASSWORD", ""));
+        var runtime = start(port, config);
+        Runtime.getRuntime().addShutdownHook(new Thread(runtime::close, "bff-shutdown"));
         System.out.println("jujin-bff listening on 0.0.0.0:" + port);
     }
 
-    static HttpServer start(int port, Config config) throws IOException {
+    static BffRuntime start(int port, Config config) throws IOException {
         var server = HttpServer.create(new InetSocketAddress(port), 0);
         var limiter = new RateLimiter(config.rateLimitPerMinute());
         var loginLimiter = new RateLimiter(config.loginRateLimitPerMinute());
-        var wallets = new BffWalletStore(config.walletStorePath());
-        var bills = new BffBillStore(config.billStorePath());
-        var topups = new BffTopupStore(config.walletStorePath().resolveSibling("topups.properties"));
+        var stores = BffStorageFactory.create(config,
+            config.walletStorePath().resolveSibling("topups.properties"));
+        var wallets = stores.wallets();
+        var bills = stores.bills();
+        var topups = stores.topups();
         var topupService = new BffTopupService(topups, wallets);
         var billingClient = new BffBillingClient(config.cloudBase(), config.agentJwtSecret(),
             config.agentIssuer(), config.agentAudience());
@@ -130,8 +139,9 @@ public final class BffApplication {
         server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter,
             auth, wallets, bills, billing, topups, topupService));
         server.start();
+        java.util.concurrent.ScheduledExecutorService scheduler = null;
         if (config.reconcileIntervalSeconds() > 0) {
-            var scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
                 var t = new Thread(r, "bff-billing-reconcile");
                 t.setDaemon(true);
                 return t;
@@ -145,13 +155,13 @@ public final class BffApplication {
                 }
             }, seconds, seconds, TimeUnit.SECONDS);
         }
-        return server;
+        return new BffRuntime(server, scheduler, stores.closeable());
     }
 
     static void route(HttpExchange exchange, Config config, RateLimiter limiter,
                       RateLimiter loginLimiter, BffAuthService auth,
-                      BffWalletStore wallets, BffBillStore bills,
-                      BffBillingService billing, BffTopupStore topups,
+                      BffWalletStorePort wallets, BffBillStorePort bills,
+                      BffBillingService billing, BffTopupStorePort topups,
                       BffTopupService topupService) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();

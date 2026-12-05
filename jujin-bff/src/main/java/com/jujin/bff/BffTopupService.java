@@ -6,10 +6,10 @@ import java.math.BigDecimal;
 /** 充值订单与钱包入账；只有验签回调可以推进 PAID。 */
 final class BffTopupService {
 
-    private final BffTopupStore topups;
-    private final BffWalletStore wallets;
+    private final BffTopupStorePort topups;
+    private final BffWalletStorePort wallets;
 
-    BffTopupService(BffTopupStore topups, BffWalletStore wallets) {
+    BffTopupService(BffTopupStorePort topups, BffWalletStorePort wallets) {
         this.topups = topups;
         this.wallets = wallets;
     }

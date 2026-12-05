@@ -21,7 +21,7 @@ class BffWalletBillStoreTest {
         store.debit("acct", new BigDecimal("30.50"), "turn-1");
         assertEquals(0, new BigDecimal("69.50").compareTo(store.wallet("acct").balance()));
         assertEquals(2, store.transactions("acct", 10).size());
-        assertThrows(BffWalletStore.InsufficientFunds.class,
+        assertThrows(BffInsufficientFundsException.class,
             () -> store.debit("acct", new BigDecimal("1000"), "turn-2"));
         assertThrows(IllegalArgumentException.class,
             () -> store.credit("acct", new BigDecimal("1"), "topup-1"));

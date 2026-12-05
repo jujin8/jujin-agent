@@ -16,7 +16,7 @@ import java.util.Optional;
 import java.util.Properties;
 
 /** 账单存储：以 sessionId+turnId 幂等，BFF 只记录 Agent 已计量的金额与状态。 */
-final class BffBillStore {
+final class BffBillStore implements BffBillStorePort {
 
     private final Path file;
     private final Map<String, BffBill> byId = new LinkedHashMap<>();
@@ -27,7 +27,7 @@ final class BffBillStore {
         load();
     }
 
-    synchronized BffBill create(String userId, String accountId, String sessionId, String turnId,
+    public synchronized BffBill create(String userId, String accountId, String sessionId, String turnId,
                                 BigDecimal amount, String currency) throws IOException {
         String key = turnKey(sessionId, turnId);
         var existing = byTurn.get(key);
@@ -41,15 +41,15 @@ final class BffBillStore {
         return bill;
     }
 
-    synchronized Optional<BffBill> find(String sessionId, String turnId) {
+    public synchronized Optional<BffBill> find(String sessionId, String turnId) {
         return Optional.ofNullable(byTurn.get(turnKey(sessionId, turnId)));
     }
 
-    synchronized Optional<BffBill> findById(String id) {
+    public synchronized Optional<BffBill> findById(String id) {
         return Optional.ofNullable(byId.get(id));
     }
 
-    synchronized BffBill markRefunded(String id) throws IOException {
+    public synchronized BffBill markRefunded(String id) throws IOException {
         var bill = byId.get(id);
         if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
         if (bill.status() == BffBill.Status.REFUNDED) return bill;
@@ -62,13 +62,13 @@ final class BffBillStore {
         return refunded;
     }
 
-    synchronized BffBill settle(String id) throws IOException {
+    public synchronized BffBill settle(String id) throws IOException {
         var bill = byId.get(id);
         if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
         return settleWithAmount(id, bill.amount(), bill.currency());
     }
 
-    synchronized BffBill settleWithAmount(String id, BigDecimal amount, String currency)
+    public synchronized BffBill settleWithAmount(String id, BigDecimal amount, String currency)
             throws IOException {
         var bill = byId.get(id);
         if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
@@ -83,7 +83,7 @@ final class BffBillStore {
         return settled;
     }
 
-    synchronized BffBill markFailed(String id) throws IOException {
+    public synchronized BffBill markFailed(String id) throws IOException {
         var bill = byId.get(id);
         if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
         var failed = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
@@ -96,7 +96,7 @@ final class BffBillStore {
     }
 
     /** 记录一次失败并安排下一次重试；达到 maxAttempts 后转 FAILED。 */
-    synchronized BffBill retryLater(String id, String error, int maxAttempts,
+    public synchronized BffBill retryLater(String id, String error, int maxAttempts,
                                     Instant nextAttemptAt) throws IOException {
         var bill = byId.get(id);
         if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
@@ -119,7 +119,7 @@ final class BffBillStore {
         return next;
     }
 
-    synchronized List<BffBill> pendingDue(Instant now, int limit) {
+    public synchronized List<BffBill> pendingDue(Instant now, int limit) {
         return byId.values().stream()
             .filter(b -> b.status() == BffBill.Status.PENDING)
             .filter(b -> b.nextAttemptAt() == null || !b.nextAttemptAt().isAfter(now))
@@ -128,21 +128,21 @@ final class BffBillStore {
             .toList();
     }
 
-    synchronized List<BffBill> pendingDue(String accountId, Instant now, int limit) {
+    public synchronized List<BffBill> pendingDue(String accountId, Instant now, int limit) {
         return pendingDue(now, Integer.MAX_VALUE).stream()
             .filter(b -> accountId.equals(b.accountId()))
             .limit(Math.max(1, limit))
             .toList();
     }
 
-    synchronized List<BffBill> pending(String accountId) {
+    public synchronized List<BffBill> pending(String accountId) {
         return byId.values().stream()
             .filter(b -> accountId.equals(b.accountId()))
             .filter(b -> b.status() == BffBill.Status.PENDING)
             .toList();
     }
 
-    synchronized List<BffBill> list(String accountId, int limit) {
+    public synchronized List<BffBill> list(String accountId, int limit) {
         int n = Math.max(0, Math.min(limit <= 0 ? 50 : limit, byId.size()));
         return byId.values().stream()
             .filter(b -> accountId.equals(b.accountId()))
