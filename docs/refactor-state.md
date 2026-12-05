@@ -847,6 +847,17 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `engine-web`：新增 LlmGate/AnalysisLimits 单测与全部 DTO 序列化冒烟，
   覆盖率 19.4% → 30.4%。
 
+## 4.ah ledger 数据库 fake 与 market HTTP stub（2026-12-05）
+
+- `engine-ledger`：新增临时 SQLite 账户库 fake（实现 `AccountDatabasePort`，建
+  五张账本表），覆盖 decision 写入/批量/回填、node 最慢与聚合、role 待判/统计、
+  失效计数、Playbook 生命周期；覆盖率 7.6% → 81.3%。
+- `engine-market`：新增本机 HttpServer/HttpGateway stub，覆盖 Webhook 发送、
+  TickerResolver、东财 403/500 重试；覆盖率 10% → 17.3%。
+- 顺手修复中文名被当作 6 位代码、以及真实腾讯 K 线测试未打 `network` 标签的问题。
+- 验证：全量 `mvn -Pcoverage verify`、`scripts/check-coverage.py`、
+  `mvn -f jujin-engine/pom.xml test` 均通过。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

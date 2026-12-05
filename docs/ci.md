@@ -42,8 +42,8 @@ python3 scripts/check-pom-versions.py
 | `jujin-engine/engine-harness` | 80% |
 | `jujin-engine/engine-indicators` | 5% |
 | `jujin-engine/engine-judgment` | 40% |
-| `jujin-engine/engine-ledger` | 5% |
-| `jujin-engine/engine-market` | 8% |
+| `jujin-engine/engine-ledger` | 75% |
+| `jujin-engine/engine-market` | 15% |
 | `jujin-engine/engine-memory` | 85% |
 | `jujin-engine/engine-quant` | 48% |
 | `jujin-engine/engine-web` | 25% |
