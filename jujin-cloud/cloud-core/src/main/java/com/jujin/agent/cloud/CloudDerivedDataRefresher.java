@@ -72,15 +72,25 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
             pendingTo = null;
         }
         if (from == null || to == null) return;
+        rebuild(from, to);
+    }
+
+    /** 运维入口：同步重建指定区间的 snapshot 和 market_context。 */
+    public void rebuild(LocalDate from, LocalDate to) {
+        if (from == null || to == null || from.isAfter(to)) {
+            throw new IllegalArgumentException("日期区间非法: " + from + " → " + to);
+        }
         try {
             rebuildSnapshot(from, to);
         } catch (RuntimeException e) {
             LOG.warn("[cloud] snapshot 派生重建失败 [{}, {}]: {}", from, to, e.getMessage());
+            throw e;
         }
         try {
             context.rebuild(from, to);
         } catch (RuntimeException e) {
             LOG.warn("[cloud] market_context 派生重建失败 [{}, {}]: {}", from, to, e.getMessage());
+            throw e;
         }
     }
 

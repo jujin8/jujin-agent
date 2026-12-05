@@ -47,6 +47,8 @@ class ConfigSourceGuardTest {
         // cloud 自己的部署根目录（容器尚未就绪，需在 bind 阶段解析）；
         // 不读取任何 Agent 业务配置，业务配置仍只走 SymbolSource。
         "jujin-cloud/cloud-core/src/main/java/com/jujin/agent/cloud/CloudMarketModule.java",
+        // 运维 CLI：启动早期解析 cloud home/data 路径，不参与 Agent 业务配置链。
+        "jujin-cloud/cloud-core/src/main/java/com/jujin/agent/cloud/CloudDerivedRebuildApp.java",
         // 应用唯一 config provider
         "jujin-engine/engine-config/src/main/java/com/jujin/agent/app/AgentConfigLoader.java",
         // jar 新鲜度 + 布局探针（启动前）

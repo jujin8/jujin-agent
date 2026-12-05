@@ -1190,6 +1190,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `MarketContextRebuilder` 提供只重建 market_context 的公开入口，不触发个股因子计算。
 - 实机 600519 刷新 33 根后自动重建 snapshot/context 33 个交易日；全量 verify 通过。
 
+## 4.ca 派生数据运维重建命令（2026-12-05）
+
+- 新增 `CloudDerivedRebuildApp`：不刷新行情，单独同步重建指定区间的
+  `cloud_snapshot` 与 `cloud_market_context`。
+- 使用 `--from YYYY-MM-DD --to YYYY-MM-DD`；重建 snapshot 时按 active bars/universe
+  删除并重算该日期区间，context 复用 `MarketContextRebuilder`。
+- 实机重建 2026-11-01 → 2026-12-04：snapshot 保持 11,221,814 行，context 重算 25 个交易日。
+- 补 `CloudDerivedDataRefresherTest`：指定日期 snapshot 重建成功。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

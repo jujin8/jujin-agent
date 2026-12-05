@@ -394,6 +394,22 @@ Cloud 行情刷新走 `CloudDataRefresh`：
 
 实机验证：600519/600036/600809 各刷新 33 根，最新日期 2026-12-04。
 
+## 派生数据运维重建
+
+行情刷新会自动重建派生表；如需不刷新行情、单独重建指定区间：
+
+```bash
+java -cp <cloud-classpath> com.jujin.agent.cloud.CloudDerivedRebuildApp \
+  --from 2026-11-01 --to 2026-12-04
+```
+
+命令只接受显式日期区间，按 active bars/universe 重算：
+
+```text
+cloud_snapshot
+cloud_market_context
+```
+
 ## 数据集审计
 
 ```bash
