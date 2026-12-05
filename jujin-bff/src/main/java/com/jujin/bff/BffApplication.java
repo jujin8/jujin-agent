@@ -143,10 +143,21 @@ public final class BffApplication {
             if (config.reconcileIntervalSeconds() > 0) {
                 long seconds = Math.max(10, config.reconcileIntervalSeconds());
                 scheduler.scheduleWithFixedDelay(() -> {
+                    long started = System.nanoTime();
                     try {
-                        billing.reconcileAll();
+                        var result = billing.reconcileAll();
+                        long durationMs = (System.nanoTime() - started) / 1_000_000;
+                        stats.reconcile(result.checked(), result.settled(), result.failed(),
+                            result.pending(), durationMs);
+                        System.err.printf("[bff] maintenance event=reconcile durationMs=%d "
+                                + "checked=%d settled=%d failed=%d pending=%d%n",
+                            durationMs, result.checked(), result.settled(),
+                            result.failed(), result.pending());
                     } catch (RuntimeException e) {
-                        System.err.println("[bff] 账单对账任务失败: " + e.getMessage());
+                        long durationMs = (System.nanoTime() - started) / 1_000_000;
+                        stats.reconcileFailed(durationMs);
+                        System.err.printf("[bff] maintenance event=reconcile_failed "
+                            + "durationMs=%d error=%s%n", durationMs, e.getMessage());
                     }
                 }, seconds, seconds, TimeUnit.SECONDS);
             }

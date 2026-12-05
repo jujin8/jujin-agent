@@ -8,7 +8,11 @@ final class BffMaintenanceStats {
     public record Snapshot(long loginRateLimited, long loginRateUnavailable,
                            long refreshTokensPurged, long loginWindowsPurged,
                            long cleanupRuns, long cleanupFailures,
-                           long lastCleanupDurationMs, long lastCleanupAt) {}
+                           long lastCleanupDurationMs, long lastCleanupAt,
+                           long reconcileRuns, long reconcileFailures,
+                           long reconcileChecked, long reconcileSettled,
+                           long reconcileFailed, long reconcilePending,
+                           long lastReconcileDurationMs, long lastReconcileAt) {}
 
     private final AtomicLong loginRateLimited = new AtomicLong();
     private final AtomicLong loginRateUnavailable = new AtomicLong();
@@ -16,8 +20,16 @@ final class BffMaintenanceStats {
     private final AtomicLong loginWindowsPurged = new AtomicLong();
     private final AtomicLong cleanupRuns = new AtomicLong();
     private final AtomicLong cleanupFailures = new AtomicLong();
+    private final AtomicLong reconcileRuns = new AtomicLong();
+    private final AtomicLong reconcileFailures = new AtomicLong();
+    private final AtomicLong reconcileChecked = new AtomicLong();
+    private final AtomicLong reconcileSettled = new AtomicLong();
+    private final AtomicLong reconcileFailed = new AtomicLong();
+    private final AtomicLong reconcilePending = new AtomicLong();
     private volatile long lastCleanupDurationMs;
     private volatile long lastCleanupAt;
+    private volatile long lastReconcileDurationMs;
+    private volatile long lastReconcileAt;
 
     void loginRateLimited() {
         loginRateLimited.incrementAndGet();
@@ -42,10 +54,31 @@ final class BffMaintenanceStats {
         lastCleanupAt = System.currentTimeMillis();
     }
 
+    void reconcile(int checked, int settled, int failed, int pending, long durationMs) {
+        reconcileRuns.incrementAndGet();
+        reconcileChecked.addAndGet(Math.max(0, checked));
+        reconcileSettled.addAndGet(Math.max(0, settled));
+        reconcileFailed.addAndGet(Math.max(0, failed));
+        reconcilePending.addAndGet(Math.max(0, pending));
+        lastReconcileDurationMs = Math.max(0, durationMs);
+        lastReconcileAt = System.currentTimeMillis();
+    }
+
+    void reconcileFailed(long durationMs) {
+        reconcileRuns.incrementAndGet();
+        reconcileFailures.incrementAndGet();
+        lastReconcileDurationMs = Math.max(0, durationMs);
+        lastReconcileAt = System.currentTimeMillis();
+    }
+
     Snapshot snapshot() {
         return new Snapshot(loginRateLimited.get(), loginRateUnavailable.get(),
             refreshTokensPurged.get(), loginWindowsPurged.get(),
             cleanupRuns.get(), cleanupFailures.get(),
-            lastCleanupDurationMs, lastCleanupAt);
+            lastCleanupDurationMs, lastCleanupAt,
+            reconcileRuns.get(), reconcileFailures.get(),
+            reconcileChecked.get(), reconcileSettled.get(),
+            reconcileFailed.get(), reconcilePending.get(),
+            lastReconcileDurationMs, lastReconcileAt);
     }
 }

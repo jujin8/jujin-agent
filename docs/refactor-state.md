@@ -1098,6 +1098,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   失败输出 `event=cleanup_failed`。
 - 不新增公网 metrics 接口，避免扩大 BFF 外部面；观测走日志，后续需要再接监控采集。
 
+## 4.bp BFF 对账维护观测（2026-12-05）
+
+- `BffMaintenanceStats` 增加对账轮次/耗时、checked/settled/failed/pending 和失败次数。
+- 对账日志输出结构化 `event=reconcile`；异常输出 `event=reconcile_failed`。
+- 与 token/登录限流清理共用维护调度，便于统一采集。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
