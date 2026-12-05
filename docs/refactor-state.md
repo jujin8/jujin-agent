@@ -859,6 +859,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 验证：全量 `mvn -Pcoverage verify`、`scripts/check-coverage.py`、
   `mvn -f jujin-engine/pom.xml test` 均通过。
 
+## 4.ai SessionQuestionHandlers 端点测试（2026-12-05）
+
+- 用真实临时 `SessionStore` + `PendingQuestions` 构造事件流，覆盖问题列表/回答/撤回。
+- 覆盖 pending 过滤、非法 status、缺会话、重复回答、已撤回、已回答撤回冲突。
+- `engine-web` 行覆盖率 30.4% → 35.5%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
