@@ -998,7 +998,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 
 ## 4.bc BFF 用户目录迁入 PostgreSQL（2026-12-05）
 
-- 新增 BffUserStorePort；file 实现保留，PostgreSQL 实现使用 bff_user 表。
+- 新增 BffUserStorePort；当时保留 file 实现，PostgreSQL 实现使用 bff_user 表；file 实现已在 4.be 删除。
 - 迁移 V3 创建 bff_user(user_id, account_id, username unique, password_hash)。
 - `BFF_STORAGE=postgres` 时用户、钱包、账单、充值、refresh token 全部共享 PostgreSQL。
 - 补充 PostgreSQL 用户认证/查询测试。
@@ -1027,24 +1027,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增 `cloud_object_archive`（V33）与 `CloudObjectRetention`：
   live → archive → 最终删除；默认关闭，按 `agent.object.retention.*` 开启。
 - 新增 `CloudObjectArchiver` 每日选主归档/清理。
-- 新增 `CloudObjectFileImportApp`，一次性导入旧 `<root>/<bucket>/<key>` 文件；
-  默认跳过已存在 key，可 dry-run、校验 SHA-256。
 - 文档：`docs/cloud-object-storage.md`。
 
-## 4.bg 旧数据只读盘点（2026-12-05）
+## 4.bg 旧文件迁移：N/A（2026-12-05）
 
-- 新增 `scripts/inventory-legacy-data.py`，只读扫描旧 BFF Properties 与
-  `<object-root>/<bucket>/<key>` 文件对象。
-- 输出用户/账户/流水/账单/充值/refresh 数量，以及对象数/字节数；
-  不输出密钥、token、账户明细或文件内容。
-- 用法与目标部署执行方式见 `docs/legacy-data-inventory.md`。
-
-## 4.bh 旧文件数据迁移 Runbook（2026-12-05）
-
-- 新增 `BffLegacyImportApp`，一次性导入旧 BFF Properties 到 PostgreSQL；
-  支持 dry-run、余额/流水一致性校验、重复执行跳过已有行。
-- `docs/legacy-data-migration.md` 记录 BFF + Cloud 对象盘点、导入、校验和清理步骤。
-- 迁移完成后删除一次性 CLI；不属于长期运行时。
+- 本机（mac-mini-m6）只读盘点：默认 BFF 数据目录不存在，`/mnt/jujin/objects`
+  与 `/data/jujin/objects` 不存在；没有旧 BFF Properties 或旧文件对象。
+- 目标部署确认为本机，迁移按 N/A 关闭；未执行任何文件数据导入。
+- 一次性盘点、BFF/Cloud 文件导入代码已删除，不在运行时或仓库中长期保留。
+- Cloud 对象只保留 PostgreSQL 生命周期能力（大小上限、归档、统计）。
 
 ## 5. 归档
 

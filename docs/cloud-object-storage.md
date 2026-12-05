@@ -62,30 +62,6 @@ java -cp <cloud-classpath> com.jujin.agent.cloud.CloudObjectRetentionApp \
 `--restore` 的格式是 `bucket/key`。归档操作在单个事务内完成“复制到 archive →
 删除 live”，多副本通过 `cloud_archive_lease` 选主。
 
-## 旧文件一次性导入
-
-旧版 `agent.object.root` 的布局是 `<root>/<bucket>/<key>`，元数据在
-`<root>/.meta/...`。迁移命令：
-
-```bash
-java -cp <cloud-classpath> com.jujin.agent.cloud.CloudObjectFileImportApp \
-  --root /mnt/jujin/objects --dry-run
-
-java -cp <cloud-classpath> com.jujin.agent.cloud.CloudObjectFileImportApp \
-  --root /mnt/jujin/objects
-```
-
-行为：
-
-- 默认跳过 `cloud_object` 中已存在的 key，避免旧文件覆盖较新的对象；
-- `--overwrite` 才覆盖目标；
-- 有 `.meta` 时校验 SHA-256，并沿用 contentType；
-- 无 `.meta` 的历史对象按 `application/octet-stream` 导入；
-- 超过 `agent.object.max-bytes` 的文件记为失败，不写入；
-- 支持重复执行；失败项会输出路径，修复后可重跑。
-
-导入完成并核对对象数/抽样读取后，旧文件卷可以下线；不要在此之前删除源文件。
-
 ## 运维概览
 
 `CloudStorageStatsApp` 同时输出 live、archive 和 total：
