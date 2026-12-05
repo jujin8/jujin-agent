@@ -1,0 +1,126 @@
+package com.jujin.bff;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+
+/** 账单存储：以 sessionId+turnId 幂等，BFF 只记录 Agent 已计量的金额与状态。 */
+final class BffBillStore {
+
+    private final Path file;
+    private final Map<String, BffBill> byId = new LinkedHashMap<>();
+    private final Map<String, BffBill> byTurn = new LinkedHashMap<>();
+
+    BffBillStore(Path file) throws IOException {
+        this.file = file;
+        load();
+    }
+
+    synchronized BffBill create(String accountId, String sessionId, String turnId,
+                                BigDecimal amount, String currency) throws IOException {
+        String key = turnKey(sessionId, turnId);
+        var existing = byTurn.get(key);
+        if (existing != null) return existing;
+        var bill = new BffBill("bill_" + java.util.UUID.randomUUID(), accountId, sessionId,
+            turnId, amount, currency == null ? "CNY" : currency, BffBill.Status.PENDING,
+            Instant.now(), null);
+        byId.put(bill.id(), bill);
+        byTurn.put(key, bill);
+        save();
+        return bill;
+    }
+
+    synchronized Optional<BffBill> find(String sessionId, String turnId) {
+        return Optional.ofNullable(byTurn.get(turnKey(sessionId, turnId)));
+    }
+
+    synchronized BffBill settle(String id) throws IOException {
+        var bill = byId.get(id);
+        if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
+        if (bill.status() == BffBill.Status.SETTLED) return bill;
+        var settled = new BffBill(bill.id(), bill.accountId(), bill.sessionId(), bill.turnId(),
+            bill.amount(), bill.currency(), BffBill.Status.SETTLED, bill.createdAt(), Instant.now());
+        byId.put(id, settled);
+        byTurn.put(turnKey(bill.sessionId(), bill.turnId()), settled);
+        save();
+        return settled;
+    }
+
+    synchronized List<BffBill> list(String accountId, int limit) {
+        int n = Math.max(0, Math.min(limit <= 0 ? 50 : limit, byId.size()));
+        return byId.values().stream()
+            .filter(b -> accountId.equals(b.accountId()))
+            .sorted(Comparator.comparing(BffBill::createdAt).reversed())
+            .limit(n).toList();
+    }
+
+    private static String turnKey(String sessionId, String turnId) {
+        return sessionId + "\u0000" + turnId;
+    }
+
+    private void load() throws IOException {
+        if (!Files.isRegularFile(file)) return;
+        var props = new Properties();
+        try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            props.load(r);
+        }
+        int count = Integer.parseInt(props.getProperty("bills", "0"));
+        for (int i = 0; i < count; i++) {
+            String p = "bill." + i + ".";
+            String id = props.getProperty(p + "id");
+            if (id == null || id.isBlank()) continue;
+            var bill = new BffBill(id, props.getProperty(p + "accountId"),
+                props.getProperty(p + "sessionId"), props.getProperty(p + "turnId"),
+                new BigDecimal(props.getProperty(p + "amount", "0")),
+                props.getProperty(p + "currency", "CNY"),
+                BffBill.Status.valueOf(props.getProperty(p + "status", "PENDING")),
+                Instant.parse(props.getProperty(p + "createdAt")),
+                props.getProperty(p + "settledAt") == null ? null
+                    : Instant.parse(props.getProperty(p + "settledAt")));
+            byId.put(bill.id(), bill);
+            byTurn.put(turnKey(bill.sessionId(), bill.turnId()), bill);
+        }
+    }
+
+    private void save() throws IOException {
+        Path parent = file.toAbsolutePath().getParent();
+        if (parent != null) Files.createDirectories(parent);
+        var props = new Properties();
+        props.setProperty("bills", Integer.toString(byId.size()));
+        int i = 0;
+        for (var b : byId.values()) {
+            String p = "bill." + i + ".";
+            props.setProperty(p + "id", b.id());
+            props.setProperty(p + "accountId", b.accountId());
+            props.setProperty(p + "sessionId", b.sessionId());
+            props.setProperty(p + "turnId", b.turnId());
+            props.setProperty(p + "amount", b.amount().toPlainString());
+            props.setProperty(p + "currency", b.currency());
+            props.setProperty(p + "status", b.status().name());
+            props.setProperty(p + "createdAt", b.createdAt().toString());
+            if (b.settledAt() != null) props.setProperty(p + "settledAt", b.settledAt().toString());
+            i++;
+        }
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        try (var w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            props.store(w, "jujin-bff bills");
+        }
+        try {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException ex) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+}

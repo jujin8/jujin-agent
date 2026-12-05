@@ -28,12 +28,32 @@ final class BffJson {
             if (!first) sb.append(',');
             first = false;
             sb.append('"').append(escape(e.getKey())).append("\":");
-            Object v = e.getValue();
-            if (v == null) sb.append("null");
-            else if (v instanceof Number || v instanceof Boolean) sb.append(v);
-            else sb.append('"').append(escape(String.valueOf(v))).append('"');
+            value(sb, e.getValue());
         }
         return sb.append('}').toString();
+    }
+
+    private static void value(StringBuilder sb, Object v) {
+        if (v == null) {
+            sb.append("null");
+        } else if (v instanceof Number || v instanceof Boolean) {
+            sb.append(v);
+        } else if (v instanceof Map<?, ?> map) {
+            var m = new java.util.LinkedHashMap<String, Object>();
+            map.forEach((k, val) -> m.put(String.valueOf(k), val));
+            sb.append(object(m));
+        } else if (v instanceof Iterable<?> list) {
+            sb.append('[');
+            boolean first = true;
+            for (Object item : list) {
+                if (!first) sb.append(',');
+                first = false;
+                value(sb, item);
+            }
+            sb.append(']');
+        } else {
+            sb.append('"').append(escape(String.valueOf(v))).append('"');
+        }
     }
 
     static final class MissingField extends Exception {

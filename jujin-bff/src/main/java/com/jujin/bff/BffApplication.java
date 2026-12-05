@@ -48,7 +48,7 @@ public final class BffApplication {
                   int rateLimitPerMinute, Duration upstreamTimeout,
                   Path userStorePath, Path refreshStorePath,
                   long accessTokenTtlSeconds, long refreshTokenTtlSeconds,
-                  int loginRateLimitPerMinute) {
+                  int loginRateLimitPerMinute, Path walletStorePath, Path billStorePath) {
 
         /** 兼容旧测试/嵌入调用：用户/refresh 存储落到默认私有目录。 */
         Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
@@ -58,7 +58,9 @@ public final class BffApplication {
                 agentJwtSecret, agentIssuer, agentAudience, rateLimitPerMinute, upstreamTimeout,
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "users.properties"),
                 Path.of(System.getProperty("user.home"), ".jujin-bff", "refresh-tokens.properties"),
-                900, 30L * 24 * 60 * 60, 10);
+                900, 30L * 24 * 60 * 60, 10,
+                Path.of(System.getProperty("user.home"), ".jujin-bff", "wallet.properties"),
+                Path.of(System.getProperty("user.home"), ".jujin-bff", "bills.properties"));
         }
     }
 
@@ -84,7 +86,9 @@ public final class BffApplication {
             Path.of(env("BFF_REFRESH_STORE", dataDir.resolve("refresh-tokens.properties").toString())),
             Long.parseLong(env("BFF_ACCESS_TOKEN_TTL_SECONDS", "900")),
             Long.parseLong(env("BFF_REFRESH_TOKEN_TTL_SECONDS", "2592000")),
-            Integer.parseInt(env("BFF_LOGIN_RATE_LIMIT_PER_MINUTE", "10")));
+            Integer.parseInt(env("BFF_LOGIN_RATE_LIMIT_PER_MINUTE", "10")),
+            Path.of(env("BFF_WALLET_STORE", dataDir.resolve("wallet.properties").toString())),
+            Path.of(env("BFF_BILL_STORE", dataDir.resolve("bills.properties").toString())));
         start(port, config);
         System.out.println("jujin-bff listening on 0.0.0.0:" + port);
     }
@@ -93,18 +97,22 @@ public final class BffApplication {
         var server = HttpServer.create(new InetSocketAddress(port), 0);
         var limiter = new RateLimiter(config.rateLimitPerMinute());
         var loginLimiter = new RateLimiter(config.loginRateLimitPerMinute());
+        var wallets = new BffWalletStore(config.walletStorePath());
+        var bills = new BffBillStore(config.billStorePath());
         var auth = new BffAuthService(
             new BffUserStore(config.userStorePath()),
             new BffRefreshTokenStore(config.refreshStorePath(), config.refreshTokenTtlSeconds()),
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
-        server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter, auth));
+        server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter,
+            auth, wallets, bills));
         server.start();
         return server;
     }
 
     static void route(HttpExchange exchange, Config config, RateLimiter limiter,
-                      RateLimiter loginLimiter, BffAuthService auth) throws IOException {
+                      RateLimiter loginLimiter, BffAuthService auth,
+                      BffWalletStore wallets, BffBillStore bills) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
             if ("/healthz".equals(path)) {
@@ -142,6 +150,24 @@ public final class BffApplication {
                 } catch (BffAuthService.AuthException e) {
                     sendJson(exchange, e.status, BffJson.error(e.code, e.getMessage()));
                 }
+                return;
+            }
+            if (path.equals(EXTERNAL_PREFIX + "wallet")) {
+                sendJson(exchange, 200, BffJson.object(wallets.wallet(claims.accountId()).toMap()));
+                return;
+            }
+            if (path.equals(EXTERNAL_PREFIX + "wallet/transactions")) {
+                int limit = intQuery(exchange, "limit", 20);
+                var rows = wallets.transactions(claims.accountId(), limit).stream()
+                    .map(BffWalletTransaction::toMap).toList();
+                sendJson(exchange, 200, BffJson.object(Map.of("transactions", rows)));
+                return;
+            }
+            if (path.equals(EXTERNAL_PREFIX + "bills")) {
+                int limit = intQuery(exchange, "limit", 20);
+                var rows = bills.list(claims.accountId(), limit).stream()
+                    .map(BffBill::toMap).toList();
+                sendJson(exchange, 200, BffJson.object(Map.of("bills", rows)));
                 return;
             }
             String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
@@ -259,6 +285,22 @@ public final class BffApplication {
                                    String name, String fallback) {
         String value = exchange.getRequestHeaders().getFirst(name);
         builder.header(name, value == null || value.isBlank() ? fallback : value);
+    }
+
+    private static int intQuery(HttpExchange exchange, String key, int fallback) {
+        String raw = exchange.getRequestURI().getQuery();
+        if (raw == null) return fallback;
+        for (String pair : raw.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq < 0) continue;
+            if (!key.equals(pair.substring(0, eq))) continue;
+            try {
+                return Integer.parseInt(pair.substring(eq + 1));
+            } catch (NumberFormatException e) {
+                return fallback;
+            }
+        }
+        return fallback;
     }
 
     private static String bearer(String authorization) {

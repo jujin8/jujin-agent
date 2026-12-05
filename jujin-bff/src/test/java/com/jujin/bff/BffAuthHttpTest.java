@@ -24,7 +24,8 @@ class BffAuthHttpTest {
         return new BffApplication.Config("http://127.0.0.1:1", USER_SECRET,
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(5), dir.resolve("users.properties"),
-            dir.resolve("refresh.properties"), 900, 3600, 2);
+            dir.resolve("refresh.properties"), 900, 3600, 2,
+            dir.resolve("wallet.properties"), dir.resolve("bills.properties"));
     }
 
     private static HttpResponse<String> post(int port, String path, String body)
@@ -88,6 +89,38 @@ class BffAuthHttpTest {
             var afterLogout = post(port, "/bff/v1/auth/refresh",
                 "{\"refreshToken\":\"" + next.get("refreshToken") + "\"}");
             assertEquals(401, afterLogout.statusCode());
+        } finally {
+            bff.stop(0);
+        }
+    }
+
+    @Test
+    void walletAndBillEndpointsUseAuthenticatedAccount() throws Exception {
+        new BffUserStore(dir.resolve("users.properties"))
+            .add("alice", "u1", "acct-1", "secret-1");
+        var wallet = new BffWalletStore(dir.resolve("wallet.properties"));
+        wallet.credit("acct-1", new java.math.BigDecimal("12.50"), "seed");
+        var bills = new BffBillStore(dir.resolve("bills.properties"));
+        bills.create("acct-1", "s1", "t1", new java.math.BigDecimal("0.25"), "CNY");
+
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            var login = post(port, "/bff/v1/auth/login",
+                "{\"username\":\"alice\",\"password\":\"secret-1\"}");
+            var access = BffJson.stringFields(login.body()).get("accessToken");
+            var w = get(port, "/bff/v1/wallet", access);
+            assertEquals(200, w.statusCode(), w.body());
+            assertTrue(w.body().contains("12.50"));
+
+            var tx = get(port, "/bff/v1/wallet/transactions", access);
+            assertEquals(200, tx.statusCode());
+            assertTrue(tx.body().contains("seed"));
+
+            var b = get(port, "/bff/v1/bills", access);
+            assertEquals(200, b.statusCode());
+            assertTrue(b.body().contains("s1"));
+            assertTrue(b.body().contains("PENDING"));
         } finally {
             bff.stop(0);
         }

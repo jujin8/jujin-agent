@@ -27,6 +27,8 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `BFF_ACCESS_TOKEN_TTL_SECONDS` (default 900)
   - `BFF_REFRESH_TOKEN_TTL_SECONDS` (default 2592000)
   - `BFF_LOGIN_RATE_LIMIT_PER_MINUTE` (default 10，按用户名限流)
+  - `BFF_WALLET_STORE` (default `<data>/wallet.properties`)
+  - `BFF_BILL_STORE` (default `<data>/bills.properties`)
   - `BFF_BOOTSTRAP_USER` / `BFF_BOOTSTRAP_PASSWORD` / `BFF_BOOTSTRAP_ACCOUNT`
     (仅空用户库首次启动用；生产由用户/运维预置 users.properties)
 - auth endpoints:
@@ -34,6 +36,11 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `POST /bff/v1/auth/refresh` `{refreshToken}` → 轮换后的新 access/refresh
   - `POST /bff/v1/auth/logout` `{refreshToken}` → 撤销
   - `GET /bff/v1/auth/me` `Authorization: Bearer <accessToken>` → 当前用户资料
+- wallet/billing read models:
+  - `GET /bff/v1/wallet`
+  - `GET /bff/v1/wallet/transactions?limit=20`
+  - `GET /bff/v1/bills?limit=20`
+  - 钱包资金入账/扣费目前由后续订单/计费流程驱动，尚无公开充值接口
 - refresh token 只以 SHA-256 哈希落盘，轮换后旧 token 立即失效
 - 用户密码以 PBKDF2-HMAC-SHA256 哈希保存，不存明文
 - no engine/cloud Java imports or dependencies
