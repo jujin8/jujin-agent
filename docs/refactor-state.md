@@ -905,6 +905,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   非法 sessionId、空 JSON body。
 - `engine-web` 行覆盖率 52.9% → 54.9%。
 
+## 4.ap 审批待办与逐项决策测试（2026-12-05）
+
+- 覆盖 PendingApprovals 的 pending=false/true、批次快照。
+- 覆盖 decide 的缺字段、未知批次、部分决策、completed=false、冲突决策。
+- `engine-web` 行覆盖率 54.9% → 57.6%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
