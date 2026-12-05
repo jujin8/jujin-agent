@@ -917,6 +917,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - AnalysisCnDiagnosisHandlers：缓存完整性判定、result 事件默认字段。
 - `engine-web` 行覆盖率 57.6% → 59.6%。
 
+## 4.ar LLM 门控与事件流入口测试（2026-12-05）
+
+- LlmGateFilter：非 LLM 路径放行、账户 key 放行、无 key 503。
+- SessionLifecycleHandlers.Events：缺会话 id、非法 after、会话不存在 400。
+- `engine-web` 行覆盖率 59.6% → 61.4%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
