@@ -1172,6 +1172,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 派生表已不再是测试 fixture；cloud 的 snapshot/context 读取路径有真实数据。
 - 快照重建仍以当前 active ingest 为源，后续换数据版本时需要重跑。
 
+## 4.by Cloud 行情刷新闭环（2026-12-05）
+
+- `CloudDataRefresh` 不再空实现：腾讯日线 → `KlineWritePort` → active PostgreSQL bars。
+- 支持 `refreshOne`、`refreshAll`、`refreshAllIfStale`，只承诺 CN 日线；
+  `sources()` 暴露 `tencent-kline` LIVE 源，写入市场为 CN。
+- 实机刷新 600519/600036/600809 各 33 根，latest=2026-12-04；幂等写入 active ingest。
+- 新增 `CloudDataRefreshTest`：腾讯响应解析、代码校验、写入端口和 source 台账。
+- 其他数据集仍走各自采集链路，刷新失败不会伪装成功。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

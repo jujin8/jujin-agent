@@ -378,6 +378,22 @@ cloud_market_context  2,912 行
 `cloud_snapshot` 与 active daily_universe 行数一致；`cloud_market_context`
 按交易日每年重建，使用 000905 指数 bars 和板块热度。
 
+## 行情刷新
+
+Cloud 行情刷新走 `CloudDataRefresh`：
+
+```text
+腾讯日线 → KlineWritePort → active PostgreSQL cloud_bars
+```
+
+- 只支持 CN 6 位代码；
+- `refreshOne` 拉取近 45 天并幂等 upsert；
+- `refreshAll` 遍历 `cloud_stock`/active bars 目录；
+- `refreshAllIfStale` 先查 `KlineReadPort.latestDate`，已足够新的标的跳过；
+- 源台账暴露 `tencent-kline`，写入市场为 CN。
+
+实机验证：600519/600036/600809 各刷新 33 根，最新日期 2026-12-04。
+
 ## 数据集审计
 
 ```bash

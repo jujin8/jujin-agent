@@ -1,31 +1,190 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.market.client.HttpGateway;
+import com.jujin.agent.market.index.StockCatalogPort;
 import com.jujin.agent.market.service.DataFeed;
 import com.jujin.agent.market.service.DataRefreshPort;
 import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.spi.SourceDescriptor;
+import com.jujin.agent.storage.KLineBar;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.model.DataTopic;
+import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.KlineReadPort;
+import com.jujin.agent.storage.port.KlineWritePort;
+import com.jujin.freeway.commons.json.JsonArray;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Cloud data-refresh boundary: no local collectors; refresh is a cloud ingestion job. */
+/**
+ * Cloud 行情刷新：从腾讯日线接口拉取最近窗口，写入 active PostgreSQL K 线。
+ * 只承诺 CN 日线；参考数据、财报、事件等有各自采集链路，不在此伪装成功。
+ */
 public final class CloudDataRefresh implements DataRefreshPort {
-    @Override public List<DataFeed.SourceInfo> sources() { return List.of(); }
-    @Override public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters) { return 0; }
-    @Override public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters,
-                                    Set<String> onlyAdapters) { return 0; }
-    @Override public Result refreshAll(RouteProfile profile, Set<String> skipAdapters) {
-        return new Result(0, 0, 0, 0, 0);
+
+    private static final Logger LOG = LoggerFactory.getLogger(CloudDataRefresh.class);
+    private static final String KLINE_URL =
+        "https://ifzq.gtimg.cn/appstock/app/kline/kline?param=";
+    private static final int LOOKBACK_DAYS = 45;
+
+    private final KlineReadPort read;
+    private final KlineWritePort write;
+    private final StockCatalogPort catalog;
+    private final HttpGateway http;
+
+    @Inject
+    public CloudDataRefresh(KlineReadPort read, KlineWritePort write,
+                            StockCatalogPort catalog, HttpGateway http) {
+        this.read = read;
+        this.write = write;
+        this.catalog = catalog;
+        this.http = http;
     }
+
+    @Override public List<DataFeed.SourceInfo> sources() {
+        return List.of(new DataFeed.SourceInfo(
+            "tencent-kline", "tencent", SourceDescriptor.Mode.LIVE,
+            SourceDescriptor.AsOfMode.NONE, SourceDescriptor.CostTier.FREE,
+            Set.of(Market.CN), Set.of(DataTopic.KLINE_DAILY), Set.of(Market.CN),
+            0, true, false, true, 0, 0, 0, null, null, null, null,
+            null, "腾讯日线；仅支持 CN 日线刷新"));
+    }
+
+    @Override public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters) {
+        return refreshOne(code, profile, skipAdapters, Set.of());
+    }
+
+    @Override public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters,
+                                    Set<String> onlyAdapters) {
+        if (code == null || code.isBlank()) return 0;
+        String normalized = code.strip();
+        if (!normalized.matches("\\d{6}")) {
+            throw new IllegalArgumentException("cloud 行情刷新只支持 6 位 CN 代码: " + code);
+        }
+        try {
+            var bars = fetch(normalized, LocalDate.now().minusDays(LOOKBACK_DAYS),
+                LocalDate.now());
+            if (bars.isEmpty()) return 0;
+            write.upsert(bars, normalized, Market.CN, KlinePeriod.DAILY);
+            return bars.size();
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("刷新 " + normalized + " 失败: " + e.getMessage(), e);
+        }
+    }
+
+    @Override public Result refreshAll(RouteProfile profile, Set<String> skipAdapters) {
+        return refreshAll(profile, skipAdapters, Set.of());
+    }
+
     @Override public Result refreshAll(RouteProfile profile, Set<String> skipAdapters,
                                        Set<String> onlyAdapters) {
-        return new Result(0, 0, 0, 0, 0);
+        return refreshCodes(catalog.allCnCodes(), 0);
     }
+
     @Override public Result refreshAllIfStale(int maxAgeDays, RouteProfile profile,
                                               Set<String> skipAdapters) {
-        return new Result(0, 0, 0, 0, 0);
+        return refreshCodes(catalog.allCnCodes(), Math.max(0, maxAgeDays));
     }
+
     @Override public Result refreshAllIfStale(int maxAgeDays, RouteProfile profile,
                                               Set<String> skipAdapters, Set<String> onlyAdapters) {
-        return new Result(0, 0, 0, 0, 0);
+        return refreshCodes(catalog.allCnCodes(), Math.max(0, maxAgeDays));
     }
+
+    private Result refreshCodes(List<String> codes, int maxAgeDays) {
+        int bars = 0, succeeded = 0, failed = 0, skipped = 0, total = 0;
+        LocalDate cutoff = maxAgeDays <= 0 ? null : LocalDate.now().minusDays(maxAgeDays);
+        for (String code : codes) {
+            total++;
+            try {
+                if (cutoff != null && read.latestDate(code, Market.CN, KlinePeriod.DAILY)
+                        .filter(d -> !d.isBefore(cutoff)).isPresent()) {
+                    skipped++;
+                    continue;
+                }
+                int n = refreshOne(code, RouteProfile.QUALITY, Set.of());
+                if (n > 0) {
+                    bars += n;
+                    succeeded++;
+                } else {
+                    failed++;
+                }
+                Thread.sleep(120);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception e) {
+                failed++;
+                LOG.debug("[cloud-refresh] {} 失败: {}", code, e.getMessage());
+            }
+        }
+        return new Result(bars, succeeded, failed, skipped, total);
+    }
+
+    private List<Bar> fetch(String code, LocalDate start, LocalDate end) throws Exception {
+        String symbol = (code.startsWith("6") ? "sh" : "sz") + code;
+        String url = KLINE_URL + symbol + ",day," + start + "," + end + ",700";
+        var req = HttpRequest.newBuilder(URI.create(url))
+            .timeout(Duration.ofSeconds(15))
+            .header("User-Agent", "Mozilla/5.0")
+            .header("Referer", "https://gu.qq.com/")
+            .GET().build();
+        HttpResponse<String> response = http.send(req);
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException("腾讯日线返回 HTTP " + response.statusCode());
+        }
+        return parse(response.body(), symbol);
+    }
+
+    private static List<Bar> parse(String body, String symbol) {
+        JsonObject root = JsonUtils.parseObject(body);
+        if (root == null || root.getInt("code") == null || root.getInt("code") != 0) {
+            return List.of();
+        }
+        JsonObject data = root.getObject("data");
+        JsonObject stock = data == null ? null : data.getObject(symbol);
+        JsonArray rows = stock == null ? null : stock.getArray("day");
+        if (rows == null) return List.of();
+        var out = new ArrayList<Bar>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            JsonArray row = rows.getArray(i);
+            if (row == null || row.size() < 6) continue;
+            try {
+                BigDecimal open = new BigDecimal(row.getString(1));
+                BigDecimal close = new BigDecimal(row.getString(2));
+                BigDecimal high = new BigDecimal(row.getString(3));
+                BigDecimal low = new BigDecimal(row.getString(4));
+                long volume = (long) Double.parseDouble(row.getString(5));
+                BigDecimal vwap = open.add(high).add(low).add(close)
+                    .divide(BigDecimal.valueOf(4), 8, RoundingMode.HALF_UP);
+                // 腾讯 volume 是手；cloud bars amt 口径是万元。
+                BigDecimal amount = vwap.multiply(BigDecimal.valueOf(volume * 100L))
+                    .divide(BigDecimal.valueOf(10_000), 4, RoundingMode.HALF_UP);
+                out.add(new Bar(LocalDate.parse(row.getString(0)), open, high, low, close,
+                    volume, amount));
+            } catch (RuntimeException e) {
+                LOG.debug("[cloud-refresh] parse row failed: {}", e.getMessage());
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private record Bar(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
+                       BigDecimal close, long volume, BigDecimal amount) implements KLineBar {}
 }
