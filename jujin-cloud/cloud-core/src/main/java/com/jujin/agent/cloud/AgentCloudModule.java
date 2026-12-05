@@ -28,7 +28,6 @@ import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.agent.storage.db.AccountDatabasePort;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.CloudObjectStorageCapacity;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
@@ -226,8 +225,6 @@ public final class AgentCloudModule implements ModuleEx {
             .id("postgres").to(c -> c.get(PostgresFactorStore.class)).primary();
         binder.bind(com.jujin.agent.runtime.maintenance.PublicDataMaintenancePort.class)
             .id("postgres").to(c -> c.get(CloudDataRetention.class)).primary();
-        binder.bind(com.jujin.agent.runtime.maintenance.ObjectStorageCapacityPort.class)
-            .id("filesystem").to(c -> c.get(CloudObjectStorageCapacity.class)).primary();
         binder.bind(com.jujin.agent.market.collect.DataBackfillReadPorts.class)
             .id("postgres").to(c -> new com.jujin.agent.market.collect.DataBackfillReadPorts(
                 c.get(PostgresNewsStore.class), c.get(PostgresFundamentalStore.class),

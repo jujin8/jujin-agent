@@ -1,7 +1,9 @@
 package com.jujin.bff;
 
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -9,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
@@ -23,9 +26,20 @@ class BffProxyTest {
     private static final String USER_SECRET = "u".repeat(32);
     private static final String AGENT_SECRET = "a".repeat(32);
 
-    private static BffApplication.Config config(String cloudBase, int rateLimit) {
+    @TempDir Path dir;
+
+    @BeforeEach
+    void pg() throws Exception {
+        BffTestPg.assume();
+        BffTestPg.clean();
+    }
+
+    private BffApplication.Config config(String cloudBase, int rateLimit) {
         return new BffApplication.Config(cloudBase, USER_SECRET, "jujin-users", "jujin-bff",
-            AGENT_SECRET, "jujin-bff", "jujin-agent", rateLimit, Duration.ofSeconds(10));
+            AGENT_SECRET, "jujin-bff", "jujin-agent", rateLimit, Duration.ofSeconds(10), 900, 3600, 120,
+            "", "", 0,
+            300, 24, new java.math.BigDecimal("10.00"), "",
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
     }
 
     private static String userToken(String account, String user) {

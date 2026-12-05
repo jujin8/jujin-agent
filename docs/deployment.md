@@ -83,15 +83,9 @@ export BFF_AGENT_JWT_SECRET='<32+ 字符随机值>' # 与 Agent 的 JJ_CLOUD_JWT
 export BFF_AGENT_JWT_ISSUER='jujin-bff'
 export BFF_AGENT_JWT_AUDIENCE='jujin-agent'
 export BFF_RATE_LIMIT_PER_MINUTE=120
-export BFF_DATA_DIR='<BFF 私有目录>'
-# file 模式使用；postgres 模式由 bff_user 表承载
-# export BFF_USER_STORE="$BFF_DATA_DIR/users.properties"
-export BFF_REFRESH_STORE="$BFF_DATA_DIR/refresh-tokens.properties"
 export BFF_ACCESS_TOKEN_TTL_SECONDS=900
 export BFF_REFRESH_TOKEN_TTL_SECONDS=2592000
 export BFF_LOGIN_RATE_LIMIT_PER_MINUTE=10
-export BFF_WALLET_STORE="$BFF_DATA_DIR/wallet.properties"
-export BFF_BILL_STORE="$BFF_DATA_DIR/bills.properties"
 export BFF_PAYMENT_URL='<支付页面 URL>'
 export BFF_PAYMENT_CALLBACK_SECRET='<32+ 字符随机值>' # 与支付机构回调签名一致
 export BFF_RECONCILE_INTERVAL_SECONDS=60
@@ -99,8 +93,7 @@ export BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS=300
 export BFF_REFUND_WINDOW_HOURS=24
 export BFF_REFUND_AUTO_APPROVE_LIMIT='10.00'
 export BFF_REFUND_APPROVAL_SECRET='<32+ 字符随机值>' # 高金额退款审批签名
-# 多副本：钱包/账单/充值订单落 PostgreSQL
-export BFF_STORAGE=postgres
+# BFF 唯一运行存储：用户/钱包/账单/充值/refresh token
 export BFF_DB_URL='jdbc:postgresql://<pg-host>:5432/<db>'
 export BFF_DB_USERNAME='<user>'
 export BFF_DB_PASSWORD='<password>' 

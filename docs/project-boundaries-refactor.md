@@ -218,7 +218,7 @@ jujin-cloud/
 - `cloud-api`：BFF 调用的 internal API；
 - `cloud-runner`：durable job 消费；
 - `cloud-pg`：PG stores、版本/ingest 实现；
-- `cloud-object`：文件卷、PG object、S3 adapter；
+- `cloud-object`：S3 adapter、Postgres object（不再有文件卷）；
 - `cloud-jobs`：queue、lease、heartbeat、retry；
 - `cloud-wiring`：cloud profile 绑定；
 - `cloud-migrations`：PG schema；

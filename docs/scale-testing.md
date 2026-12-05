@@ -91,14 +91,14 @@ Worker A claim task
 - B heartbeat/complete 正常；
 - 最终状态 DONE。
 
-## 文件/共享卷对象存储并发
+## local 文件对象存储并发（仅 local 版）
 
-默认不跑，只有设置对象数才运行：
+Cloud 不再使用共享文件卷；以下命令只针对 jujin-local 的 FileObjectStorage。默认不跑，只有设置对象数才运行：
 
 ```bash
 mvn -o -Dmaven.repo.local=/tmp/jujin-m2-current \
   -DskipFrontend=true \
-  -pl jujin-agent-storage -am \
+  -pl jujin-local/local-storage -am \
   -Dtest=FileObjectStorageConcurrencyScaleTest \
   -Djujin.scale.object.objects=10000 \
   -Djujin.scale.object.size.kb=256 \

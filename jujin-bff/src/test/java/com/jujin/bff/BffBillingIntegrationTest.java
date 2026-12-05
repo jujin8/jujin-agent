@@ -1,6 +1,7 @@
 package com.jujin.bff;
 
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,13 +42,19 @@ class BffBillingIntegrationTest {
             HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    @BeforeEach
+    void pg() throws Exception {
+        BffTestPg.assume();
+        BffTestPg.clean();
+    }
+
     @Test
     void sseTurnEndSettlesBillAfterStream(@TempDir Path dir) throws Exception {
-        new BffUserStore(dir.resolve("users.properties"))
+        new PostgresBffUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
         var walletFile = dir.resolve("wallet.properties");
         var billFile = dir.resolve("bills.properties");
-        new BffWalletStore(walletFile).credit("acct-1", new BigDecimal("10.00"), "seed");
+        new PostgresBffWalletStore(BffTestPg.pg()).credit("acct-1", new BigDecimal("10.00"), "seed");
 
         var cloud = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         cloud.createContext("/internal/v1/chat/stream", exchange -> {
@@ -70,11 +77,10 @@ class BffBillingIntegrationTest {
         var config = new BffApplication.Config(
             "http://127.0.0.1:" + cloud.getAddress().getPort(), USER_SECRET,
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
-            120, Duration.ofSeconds(5), dir.resolve("users.properties"),
-            dir.resolve("refresh.properties"), 900, 3600, 2,
-            walletFile, billFile, "p".repeat(32), "", 0, 300, 24,
+            120, Duration.ofSeconds(5), 900, 3600, 2,
+            "p".repeat(32), "", 0, 300, 24,
             new java.math.BigDecimal("10.00"), "",
-            "file", "", "", "");
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();
@@ -85,14 +91,14 @@ class BffBillingIntegrationTest {
             assertEquals(200, stream.statusCode());
             assertTrue(stream.body().contains("turn_end"));
 
-            for (int i = 0; i < 100 && new BffWalletStore(walletFile)
+            for (int i = 0; i < 100 && new PostgresBffWalletStore(BffTestPg.pg())
                     .wallet("acct-1").balance().compareTo(new BigDecimal("9.75")) != 0; i++) {
                 Thread.sleep(20);
             }
             assertEquals(0, new BigDecimal("9.75").compareTo(
-                new BffWalletStore(walletFile).wallet("acct-1").balance()));
+                new PostgresBffWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
             assertEquals(BffBill.Status.SETTLED,
-                new BffBillStore(billFile).list("acct-1", 10).getFirst().status());
+                new PostgresBffBillStore(BffTestPg.pg()).list("acct-1", 10).getFirst().status());
         } finally {
             bff.stop(0);
             cloud.stop(0);
@@ -101,11 +107,11 @@ class BffBillingIntegrationTest {
 
     @Test
     void billingProxyDebitsOnceAndReconcileRetriesPending(@TempDir Path dir) throws Exception {
-        new BffUserStore(dir.resolve("users.properties"))
+        new PostgresBffUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
         var walletFile = dir.resolve("wallet.properties");
         var billFile = dir.resolve("bills.properties");
-        var wallet = new BffWalletStore(walletFile);
+        var wallet = new PostgresBffWalletStore(BffTestPg.pg());
         wallet.credit("acct-1", new BigDecimal("10.00"), "seed");
 
         var status = new AtomicInteger(404);
@@ -125,11 +131,10 @@ class BffBillingIntegrationTest {
         var config = new BffApplication.Config(
             "http://127.0.0.1:" + cloud.getAddress().getPort(), USER_SECRET,
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
-            120, Duration.ofSeconds(5), dir.resolve("users.properties"),
-            dir.resolve("refresh.properties"), 900, 3600, 2,
-            walletFile, billFile, "p".repeat(32), "", 0, 300, 24,
+            120, Duration.ofSeconds(5), 900, 3600, 2,
+            "p".repeat(32), "", 0, 300, 24,
             new java.math.BigDecimal("10.00"), "",
-            "file", "", "", "");
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();
@@ -139,7 +144,7 @@ class BffBillingIntegrationTest {
 
             var first = request(port, "/bff/v1/billing/turns/s1/t1", "GET", access);
             assertEquals(404, first.statusCode());
-            var pending = new BffBillStore(billFile).list("acct-1", 10);
+            var pending = new PostgresBffBillStore(BffTestPg.pg()).list("acct-1", 10);
             assertEquals(1, pending.size());
             assertEquals(BffBill.Status.PENDING, pending.getFirst().status());
 
@@ -149,9 +154,9 @@ class BffBillingIntegrationTest {
             assertTrue(reconciled.contains("\"settled\":1"), reconciled);
             assertEquals(2, calls.get());
 
-            var walletNow = new BffWalletStore(walletFile).wallet("acct-1");
+            var walletNow = new PostgresBffWalletStore(BffTestPg.pg()).wallet("acct-1");
             assertEquals(0, new BigDecimal("9.75").compareTo(walletNow.balance()));
-            var settled = new BffBillStore(billFile).list("acct-1", 10).getFirst();
+            var settled = new PostgresBffBillStore(BffTestPg.pg()).list("acct-1", 10).getFirst();
             assertEquals(BffBill.Status.SETTLED, settled.status());
             assertEquals(0, new BigDecimal("0.25").compareTo(settled.amount()));
         } finally {

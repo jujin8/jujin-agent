@@ -1,25 +1,13 @@
-# 本地/共享卷对象存储（无 S3 时的长期方案）
+# 本地文件对象存储（仅 local 版）
 
-## 结论
+> **Cloud 不再支持本地文件卷。** jujin-cloud 的对象存储只有两种：
+> S3/OSS，或 PostgreSQL `cloud_object`；`agent.object.root` 不再是 cloud 配置。
+> 以下内容仅描述 jujin-local 使用的 `FileObjectStorage`。
 
-没有 S3/OSS 时，cloud 可以长期使用 **共享持久卷 + 文件系统对象存储**，
-但不能使用每个 Pod 自己的临时盘。
+## local 版配置
 
-选择顺序：
-
-```text
-agent.object.root 已配置且是共享持久卷
-  → FileObjectStorage
-未配置 / 没有共享卷
-  → PostgresObjectStorage（多副本兜底）
-```
-
-## 配置
-
-```bash
--Dagent.object.root=/mnt/jujin/objects
-# 或 JJ_OBJECT_ROOT=/mnt/jujin/objects
-```
+local 版由 local storage 模块创建 `FileObjectStorage`，不需要 cloud 的
+`agent.object.root` 配置。
 
 要求：
 
@@ -29,7 +17,7 @@ agent.object.root 已配置且是共享持久卷
 - 不可以使用 emptyDir、容器临时盘或每副本独立本地盘；
 - 文件系统需要支持 close-to-open 一致性和原子 rename。
 
-未配置时不会冒险使用本地盘，而是回落到 PostgreSQL `cloud_object`。
+local 版使用本地/共享卷；Cloud 版不使用此文件后端。
 
 ## 存储布局
 
@@ -118,7 +106,7 @@ rsync -a --delete /mnt/jujin/objects/ /backup/jujin-objects/
 
 ## 容量统计
 
-`CloudStorageStats` 会识别 `agent.object.root`：
+`CloudStorageStats` 仅统计 Cloud 的 S3/PostgreSQL 对象；文件统计属于 local 工具：
 
 ```text
 objectBackend=filesystem
@@ -234,5 +222,5 @@ presigned URL
 
 ## S3/OSS 替换
 
-未来实现 S3/OSS adapter 时，只需替换 `CloudObjectStorage` 的 delegate，
+Cloud 的 S3 adapter 已实现；local 文件后端仅保留在 local 版，
 上层 `DocumentStore` / `ReportStore` / `InboxStore` / 回测结果仓储不需要改。

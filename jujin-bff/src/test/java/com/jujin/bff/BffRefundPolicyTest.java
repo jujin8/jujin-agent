@@ -1,5 +1,6 @@
 package com.jujin.bff;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -10,6 +11,12 @@ import java.time.Instant;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BffRefundPolicyTest {
+
+    @BeforeEach
+    void pg() throws Exception {
+        BffTestPg.assume();
+        BffTestPg.clean();
+    }
 
     @Test
     void windowAndApprovalThresholdAreEnforced() {
@@ -36,8 +43,8 @@ class BffRefundPolicyTest {
 
     @Test
     void highValueRefundRequiresApprovalAndIsIdempotent(@TempDir Path dir) throws Exception {
-        var wallet = new BffWalletStore(dir.resolve("wallet.properties"));
-        var bills = new BffBillStore(dir.resolve("bills.properties"));
+        var wallet = new PostgresBffWalletStore(BffTestPg.pg());
+        var bills = new PostgresBffBillStore(BffTestPg.pg());
         var secret = "r".repeat(32);
         var service = new BffBillingService(bills, wallet, null,
             new BffRefundPolicy(24, new BigDecimal("10.00"), secret));
@@ -49,7 +56,8 @@ class BffRefundPolicyTest {
         assertEquals(403, denied.status);
         assertEquals("REFUND_APPROVAL_REQUIRED", denied.code);
 
-        String token = BffSignature.sign(secret, "refund|" + bill.id() + "|acct|50.00");
+        String token = BffSignature.sign(secret, "refund|" + bill.id()
+            + "|acct|" + bills.findById(bill.id()).orElseThrow().amount().toPlainString());
         service.refund("acct", bill.id(), token);
         service.refund("acct", bill.id(), token);
         assertEquals(0, new BigDecimal("50.00").compareTo(wallet.wallet("acct").balance()));

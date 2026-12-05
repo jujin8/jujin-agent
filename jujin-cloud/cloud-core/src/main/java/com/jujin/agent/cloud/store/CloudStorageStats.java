@@ -94,31 +94,6 @@ public final class CloudStorageStats {
             objectBackend = "s3";
             objectCount = -1;
             objectBytes = -1;
-        } else if (objectStorage instanceof CloudObjectStorage cloudObjects
-                && cloudObjects.usingFilesystem()) {
-            objectBackend = cloudObjects.backend();
-            try {
-                var audit = cloudObjects.auditFiles().orElse(null);
-                if (audit != null) {
-                    objectCount = audit.objects();
-                    objectBytes = audit.bytes();
-                    objectCorrupt = audit.corrupt();
-                    objectMissingMeta = audit.missingMetadata();
-                    objectOrphans = audit.orphanMetadata();
-                    objectBuckets = audit.buckets().entrySet().stream()
-                        .map(e -> {
-                            long bucketLimit = cloudObjects.bucketLimitBytes(e.getKey());
-                            return new BucketStats(e.getKey(), e.getValue().objects(),
-                                e.getValue().bytes(), bucketLimit,
-                                bucketLimit > 0
-                                    ? e.getValue().bytes() * 100.0 / bucketLimit : 0);
-                        })
-                        .sorted(java.util.Comparator.comparing(BucketStats::bucket))
-                        .toList();
-                }
-            } catch (java.io.IOException e) {
-                objectBackend = "filesystem-error";
-            }
         }
         return new Snapshot(Instant.now(), List.copyOf(datasets), partitions,
             defaultRows, objectCount, objectBytes, objectBackend,

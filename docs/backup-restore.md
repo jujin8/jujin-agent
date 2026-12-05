@@ -7,18 +7,11 @@
 | 账户私有库 | `$JJ_HOME/accounts/*/account.db` | 必须 |
 | 会话/日志/产物 | `$JJ_HOME` | 必须 |
 | Cloud PostgreSQL | `JJ_CLOUD_POSTGRES_URL` | 必须 |
-| 共享对象卷 | `agent.object.root` | 使用文件对象存储时必须 |
 | SQLite 公开数据 | 本地部署 `JJ_DATA` | 建议；可按数据版本重建 |
 | factor archive | `JJ_DATA/factor-archive` | 建议 |
 
-对象存储备份必须同时包含：
-
-```text
-<object-root>/...
-<object-root>/.meta/...
-```
-
-`.meta` 保存 SHA-256、size、contentType；只备份对象文件会丢失损坏检测依据。
+Cloud 对象存储使用 S3/OSS 时按对象存储的版本/生命周期策略备份；使用
+PostgreSQL `cloud_object` 时包含在 PostgreSQL 备份中。Cloud 不再使用本地文件卷。
 
 ## 2. 建议策略
 
@@ -187,7 +180,7 @@ ObjectStorageTrashApp --root /mnt/jujin/objects --older-than-days 30
 ## 7. 注意
 
 - 不要在 API/Worker 仍写入时恢复数据库；
-- 不要把 `agent.object.root` 指向每个 Pod 自己的临时盘；
+- 不要把任何对象数据放在每个 Pod 自己的临时盘；
 - 不要只恢复 PG 而遗漏 `.meta`；
 - 恢复后先跑 `--dry-run`，再执行实际 cleanup；
 - 生产迁移前至少做一次完整恢复演练。

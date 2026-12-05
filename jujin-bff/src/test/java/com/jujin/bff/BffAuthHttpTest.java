@@ -1,5 +1,6 @@
 package com.jujin.bff;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,15 +21,19 @@ class BffAuthHttpTest {
 
     @TempDir Path dir;
 
+    @BeforeEach
+    void pg() throws Exception {
+        BffTestPg.assume();
+        BffTestPg.clean();
+    }
+
     private BffApplication.Config config() {
         return new BffApplication.Config("http://127.0.0.1:1", USER_SECRET,
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
-            120, Duration.ofSeconds(5), dir.resolve("users.properties"),
-            dir.resolve("refresh.properties"), 900, 3600, 2,
-            dir.resolve("wallet.properties"), dir.resolve("bills.properties"),
+            120, Duration.ofSeconds(5), 900, 3600, 2,
             "p".repeat(32), "https://pay.example/checkout", 0, 300, 24,
             new java.math.BigDecimal("10.00"), "",
-            "file", "", "", "");
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
     }
 
     private static HttpResponse<String> post(int port, String path, String body)
@@ -60,9 +65,9 @@ class BffAuthHttpTest {
 
     @Test
     void topupCallbackCreditsWalletAndRefundCreditsBack() throws Exception {
-        new BffUserStore(dir.resolve("users.properties"))
+        new PostgresBffUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
-        var bills = new BffBillStore(dir.resolve("bills.properties"));
+        var bills = new PostgresBffBillStore(BffTestPg.pg());
         var bill = bills.create("u1", "acct-1", "s1", "t1",
             new java.math.BigDecimal("0.25"), "CNY");
         bills.settle(bill.id());
@@ -95,7 +100,7 @@ class BffAuthHttpTest {
                 HttpResponse.BodyHandlers.ofString());
             assertEquals(200, callback.statusCode(), callback.body());
             assertEquals(0, new java.math.BigDecimal("5.00").compareTo(
-                new BffWalletStore(dir.resolve("wallet.properties")).wallet("acct-1").balance()));
+                new PostgresBffWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
 
             var duplicate = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
@@ -106,7 +111,7 @@ class BffAuthHttpTest {
                 HttpResponse.BodyHandlers.ofString());
             assertEquals(200, duplicate.statusCode());
             assertEquals(0, new java.math.BigDecimal("5.00").compareTo(
-                new BffWalletStore(dir.resolve("wallet.properties")).wallet("acct-1").balance()),
+                new PostgresBffWalletStore(BffTestPg.pg()).wallet("acct-1").balance()),
                 "重复回调不能重复入账");
 
             String staleTs = Long.toString(java.time.Instant.now().getEpochSecond() - 1000);
@@ -125,7 +130,7 @@ class BffAuthHttpTest {
             assertEquals(200, refund.statusCode(), refund.body());
             assertTrue(refund.body().contains("REFUNDED"));
             assertEquals(0, new java.math.BigDecimal("5.25").compareTo(
-                new BffWalletStore(dir.resolve("wallet.properties")).wallet("acct-1").balance()));
+                new PostgresBffWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
         } finally {
             bff.stop(0);
         }
@@ -133,7 +138,7 @@ class BffAuthHttpTest {
 
     @Test
     void loginRefreshRotateAndLogout() throws Exception {
-        var users = new BffUserStore(dir.resolve("users.properties"));
+        var users = new PostgresBffUserStore(BffTestPg.pg());
         users.add("alice", "u1", "acct-1", "secret-1");
         var bff = BffApplication.start(0, config());
         try {
@@ -182,11 +187,11 @@ class BffAuthHttpTest {
 
     @Test
     void walletAndBillEndpointsUseAuthenticatedAccount() throws Exception {
-        new BffUserStore(dir.resolve("users.properties"))
+        new PostgresBffUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
-        var wallet = new BffWalletStore(dir.resolve("wallet.properties"));
+        var wallet = new PostgresBffWalletStore(BffTestPg.pg());
         wallet.credit("acct-1", new java.math.BigDecimal("12.50"), "seed");
-        var bills = new BffBillStore(dir.resolve("bills.properties"));
+        var bills = new PostgresBffBillStore(BffTestPg.pg());
         bills.create("u1", "acct-1", "s1", "t1", new java.math.BigDecimal("0.25"), "CNY");
 
         var bff = BffApplication.start(0, config());
@@ -214,7 +219,7 @@ class BffAuthHttpTest {
 
     @Test
     void loginAttemptsAreRateLimitedPerUsername() throws Exception {
-        new BffUserStore(dir.resolve("users.properties"))
+        new PostgresBffUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
         var bff = BffApplication.start(0, config());
         try {
@@ -234,7 +239,7 @@ class BffAuthHttpTest {
 
     @Test
     void rejectsBadCredentialsAndMissingFields() throws Exception {
-        new BffUserStore(dir.resolve("users.properties"))
+        new PostgresBffUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
         var bff = BffApplication.start(0, config());
         try {

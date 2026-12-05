@@ -1,0 +1,70 @@
+package com.jujin.bff;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
+import java.util.UUID;
+
+/** BFF 集成测试 PostgreSQL 支持：独立 schema，测试间清空。 */
+final class BffTestPg {
+
+    private static final String SCHEMA = "bff_test";
+    private static final String BASE_URL = first(
+        System.getenv("BFF_TEST_PG_URL"), System.getenv("JJ_TEST_POSTGRES_URL"));
+    private static final String USER = first(
+        System.getenv("BFF_TEST_PG_USER"), System.getenv("JJ_TEST_POSTGRES_USERNAME"), "dzb");
+    private static final String PASSWORD = first(
+        System.getenv("BFF_TEST_PG_PASSWORD"), System.getenv("JJ_TEST_POSTGRES_PASSWORD"), "");
+
+    private BffTestPg() {}
+
+    static boolean available() {
+        if (BASE_URL == null || BASE_URL.isBlank()) return false;
+        try (Connection ignored = DriverManager.getConnection(BASE_URL, USER, PASSWORD)) {
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static void assume() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(available(),
+            "需要 BFF_TEST_PG_URL/JJ_TEST_POSTGRES_URL 才运行 BFF PostgreSQL 集成测试");
+    }
+
+    static String user() { return USER; }
+    static String password() { return PASSWORD; }
+
+    static String url() {
+        String separator = BASE_URL.contains("?") ? "&" : "?";
+        return BASE_URL + separator + "currentSchema=" + SCHEMA;
+    }
+
+    static BffPg pg() throws Exception {
+        ensureSchema();
+        var pg = new BffPg(url(), USER, PASSWORD);
+        pg.migrate();
+        return pg;
+    }
+
+    static void clean() throws Exception {
+        pg(); // 先执行迁移，确保表存在
+        try (Connection c = DriverManager.getConnection(url(), USER, PASSWORD);
+             Statement s = c.createStatement()) {
+            s.execute("TRUNCATE bff_wallet, bff_wallet_tx, bff_bill, bff_topup, " +
+                "bff_user, bff_refresh_token CASCADE");
+        }
+    }
+
+    private static synchronized void ensureSchema() throws Exception {
+        try (Connection c = DriverManager.getConnection(BASE_URL, USER, PASSWORD);
+             Statement s = c.createStatement()) {
+            s.execute("CREATE SCHEMA IF NOT EXISTS " + SCHEMA);
+        }
+    }
+
+    private static String first(String... values) {
+        for (String v : values) if (v != null && !v.isBlank()) return v;
+        return null;
+    }
+}

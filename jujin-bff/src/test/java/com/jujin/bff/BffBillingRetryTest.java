@@ -1,5 +1,6 @@
 package com.jujin.bff;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,11 +14,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BffBillingRetryTest {
 
+    @BeforeEach
+    void pg() throws Exception {
+        BffTestPg.assume();
+        BffTestPg.clean();
+    }
+
     @Test
     void transientFailureSchedulesBackoffAndLaterSettles(@TempDir Path dir) throws Exception {
-        var wallet = new BffWalletStore(dir.resolve("wallet.properties"));
+        var wallet = new PostgresBffWalletStore(BffTestPg.pg());
         wallet.credit("acct", new BigDecimal("10.00"), "seed");
-        var bills = new BffBillStore(dir.resolve("bills.properties"));
+        var bills = new PostgresBffBillStore(BffTestPg.pg());
         var status = new AtomicInteger(500);
         var body = new AtomicReference<>("{}");
         var calls = new AtomicInteger();
@@ -52,9 +59,9 @@ class BffBillingRetryTest {
 
     @Test
     void refundIsIdempotentAndCreditsOnlyOnce(@TempDir Path dir) throws Exception {
-        var wallet = new BffWalletStore(dir.resolve("wallet.properties"));
+        var wallet = new PostgresBffWalletStore(BffTestPg.pg());
         wallet.credit("acct", new BigDecimal("10.00"), "seed");
-        var bills = new BffBillStore(dir.resolve("bills.properties"));
+        var bills = new PostgresBffBillStore(BffTestPg.pg());
         var service = new BffBillingService(bills, wallet, null);
         var bill = bills.create("u1", "acct", "s1", "t1", new BigDecimal("0.25"), "CNY");
         bills.settle(bill.id());

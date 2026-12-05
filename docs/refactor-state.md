@@ -1003,6 +1003,24 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `BFF_STORAGE=postgres` 时用户、钱包、账单、充值、refresh token 全部共享 PostgreSQL。
 - 补充 PostgreSQL 用户认证/查询测试。
 
+## 4.bd BFF 强制 PostgreSQL（2026-12-05）
+
+- 删除 BFF 文件存储运行分支与 file store 实现；`BFF_DB_URL` 必填。
+- BFF 用户、钱包、账单、充值、refresh token 全部 Postgres。
+- 测试切换到独立 `bff_test` schema；CI 复用 PostgreSQL service，本地通过
+  `BFF_TEST_PG_URL`/`JJ_TEST_POSTGRES_URL` 运行。
+- `BffRuntime.close()` 统一停止 HTTP、调度器和存储。
+
+## 4.be BFF 强制 PG 与 Cloud 文件对象下线（2026-12-05）
+
+- BFF 删除文件运行分支与 file store 实现；`BFF_DB_URL` 必填，用户/钱包/账单/
+  充值/refresh token 全部 PostgreSQL。
+- BFF 集成测试改到独立 `bff_test` schema；本地可用 `BFF_TEST_PG_URL`，CI 复用
+  `JJ_TEST_POSTGRES_*`。
+- Cloud `CloudObjectStorage` 只保留 S3 与 `PostgresObjectStorage`；
+  `agent.object.root`/FileObjectStorage 从 cloud 运行时移除。
+- 删除 `CloudObjectStorageCapacity` 文件卷容量检查。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

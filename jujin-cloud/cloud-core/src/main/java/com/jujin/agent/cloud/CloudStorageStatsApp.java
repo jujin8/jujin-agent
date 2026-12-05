@@ -19,7 +19,7 @@ public final class CloudStorageStatsApp {
         var symbols = SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties());
         try (var database = new CloudDatabase(symbols)) {
             var versions = new CloudDataVersionStore(database);
-            var objects = new CloudObjectStorage(database, symbols, StoragePaths.data());
+            var objects = new CloudObjectStorage(database, symbols);
             var stats = new CloudStorageStats(database, versions, objects).snapshot();
             System.out.println("generatedAt=" + stats.generatedAt());
             System.out.printf("bars partitions=%d defaultRows=%d%n",

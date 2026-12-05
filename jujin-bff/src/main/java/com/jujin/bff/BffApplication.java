@@ -11,7 +11,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,28 +49,22 @@ public final class BffApplication {
     record Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
                   String agentJwtSecret, String agentIssuer, String agentAudience,
                   int rateLimitPerMinute, Duration upstreamTimeout,
-                  Path userStorePath, Path refreshStorePath,
                   long accessTokenTtlSeconds, long refreshTokenTtlSeconds,
-                  int loginRateLimitPerMinute, Path walletStorePath, Path billStorePath,
+                  int loginRateLimitPerMinute,
                   String paymentCallbackSecret, String paymentUrl,
                   long reconcileIntervalSeconds, long paymentCallbackToleranceSeconds,
                   long refundWindowHours, BigDecimal refundAutoApproveLimit,
-                  String refundApprovalSecret, String storageMode,
+                  String refundApprovalSecret,
                   String dbUrl, String dbUser, String dbPassword) {
 
-        /** 兼容旧测试/嵌入调用：用户/refresh 存储落到默认私有目录。 */
+        /** 兼容旧测试/嵌入调用：数据库必须在启动前通过环境/部署配置提供。 */
         Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
                String agentJwtSecret, String agentIssuer, String agentAudience,
                int rateLimitPerMinute, Duration upstreamTimeout) {
             this(cloudBase, userJwtSecret, userIssuer, userAudience,
                 agentJwtSecret, agentIssuer, agentAudience, rateLimitPerMinute, upstreamTimeout,
-                Path.of(System.getProperty("user.home"), ".jujin-bff", "users.properties"),
-                Path.of(System.getProperty("user.home"), ".jujin-bff", "refresh-tokens.properties"),
-                900, 30L * 24 * 60 * 60, 10,
-                Path.of(System.getProperty("user.home"), ".jujin-bff", "wallet.properties"),
-                Path.of(System.getProperty("user.home"), ".jujin-bff", "bills.properties"),
-                "", "", 0, 300, 24, new BigDecimal("10.00"), "",
-                "file", "", "", "");
+                900, 30L * 24 * 60 * 60, 10, "", "", 0, 300, 24,
+                new BigDecimal("10.00"), "", "", "", "");
         }
     }
 
@@ -83,8 +76,10 @@ public final class BffApplication {
         if (userSecret.length() < 32 || agentSecret.length() < 32) {
             throw new IllegalStateException("BFF 未配置 BFF_USER_JWT_SECRET / BFF_AGENT_JWT_SECRET（各至少 32 字符），拒绝启动");
         }
-        Path dataDir = Path.of(env("BFF_DATA_DIR",
-            Path.of(System.getProperty("user.home"), ".jujin-bff").toString()));
+        String dbUrl = env("BFF_DB_URL", "");
+        if (dbUrl.isBlank()) {
+            throw new IllegalStateException("BFF 未配置 BFF_DB_URL；BFF 现在只支持 PostgreSQL 存储");
+        }
         var config = new Config(cloudBase, userSecret,
             env("BFF_USER_JWT_ISSUER", "jujin-users"),
             env("BFF_USER_JWT_AUDIENCE", "jujin-bff"),
@@ -93,13 +88,9 @@ public final class BffApplication {
             env("BFF_AGENT_JWT_AUDIENCE", "jujin-agent"),
             Integer.parseInt(env("BFF_RATE_LIMIT_PER_MINUTE", "120")),
             Duration.ofSeconds(Long.parseLong(env("BFF_UPSTREAM_TIMEOUT_SECONDS", "600"))),
-            Path.of(env("BFF_USER_STORE", dataDir.resolve("users.properties").toString())),
-            Path.of(env("BFF_REFRESH_STORE", dataDir.resolve("refresh-tokens.properties").toString())),
             Long.parseLong(env("BFF_ACCESS_TOKEN_TTL_SECONDS", "900")),
             Long.parseLong(env("BFF_REFRESH_TOKEN_TTL_SECONDS", "2592000")),
             Integer.parseInt(env("BFF_LOGIN_RATE_LIMIT_PER_MINUTE", "10")),
-            Path.of(env("BFF_WALLET_STORE", dataDir.resolve("wallet.properties").toString())),
-            Path.of(env("BFF_BILL_STORE", dataDir.resolve("bills.properties").toString())),
             env("BFF_PAYMENT_CALLBACK_SECRET", ""),
             env("BFF_PAYMENT_URL", ""),
             Long.parseLong(env("BFF_RECONCILE_INTERVAL_SECONDS", "60")),
@@ -107,8 +98,7 @@ public final class BffApplication {
             Long.parseLong(env("BFF_REFUND_WINDOW_HOURS", "24")),
             new BigDecimal(env("BFF_REFUND_AUTO_APPROVE_LIMIT", "10.00")),
             env("BFF_REFUND_APPROVAL_SECRET", ""),
-            env("BFF_STORAGE", "file"),
-            env("BFF_DB_URL", ""),
+            dbUrl,
             env("BFF_DB_USERNAME", ""),
             env("BFF_DB_PASSWORD", ""));
         var runtime = start(port, config);
@@ -120,8 +110,7 @@ public final class BffApplication {
         var server = HttpServer.create(new InetSocketAddress(port), 0);
         var limiter = new RateLimiter(config.rateLimitPerMinute());
         var loginLimiter = new RateLimiter(config.loginRateLimitPerMinute());
-        var stores = BffStorageFactory.create(config,
-            config.walletStorePath().resolveSibling("topups.properties"));
+        var stores = BffStorageFactory.create(config);
         var wallets = stores.wallets();
         var bills = stores.bills();
         var topups = stores.topups();
