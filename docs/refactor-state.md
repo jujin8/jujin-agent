@@ -879,6 +879,13 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 覆盖 status 快照、缺会话 404、会话列表 live/queued/queuePaused 字段。
 - `engine-web` 行覆盖率 37.9% → 45.2%。
 
+## 4.al DataFeed/TopicDataResolver 编排测试（2026-12-05）
+
+- 用 `SourceAdapter` fake 覆盖 MERGE 合并、可信度选择、熔断/恢复、skip/asOf。
+- 用 fake `TopicCache` 覆盖 session cache、persistent fresh、stale→live 合并、
+  历史会话禁止 live fetch、search cache 键/TTL。
+- `engine-market` 行覆盖率 34.4% → 51.4%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
