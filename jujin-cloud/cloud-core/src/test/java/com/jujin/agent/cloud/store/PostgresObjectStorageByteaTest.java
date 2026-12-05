@@ -44,7 +44,7 @@ class PostgresObjectStorageByteaTest {
         assertArrayEquals(data, storage.get("test-bytea", "bin/blob").orElseThrow());
 
         var type = db.db().query("SELECT data_type FROM information_schema.columns "
-                + "WHERE table_name = 'cloud_object' AND column_name = 'content'")
+                + "WHERE table_schema = current_schema() AND table_name = 'cloud_object' AND column_name = 'content'")
             .one(Row.class).orElseThrow().asString("data_type");
         assertEquals("bytea", type);
     }

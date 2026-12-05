@@ -57,7 +57,7 @@ engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数�
 `frontend-test` 都会执行。
 | `jujin-agent` / `smoke.yml` | push main、PR、手动 | 真实进程冒烟：local Agent、Cloud Agent、生产 Nginx 配置 |
 | `jujin-agent` / `cloud-e2e.yml` | **仅手动** | 真实 LLM 的 Cloud full 诊断；需要 Secrets，9–11 分钟 |
-| `jujin-bff` / `verify.yml` | push main、PR、手动 | BFF 全量测试（真实 PostgreSQL，含 BFF→stub Agent 的 SSE 代理 E2E） |
+| `jujin-bff` / `verify.yml` | push main、PR、手动 | BFF 全量测试（真实 PostgreSQL，含 BFF→stub Agent 的 SSE 代理 E2E）；BFF/Cloud 测试各自使用独立 schema，退出时清理 |
 
 ## 冒烟脚本（本地可直接跑）
 

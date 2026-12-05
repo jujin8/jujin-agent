@@ -69,6 +69,9 @@ class CloudStorageStatsTest {
                 + "content_type, size_bytes, updated_at, archived_at) "
                 + "VALUES (?, 'x.json', ?, 'application/json', 1, CURRENT_TIMESTAMP, "
                 + "CURRENT_TIMESTAMP)", bucket, new byte[]{1});
+        db.db().execute("INSERT INTO cloud_object(bucket, object_key, content, content_type, "
+                + "size_bytes, updated_at) VALUES (?, 'live.json', ?, 'application/json', 1, "
+                + "CURRENT_TIMESTAMP)", bucket, new byte[]{1});
         var after = stats.snapshot();
         assertEquals(before.objectArchiveCount() + 1, after.objectArchiveCount());
         assertTrue(after.objectArchiveBytes() >= before.objectArchiveBytes() + 1);

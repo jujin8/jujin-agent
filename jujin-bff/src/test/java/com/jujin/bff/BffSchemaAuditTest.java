@@ -25,7 +25,7 @@ class BffSchemaAuditTest {
 
     private static boolean indexExists(BffPg pg, String name) throws Exception {
         try (var c = pg.open(); var ps = c.prepareStatement(
-            "SELECT 1 FROM pg_indexes WHERE schemaname='bff_test' AND indexname=?")) {
+            "SELECT 1 FROM pg_indexes WHERE schemaname=current_schema() AND indexname=?")) {
             ps.setString(1, name);
             try (var rs = ps.executeQuery()) {
                 return rs.next();

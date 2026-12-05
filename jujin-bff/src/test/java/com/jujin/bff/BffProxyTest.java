@@ -39,7 +39,7 @@ class BffProxyTest {
             AGENT_SECRET, "jujin-bff", "jujin-agent", rateLimit, Duration.ofSeconds(10), 900, 3600, 120,
             "", "", 0,
             300, 24, new java.math.BigDecimal("10.00"), "",
-            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
     }
 
     private static String userToken(String account, String user) {

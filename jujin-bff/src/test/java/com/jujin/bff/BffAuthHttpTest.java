@@ -33,7 +33,7 @@ class BffAuthHttpTest {
             120, Duration.ofSeconds(5), 900, 3600, 2,
             "p".repeat(32), "https://pay.example/checkout", 0, 300, 24,
             new java.math.BigDecimal("10.00"), "",
-            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
     }
 
     private static HttpResponse<String> post(int port, String path, String body)

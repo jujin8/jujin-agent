@@ -25,7 +25,7 @@ class BffRuntimeTest {
             120, Duration.ofSeconds(2), 900, 3600, 10,
             "", "", 1,
             300, 24, new BigDecimal("10.00"), "",
-            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
         var runtime = BffApplication.start(0, config);
         assertFalse(runtime.reconcilerStopped());
         runtime.close();

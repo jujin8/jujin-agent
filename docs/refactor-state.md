@@ -1057,6 +1057,16 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新报告只落 Markdown；HTML 由 `ReportStore.bodyOf` 按需渲染，导出接口仍能拿到
   htmlKey/html 正文。旧报告已存的 HTML 对象继续兼容读取。
 
+## 4.bk BFF token 清理与测试隔离（2026-12-05）
+
+- BFF 新增 `purgeExpired()`；`RefreshTokenCleanupScheduler` 由 BFF maintenance
+  scheduler 周期执行，默认 3600 秒，0 关闭；删除过期 token 并记录 WARN。
+- BFF 测试使用每 JVM 唯一 schema，测试前清空、JVM 退出删除；`PostgresBffStoreTest`
+  不再写 public schema。
+- Cloud 测试每次 `configure()` 重建唯一 schema，避免测试、归档和迁移互相污染；
+  退出时清理。
+- `CloudStorageStats` 的分区统计限定 `current_schema()`。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

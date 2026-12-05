@@ -1,11 +1,11 @@
 package com.jujin.bff;
 
-import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -14,17 +14,13 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("postgres")
 class PostgresBffStoreTest {
 
-    private static BffPg pg;
+    private BffPg pg;
 
-    @BeforeAll
-    static void connect() throws Exception {
-        String url = System.getenv("BFF_TEST_PG_URL");
-        Assumptions.assumeTrue(url != null && !url.isBlank(),
-            "设置 BFF_TEST_PG_URL 才运行 PostgreSQL 集成测试");
-        pg = new BffPg(url,
-            System.getenv().getOrDefault("BFF_TEST_PG_USER", "dzb"),
-            System.getenv().getOrDefault("BFF_TEST_PG_PASSWORD", ""));
-        pg.initSchema();
+    @BeforeEach
+    void connect() throws Exception {
+        BffTestPg.assume();
+        BffTestPg.clean();
+        pg = BffTestPg.pg();
     }
 
     @Test
@@ -87,6 +83,32 @@ class PostgresBffStoreTest {
         assertNotNull(rotated.newToken());
         assertNull(store.rotate(first), "旧 refresh 只能消费一次");
         assertTrue(store.revoke(rotated.newToken()));
+    }
+
+    @Test
+    void expiredRefreshTokensArePurgedButActiveOnesStay() throws Exception {
+        try (var c = pg.open(); var ps = c.prepareStatement(
+            "INSERT INTO bff_refresh_token(token_hash,user_id,account_id,expires_at,created_at) "
+                + "VALUES (?,?,?,?,?)")) {
+            for (String[] row : new String[][]{
+                {"expired", Timestamp.from(Instant.now().minusSeconds(3600)).toString()},
+                {"active", Timestamp.from(Instant.now().plusSeconds(3600)).toString()}}) {
+                ps.setString(1, row[0]);
+                ps.setString(2, "u1");
+                ps.setString(3, "acct");
+                ps.setTimestamp(4, Timestamp.valueOf(row[1]));
+                ps.setTimestamp(5, Timestamp.from(Instant.now()));
+                ps.executeUpdate();
+            }
+        }
+        var store = new PostgresBffRefreshTokenStore(pg, 3600);
+        assertEquals(1, store.purgeExpired());
+        try (var c = pg.open(); var st = c.createStatement();
+             var rs = st.executeQuery("SELECT token_hash FROM bff_refresh_token")) {
+            assertTrue(rs.next());
+            assertEquals("active", rs.getString(1));
+            assertFalse(rs.next());
+        }
     }
 
     @Test

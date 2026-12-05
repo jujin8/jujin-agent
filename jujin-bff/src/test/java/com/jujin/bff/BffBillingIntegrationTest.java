@@ -80,7 +80,7 @@ class BffBillingIntegrationTest {
             120, Duration.ofSeconds(5), 900, 3600, 2,
             "p".repeat(32), "", 0, 300, 24,
             new java.math.BigDecimal("10.00"), "",
-            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();
@@ -134,7 +134,7 @@ class BffBillingIntegrationTest {
             120, Duration.ofSeconds(5), 900, 3600, 2,
             "p".repeat(32), "", 0, 300, 24,
             new java.math.BigDecimal("10.00"), "",
-            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();

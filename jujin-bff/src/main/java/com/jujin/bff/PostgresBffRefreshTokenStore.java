@@ -93,6 +93,17 @@ final class PostgresBffRefreshTokenStore implements BffRefreshTokenStorePort {
         }
     }
 
+    @Override public int purgeExpired() throws IOException {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "DELETE FROM bff_refresh_token WHERE expires_at < ?")) {
+            ps.setTimestamp(1, Timestamp.from(Instant.now()));
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("清理过期 refresh token 失败", e);
+        }
+    }
+
     @Override public boolean revoke(String rawToken) throws IOException {
         if (rawToken == null || rawToken.isBlank()) return false;
         try (Connection c = db.open();

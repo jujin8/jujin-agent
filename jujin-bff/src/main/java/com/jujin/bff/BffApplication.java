@@ -55,7 +55,8 @@ public final class BffApplication {
                   long reconcileIntervalSeconds, long paymentCallbackToleranceSeconds,
                   long refundWindowHours, BigDecimal refundAutoApproveLimit,
                   String refundApprovalSecret,
-                  String dbUrl, String dbUser, String dbPassword) {
+                  String dbUrl, String dbUser, String dbPassword,
+                  long refreshTokenCleanupIntervalSeconds) {
 
         /** 兼容旧测试/嵌入调用：数据库必须在启动前通过环境/部署配置提供。 */
         Config(String cloudBase, String userJwtSecret, String userIssuer, String userAudience,
@@ -64,7 +65,7 @@ public final class BffApplication {
             this(cloudBase, userJwtSecret, userIssuer, userAudience,
                 agentJwtSecret, agentIssuer, agentAudience, rateLimitPerMinute, upstreamTimeout,
                 900, 30L * 24 * 60 * 60, 10, "", "", 0, 300, 24,
-                new BigDecimal("10.00"), "", "", "", "");
+                new BigDecimal("10.00"), "", "", "", "", 3600);
         }
     }
 
@@ -100,7 +101,8 @@ public final class BffApplication {
             env("BFF_REFUND_APPROVAL_SECRET", ""),
             dbUrl,
             env("BFF_DB_USERNAME", ""),
-            env("BFF_DB_PASSWORD", ""));
+            env("BFF_DB_PASSWORD", ""),
+            Long.parseLong(env("BFF_REFRESH_TOKEN_CLEANUP_INTERVAL_SECONDS", "3600")));
         var runtime = start(port, config);
         Runtime.getRuntime().addShutdownHook(new Thread(runtime::close, "bff-shutdown"));
         System.out.println("jujin-bff listening on 0.0.0.0:" + port);
@@ -111,6 +113,7 @@ public final class BffApplication {
         var limiter = new RateLimiter(config.rateLimitPerMinute());
         var loginLimiter = new RateLimiter(config.loginRateLimitPerMinute());
         var stores = BffStorageFactory.create(config);
+        var refreshTokens = stores.refresh();
         var wallets = stores.wallets();
         var bills = stores.bills();
         var topups = stores.topups();
@@ -122,27 +125,43 @@ public final class BffApplication {
                 config.refundApprovalSecret()));
         var auth = new BffAuthService(
             stores.users(),
-            stores.refresh(),
+            refreshTokens,
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
         server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter,
             auth, wallets, bills, billing, topups, topupService));
         server.start();
         java.util.concurrent.ScheduledExecutorService scheduler = null;
-        if (config.reconcileIntervalSeconds() > 0) {
+        if (config.reconcileIntervalSeconds() > 0
+                || config.refreshTokenCleanupIntervalSeconds() > 0) {
             scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-                var t = new Thread(r, "bff-billing-reconcile");
+                var t = new Thread(r, "bff-maintenance");
                 t.setDaemon(true);
                 return t;
             });
-            long seconds = Math.max(10, config.reconcileIntervalSeconds());
-            scheduler.scheduleWithFixedDelay(() -> {
-                try {
-                    billing.reconcileAll();
-                } catch (RuntimeException e) {
-                    System.err.println("[bff] 账单对账任务失败: " + e.getMessage());
-                }
-            }, seconds, seconds, TimeUnit.SECONDS);
+            if (config.reconcileIntervalSeconds() > 0) {
+                long seconds = Math.max(10, config.reconcileIntervalSeconds());
+                scheduler.scheduleWithFixedDelay(() -> {
+                    try {
+                        billing.reconcileAll();
+                    } catch (RuntimeException e) {
+                        System.err.println("[bff] 账单对账任务失败: " + e.getMessage());
+                    }
+                }, seconds, seconds, TimeUnit.SECONDS);
+            }
+            if (config.refreshTokenCleanupIntervalSeconds() > 0) {
+                long seconds = Math.max(10, config.refreshTokenCleanupIntervalSeconds());
+                scheduler.scheduleWithFixedDelay(() -> {
+                    try {
+                        int purged = refreshTokens.purgeExpired();
+                        if (purged > 0) {
+                            System.err.println("[bff] 清理过期 refresh token: " + purged);
+                        }
+                    } catch (Exception e) {
+                        System.err.println("[bff] refresh token 清理失败: " + e.getMessage());
+                    }
+                }, seconds, seconds, TimeUnit.SECONDS);
+            }
         }
         return new BffRuntime(server, scheduler, stores.closeable());
     }

@@ -99,7 +99,7 @@ public final class CloudStorageStats {
                 activeRows, activeRows, ingestCount(dataset)));
         }
         long partitions = count("SELECT COUNT(*) AS n FROM pg_tables "
-            + "WHERE tablename LIKE 'cloud_bars_y%'");
+            + "WHERE schemaname = current_schema() AND tablename LIKE 'cloud_bars_y%'");
         long defaultRows = countAll("cloud_bars_default");
         long objectCount = count("SELECT COUNT(*) AS n FROM cloud_object");
         long objectBytes = count("SELECT COALESCE(SUM(size_bytes), 0) AS n FROM cloud_object");

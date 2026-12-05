@@ -29,7 +29,7 @@ class BffApiOnlyTest {
             120, Duration.ofSeconds(2), 900, 3600, 10,
             "", "", 0,
             300, 24, new java.math.BigDecimal("10.00"), "",
-            BffTestPg.url(), BffTestPg.user(), BffTestPg.password());
+            BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
         var bff = BffApplication.start(0, config);
         try {
             int port = bff.getAddress().getPort();

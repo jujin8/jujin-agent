@@ -25,6 +25,7 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `BFF_UPSTREAM_TIMEOUT_SECONDS` (default 600)
   - `BFF_ACCESS_TOKEN_TTL_SECONDS` (default 900)
   - `BFF_REFRESH_TOKEN_TTL_SECONDS` (default 2592000)
+  - `BFF_REFRESH_TOKEN_CLEANUP_INTERVAL_SECONDS` (default 3600；0 关闭过期 token 清理)
   - `BFF_LOGIN_RATE_LIMIT_PER_MINUTE` (default 10，按用户名限流)
   - `BFF_PAYMENT_URL` (充值页面/支付网关 URL，可选)
   - `BFF_PAYMENT_CALLBACK_SECRET` (支付回调 HMAC 密钥，至少 32 字符)

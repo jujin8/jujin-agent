@@ -8,7 +8,8 @@ import java.util.UUID;
 /** BFF 集成测试 PostgreSQL 支持：独立 schema，测试间清空。 */
 final class BffTestPg {
 
-    private static final String SCHEMA = "bff_test";
+    private static final String SCHEMA = "bff_test_" + ProcessHandle.current().pid()
+        + "_" + UUID.randomUUID().toString().substring(0, 8);
     private static final String BASE_URL = first(
         System.getenv("BFF_TEST_PG_URL"), System.getenv("JJ_TEST_POSTGRES_URL"));
     private static final String USER = first(
@@ -16,7 +17,14 @@ final class BffTestPg {
     private static final String PASSWORD = first(
         System.getenv("BFF_TEST_PG_PASSWORD"), System.getenv("JJ_TEST_POSTGRES_PASSWORD"), "");
 
+    static {
+        Runtime.getRuntime().addShutdownHook(
+            new Thread(BffTestPg::dropSchema, "bff-test-schema-cleanup"));
+    }
+
     private BffTestPg() {}
+
+    static String schema() { return SCHEMA; }
 
     static boolean available() {
         if (BASE_URL == null || BASE_URL.isBlank()) return false;
@@ -53,6 +61,15 @@ final class BffTestPg {
              Statement s = c.createStatement()) {
             s.execute("TRUNCATE bff_wallet, bff_wallet_tx, bff_bill, bff_topup, " +
                 "bff_user, bff_refresh_token CASCADE");
+        }
+    }
+
+    private static synchronized void dropSchema() {
+        try (Connection c = DriverManager.getConnection(BASE_URL, USER, PASSWORD);
+             Statement s = c.createStatement()) {
+            s.execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
+        } catch (Exception ignored) {
+            // 测试 JVM 退出阶段不再掩盖主结果
         }
     }
 

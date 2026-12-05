@@ -45,7 +45,7 @@ class CloudSchemaAuditTest {
 
     private boolean nullable(String table, String column) {
         return db.db().query("SELECT is_nullable FROM information_schema.columns "
-                + "WHERE table_schema='public' AND table_name=? AND column_name=?",
+                + "WHERE table_schema=current_schema() AND table_name=? AND column_name=?",
             table, column).one(com.jujin.freeway.db.Row.class)
             .map(r -> "YES".equals(r.asString("is_nullable"))).orElse(true);
     }

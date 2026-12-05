@@ -12,4 +12,7 @@ interface BffRefreshTokenStorePort {
     Rotated rotate(String rawToken) throws IOException;
 
     boolean revoke(String rawToken) throws IOException;
+
+    /** 删除已过期 token；返回删除行数。 */
+    int purgeExpired() throws IOException;
 }
