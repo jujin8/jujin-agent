@@ -939,6 +939,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 真实 SseEmitter + 临时 SessionStore 验证历史事件回放与关闭退出。
 - `engine-web` 行覆盖率 64.8% → 64.9%。
 
+## 4.av BFF 登录、refresh token 与钱包/账单模型（2026-12-05）
+
+- 登录按用户名限流；新增 `/bff/v1/auth/login|refresh|logout|me`。
+- 用户密码 PBKDF2；refresh token 只落 SHA-256 哈希，轮换后旧 token 失效。
+- 新增 BffWallet/BffWalletStore、BffBill/BffBillStore 与只读
+  `/bff/v1/wallet`、`/wallet/transactions`、`/bills`。
+- 外部 OpenAPI、README、部署配置同步；公开充值/支付尚未实现。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
