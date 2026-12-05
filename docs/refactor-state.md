@@ -1039,6 +1039,13 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   不输出密钥、token、账户明细或文件内容。
 - 用法与目标部署执行方式见 `docs/legacy-data-inventory.md`。
 
+## 4.bh 旧文件数据迁移 Runbook（2026-12-05）
+
+- 新增 `BffLegacyImportApp`，一次性导入旧 BFF Properties 到 PostgreSQL；
+  支持 dry-run、余额/流水一致性校验、重复执行跳过已有行。
+- `docs/legacy-data-migration.md` 记录 BFF + Cloud 对象盘点、导入、校验和清理步骤。
+- 迁移完成后删除一次性 CLI；不属于长期运行时。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
