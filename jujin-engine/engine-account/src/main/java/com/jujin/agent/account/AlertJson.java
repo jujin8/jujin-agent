@@ -36,12 +36,13 @@ public final class AlertJson {
         if (json == null || json.isBlank()) return alerts;
         try {
             JsonArray arr;
-            var obj = JsonUtils.parseObject(json);
-            if (obj != null && obj.getArray("alerts") != null) {
-                arr = obj.getArray("alerts");
-            } else {
+            if (json.strip().startsWith("[")) {
                 arr = JsonUtils.parseArray(json);
+            } else {
+                var obj = JsonUtils.parseObject(json);
+                arr = obj == null ? null : obj.getArray("alerts");
             }
+            if (arr == null) return alerts;
             for (int i = 0; i < arr.size(); i++) {
                 JsonObject a = arr.getObject(i);
                 alerts.add(new Alert(a.getString("code"), a.getString("name"),
