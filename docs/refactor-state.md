@@ -1031,6 +1031,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   默认跳过已存在 key，可 dry-run、校验 SHA-256。
 - 文档：`docs/cloud-object-storage.md`。
 
+## 4.bg 旧数据只读盘点（2026-12-05）
+
+- 新增 `scripts/inventory-legacy-data.py`，只读扫描旧 BFF Properties 与
+  `<object-root>/<bucket>/<key>` 文件对象。
+- 输出用户/账户/流水/账单/充值/refresh 数量，以及对象数/字节数；
+  不输出密钥、token、账户明细或文件内容。
+- 用法与目标部署执行方式见 `docs/legacy-data-inventory.md`。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
