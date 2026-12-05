@@ -13,11 +13,14 @@ public final class PostgresAdjFactorWriter implements AdjFactorWritePort {
 
     private final Database db;
     private final CloudDataVersionStore versions;
+    private final AdjFactorPointCache factors;
 
     @Inject
-    public PostgresAdjFactorWriter(CloudDatabase database, CloudDataVersionStore versions) {
+    public PostgresAdjFactorWriter(CloudDatabase database, CloudDataVersionStore versions,
+                                   AdjFactorPointCache factors) {
         this.db = database.db();
         this.versions = versions;
+        this.factors = factors;
     }
 
     @Override
@@ -33,6 +36,8 @@ public final class PostgresAdjFactorWriter implements AdjFactorWritePort {
                     code, market.name(), p.date(), p.factor(), ingestId);
             }
         });
+        // live ingest 原地替换：读缓存必须同步失效，否则回测会继续用旧复权因子。
+        factors.invalidate(ingestId, code, market);
     }
 
     private long ensureLiveIngest() {

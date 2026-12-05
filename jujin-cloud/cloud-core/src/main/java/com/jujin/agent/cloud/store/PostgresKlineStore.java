@@ -3,6 +3,7 @@ package com.jujin.agent.cloud.store;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.FactorPoint;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -25,11 +26,14 @@ public final class PostgresKlineStore implements KlineReadPort {
 
     private final Database db;
     private final CloudDataVersionStore versions;
+    private final AdjFactorPointCache factors;
 
     @Inject
-    public PostgresKlineStore(CloudDatabase database, CloudDataVersionStore versions) {
+    public PostgresKlineStore(CloudDatabase database, CloudDataVersionStore versions,
+                              AdjFactorPointCache factors) {
         this.db = database.db();
         this.versions = versions;
+        this.factors = factors;
     }
 
     @Override
@@ -77,7 +81,7 @@ public final class PostgresKlineStore implements KlineReadPort {
     private List<KLineBar> adjust(String code, Market market, List<KLineBar> raw) {
         var points = factorPoints(code, market);
         if (points.isEmpty()) return raw;
-        double latest = points.get(points.size() - 1).factor;
+        double latest = points.get(points.size() - 1).factor();
         if (latest <= 0) return raw;
         var out = new ArrayList<KLineBar>(raw.size());
         for (var b : raw) {
@@ -91,13 +95,16 @@ public final class PostgresKlineStore implements KlineReadPort {
         return List.copyOf(out);
     }
 
-    private record FactorPoint(LocalDate date, double factor) {}
-
     private List<FactorPoint> factorPoints(String code, Market market) {
         var ingest = active(ADJ);
         if (ingest.isEmpty()) return List.of();
+        return factors.get(ingest.get(), code, market,
+            () -> loadFactorPoints(code, market, ingest.get()));
+    }
+
+    private List<FactorPoint> loadFactorPoints(String code, Market market, long ingestId) {
         return db.query("SELECT d, factor FROM cloud_adj_factor WHERE code = ? AND market = ? "
-                + "AND ingest_id = ? ORDER BY d", code, market.name(), ingest.get())
+                + "AND ingest_id = ? ORDER BY d", code, market.name(), ingestId)
             .list(Row.class).stream()
             .map(r -> new FactorPoint(r.asLocalDate("d"), r.asBigDecimal("factor").doubleValue()))
             .toList();
@@ -107,10 +114,10 @@ public final class PostgresKlineStore implements KlineReadPort {
         int lo = 0, hi = points.size() - 1, ans = -1;
         while (lo <= hi) {
             int mid = (lo + hi) >>> 1;
-            if (!points.get(mid).date.isAfter(date)) { ans = mid; lo = mid + 1; }
+            if (!points.get(mid).date().isAfter(date)) { ans = mid; lo = mid + 1; }
             else hi = mid - 1;
         }
-        return ans < 0 ? points.get(0).factor : points.get(ans).factor;
+        return ans < 0 ? points.get(0).factor() : points.get(ans).factor();
     }
 
     @Override

@@ -1199,6 +1199,23 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 实机重建 2026-11-01 → 2026-12-04：snapshot 保持 11,221,814 行，context 重算 25 个交易日。
 - 补 `CloudDerivedDataRefresherTest`：指定日期 snapshot 重建成功。
 
+## 4.cb 回测单股序列索引与复权因子缓存（2026-12-05）
+
+- 新增 V38 `idx_cloud_bars_code_series (code, ingest_id, d)`：单股时间序列把
+  code / ingest 放在范围列 d 之前，不再依赖把 ingest 放在末尾的主键；
+  跨截面查询仍走 `idx_cloud_bars_ingest_cross`。实机索引约 436 MB。
+- 根因：主键 `(code, market, period, is_index, d, ingest_id)` 带 active ingest
+  过滤时，规划器改走 `(ingest_id, ..., d, code)` 跨截面索引，code 落在范围列之后，
+  一次查询退化为数百次索引重启；分区统计信息刷新后仍复现。
+- 实机 A/B（600519，2020-01-01 → 2026-12-04，1678 根）：
+  - 单条 SQL：28.9 ms → 1.8 ms；
+  - 经 `PostgresKlineStore.query`（含 active 版本查询与复权）：10.0 ms → 4.5 ms/次。
+- 新增 `AdjFactorPointCache`：按 active ingest 分代缓存单股复权因子点；
+  `PostgresKlineStore` 读、`PostgresAdjFactorWriter` 在原地替换后按代码失效，
+  避免回测反复取同一股票序列时重复查 `cloud_adj_factor`。
+- `PostgresKlineStoreTest` 覆盖因子原地替换、换 ingest 清空缓存和索引存在；
+  `AdjFactorPointCacheTest` 覆盖按代码缓存、独立失效和分代清空。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

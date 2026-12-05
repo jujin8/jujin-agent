@@ -68,6 +68,7 @@ import com.jujin.agent.cloud.store.CloudFactorCatalog;
 import com.jujin.agent.cloud.store.CloudDataRetention;
 import com.jujin.agent.cloud.store.FactorArchiveImporter;
 import com.jujin.agent.cloud.store.PostgresKlineWriter;
+import com.jujin.agent.cloud.store.AdjFactorPointCache;
 import com.jujin.agent.cloud.store.PostgresAdjFactorStore;
 import com.jujin.agent.cloud.store.PostgresAdjFactorWriter;
 import com.jujin.agent.cloud.store.CloudBarPartitionManager;
@@ -261,6 +262,7 @@ public final class AgentCloudModule implements ModuleEx {
             .id("postgres").to(c -> c.get(PostgresKlineWriter.class)).primary();
         binder.bind(QuoteSqliteImporter.class).to(QuoteSqliteImporter.class);
         binder.bind(CloudBarPartitionManager.class).to(CloudBarPartitionManager.class);
+        binder.bind(AdjFactorPointCache.class).to(AdjFactorPointCache.class);
         binder.bind(PostgresAdjFactorStore.class).to(PostgresAdjFactorStore.class);
         binder.bind(com.jujin.agent.storage.port.AdjFactorPort.class)
             .id("postgres").to(c -> c.get(PostgresAdjFactorStore.class)).primary();

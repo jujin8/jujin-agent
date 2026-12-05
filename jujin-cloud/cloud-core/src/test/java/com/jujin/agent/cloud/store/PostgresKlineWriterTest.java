@@ -30,7 +30,7 @@ class PostgresKlineWriterTest {
             SymbolProvider.systemProperties()));
         var versions = new CloudDataVersionStore(db);
         writer = new PostgresKlineWriter(db, versions);
-        reader = new PostgresKlineStore(db, versions);
+        reader = new PostgresKlineStore(db, versions, new AdjFactorPointCache());
     }
 
     @AfterEach

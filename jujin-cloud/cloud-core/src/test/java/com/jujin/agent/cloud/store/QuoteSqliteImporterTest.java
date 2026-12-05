@@ -78,7 +78,7 @@ class QuoteSqliteImporterTest {
         var results = importer.importAndPromote(source, "test-quote-v1");
         assertEquals(3, results.size());
 
-        var reader = new PostgresKlineStore(db, versions);
+        var reader = new PostgresKlineStore(db, versions, new AdjFactorPointCache());
         var raw = reader.queryRaw("600519", Market.CN, KlinePeriod.DAILY, d1, d2);
         assertEquals(2, raw.size());
         assertEquals(10.0, raw.getFirst().close().doubleValue());

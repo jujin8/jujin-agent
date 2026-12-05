@@ -1,5 +1,6 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.store.AdjFactorPointCache;
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresKlineStore;
@@ -61,7 +62,8 @@ class CloudDerivedDataRefresherTest {
         var catalog = new CloudStockCatalog(db, versions);
         var sectors = new PostgresSectorStore(db, versions);
         var heat = new SectorHeatService(data, catalog, sectors);
-        var context = new MarketContextRebuilder(new PostgresKlineStore(db, versions), market, heat);
+        var context = new MarketContextRebuilder(
+            new PostgresKlineStore(db, versions, new AdjFactorPointCache()), market, heat);
         var refresher = new CloudDerivedDataRefresher(db, versions, market, context);
         refresher.rebuild(date, date);
 

@@ -27,7 +27,7 @@ class PostgresAdjFactorWriterTest {
         db = new CloudDatabase(SymbolSource.of(new CoercerDefault(),
             SymbolProvider.systemProperties()));
         var versions = new CloudDataVersionStore(db);
-        writer = new PostgresAdjFactorWriter(db, versions);
+        writer = new PostgresAdjFactorWriter(db, versions, new AdjFactorPointCache());
         reader = new PostgresAdjFactorStore(db, versions);
     }
 

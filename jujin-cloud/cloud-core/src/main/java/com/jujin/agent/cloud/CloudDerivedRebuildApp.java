@@ -1,5 +1,6 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.store.AdjFactorPointCache;
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresKlineStore;
@@ -43,7 +44,7 @@ public final class CloudDerivedRebuildApp {
         var symbols = SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties());
         try (var database = new CloudDatabase(symbols)) {
             var versions = new CloudDataVersionStore(database);
-            var kline = new PostgresKlineStore(database, versions);
+            var kline = new PostgresKlineStore(database, versions, new AdjFactorPointCache());
             var market = new PostgresMarketSnapshotStore(database);
             var catalog = new CloudStockCatalog(database, versions);
             var sectors = new PostgresSectorStore(database, versions);
