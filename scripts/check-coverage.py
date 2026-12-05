@@ -13,6 +13,7 @@ import sys
 MINIMUMS = {
     'jujin-local/local-market': 20.0,
     'jujin-engine/engine-assess': 50.0,
+    'jujin-engine/engine-content': 40.0,
     'jujin-engine/engine-indicators': 5.0,
     'jujin-engine/engine-quant': 48.0,
     'jujin-cloud/cloud-core': 64.0,
