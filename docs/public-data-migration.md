@@ -1,8 +1,12 @@
 # 公共数据写入面迁移
 
 > 状态：Phase 8 已落地；default partition 迁移、per-dataset retention 已可用。
-> 2026-12-05 已从本机 `quote.db` 导入首批数据（bars 5755、adj_factor 61）；
-> `daily_universe` 源表为空，账本标记为 `SKIPPED` 而不是 `FAILED`。
+> 2026-12-05 已从 local 实际数据根
+> `/Users/dzb/Projects/jujin-agent-data/data` 完成全量导入：
+> bars 11,255,427；adj_factor 56,443；daily_universe 11,221,814；
+> factor_v2 2,400,444；tech_v2 2,393,431；archive 2015–2024 共 17,836,062 行；
+> reference 的财报/新闻/公告/估值/两融/资金流/一致预期/板块均已 active。
+> 旧稀疏库产生的 ingest 已由 `CloudDataRetention` 清理。
 
 ## 结论
 

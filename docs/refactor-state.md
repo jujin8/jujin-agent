@@ -1150,6 +1150,19 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 本机 5225 只股票已导入：named=5225、industry=5219、concepts=5223；
   纯数字 area 已在导入时清理；600519 行业源数据为空。
 
+## 4.bw 公共数据全量迁移（2026-12-05）
+
+- 改用 local 实际数据根 `/Users/dzb/Projects/jujin-agent-data/data`，不再使用
+  旧发行包稀疏库。
+- 从 quote/factor/reference SQLite 快照导入：bars 11,255,427、adj 56,443、
+  universe 11,221,814、factor/tech 约 479 万、reference 各表、factor archive
+  2015–2024 共 17,836,062 行。
+- `cloud_data_version` 全部为 `local-sqlite-full-2026-12-05`（archive 年度版本）；
+  旧稀疏 ingest 已清理。
+- 清空 public schema 中两份早期测试 `cloud_snapshot`/`cloud_market_context` fixture，
+  备份在 `jujin-agent-data/migration-snapshots-20261205/pre-clean-derived.sql`。
+- 派生快照/市场上下文仍需预计算重建，不属于源数据迁移。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
