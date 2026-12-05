@@ -138,7 +138,7 @@ public final class FactorSqliteImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "预计算因子为空");
+            versions.skipped(ingestId, "预计算因子为空");
             return null;
         }
         versions.loaded(ingestId, count, min, max);
@@ -202,7 +202,7 @@ public final class FactorSqliteImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "技术指标为空");
+            versions.skipped(ingestId, "技术指标为空");
             return null;
         }
         versions.loaded(ingestId, count, min, max);

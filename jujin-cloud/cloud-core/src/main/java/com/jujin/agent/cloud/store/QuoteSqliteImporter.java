@@ -102,7 +102,7 @@ public final class QuoteSqliteImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "bars 为空");
+            versions.skipped(ingestId, "bars 为空");
             return null;
         }
         versions.loaded(ingestId, count, min.toString(), max.toString());
@@ -136,7 +136,7 @@ public final class QuoteSqliteImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "adj_factor 为空");
+            versions.skipped(ingestId, "adj_factor 为空");
             return null;
         }
         versions.loaded(ingestId, count, min.toString(), max.toString());
@@ -170,7 +170,7 @@ public final class QuoteSqliteImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "daily_universe 为空");
+            versions.skipped(ingestId, "daily_universe 为空");
             return null;
         }
         versions.loaded(ingestId, count, min.toString(), max.toString());

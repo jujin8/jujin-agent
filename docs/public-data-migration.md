@@ -1,6 +1,8 @@
 # 公共数据写入面迁移
 
-> 状态：Phase 8 已落地；default partition 迁移、per-dataset retention 已可用；后续剩 S3/OSS 与可视化。
+> 状态：Phase 8 已落地；default partition 迁移、per-dataset retention 已可用。
+> 2026-12-05 已从本机 `quote.db` 导入首批数据（bars 5755、adj_factor 61）；
+> `daily_universe` 源表为空，账本标记为 `SKIPPED` 而不是 `FAILED`。
 
 ## 结论
 
@@ -312,6 +314,19 @@ agent.cloud.ingest.keep-versions=1
 ```
 
 local → no-op；cloud → `CloudDataRetention`。
+
+## 数据集审计
+
+```bash
+mvn -pl jujin-agent-cloud exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.CloudDataAuditApp
+```
+
+只读输出每个 dataset 的 active ingest、dataVersion 和 ingest 状态分布。
+空源表应显示 `SKIPPED`；失败才显示 `FAILED`。
+
+`cloud_data_version.active_ingest_id` 已有外键指向 `cloud_data_ingest`（V36），
+active 指针不能再指向不存在的 ingest。
 
 ## 禁止事项
 

@@ -38,6 +38,13 @@ public final class CloudDataVersionStore {
             error, System.currentTimeMillis(), ingestId);
     }
 
+    /** 源表为空是正常的可选数据集，不应当记成失败；不产生 active version。 */
+    public void skipped(long ingestId, String reason) {
+        db.execute("UPDATE cloud_data_ingest SET status = 'SKIPPED', error = ?, "
+                + "completed_at = ? WHERE ingest_id = ?",
+            reason, System.currentTimeMillis(), ingestId);
+    }
+
     public void promote(String dataset, long ingestId, String dataVersion) {
         db.transaction(() -> {
             db.execute("UPDATE cloud_data_ingest SET status = 'ACTIVE', data_version = ?, "

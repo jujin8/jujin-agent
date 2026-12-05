@@ -1123,6 +1123,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增 `CloudSessionArchiverTest`：无待归档数据时也能观测到最近运行时间。
 - 与对象归档保持相同的运维观测口径。
 
+## 4.bt Cloud 公共数据导入与账本收口（2026-12-05）
+
+- 本机 `quote.db` 已导入 PostgreSQL：`quote.bars` 5755 行、
+  `quote.adj_factor` 61 行；`quote.daily_universe` 源表为空。
+- 空源表状态从 `FAILED` 改为 `SKIPPED`；只有真正异常才记 `FAILED`。
+- V36 给 `cloud_data_version.active_ingest_id` 加外键，并补 ingest 状态索引。
+- 新增只读 `CloudDataAuditApp`，按 dataset 查看 active 版本和 ingest 状态分布。
+- cloud-core 增加 sqlite-jdbc 运行期依赖，保证一次性 SQLite 导入 CLI 可直接运行。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

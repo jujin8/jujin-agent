@@ -80,7 +80,7 @@ public final class ReferenceFinDataImporter {
             throw new IllegalStateException("导入 reference.fin_data 失败: " + e.getMessage(), e);
         }
         if (count == 0) {
-            versions.failed(ingestId, "fin_data 为空");
+            versions.skipped(ingestId, "fin_data 为空");
             throw new IllegalStateException("reference.db.fin_data 为空，拒绝 promote");
         }
         versions.loaded(ingestId, count, String.valueOf(min), String.valueOf(max));

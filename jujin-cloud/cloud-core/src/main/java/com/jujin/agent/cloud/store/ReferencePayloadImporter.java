@@ -98,7 +98,7 @@ public final class ReferencePayloadImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "news 为空");
+            versions.skipped(ingestId, "news 为空");
             return null;
         }
         versions.loaded(ingestId, count, min, max);
@@ -131,7 +131,7 @@ public final class ReferencePayloadImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "announcements 为空");
+            versions.skipped(ingestId, "announcements 为空");
             return null;
         }
         versions.loaded(ingestId, count, min, max);
@@ -166,7 +166,7 @@ public final class ReferencePayloadImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, sourceTable + " 为空");
+            versions.skipped(ingestId, sourceTable + " 为空");
             return null;
         }
         versions.loaded(ingestId, count, min, max);
@@ -203,7 +203,7 @@ public final class ReferencePayloadImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "sector_snapshot 为空");
+            versions.skipped(ingestId, "sector_snapshot 为空");
             return null;
         }
         versions.loaded(ingestId, count, min, max);
@@ -235,7 +235,7 @@ public final class ReferencePayloadImporter {
             throw e;
         }
         if (count == 0) {
-            versions.failed(ingestId, "sector_heat 为空");
+            versions.skipped(ingestId, "sector_heat 为空");
             return null;
         }
         versions.loaded(ingestId, count, min, max);
