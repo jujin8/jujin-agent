@@ -1,0 +1,95 @@
+package com.jujin.agent.market.service;
+
+import com.jujin.agent.market.spi.SourceAdapter;
+import com.jujin.agent.market.spi.SourceDescriptor;
+import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.model.DataCategory;
+import com.jujin.agent.storage.model.DataItem;
+import com.jujin.agent.storage.model.DataTopic;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DataFeedTest {
+
+    private static DataItem item(String source, int credibility, String text) {
+        return new DataItem(DataCategory.NEWS, "news", source, credibility,
+            Instant.now(), "600519", text);
+    }
+
+    private static SourceAdapter adapter(String name, boolean fails, DataItem... items) {
+        return new SourceAdapter() {
+            public String name() { return name; }
+            public Set<DataTopic> topics() { return Set.of(DataTopic.NEWS); }
+            public Set<Market> markets() { return Set.of(Market.CN); }
+            public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
+                if (fails) throw new IllegalStateException(name + " down");
+                return List.of(items);
+            }
+            public SourceDescriptor descriptor() {
+                return new SourceDescriptor(name, SourceDescriptor.Mode.LIVE,
+                    SourceDescriptor.AsOfMode.NONE, SourceDescriptor.CostTier.FREE,
+                    Set.of(), null, null, null, null, null, "");
+            }
+        };
+    }
+
+    @Test
+    void fetchMergesAdaptersAndCollectPicksBestCredibility() throws Exception {
+        var low = adapter("low", false, item("low", 3, "低可信"));
+        var high = adapter("high", false, item("high", 9, "高可信"));
+        var feed = new DataFeed(List.of(low, high), Duration.ofSeconds(2));
+        try {
+            var all = feed.fetch(DataTopic.NEWS, "600519", Market.CN);
+            assertEquals(1, all.size(), "MERGE 返回一条按可信度合并的结果");
+            var merged = feed.collect(DataTopic.NEWS, "600519", Market.CN);
+            assertNotNull(merged);
+            assertEquals(9, merged.credibility());
+            assertEquals(2, feed.sources().size());
+            assertNotNull(feed.adapterHealth());
+            assertNotNull(feed.healthCheck());
+        } finally {
+            feed.close();
+        }
+    }
+
+    @Test
+    void failingAdapterIsDisabledAfterThreeFailuresAndRecovers() throws Exception {
+        var bad = adapter("bad", true);
+        var feed = new DataFeed(List.of(bad), Duration.ofSeconds(1));
+        try {
+            assertTrue(feed.fetch(DataTopic.NEWS, "600519", Market.CN).isEmpty());
+            feed.recordFailure(bad, "boom", 1);
+            feed.recordFailure(bad, "boom", 1);
+            feed.recordFailure(bad, "boom", 1);
+            var source = feed.sources().getFirst();
+            assertFalse(source.routingEnabled(), "连续 3 次失败应停用");
+            assertTrue(source.lastError().contains("boom"));
+            feed.recoverAdapters();
+            assertTrue(feed.sources().getFirst().routingEnabled(), "恢复探测应重新启用");
+        } finally {
+            feed.close();
+        }
+    }
+
+    @Test
+    void skipAdaptersAndAsOfAreRespected() throws Exception {
+        var a = adapter("a", false, item("a", 5, "A"));
+        var feed = new DataFeed(List.of(a), Duration.ofSeconds(1));
+        try {
+            assertTrue(feed.fetch(DataTopic.NEWS, "600519", Market.CN, Set.of("a")).isEmpty());
+            var asOf = feed.fetch(DataTopic.NEWS, "600519", Market.CN,
+                java.time.LocalDate.of(2025, 1, 1), DataFeed.Mode.MERGE);
+            assertEquals(1, asOf.size());
+            assertTrue(asOf.getFirst().content().isBlank(),
+                "默认 adapter 不支持 asOf，必须返回空内容而不是实时数据");
+        } finally {
+            feed.close();
+        }
+    }
+}
