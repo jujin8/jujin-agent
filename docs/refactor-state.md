@@ -1037,6 +1037,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 一次性盘点、BFF/Cloud 文件导入代码已删除，不在运行时或仓库中长期保留。
 - Cloud 对象只保留 PostgreSQL 生命周期能力（大小上限、归档、统计）。
 
+## 4.bi PostgreSQL schema 审计与打磨（2026-12-05）
+
+- Cloud V34：对象表审计列 NOT NULL、删除重复索引、补会话/调度/账户查询索引。
+- BFF V4：补钱包流水、账单、充值、refresh token、用户账户索引。
+- 保留 BIGINT/TIMESTAMP 混用、无外键等既有设计；原因与后续治理见
+  `docs/postgres-schema-audit.md`。
+- 新增 Cloud/BFF schema 审计测试；实际库已迁移到 cloud V34 / BFF V4。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

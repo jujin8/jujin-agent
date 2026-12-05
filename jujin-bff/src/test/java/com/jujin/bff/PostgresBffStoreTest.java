@@ -78,7 +78,7 @@ class PostgresBffStoreTest {
         try (var c = pg.open(); var st = c.createStatement();
              var rs = st.executeQuery("SELECT COALESCE(MAX(version),0) FROM bff_schema_version")) {
             rs.next();
-            assertTrue(rs.getInt(1) >= 3);
+            assertTrue(rs.getInt(1) >= 4);
         }
         var store = new PostgresBffRefreshTokenStore(pg, 3600);
         String first = store.issue("u1", "acct");
