@@ -46,7 +46,7 @@ python3 scripts/check-pom-versions.py
 | `jujin-engine/engine-market` | 55% |
 | `jujin-engine/engine-memory` | 85% |
 | `jujin-engine/engine-quant` | 48% |
-| `jujin-engine/engine-web` | 63% |
+| `jujin-engine/engine-web` | 64% |
 | `jujin-cloud/cloud-core` | 64% |
 
 engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数据库集成测试留在
