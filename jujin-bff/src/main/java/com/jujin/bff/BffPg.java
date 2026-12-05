@@ -105,6 +105,15 @@ final class BffPg implements AutoCloseable {
                 "ON bff_refresh_token(expires_at)",
             "CREATE INDEX IF NOT EXISTS idx_bff_user_account " +
                 "ON bff_user(account_id)"
+        }),
+        new Migration(5, new String[]{
+            "CREATE TABLE IF NOT EXISTS bff_login_rate (" +
+                "bucket TEXT PRIMARY KEY," +
+                "window_start BIGINT NOT NULL," +
+                "count INT NOT NULL," +
+                "updated_at TIMESTAMPTZ NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS idx_bff_login_rate_window " +
+                "ON bff_login_rate(window_start)"
         })
     );
 

@@ -74,7 +74,7 @@ class PostgresBffStoreTest {
         try (var c = pg.open(); var st = c.createStatement();
              var rs = st.executeQuery("SELECT COALESCE(MAX(version),0) FROM bff_schema_version")) {
             rs.next();
-            assertTrue(rs.getInt(1) >= 4);
+            assertTrue(rs.getInt(1) >= 5);
         }
         var store = new PostgresBffRefreshTokenStore(pg, 3600);
         String first = store.issue("u1", "acct");
@@ -83,6 +83,16 @@ class PostgresBffStoreTest {
         assertNotNull(rotated.newToken());
         assertNull(store.rotate(first), "旧 refresh 只能消费一次");
         assertTrue(store.revoke(rotated.newToken()));
+    }
+
+    @Test
+    void loginRateLimitIsSharedAcrossInstances() {
+        var first = new PostgresBffLoginRateLimiter(pg, 2);
+        var second = new PostgresBffLoginRateLimiter(pg, 2);
+        assertTrue(first.allow("login:alice"));
+        assertTrue(second.allow("login:alice"));
+        assertFalse(first.allow("login:alice"), "第三个请求必须被另一个实例共享拒绝");
+        assertTrue(second.allow("login:bob"), "不同用户名互不影响");
     }
 
     @Test

@@ -40,6 +40,7 @@ V34 先回填历史 NULL，再改为 `NOT NULL`；`cloud_object_archive.content_
 | `bff_topup` | `(account_id, created_at DESC)` | 充值列表 |
 | `bff_refresh_token` | `(expires_at)` | 过期 token 清理 |
 | `bff_user` | `(account_id)` | 账户反查 |
+| `bff_login_rate` | 主键 `bucket` + `(window_start)` | 多副本登录限流与清理 |
 
 ## 审计后仍保留的设计
 

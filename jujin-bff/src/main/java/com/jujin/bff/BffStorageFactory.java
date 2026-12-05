@@ -2,12 +2,13 @@ package com.jujin.bff;
 
 import java.io.IOException;
 
-/** 选择文件或 PostgreSQL 存储；两者实现同一组端口。 */
+/** BFF 运行时存储装配；所有状态使用 PostgreSQL。 */
 final class BffStorageFactory {
 
     record Stores(BffUserStorePort users, BffWalletStorePort wallets,
                   BffBillStorePort bills, BffTopupStorePort topups,
-                  BffRefreshTokenStorePort refresh, AutoCloseable closeable) {}
+                  BffRefreshTokenStorePort refresh, BffLoginRateLimiterPort loginRate,
+                  AutoCloseable closeable) {}
 
     private BffStorageFactory() {}
 
@@ -17,6 +18,7 @@ final class BffStorageFactory {
         return new Stores(new PostgresBffUserStore(pg),
             new PostgresBffWalletStore(pg), new PostgresBffBillStore(pg),
             new PostgresBffTopupStore(pg),
-            new PostgresBffRefreshTokenStore(pg, config.refreshTokenTtlSeconds()), pg);
+            new PostgresBffRefreshTokenStore(pg, config.refreshTokenTtlSeconds()),
+            new PostgresBffLoginRateLimiter(pg, config.loginRateLimitPerMinute()), pg);
     }
 }

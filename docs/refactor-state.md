@@ -1067,6 +1067,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   退出时清理。
 - `CloudStorageStats` 的分区统计限定 `current_schema()`。
 
+## 4.bl BFF 多副本登录限流（2026-12-05）
+
+- 新增 `bff_login_rate`（BFF V5）与 `PostgresBffLoginRateLimiter`；
+  以规范化用户名 + 分钟窗口做 PG 原子累加，多副本共享同一计数。
+- 登录限流不可用时返回 503 `RATE_LIMIT_UNAVAILABLE`，不静默放行。
+- 维护任务顺带清理旧窗口；普通请求限流仍是进程内，登录限流不再按副本放大。
+- 新增跨实例共享计数测试；BFF 测试表清单加入 `bff_login_rate`。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

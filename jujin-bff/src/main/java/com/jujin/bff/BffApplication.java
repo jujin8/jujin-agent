@@ -111,9 +111,9 @@ public final class BffApplication {
     static BffRuntime start(int port, Config config) throws IOException {
         var server = HttpServer.create(new InetSocketAddress(port), 0);
         var limiter = new RateLimiter(config.rateLimitPerMinute());
-        var loginLimiter = new RateLimiter(config.loginRateLimitPerMinute());
         var stores = BffStorageFactory.create(config);
         var refreshTokens = stores.refresh();
+        var loginLimiter = stores.loginRate();
         var wallets = stores.wallets();
         var bills = stores.bills();
         var topups = stores.topups();
@@ -157,8 +157,9 @@ public final class BffApplication {
                         if (purged > 0) {
                             System.err.println("[bff] 清理过期 refresh token: " + purged);
                         }
+                        loginLimiter.purgeBefore(Instant.now().getEpochSecond() / 60 - 2);
                     } catch (Exception e) {
-                        System.err.println("[bff] refresh token 清理失败: " + e.getMessage());
+                        System.err.println("[bff] BFF 维护清理失败: " + e.getMessage());
                     }
                 }, seconds, seconds, TimeUnit.SECONDS);
             }
@@ -167,7 +168,7 @@ public final class BffApplication {
     }
 
     static void route(HttpExchange exchange, Config config, RateLimiter limiter,
-                      RateLimiter loginLimiter, BffAuthService auth,
+                      BffLoginRateLimiterPort loginLimiter, BffAuthService auth,
                       BffWalletStorePort wallets, BffBillStorePort bills,
                       BffBillingService billing, BffTopupStorePort topups,
                       BffTopupService topupService) throws IOException {
@@ -342,7 +343,7 @@ public final class BffApplication {
     }
 
     private static void handleAuth(HttpExchange exchange, BffAuthService auth,
-                                   RateLimiter loginLimiter, String path) throws IOException {
+                                   BffLoginRateLimiterPort loginLimiter, String path) throws IOException {
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
             sendJson(exchange, 405,
                 BffJson.error("METHOD_NOT_ALLOWED", "认证端点只接受 POST"));
@@ -354,7 +355,15 @@ public final class BffApplication {
             if (path.equals(LOGIN_PATH)) {
                 String username = required(fields, "username");
                 String password = required(fields, "password");
-                if (!loginLimiter.allow("login:" + username.toLowerCase(Locale.ROOT))) {
+                boolean allowed;
+                try {
+                    allowed = loginLimiter.allow("login:" + username.toLowerCase(Locale.ROOT));
+                } catch (RuntimeException e) {
+                    sendJson(exchange, 503, BffJson.error("RATE_LIMIT_UNAVAILABLE",
+                        "登录限流暂不可用，请稍后重试"));
+                    return;
+                }
+                if (!allowed) {
                     sendJson(exchange, 429, BffJson.error("RATE_LIMITED",
                         "登录尝试过于频繁，请稍后重试"));
                     return;
