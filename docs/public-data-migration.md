@@ -362,6 +362,22 @@ numeric_area=0
 `600519` 的行业源数据为空，概念标签正常；`600036`、`600809` 等名称和行业已补齐。
 旧版 `stocks.jsonl` 中把现价写进 `area` 的纯数字脏值已在导入时清理。
 
+## 派生快照重建
+
+2026-12-05 从 active `cloud_bars` + `cloud_daily_universe` 重建每日快照：
+
+```text
+cloud_snapshot       11,221,814 行
+  dates              2015-01-05 → 2026-12-04
+  distinct codes     5,225
+
+cloud_market_context  2,912 行
+  dates              2015-01-05 → 2026-12-04
+```
+
+`cloud_snapshot` 与 active daily_universe 行数一致；`cloud_market_context`
+按交易日每年重建，使用 000905 指数 bars 和板块热度。
+
 ## 数据集审计
 
 ```bash

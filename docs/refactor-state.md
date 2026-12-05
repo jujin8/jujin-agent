@@ -1163,6 +1163,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   备份在 `jujin-agent-data/migration-snapshots-20261205/pre-clean-derived.sql`。
 - 派生快照/市场上下文仍需预计算重建，不属于源数据迁移。
 
+## 4.bx 派生快照重建（2026-12-05）
+
+- 从 active `cloud_bars` + `cloud_daily_universe` 重建 `cloud_snapshot`：
+  11,221,814 行、5,225 个代码、2015-01-05 → 2026-12-04。
+- 运行 `MarketContextPrecomputer` 重建 `cloud_market_context`：
+  2,912 个交易日、2015-01-05 → 2026-12-04。
+- 派生表已不再是测试 fixture；cloud 的 snapshot/context 读取路径有真实数据。
+- 快照重建仍以当前 active ingest 为源，后续换数据版本时需要重跑。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
