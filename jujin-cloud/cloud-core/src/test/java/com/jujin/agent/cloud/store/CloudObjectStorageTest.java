@@ -9,6 +9,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 
+import java.io.IOException;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class CloudObjectStorageTest {
@@ -24,6 +26,7 @@ class CloudObjectStorageTest {
 
     @AfterEach
     void tearDown() {
+        System.clearProperty("agent.object.max-bytes");
         if (db != null) db.close();
         PostgresTestSupport.clear();
     }
@@ -35,5 +38,16 @@ class CloudObjectStorageTest {
         assertEquals("postgres", storage.backend());
         storage.put("reports", "x.json", "ok".getBytes(), "application/json");
         assertEquals("ok", new String(storage.get("reports", "x.json").orElseThrow()));
+    }
+
+    @Test
+    void rejectsObjectsAboveConfiguredLimit() throws Exception {
+        System.setProperty("agent.object.max-bytes", "4");
+        var symbols = SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties());
+        var storage = new CloudObjectStorage(db, symbols);
+        assertEquals(4, storage.maxObjectBytes());
+        assertThrows(IOException.class,
+            () -> storage.put("reports", "too-big.json", new byte[5], "application/json"));
+        storage.put("reports", "ok.json", new byte[4], "application/json");
     }
 }

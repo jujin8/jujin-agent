@@ -16,10 +16,23 @@ import java.util.Optional;
  */
 public final class PostgresObjectStorage implements ObjectStoragePort {
 
+    /** 单对象默认上限：32 MiB；大文件应走后续 S3/对象存储，而不是无限塞进 PG。 */
+    public static final long DEFAULT_MAX_OBJECT_BYTES = 32L * 1024 * 1024;
+
     private final CloudDatabase database;
+    private final long maxObjectBytes;
 
     public PostgresObjectStorage(CloudDatabase database) {
+        this(database, DEFAULT_MAX_OBJECT_BYTES);
+    }
+
+    public PostgresObjectStorage(CloudDatabase database, long maxObjectBytes) {
         this.database = database;
+        this.maxObjectBytes = maxObjectBytes <= 0 ? Long.MAX_VALUE : maxObjectBytes;
+    }
+
+    public long maxObjectBytes() {
+        return maxObjectBytes;
     }
 
     @Override
@@ -38,6 +51,11 @@ public final class PostgresObjectStorage implements ObjectStoragePort {
     @Override
     public void put(String bucket, String key, byte[] data, String contentType) throws IOException {
         require(bucket, key);
+        if (data == null) throw new IOException("对象内容为空");
+        if (data.length > maxObjectBytes) {
+            throw new IOException("对象过大：" + data.length + " 字节（上限 "
+                + maxObjectBytes + "）: " + bucket + "/" + key);
+        }
         try {
             database.db().execute("""
                 INSERT INTO cloud_object(bucket, object_key, content, content_type, size_bytes)
@@ -51,6 +69,42 @@ public final class PostgresObjectStorage implements ObjectStoragePort {
                 contentType == null ? "" : contentType, data.length);
         } catch (RuntimeException e) {
             throw new IOException("写入对象失败: " + bucket + "/" + key, e);
+        }
+    }
+
+    @Override
+    public void putStream(String bucket, String key, java.io.InputStream data, long sizeHint,
+                          String contentType) throws IOException {
+        if (data == null) throw new IOException("对象内容为空");
+        if (sizeHint > maxObjectBytes) {
+            throw new IOException("对象过大：" + sizeHint + " 字节（上限 "
+                + maxObjectBytes + "）: " + bucket + "/" + key);
+        }
+        var out = new java.io.ByteArrayOutputStream(
+            sizeHint > 0 && sizeHint < Integer.MAX_VALUE ? (int) sizeHint : 8192);
+        byte[] buffer = new byte[8192];
+        int n;
+        long total = 0;
+        while ((n = data.read(buffer)) >= 0) {
+            total += n;
+            if (total > maxObjectBytes) {
+                throw new IOException("对象过大：超过上限 " + maxObjectBytes + ": "
+                    + bucket + "/" + key);
+            }
+            out.write(buffer, 0, n);
+        }
+        put(bucket, key, out.toByteArray(), contentType);
+    }
+
+    /** 导入/回填时避免把已有新对象覆盖成旧文件。 */
+    public boolean exists(String bucket, String key) throws IOException {
+        require(bucket, key);
+        try {
+            return database.db().query("SELECT 1 AS present FROM cloud_object "
+                    + "WHERE bucket = ? AND object_key = ?", bucket, key)
+                .one(Row.class).isPresent();
+        } catch (RuntimeException e) {
+            throw new IOException("检查对象失败: " + bucket + "/" + key, e);
         }
     }
 

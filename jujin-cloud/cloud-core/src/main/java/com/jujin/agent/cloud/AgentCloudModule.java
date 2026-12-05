@@ -164,6 +164,7 @@ public final class AgentCloudModule implements ModuleEx {
         binder.bind(SessionStorePort.class).id("postgres")
             .to(c -> c.get(PostgresSessionStore.class)).primary();
         binder.contribute(RuntimeHook.class).addDeferred(CloudSessionArchiver.class);
+        binder.contribute(RuntimeHook.class).addDeferred(CloudObjectArchiver.class);
         binder.bind(UserProfilePort.class).id("postgres")
             .to(PostgresUserProfileStore.class).primary();
         binder.bind(ScheduleStorePort.class).id("postgres")

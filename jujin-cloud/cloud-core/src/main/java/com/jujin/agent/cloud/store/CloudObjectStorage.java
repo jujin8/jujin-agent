@@ -16,20 +16,27 @@ import java.util.Optional;
 public final class CloudObjectStorage implements com.jujin.agent.storage.object.ObjectStoragePort {
 
     private final com.jujin.agent.storage.object.ObjectStoragePort delegate;
+    private final long maxObjectBytes;
 
     @Inject
     public CloudObjectStorage(CloudDatabase database, SymbolSource symbols) {
+        this.maxObjectBytes = parsePositive(symbols.resolve("agent.object.max-bytes", "33554432"),
+            PostgresObjectStorage.DEFAULT_MAX_OBJECT_BYTES);
         String type = symbols.resolve("agent.object.type", "").strip();
         String s3Endpoint = symbols.resolve("agent.object.s3.endpoint", "").strip();
         if ("s3".equalsIgnoreCase(type) || !s3Endpoint.isEmpty()) {
             this.delegate = S3ObjectStorage.fromSymbols(symbols);
         } else {
-            this.delegate = new PostgresObjectStorage(database);
+            this.delegate = new PostgresObjectStorage(database, maxObjectBytes);
         }
     }
 
     public String backend() {
         return delegate instanceof S3ObjectStorage ? "s3" : "postgres";
+    }
+
+    public long maxObjectBytes() {
+        return maxObjectBytes;
     }
 
     @Override public Optional<byte[]> get(String bucket, String key) throws IOException {
@@ -56,6 +63,15 @@ public final class CloudObjectStorage implements com.jujin.agent.storage.object.
     @Override public void putStream(String bucket, String key, InputStream data, long size,
                                     String contentType) throws IOException {
         delegate.putStream(bucket, key, data, size, contentType);
+    }
+
+    private static long parsePositive(String raw, long fallback) {
+        try {
+            long value = Long.parseLong(raw == null ? "" : raw.strip());
+            return value > 0 ? value : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
 }

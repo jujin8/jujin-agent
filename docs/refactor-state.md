@@ -1021,6 +1021,16 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `agent.object.root`/FileObjectStorage 从 cloud 运行时移除。
 - 删除 `CloudObjectStorageCapacity` 文件卷容量检查。
 
+## 4.bf Cloud 对象存储边界（2026-12-05）
+
+- `PostgresObjectStorage` 默认单对象 32 MiB 上限，`put/putStream` 超限拒绝。
+- 新增 `cloud_object_archive`（V33）与 `CloudObjectRetention`：
+  live → archive → 最终删除；默认关闭，按 `agent.object.retention.*` 开启。
+- 新增 `CloudObjectArchiver` 每日选主归档/清理。
+- 新增 `CloudObjectFileImportApp`，一次性导入旧 `<root>/<bucket>/<key>` 文件；
+  默认跳过已存在 key，可 dry-run、校验 SHA-256。
+- 文档：`docs/cloud-object-storage.md`。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

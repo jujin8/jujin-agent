@@ -5,7 +5,7 @@ Cloud application host. It depends on `jujin-engine` and owns:
 - internal API;
 - Cloud Worker;
 - PostgreSQL adapters and migrations;
-- shared-volume / PG / S3 object storage adapters;
+- PG / S3 object storage adapters (no local file volume);
 - durable queue, lease and worker lifecycle.
 
-Phase 0 status: skeleton only.
+对象边界、归档清理和旧文件导入见 `docs/cloud-object-storage.md`。
