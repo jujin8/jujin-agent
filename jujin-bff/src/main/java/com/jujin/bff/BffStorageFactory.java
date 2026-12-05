@@ -7,20 +7,24 @@ import java.nio.file.Path;
 final class BffStorageFactory {
 
     record Stores(BffWalletStorePort wallets, BffBillStorePort bills,
-                  BffTopupStorePort topups, AutoCloseable closeable) {}
+                  BffTopupStorePort topups, BffRefreshTokenStorePort refresh,
+                  AutoCloseable closeable) {}
 
     private BffStorageFactory() {}
 
     static Stores create(BffApplication.Config config, Path topupPath) throws IOException {
         if ("postgres".equalsIgnoreCase(config.storageMode())) {
             var pg = new BffPg(config.dbUrl(), config.dbUser(), config.dbPassword());
-            pg.initSchema();
+            pg.migrate();
             return new Stores(new PostgresBffWalletStore(pg), new PostgresBffBillStore(pg),
-                new PostgresBffTopupStore(pg), pg);
+                new PostgresBffTopupStore(pg),
+                new PostgresBffRefreshTokenStore(pg, config.refreshTokenTtlSeconds()), pg);
         }
         var wallets = new BffWalletStore(config.walletStorePath());
         var bills = new BffBillStore(config.billStorePath());
         var topups = new BffTopupStore(topupPath);
-        return new Stores(wallets, bills, topups, null);
+        var refresh = new BffRefreshTokenStore(config.refreshStorePath(),
+            config.refreshTokenTtlSeconds());
+        return new Stores(wallets, bills, topups, refresh, null);
     }
 }

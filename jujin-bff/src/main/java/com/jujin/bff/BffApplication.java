@@ -133,7 +133,7 @@ public final class BffApplication {
                 config.refundApprovalSecret()));
         var auth = new BffAuthService(
             new BffUserStore(config.userStorePath()),
-            new BffRefreshTokenStore(config.refreshStorePath(), config.refreshTokenTtlSeconds()),
+            stores.refresh(),
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
         server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter,

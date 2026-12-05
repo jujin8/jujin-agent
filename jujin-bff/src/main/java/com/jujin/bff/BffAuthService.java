@@ -41,13 +41,13 @@ final class BffAuthService {
     }
 
     private final BffUserStore users;
-    private final BffRefreshTokenStore refreshTokens;
+    private final BffRefreshTokenStorePort refreshTokens;
     private final String secret;
     private final String issuer;
     private final String audience;
     private final long accessTtlSeconds;
 
-    BffAuthService(BffUserStore users, BffRefreshTokenStore refreshTokens,
+    BffAuthService(BffUserStore users, BffRefreshTokenStorePort refreshTokens,
                    String secret, String issuer, String audience, long accessTtlSeconds) {
         this.users = users;
         this.refreshTokens = refreshTokens;

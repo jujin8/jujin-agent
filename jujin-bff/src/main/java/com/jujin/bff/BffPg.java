@@ -29,8 +29,10 @@ final class BffPg implements AutoCloseable {
         return DriverManager.getConnection(url, username, password);
     }
 
-    void initSchema() throws IOException {
-        String[] ddl = {
+    private record Migration(int version, String[] statements) {}
+
+    private static final java.util.List<Migration> MIGRATIONS = java.util.List.of(
+        new Migration(1, new String[]{
             "CREATE TABLE IF NOT EXISTS bff_wallet (" +
                 "account_id TEXT PRIMARY KEY," +
                 "currency TEXT NOT NULL DEFAULT 'CNY'," +
@@ -75,12 +77,61 @@ final class BffPg implements AutoCloseable {
                 "created_at TIMESTAMPTZ NOT NULL," +
                 "paid_at TIMESTAMPTZ," +
                 "UNIQUE(account_id, idempotency_key))"
-        };
-        try (Connection c = open(); Statement s = c.createStatement()) {
-            for (String sql : ddl) s.execute(sql);
+        }),
+        new Migration(2, new String[]{
+            "CREATE TABLE IF NOT EXISTS bff_refresh_token (" +
+                "token_hash TEXT PRIMARY KEY," +
+                "user_id TEXT NOT NULL," +
+                "account_id TEXT NOT NULL," +
+                "expires_at TIMESTAMPTZ NOT NULL," +
+                "created_at TIMESTAMPTZ NOT NULL)"
+        })
+    );
+
+    /** 版本化迁移：advisory lock 串行化多副本启动，每个版本单事务提交。 */
+    void migrate() throws IOException {
+        try (Connection c = open()) {
+            c.setAutoCommit(false);
+            try {
+                try (Statement s = c.createStatement()) {
+                    s.execute("CREATE TABLE IF NOT EXISTS bff_schema_version (" +
+                        "version INT PRIMARY KEY," +
+                        "applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+                }
+                try (var lock = c.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+                    lock.setLong(1, 0x4A554A494EL); // "JUJIN"
+                    lock.execute();
+                }
+                int current;
+                try (Statement s = c.createStatement();
+                     var rs = s.executeQuery("SELECT COALESCE(MAX(version),0) FROM bff_schema_version")) {
+                    rs.next();
+                    current = rs.getInt(1);
+                }
+                for (Migration m : MIGRATIONS) {
+                    if (m.version() <= current) continue;
+                    try (Statement s = c.createStatement()) {
+                        for (String sql : m.statements()) s.execute(sql);
+                    }
+                    try (var ps = c.prepareStatement(
+                        "INSERT INTO bff_schema_version(version) VALUES (?)")) {
+                        ps.setInt(1, m.version());
+                        ps.executeUpdate();
+                    }
+                }
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            }
         } catch (SQLException e) {
-            throw new IOException("初始化 BFF PostgreSQL schema 失败", e);
+            throw new IOException("执行 BFF 数据库迁移失败", e);
         }
+    }
+
+    /** 兼容旧调用；等价于 migrate()。 */
+    void initSchema() throws IOException {
+        migrate();
     }
 
     @Override public void close() { }

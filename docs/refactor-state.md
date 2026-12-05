@@ -987,6 +987,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增 `BffRuntime`，`close()` 统一停止 HTTP、对账调度器和存储；main 注册 shutdown hook。
 - 新增 PostgreSQL 集成测试（`BFF_TEST_PG_URL` 环境变量控制）。
 
+## 4.bb BFF refresh token PostgreSQL 与版本化迁移（2026-12-05）
+
+- refresh token 抽象为 `BffRefreshTokenStorePort`，file 实现保留；
+  PostgreSQL 实现使用 `DELETE ... RETURNING` 原子轮换。
+- BFF 数据库迁移版本化：`bff_schema_version` + V1（钱包/账单/充值）+
+  V2（refresh token）；advisory lock 串行化多副本启动。
+- `BFF_STORAGE=postgres` 时四类状态全部共享 PostgreSQL。
+- 补充 PostgreSQL refresh/迁移测试。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

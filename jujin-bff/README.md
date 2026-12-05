@@ -60,10 +60,10 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
     30s/60s/120s… 退避，最多 5 次后置为 FAILED
   - SSE 的 `turn_end` 会触发 BFF 拉取 Cloud `turn_bill`、创建/结算账单并扣钱包
   - 钱包资金入账/扣费目前由后续订单/计费流程驱动，尚无公开充值接口
-- `BFF_STORAGE=postgres` 时钱包/账单/充值订单使用 PostgreSQL 事务与唯一约束，
-  适合多副本；启动时自动创建 BFF 表
+- `BFF_STORAGE=postgres` 时钱包/账单/充值订单/refresh token 使用 PostgreSQL
+  事务与唯一约束，适合多副本；启动时执行版本化迁移并自动建表
 - `BffRuntime.close()` 会同时停止 HTTP、对账调度器并关闭存储；main 注册了
   JVM shutdown hook
-- refresh token 只以 SHA-256 哈希落盘，轮换后旧 token 立即失效
+- refresh token 只以 SHA-256 哈希存储（file 或 PostgreSQL），轮换后旧 token 立即失效
 - 用户密码以 PBKDF2-HMAC-SHA256 哈希保存，不存明文
 - no engine/cloud Java imports or dependencies

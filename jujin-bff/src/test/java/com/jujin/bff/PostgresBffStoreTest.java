@@ -60,6 +60,22 @@ class PostgresBffStoreTest {
     }
 
     @Test
+    void refreshTokensRotateAtomicallyAndMigrationVersionExists() throws Exception {
+        try (var c = pg.open(); var st = c.createStatement();
+             var rs = st.executeQuery("SELECT COALESCE(MAX(version),0) FROM bff_schema_version")) {
+            rs.next();
+            assertTrue(rs.getInt(1) >= 2);
+        }
+        var store = new PostgresBffRefreshTokenStore(pg, 3600);
+        String first = store.issue("u1", "acct");
+        var rotated = store.rotate(first);
+        assertNotNull(rotated);
+        assertNotNull(rotated.newToken());
+        assertNull(store.rotate(first), "旧 refresh 只能消费一次");
+        assertTrue(store.revoke(rotated.newToken()));
+    }
+
+    @Test
     void topupCreateAndPaidAreIdempotent() throws Exception {
         var store = new PostgresBffTopupStore(pg);
         String account = "acct-" + UUID.randomUUID();

@@ -21,10 +21,7 @@ import java.util.Properties;
  * <p>单 BFF 进程文件实现，重启保留；多副本部署应替换为共享存储（Redis/PG）并保持
  * 同一轮换语义。
  */
-final class BffRefreshTokenStore {
-
-    record Session(String userId, String accountId, long expiresAtEpochSeconds) {}
-    record Rotated(Session session, String newToken) {}
+final class BffRefreshTokenStore implements BffRefreshTokenStorePort {
 
     private final Path file;
     private final long ttlSeconds;
@@ -37,7 +34,7 @@ final class BffRefreshTokenStore {
         load();
     }
 
-    synchronized String issue(String userId, String accountId) throws IOException {
+    public synchronized String issue(String userId, String accountId) throws IOException {
         byte[] raw = new byte[32];
         RANDOM.nextBytes(raw);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
@@ -48,7 +45,7 @@ final class BffRefreshTokenStore {
     }
 
     /** 消费旧 token 并签发新 token；无效/过期返回 null。 */
-    synchronized Rotated rotate(String rawToken) throws IOException {
+    public synchronized Rotated rotate(String rawToken) throws IOException {
         if (rawToken == null || rawToken.isBlank()) return null;
         Session old = tokens.remove(hash(rawToken));
         if (old == null || old.expiresAtEpochSeconds() <= Instant.now().getEpochSecond()) {
@@ -58,7 +55,7 @@ final class BffRefreshTokenStore {
         return new Rotated(old, issue(old.userId(), old.accountId()));
     }
 
-    synchronized boolean revoke(String rawToken) throws IOException {
+    public synchronized boolean revoke(String rawToken) throws IOException {
         if (rawToken == null || rawToken.isBlank()) return false;
         boolean removed = tokens.remove(hash(rawToken)) != null;
         if (removed) save();
