@@ -934,6 +934,11 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - persistReport 写 HTML，latestReport 按市场/代码/时间找最新报告。
 - `engine-web` 行覆盖率 63.7% → 64.8%。
 
+## 4.au 会话事件流回放测试（2026-12-05）
+
+- 真实 SseEmitter + 临时 SessionStore 验证历史事件回放与关闭退出。
+- `engine-web` 行覆盖率 64.8% → 64.9%。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
