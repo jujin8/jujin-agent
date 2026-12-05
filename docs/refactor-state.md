@@ -1110,6 +1110,12 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 启动时校验已应用迁移文件 SHA-256；文件被编辑则拒绝启动，避免只改 SQL 不改版本。
 - 新迁移在应用时写入 checksum；补充迁移账本断言。
 
+## 4.br BFF readiness（2026-12-05）
+
+- 新增 `/readyz`，检查 PostgreSQL `SELECT 1`；成功 200，失败 503，不暴露异常细节。
+- `/healthz` 保持纯 liveness，避免数据库短暂波动导致容器被反复重启。
+- 新增 `PostgresBffReadiness` 与可达/不可达测试；BFF Proxy smoke 同时检查 `/readyz`。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

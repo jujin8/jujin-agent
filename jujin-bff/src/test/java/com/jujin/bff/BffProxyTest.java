@@ -54,6 +54,10 @@ class BffProxyTest {
             var response = get(bff.getAddress().getPort(), "/healthz", null);
             assertEquals(200, response.statusCode());
             assertEquals(BffApplication.HEALTH_JSON, response.body());
+
+            var ready = get(bff.getAddress().getPort(), "/readyz", null);
+            assertEquals(200, ready.statusCode(), ready.body());
+            assertTrue(ready.body().contains("\"status\":\"ready\""), ready.body());
         } finally { bff.stop(0); }
     }
 

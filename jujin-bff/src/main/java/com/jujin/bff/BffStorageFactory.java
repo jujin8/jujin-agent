@@ -8,7 +8,7 @@ final class BffStorageFactory {
     record Stores(BffUserStorePort users, BffWalletStorePort wallets,
                   BffBillStorePort bills, BffTopupStorePort topups,
                   BffRefreshTokenStorePort refresh, BffLoginRateLimiterPort loginRate,
-                  AutoCloseable closeable) {}
+                  BffReadinessPort readiness, AutoCloseable closeable) {}
 
     private BffStorageFactory() {}
 
@@ -19,6 +19,7 @@ final class BffStorageFactory {
             new PostgresBffWalletStore(pg), new PostgresBffBillStore(pg),
             new PostgresBffTopupStore(pg),
             new PostgresBffRefreshTokenStore(pg, config.refreshTokenTtlSeconds()),
-            new PostgresBffLoginRateLimiter(pg, config.loginRateLimitPerMinute()), pg);
+            new PostgresBffLoginRateLimiter(pg, config.loginRateLimitPerMinute()),
+            new PostgresBffReadiness(pg), pg);
     }
 }

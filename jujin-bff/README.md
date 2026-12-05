@@ -12,6 +12,7 @@ Status: independent JDK HTTP BFF with user login, refresh-token rotation,
 signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy.
 
 - entry: `com.jujin.bff.BffApplication`
+- health: `/healthz` 仅 liveness；`/readyz` 检查 PostgreSQL 可连接（不可用返回 503）
 - external prefix: `/bff/v1/`
 - cloud internal prefix: `/internal/v1/`
 - auth boundary: verifies `Authorization: Bearer <user JWT>` (HS256) and mints a

@@ -115,6 +115,7 @@ public final class BffApplication {
         var stores = BffStorageFactory.create(config);
         var refreshTokens = stores.refresh();
         var loginLimiter = stores.loginRate();
+        var readiness = stores.readiness();
         var wallets = stores.wallets();
         var bills = stores.bills();
         var topups = stores.topups();
@@ -130,7 +131,7 @@ public final class BffApplication {
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
         server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter,
-            stats, auth, wallets, bills, billing, topups, topupService));
+            stats, readiness, auth, wallets, bills, billing, topups, topupService));
         server.start();
         java.util.concurrent.ScheduledExecutorService scheduler = null;
         if (config.reconcileIntervalSeconds() > 0
@@ -194,7 +195,7 @@ public final class BffApplication {
 
     static void route(HttpExchange exchange, Config config, RateLimiter limiter,
                       BffLoginRateLimiterPort loginLimiter, BffMaintenanceStats stats,
-                      BffAuthService auth,
+                      BffReadinessPort readiness, BffAuthService auth,
                       BffWalletStorePort wallets, BffBillStorePort bills,
                       BffBillingService billing, BffTopupStorePort topups,
                       BffTopupService topupService) throws IOException {
@@ -202,6 +203,14 @@ public final class BffApplication {
             String path = exchange.getRequestURI().getPath();
             if ("/healthz".equals(path)) {
                 send(exchange, 200, "application/json", HEALTH_JSON.getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if ("/readyz".equals(path)) {
+                boolean ready = readiness.ready();
+                send(exchange, ready ? 200 : 503, "application/json",
+                    (ready ? "{\"status\":\"ready\",\"service\":\"jujin-bff\"}"
+                        : "{\"status\":\"not_ready\",\"service\":\"jujin-bff\"}")
+                        .getBytes(StandardCharsets.UTF_8));
                 return;
             }
             if (!path.startsWith(EXTERNAL_PREFIX)) {
