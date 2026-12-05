@@ -853,7 +853,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   五张账本表），覆盖 decision 写入/批量/回填、node 最慢与聚合、role 待判/统计、
   失效计数、Playbook 生命周期；覆盖率 7.6% → 81.3%。
 - `engine-market`：新增本机 HttpServer/HttpGateway stub，覆盖 Webhook 发送、
-  TickerResolver、东财 403/500 重试；覆盖率 10% → 17.3%。
+  TickerResolver、东财 403/500 重试、两融/估值/资金流解析；覆盖率 10% → 24.8%。
 - 顺手修复中文名被当作 6 位代码、以及真实腾讯 K 线测试未打 `network` 标签的问题。
 - 验证：全量 `mvn -Pcoverage verify`、`scripts/check-coverage.py`、
   `mvn -f jujin-engine/pom.xml test` 均通过。
