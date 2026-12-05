@@ -947,6 +947,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `/bff/v1/wallet`、`/wallet/transactions`、`/bills`。
 - 外部 OpenAPI、README、部署配置同步；公开充值/支付尚未实现。
 
+## 4.aw BFF turn_bill 接入与钱包扣费/对账（2026-12-05）
+
+- SSE `turn_end` 触发 BFF 拉取 Cloud `turn_bill`，创建 BFF 账单并按 turn 级
+  reference 幂等扣钱包。
+- `GET /bff/v1/billing/turns/...` 的 200/404 也会落账单；404 记 PENDING。
+- `POST /bff/v1/billing/reconcile` 重试 PENDING；余额不足保留 PENDING，充值后可重试。
+- 新增 BffBillingClient/Service、SSE tap 与集成测试。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

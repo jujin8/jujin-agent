@@ -35,6 +35,7 @@ public final class BffApplication {
     static final String REFRESH_PATH = EXTERNAL_PREFIX + "auth/refresh";
     static final String LOGOUT_PATH = EXTERNAL_PREFIX + "auth/logout";
     static final String ME_PATH = EXTERNAL_PREFIX + "auth/me";
+    static final String RECONCILE_PATH = EXTERNAL_PREFIX + "billing/reconcile";
 
     private static final HttpClient UPSTREAM = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5))
@@ -99,20 +100,24 @@ public final class BffApplication {
         var loginLimiter = new RateLimiter(config.loginRateLimitPerMinute());
         var wallets = new BffWalletStore(config.walletStorePath());
         var bills = new BffBillStore(config.billStorePath());
+        var billing = new BffBillingService(bills, wallets, new BffBillingClient(
+            config.cloudBase(), config.agentJwtSecret(), config.agentIssuer(),
+            config.agentAudience()));
         var auth = new BffAuthService(
             new BffUserStore(config.userStorePath()),
             new BffRefreshTokenStore(config.refreshStorePath(), config.refreshTokenTtlSeconds()),
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
         server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter,
-            auth, wallets, bills));
+            auth, wallets, bills, billing));
         server.start();
         return server;
     }
 
     static void route(HttpExchange exchange, Config config, RateLimiter limiter,
                       RateLimiter loginLimiter, BffAuthService auth,
-                      BffWalletStore wallets, BffBillStore bills) throws IOException {
+                      BffWalletStore wallets, BffBillStore bills,
+                      BffBillingService billing) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
             if ("/healthz".equals(path)) {
@@ -170,12 +175,22 @@ public final class BffApplication {
                 sendJson(exchange, 200, BffJson.object(Map.of("bills", rows)));
                 return;
             }
+            if (path.equals(RECONCILE_PATH)) {
+                if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                    sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED",
+                        "对账端点只接受 POST"));
+                    return;
+                }
+                sendJson(exchange, 200, BffJson.object(
+                    billing.reconcile(claims.accountId()).toMap()));
+                return;
+            }
             String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
             if (requestId == null || requestId.isBlank()) requestId = UUID.randomUUID().toString();
             String internal = BffJwt.mint(config.agentJwtSecret(), config.agentIssuer(),
                 config.agentAudience(), claims.userId(), claims.accountId(), requestId,
                 Instant.now(), 60);
-            proxy(exchange, config, internal, requestId);
+            proxy(exchange, config, internal, requestId, claims, billing);
         }
     }
 
@@ -227,7 +242,8 @@ public final class BffApplication {
     }
 
     private static void proxy(HttpExchange exchange, Config config,
-                              String internalToken, String requestId) throws IOException {
+                              String internalToken, String requestId,
+                              BffJwt.Claims claims, BffBillingService billing) throws IOException {
         String external = exchange.getRequestURI().getPath();
         String target = config.cloudBase() + INTERNAL_PREFIX + external.substring(EXTERNAL_PREFIX.length());
         if (exchange.getRequestURI().getRawQuery() != null) {
@@ -254,6 +270,7 @@ public final class BffApplication {
                 try (InputStream in = response.body()) {
                     bytes = in.readAllBytes();
                 }
+                recordBillIfNeeded(external, response.statusCode(), bytes, claims, billing);
                 send(exchange, response.statusCode(), contentType, bytes);
                 return;
             }
@@ -262,13 +279,25 @@ public final class BffApplication {
             exchange.getResponseHeaders().set("X-Accel-Buffering", "no");
             exchange.getResponseHeaders().set("X-Request-Id", requestId);
             exchange.sendResponseHeaders(response.statusCode(), 0);
+            var tap = new BffStreamTap();
             try (InputStream in = response.body();
                  var out = exchange.getResponseBody()) {
                 byte[] buffer = new byte[4096];
                 int n;
                 while ((n = in.read(buffer)) != -1) {
+                    tap.accept(new String(buffer, 0, n, StandardCharsets.UTF_8));
                     out.write(buffer, 0, n);
                     out.flush();
+                }
+            } finally {
+                var ref = tap.turnEnd();
+                if (ref != null) {
+                    try {
+                        billing.settleTurn(claims.userId(), claims.accountId(),
+                            ref.sessionId(), ref.turnId());
+                    } catch (IOException e) {
+                        System.err.println("[bff] SSE turn_end 账单处理失败: " + e.getMessage());
+                    }
                 }
             }
         } catch (InterruptedException e) {
@@ -278,6 +307,26 @@ public final class BffApplication {
         } catch (IOException e) {
             // 客户端断开或上游中断；连接已经关闭时不再尝试写响应。
             throw e;
+        }
+    }
+
+    private static void recordBillIfNeeded(String externalPath, int status, byte[] body,
+                                           BffJwt.Claims claims, BffBillingService billing) {
+        String prefix = EXTERNAL_PREFIX + "billing/turns/";
+        if (!externalPath.startsWith(prefix) || (status != 200 && status != 404)) return;
+        String rest = externalPath.substring(prefix.length());
+        String[] parts = rest.split("/");
+        if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) return;
+        try {
+            if (status == 404) {
+                billing.recordPending(claims.userId(), claims.accountId(), parts[0], parts[1]);
+            } else {
+                billing.recordFromCloud(claims.userId(), claims.accountId(), parts[0], parts[1],
+                    new String(body, StandardCharsets.UTF_8));
+            }
+        } catch (IOException e) {
+            // 账单落账失败不能把已经拿到的 Cloud 账单改成代理失败。
+            System.err.println("[bff] turn_bill 记账失败: " + e.getMessage());
         }
     }
 

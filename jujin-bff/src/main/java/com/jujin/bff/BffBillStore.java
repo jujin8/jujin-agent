@@ -27,12 +27,12 @@ final class BffBillStore {
         load();
     }
 
-    synchronized BffBill create(String accountId, String sessionId, String turnId,
+    synchronized BffBill create(String userId, String accountId, String sessionId, String turnId,
                                 BigDecimal amount, String currency) throws IOException {
         String key = turnKey(sessionId, turnId);
         var existing = byTurn.get(key);
         if (existing != null) return existing;
-        var bill = new BffBill("bill_" + java.util.UUID.randomUUID(), accountId, sessionId,
+        var bill = new BffBill("bill_" + java.util.UUID.randomUUID(), userId, accountId, sessionId,
             turnId, amount, currency == null ? "CNY" : currency, BffBill.Status.PENDING,
             Instant.now(), null);
         byId.put(bill.id(), bill);
@@ -48,13 +48,40 @@ final class BffBillStore {
     synchronized BffBill settle(String id) throws IOException {
         var bill = byId.get(id);
         if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
+        return settleWithAmount(id, bill.amount(), bill.currency());
+    }
+
+    synchronized BffBill settleWithAmount(String id, BigDecimal amount, String currency)
+            throws IOException {
+        var bill = byId.get(id);
+        if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
         if (bill.status() == BffBill.Status.SETTLED) return bill;
-        var settled = new BffBill(bill.id(), bill.accountId(), bill.sessionId(), bill.turnId(),
-            bill.amount(), bill.currency(), BffBill.Status.SETTLED, bill.createdAt(), Instant.now());
+        var settled = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
+            bill.turnId(), amount, currency == null ? bill.currency() : currency,
+            BffBill.Status.SETTLED, bill.createdAt(), Instant.now());
         byId.put(id, settled);
         byTurn.put(turnKey(bill.sessionId(), bill.turnId()), settled);
         save();
         return settled;
+    }
+
+    synchronized BffBill markFailed(String id) throws IOException {
+        var bill = byId.get(id);
+        if (bill == null) throw new IllegalArgumentException("账单不存在: " + id);
+        var failed = new BffBill(bill.id(), bill.userId(), bill.accountId(), bill.sessionId(),
+            bill.turnId(), bill.amount(), bill.currency(), BffBill.Status.FAILED,
+            bill.createdAt(), Instant.now());
+        byId.put(id, failed);
+        byTurn.put(turnKey(bill.sessionId(), bill.turnId()), failed);
+        save();
+        return failed;
+    }
+
+    synchronized List<BffBill> pending(String accountId) {
+        return byId.values().stream()
+            .filter(b -> accountId.equals(b.accountId()))
+            .filter(b -> b.status() == BffBill.Status.PENDING)
+            .toList();
     }
 
     synchronized List<BffBill> list(String accountId, int limit) {
@@ -80,7 +107,8 @@ final class BffBillStore {
             String p = "bill." + i + ".";
             String id = props.getProperty(p + "id");
             if (id == null || id.isBlank()) continue;
-            var bill = new BffBill(id, props.getProperty(p + "accountId"),
+            var bill = new BffBill(id, props.getProperty(p + "userId"),
+                props.getProperty(p + "accountId"),
                 props.getProperty(p + "sessionId"), props.getProperty(p + "turnId"),
                 new BigDecimal(props.getProperty(p + "amount", "0")),
                 props.getProperty(p + "currency", "CNY"),
@@ -102,6 +130,7 @@ final class BffBillStore {
         for (var b : byId.values()) {
             String p = "bill." + i + ".";
             props.setProperty(p + "id", b.id());
+            props.setProperty(p + "userId", b.userId());
             props.setProperty(p + "accountId", b.accountId());
             props.setProperty(p + "sessionId", b.sessionId());
             props.setProperty(p + "turnId", b.turnId());

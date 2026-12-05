@@ -283,7 +283,8 @@
           "401": {
             "description": "用户 JWT 缺失或非法"
           }
-        }
+        },
+        "description": "代理 Cloud turn_bill；BFF 同步创建账单并用 turn 级 reference 幂等扣费。"
       }
     },
     "/bff/v1/auth/login": {
@@ -491,6 +492,41 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/bff/v1/billing/reconcile": {
+      "post": {
+        "operationId": "bffBillingReconcile",
+        "description": "对当前账户的 PENDING 账单重新拉取 Cloud turn_bill 并扣费；钱包 reference 幂等。",
+        "responses": {
+          "200": {
+            "description": "对账结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checked": {
+                      "type": "integer"
+                    },
+                    "settled": {
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "type": "integer"
+                    },
+                    "pending": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证"
           }
         }
       }

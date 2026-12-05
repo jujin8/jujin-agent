@@ -34,8 +34,8 @@ class BffWalletBillStoreTest {
     @Test
     void billsAreIdempotentByTurnAndSettle(@TempDir Path dir) throws Exception {
         var store = new BffBillStore(dir.resolve("bills.properties"));
-        var first = store.create("acct", "s1", "t1", new BigDecimal("0.25"), "CNY");
-        var again = store.create("acct", "s1", "t1", new BigDecimal("9.99"), "CNY");
+        var first = store.create("u1", "acct", "s1", "t1", new BigDecimal("0.25"), "CNY");
+        var again = store.create("u1", "acct", "s1", "t1", new BigDecimal("9.99"), "CNY");
         assertEquals(first.id(), again.id());
         assertTrue(store.find("s1", "t1").isPresent());
         assertEquals(BffBill.Status.PENDING, first.status());

@@ -40,6 +40,8 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `GET /bff/v1/wallet`
   - `GET /bff/v1/wallet/transactions?limit=20`
   - `GET /bff/v1/bills?limit=20`
+  - `POST /bff/v1/billing/reconcile`：重试当前账户 PENDING 账单
+  - SSE 的 `turn_end` 会触发 BFF 拉取 Cloud `turn_bill`、创建/结算账单并扣钱包
   - 钱包资金入账/扣费目前由后续订单/计费流程驱动，尚无公开充值接口
 - refresh token 只以 SHA-256 哈希落盘，轮换后旧 token 立即失效
 - 用户密码以 PBKDF2-HMAC-SHA256 哈希保存，不存明文

@@ -101,7 +101,7 @@ class BffAuthHttpTest {
         var wallet = new BffWalletStore(dir.resolve("wallet.properties"));
         wallet.credit("acct-1", new java.math.BigDecimal("12.50"), "seed");
         var bills = new BffBillStore(dir.resolve("bills.properties"));
-        bills.create("acct-1", "s1", "t1", new java.math.BigDecimal("0.25"), "CNY");
+        bills.create("u1", "acct-1", "s1", "t1", new java.math.BigDecimal("0.25"), "CNY");
 
         var bff = BffApplication.start(0, config());
         try {
