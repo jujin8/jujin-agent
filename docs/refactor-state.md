@@ -1090,6 +1090,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增 `CloudObjectArchiverTest`：旧对象归档、未到期 live 不动、lastReport 可观测。
 - `docs/cloud-object-storage.md` 增加启用前 dry-run、统计对比和恢复检查步骤。
 
+## 4.bo BFF 维护观测（2026-12-05）
+
+- 新增进程内 `BffMaintenanceStats`：登录限流命中/不可用、refresh token 清理量、
+  登录窗口清理量、维护次数/失败数/耗时。
+- 维护日志输出结构化 `event=cleanup`，包含 durationMs、清理量和限流计数；
+  失败输出 `event=cleanup_failed`。
+- 不新增公网 metrics 接口，避免扩大 BFF 外部面；观测走日志，后续需要再接监控采集。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

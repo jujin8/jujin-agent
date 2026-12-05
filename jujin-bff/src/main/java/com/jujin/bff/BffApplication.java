@@ -111,6 +111,7 @@ public final class BffApplication {
     static BffRuntime start(int port, Config config) throws IOException {
         var server = HttpServer.create(new InetSocketAddress(port), 0);
         var limiter = new RateLimiter(config.rateLimitPerMinute());
+        var stats = new BffMaintenanceStats();
         var stores = BffStorageFactory.create(config);
         var refreshTokens = stores.refresh();
         var loginLimiter = stores.loginRate();
@@ -129,7 +130,7 @@ public final class BffApplication {
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
         server.createContext("/", exchange -> route(exchange, config, limiter, loginLimiter,
-            auth, wallets, bills, billing, topups, topupService));
+            stats, auth, wallets, bills, billing, topups, topupService));
         server.start();
         java.util.concurrent.ScheduledExecutorService scheduler = null;
         if (config.reconcileIntervalSeconds() > 0
@@ -152,14 +153,27 @@ public final class BffApplication {
             if (config.refreshTokenCleanupIntervalSeconds() > 0) {
                 long seconds = Math.max(10, config.refreshTokenCleanupIntervalSeconds());
                 scheduler.scheduleWithFixedDelay(() -> {
+                    long started = System.nanoTime();
                     try {
-                        int purged = refreshTokens.purgeExpired();
-                        if (purged > 0) {
-                            System.err.println("[bff] 清理过期 refresh token: " + purged);
-                        }
-                        loginLimiter.purgeBefore(Instant.now().getEpochSecond() / 60 - 2);
+                        int refreshPurged = refreshTokens.purgeExpired();
+                        int loginPurged = loginLimiter.purgeBefore(
+                            Instant.now().getEpochSecond() / 60 - 2);
+                        long durationMs = (System.nanoTime() - started) / 1_000_000;
+                        stats.cleanup(refreshPurged, loginPurged, durationMs);
+                        var snapshot = stats.snapshot();
+                        System.err.printf("[bff] maintenance event=cleanup durationMs=%d "
+                                + "refreshPurged=%d loginWindowsPurged=%d "
+                                + "loginRateLimited=%d loginRateUnavailable=%d "
+                                + "cleanupFailures=%d%n",
+                            durationMs, refreshPurged, loginPurged,
+                            snapshot.loginRateLimited(), snapshot.loginRateUnavailable(),
+                            snapshot.cleanupFailures());
                     } catch (Exception e) {
-                        System.err.println("[bff] BFF 维护清理失败: " + e.getMessage());
+                        long durationMs = (System.nanoTime() - started) / 1_000_000;
+                        stats.cleanupFailed(durationMs);
+                        System.err.printf("[bff] maintenance event=cleanup_failed durationMs=%d "
+                            + "cleanupFailures=%d error=%s%n", durationMs,
+                            stats.snapshot().cleanupFailures(), e.getMessage());
                     }
                 }, seconds, seconds, TimeUnit.SECONDS);
             }
@@ -168,7 +182,8 @@ public final class BffApplication {
     }
 
     static void route(HttpExchange exchange, Config config, RateLimiter limiter,
-                      BffLoginRateLimiterPort loginLimiter, BffAuthService auth,
+                      BffLoginRateLimiterPort loginLimiter, BffMaintenanceStats stats,
+                      BffAuthService auth,
                       BffWalletStorePort wallets, BffBillStorePort bills,
                       BffBillingService billing, BffTopupStorePort topups,
                       BffTopupService topupService) throws IOException {
@@ -184,7 +199,7 @@ public final class BffApplication {
                 return;
             }
             if (path.equals(LOGIN_PATH) || path.equals(REFRESH_PATH) || path.equals(LOGOUT_PATH)) {
-                handleAuth(exchange, auth, loginLimiter, path);
+                handleAuth(exchange, auth, loginLimiter, stats, path);
                 return;
             }
             if (path.equals(EXTERNAL_PREFIX + "payments/callback")) {
@@ -343,7 +358,8 @@ public final class BffApplication {
     }
 
     private static void handleAuth(HttpExchange exchange, BffAuthService auth,
-                                   BffLoginRateLimiterPort loginLimiter, String path) throws IOException {
+                                   BffLoginRateLimiterPort loginLimiter, BffMaintenanceStats stats,
+                                   String path) throws IOException {
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
             sendJson(exchange, 405,
                 BffJson.error("METHOD_NOT_ALLOWED", "认证端点只接受 POST"));
@@ -359,11 +375,13 @@ public final class BffApplication {
                 try {
                     allowed = loginLimiter.allow("login:" + username.toLowerCase(Locale.ROOT));
                 } catch (RuntimeException e) {
+                    stats.loginRateUnavailable();
                     sendJson(exchange, 503, BffJson.error("RATE_LIMIT_UNAVAILABLE",
                         "登录限流暂不可用，请稍后重试"));
                     return;
                 }
                 if (!allowed) {
+                    stats.loginRateLimited();
                     sendJson(exchange, 429, BffJson.error("RATE_LIMITED",
                         "登录尝试过于频繁，请稍后重试"));
                     return;

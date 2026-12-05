@@ -37,6 +37,9 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - `BFF_DB_URL` / `BFF_DB_USERNAME` / `BFF_DB_PASSWORD` (必填)
   - `BFF_BOOTSTRAP_USER` / `BFF_BOOTSTRAP_PASSWORD` / `BFF_BOOTSTRAP_ACCOUNT`
     (仅空用户表首次启动用；生产由用户/运维预置 bff_user)
+- maintenance 观测日志（每小时，`BFF_REFRESH_TOKEN_CLEANUP_INTERVAL_SECONDS`）：
+  `[bff] maintenance event=cleanup durationMs=... refreshPurged=... loginWindowsPurged=... loginRateLimited=... loginRateUnavailable=... cleanupFailures=...`
+
 - auth endpoints:
   - `POST /bff/v1/auth/login` `{username,password}` → access + refresh token
   - `POST /bff/v1/auth/refresh` `{refreshToken}` → 轮换后的新 access/refresh
