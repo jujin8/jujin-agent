@@ -4,12 +4,14 @@ import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.market.client.TencentFqKLineClient;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("network")
 class TencentFqKLineClientTest {
 
     private final TencentFqKLineClient client = new TencentFqKLineClient();
