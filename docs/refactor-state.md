@@ -1627,6 +1627,22 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 后续仍保留：
 - `engine-assess` / `engine-abilities` / `cloud-core` 的包级拆分尚未开始。
 
+## 4.cv L0 规则共享（2026-12-06）
+
+- 新增 `engine-ports/storage/port/L0Rule`：
+  - 统一 12 条 L0 规则的用户可见名称、分组和描述；
+  - 覆盖行情、完整性、复权、板块四组；
+  - 名称保持与既有工具输出完全一致，避免下游文案漂移。
+- local `DataL0Check` 与 cloud `CloudDataQuality` 改为按共享 `L0Rule` 生成
+  violations 键；SQL 仍由各自宿主提供，方言差异不共享。
+- 新增 `L0RuleTest`：规则数量、名称唯一性、分组和关键名称。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m28s）。
+
+`P2` 仍剩：
+- `engine-abilities` 业务服务下沉；
+- `engine-assess` LLM/资产分析师分离；
+- `cloud-core` 包级整理。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

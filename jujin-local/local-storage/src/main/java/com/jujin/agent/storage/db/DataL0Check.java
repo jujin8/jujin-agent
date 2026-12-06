@@ -2,6 +2,7 @@ package com.jujin.agent.storage.db;
 
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.model.KlinePeriod;
+import com.jujin.agent.storage.port.L0Rule;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -41,38 +42,38 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
 
     private static final Logger LOG = LoggerFactory.getLogger(DataL0Check.class);
 
-    /** 一条规则：名称 + SQL（返回违规行数）+ 所属库。 */
-    private record Rule(String name, String db, String sql) {}
+    /** 一条规则：共享规则标识 + SQL（返回违规行数）+ 所属库。 */
+    private record Rule(L0Rule rule, String db, String sql) {}
 
     private static final List<Rule> RULES = List.of(
         // 指数不参与个股 OHLC 关系校验：指数点位是浮点合成值，
         // 真实数据里存在 h 比 o/c 小千分之一级别的舍入差（如 000016），
         // 把它判成"写坏"只会制造噪声；个股仍必须严格满足。
-        new Rule("行情: OHLC 关系", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.OHLC_RELATION, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM bars WHERE is_index = 0 AND (l > MIN(o,c) OR h < MAX(o,c))"),
-        new Rule("行情: 非正价格/负量", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.NON_POSITIVE_PRICE, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM bars WHERE o<=0 OR h<=0 OR l<=0 OR c<=0 OR v<0"),
-        new Rule("行情: high<low", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.HIGH_BELOW_LOW, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM bars WHERE h < l"),
-        new Rule("行情: 未来日期", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.FUTURE_DATE, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM bars WHERE d > CAST(strftime('%s','now') AS INTEGER)/86400"),
-        new Rule("行情: 周末行", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.WEEKEND_ROW, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM bars WHERE strftime('%w', date(d*86400,'unixepoch')) IN ('0','6')"),
         // 量以「手」计、成交额以「万元」计：amt_万元×10000 / (v_手×均价) ≈ 100。
         // 落在 10~1000 之外说明单位或成交额有问题（旧版只按元计算，迁移到万元后会全表误报）。
-        new Rule("行情: 量单位不一致", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.VOLUME_UNIT, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM bars WHERE v>0 AND amt>0 AND (h+l)>0 "
                 + "AND ((amt*10000)/(v*((h+l)/2)) < 10 OR (amt*10000)/(v*((h+l)/2)) > 1000)"),
-        new Rule("行情: 有量无额", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.VOLUME_WITHOUT_AMOUNT, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM bars WHERE v>0 AND amt<=0"),
-        new Rule("复权: 非正因子", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.ADJ_NON_POSITIVE, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM adj_factor WHERE factor<=0"),
-        new Rule("复权: 同日重复", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.ADJ_DUPLICATE, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM (SELECT code,d FROM adj_factor GROUP BY code,d HAVING COUNT(*)>1)"),
-        new Rule("复权: 累计因子倒退", StoragePaths.DB_QUOTE,
+        new Rule(L0Rule.ADJ_REGRESSION, StoragePaths.DB_QUOTE,
             "WITH x AS (SELECT code,d,factor,LAG(factor) OVER (PARTITION BY code ORDER BY d) pf "
                 + "FROM adj_factor) SELECT COUNT(*) FROM x WHERE pf IS NOT NULL AND factor < pf*0.999"),
-        new Rule("板块: 涨跌幅越界", StoragePaths.DB_REFERENCE,
+        new Rule(L0Rule.SECTOR_CHANGE_RANGE, StoragePaths.DB_REFERENCE,
             "SELECT COUNT(*) FROM sector_snapshot WHERE ABS(change_pct) > 20")
     );
 
@@ -123,9 +124,9 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
                 // 表还没建（全新库/该库未启用）→ 不算违规
                 n = 0;
             }
-            out.put(r.name(), n);
+            out.put(r.rule().displayName(), n);
         }
-        out.put("行情: 最新交易日无个股日线", missingStockBarsOnLatestDay(totalBars));
+        out.put(L0Rule.MISSING_LATEST_STOCK_BARS.displayName(), missingStockBarsOnLatestDay(totalBars));
         return new Report(totalBars, out);
     }
 
