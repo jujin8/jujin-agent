@@ -1,7 +1,11 @@
 package com.jujin.agent.abilities.support.dataops;
 
+import com.jujin.agent.market.port.EventBackfillPort;
+import com.jujin.agent.market.port.MarketCollectionPort;
+import com.jujin.agent.market.index.StockCatalogPort;
 import com.jujin.agent.market.service.DataRefreshPort;
 import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.service.FundamentalsRefreshPort;
 import com.jujin.agent.market.service.RouteProfile;
 import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.agent.storage.Market;
@@ -59,12 +63,30 @@ public class DataRefreshService {
 
     private final DataRefreshPort collector;
     private final com.jujin.agent.quant.precompute.FactorPrecomputeService precompute;
+    private final FundamentalsRefreshPort fundamentals;
+    private final EventBackfillPort events;
+    private final MarketCollectionPort snapshots;
+    private final StockCatalogPort catalog;
 
     @Inject
     public DataRefreshService(DataRefreshPort collector,
-                              com.jujin.agent.quant.precompute.FactorPrecomputeService precompute) {
+                              com.jujin.agent.quant.precompute.FactorPrecomputeService precompute,
+                              FundamentalsRefreshPort fundamentals,
+                              EventBackfillPort events,
+                              MarketCollectionPort snapshots,
+                              StockCatalogPort catalog) {
         this.collector = collector;
         this.precompute = precompute;
+        this.fundamentals = fundamentals;
+        this.events = events;
+        this.snapshots = snapshots;
+        this.catalog = catalog;
+    }
+
+    /** 兼容旧测试/裁剪装配：非行情能力为 null 时对应类别明确失败。 */
+    public DataRefreshService(DataRefreshPort collector,
+                              com.jujin.agent.quant.precompute.FactorPrecomputeService precompute) {
+        this(collector, precompute, null, null, null, null);
     }
 
     /**
@@ -106,19 +128,16 @@ public class DataRefreshService {
         long start = System.currentTimeMillis();
         if (!src.isEmpty() && !"quote".equals(k)) {
             return ToolResult.failed("source 只支持 kind=quote（收到 kind=" + kind
-                + "）：其他类别尚未接通按需刷新，不能用 source 强制。");
+                + "）：其他类别不接受 source 强制。");
         }
         try {
             return switch (k) {
                 case "quote" -> src.isEmpty()
                     ? refreshQuoteResult(codes, maxAgeDays, start, profile)
                     : refreshQuoteWithSource(codes, maxAgeDays, start, profile, src);
-                case "fundamental" -> ToolResult.failed(
-                    notWired("fundamental", "财报采集走财务链路（季频），当前未暴露为按需刷新"));
-                case "event" -> ToolResult.failed(
-                    notWired("event", "新闻/公告采集器尚未接入本工具（第 3 步迁移 JSONL 后接入）"));
-                case "snapshot" -> ToolResult.failed(
-                    notWired("snapshot", "估值/两融/板块采集器尚未接入本工具（同上）"));
+                case "fundamental" -> refreshFundamentals(codes, start);
+                case "event" -> refreshEvents(codes, maxAgeDays, start);
+                case "snapshot" -> refreshSnapshots(codes, start);
                 default -> ToolResult.failed(
                     "kind 必须是 quote / fundamental / event / snapshot 之一，收到: " + kind);
             };
@@ -127,6 +146,82 @@ public class DataRefreshService {
             return ToolResult.failed("刷新失败（kind=" + k + "）：" + e.getMessage()
                 + "\n数据仍是刷新前的状态（幂等，重试安全）。");
         }
+    }
+
+    private ToolResult refreshFundamentals(List<String> codes, long start) {
+        if (fundamentals == null) {
+            return ToolResult.failed("财报刷新未装配（裁剪场景）；data_status 仍可读取已有财报。");
+        }
+        List<String> target = codes == null || codes.isEmpty()
+            ? (catalog == null ? List.of() : catalog.allCnCodes())
+            : codes;
+        if (target.isEmpty()) {
+            return ToolResult.failed("财报刷新需要 codes，或股票目录尚未加载；"
+                + "先刷新行情/股票目录，或传 codes=[\"600519\"] 缩小范围。");
+        }
+        int n = fundamentals.refreshAll(target);
+        if (n == 0) {
+            return ToolResult.failed("财报刷新没有提交/写入任何股票（上游不可达或无数据）；"
+                + "data_status 仍是刷新前的状态。耗时 " + secs(start) + "。");
+        }
+        String text = "财报刷新已处理 " + n + " 只（终态以 data_status 的 fundamental 日期为准；"
+            + "本地提交为异步，云端逐只写入）。";
+        return ToolResult.counts(text + " 耗时 " + secs(start) + "。", n, 0);
+    }
+
+    private ToolResult refreshEvents(List<String> codes, int maxAgeDays, long start) {
+        if (events == null) {
+            return ToolResult.failed("事件回填未装配（裁剪场景）；data_status 仍可读取已有事件。");
+        }
+        if (codes != null && !codes.isEmpty()) {
+            return ToolResult.failed("事件回填按日期覆盖全市场，不支持 codes；"
+                + "请不传 codes，或先用 search_news/公告工具查看单只股票。");
+        }
+        int days = maxAgeDays > 0 ? maxAgeDays : 7;
+        var to = java.time.LocalDate.now();
+        var p = events.start(new EventBackfillPort.Options(to.minusDays(days), to, true, true, 0));
+        String text = "事件回填已在后台启动（" + p.phase() + "，"
+            + p.percent() + "%）：" + p.message()
+            + "；可稍后用 data_status(view=coverage) 看新闻/公告覆盖。";
+        return ToolResult.ok(text + " 耗时 " + secs(start) + "。");
+    }
+
+    private ToolResult refreshSnapshots(List<String> codes, long start) {
+        if (snapshots == null) {
+            return ToolResult.failed("快照刷新未装配（裁剪场景）；data_status 仍可读取已有快照。");
+        }
+        if (codes != null && !codes.isEmpty()) {
+            return ToolResult.failed("snapshot 刷新是全市场估值/两融/板块，不支持 codes；"
+                + "请不传 codes。");
+        }
+        var sb = new StringBuilder("快照刷新（全市场）：\n");
+        int ok = 0, failed = 0;
+        try {
+            int n = snapshots.sectors();
+            sb.append("  板块: ").append(n).append(" 条\n");
+            ok++;
+        } catch (RuntimeException e) {
+            sb.append("  板块: 失败 — ").append(e.getMessage()).append('\n');
+            failed++;
+        }
+        try {
+            int n = snapshots.margin();
+            sb.append("  两融: ").append(n).append(" 行\n");
+            ok++;
+        } catch (RuntimeException e) {
+            sb.append("  两融: 失败 — ").append(e.getMessage()).append('\n');
+            failed++;
+        }
+        try {
+            int n = snapshots.valuation();
+            sb.append("  估值: ").append(n).append(" 行\n");
+            ok++;
+        } catch (RuntimeException e) {
+            sb.append("  估值: 失败 — ").append(e.getMessage()).append('\n');
+            failed++;
+        }
+        sb.append("耗时 ").append(secs(start)).append("；0 行表示上游当前无可写数据，不是失败。");
+        return ToolResult.counts(sb.toString(), ok, failed);
     }
 
     private ToolResult refreshQuoteResult(List<String> codes, int maxAgeDays, long start,

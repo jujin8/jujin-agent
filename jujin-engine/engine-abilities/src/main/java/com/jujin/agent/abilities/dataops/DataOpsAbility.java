@@ -277,9 +277,10 @@ public final class DataOpsAbility implements Ability {
                 return "按类别刷新公开数据。**幂等**：同一份数据刷两次不会重复，但会花时间。"
                     + "\n\n类别："
                     + "\n- `quote` 行情 K 线（全市场约 60~90 分钟；指定 codes 时只刷这几只，秒级）"
-                    + "\n- `fundamental` 财报（季频，通常不用手动刷）"
-                    + "\n- `event` 新闻与公告"
-                    + "\n- `snapshot` 估值/两融/资金流/板块（收盘后跑）"
+                    + "\n- `fundamental` 财报（季频；传 codes 只刷这几只，不传=全市场）"
+                    + "\n- `event` 新闻与公告（按日期全市场后台回填，不支持 codes；"
+                    + "maxAgeDays 默认 7）"
+                    + "\n- `snapshot` 估值/两融/板块（全市场，不支持 codes；收盘后跑）"
                     + "\n\n**只刷需要的**：分析单只票就传 codes=[\"600519\"]，不要全市场。"
                     + "\n\n**本版行情刷新只支持 CN**：HK/US 读取可用，但写库暂停（非 CN codes 直接失败，"
                     + "不是网络无数据）。"
@@ -302,7 +303,9 @@ public final class DataOpsAbility implements Ability {
                     "codes", Map.of("type", "array", "items", Map.of("type", "string"),
                         "description", "只刷这几只（可选；不传=全市场，很慢）"),
                     "maxAgeDays", Map.of("type", "integer",
-                        "description", "只刷落后超过 N 天的（可选，默认 0=只要不是最新就刷）；全部已是最新时返回「已是最新」，这是正常无操作，不是失败"),
+                        "description", "quote：只刷落后超过 N 天的（默认 0=只要不是最新就刷）；"
+                            + "event：回填最近 N 天（默认 7）；fundamental/snapshot 暂不按此过滤。"
+                            + "全部已是最新时返回「已是最新」，这是正常无操作，不是失败"),
                     "profile", Map.of("type", "string", "enum", RouteProfile.names(),
                         "description", "quote 取源策略（可选，默认 quality）：quality / speed / cost / local_first"),
                     "source", Map.of("type", "string",

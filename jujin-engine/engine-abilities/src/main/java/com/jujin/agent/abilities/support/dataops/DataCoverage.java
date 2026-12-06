@@ -65,9 +65,10 @@ public final class DataCoverage {
         sb.append("\n【snapshot 估值/两融/板块】");
         appendCount(sb, Dataset.SNAPSHOT, "as_of");
 
-        sb.append("\n提示：行情空/落后用 refresh_data(kind=quote) 或等待后台回填；"
-            + "基本面/事件/因子/快照空不能靠 refresh_data 刷新，应等待采集或调用"
-            + "recompute_factors / 预计算。行情落后会影响「因子/诊断/回测」，"
+        sb.append("\n提示：行情空/落后用 refresh_data(kind=quote)；"
+            + "财报/事件/快照可分别用 refresh_data(kind=fundamental/event/snapshot) "
+            + "（全市场较慢；event 后台跑，fundamental 建议传 codes）。"
+            + "因子空用 recompute_factors / 预计算。行情落后会影响「因子/诊断/回测」，"
             + "优先补行情再重算因子，不要把缺数据说成「没有风险/没有消息」。");
         return sb.toString();
     }

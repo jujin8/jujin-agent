@@ -49,6 +49,43 @@ class FundamentalsClientTest {
     }
 
     @Test
+    void parseSinaNormalizesReportDateAndCoreFields() {
+        var root = JsonUtils.parseObject("""
+            {"result":{"status":{"code":0},"data":{
+              "report_date":[{"date_value":"20260930","date_description":"2026三季报"}],
+              "report_list":{"20260930":{
+                "publish_date":"20261031",
+                "data":[
+                  {"item_field":"BIZTOTINCO","item_value":1000.0},
+                  {"item_field":"TAGRT","item_value":12.5},
+                  {"item_field":"PARENETP","item_value":200.0},
+                  {"item_field":"NPGRT","item_value":8.1},
+                  {"item_field":"SGPMARGIN","item_value":45.0},
+                  {"item_field":"SNPMARGINCONMS","item_value":20.0},
+                  {"item_field":"ROEWEIGHTED","item_value":15.2},
+                  {"item_field":"ROA","item_value":9.1},
+                  {"item_field":"EPSBASIC","item_value":1.23},
+                  {"item_field":"NAPS","item_value":8.8},
+                  {"item_field":"ASSLIABRT","item_value":30.0},
+                  {"item_field":"CURRENTRT","item_value":2.0},
+                  {"item_field":"OPNCFPS","item_value":1.1},
+                  {"item_field":"RIGHAGGR","item_value":500.0}
+                ]}}}}}
+            """);
+        var rows = FundamentalsClient.parseSina(root);
+        assertEquals(1, rows.size());
+        var row = rows.getFirst();
+        assertEquals("2026-09-30", row.reportDate());
+        assertEquals("2026-10-31", row.noticeDate());
+        assertEquals("2026三季报", row.reportType());
+        assertEquals(1000.0, row.revenue());
+        assertEquals(200.0, row.netProfit());
+        assertEquals(20.0, row.netMargin());
+        assertEquals(15.2, row.roe());
+        assertEquals(500.0, row.totalEquity());
+    }
+
+    @Test
     void nullAndEmptyResultAreSafe() {
         assertTrue(new FundamentalsClient().parseLicp(null).isEmpty());
         assertTrue(new FundamentalsClient().parseGmain(JsonUtils.parseObject("{}")).isEmpty());

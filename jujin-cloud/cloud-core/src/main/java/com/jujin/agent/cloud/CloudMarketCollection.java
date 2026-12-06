@@ -32,9 +32,9 @@ public final class CloudMarketCollection implements MarketCollectionPort {
 
     private final CloudDataRefresh refresh;
     private final StockCatalogPort catalog;
-    private final CloudSectorCollector sectorCollector;
+    private final com.jujin.agent.market.collect.SectorBoardCollector sectorCollector;
     private final CloudSectorDerivePort sectors;
-    private final CloudConsensusCollector consensusCollector;
+    private final com.jujin.agent.market.collect.ConsensusCollector consensusCollector;
     private final MarginClient marginClient;
     private final ValuationClient valuationClient;
     private final MarginPort marginReader;
@@ -44,9 +44,9 @@ public final class CloudMarketCollection implements MarketCollectionPort {
 
     @Inject
     public CloudMarketCollection(CloudDataRefresh refresh, StockCatalogPort catalog,
-                                 CloudSectorCollector sectorCollector,
+                                 com.jujin.agent.market.collect.SectorBoardCollector sectorCollector,
                                  CloudSectorDerivePort sectors,
-                                 CloudConsensusCollector consensusCollector,
+                                 com.jujin.agent.market.collect.ConsensusCollector consensusCollector,
                                  MarginClient marginClient, ValuationClient valuationClient,
                                  MarginPort marginReader, MarginWritePort marginWriter,
                                  ValuationPort valuationReader,
@@ -98,7 +98,14 @@ public final class CloudMarketCollection implements MarketCollectionPort {
     @Override public int sectors() {
         var day = com.jujin.agent.storage.TradingCalendar.adjustToLastTradingDay(
             LocalDate.now(), com.jujin.agent.storage.Market.CN);
-        int collected = sectorCollector == null ? 0 : sectorCollector.collect(day);
+        int collected = 0;
+        if (sectorCollector != null) {
+            try {
+                collected = sectorCollector.collect(day, 200);
+            } catch (Exception e) {
+                LOG.warn("[cloud-collect] 板块采集失败: {}", e.getMessage());
+            }
+        }
         int derived = sectors == null ? 0 : sectors.derive(day.minusDays(5), day);
         return collected + derived;
     }

@@ -1,4 +1,4 @@
-package com.jujin.agent.cloud;
+package com.jujin.agent.market.collect;
 
 import com.jujin.agent.market.client.EastMoneyRateLimiter;
 import com.jujin.agent.market.client.HttpGateway;
@@ -26,7 +26,7 @@ import javax.net.ssl.SSLSession;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class CloudConsensusCollectorTest {
+class ConsensusCollectorTest {
 
     @Test
     void collectsStaleConsensusAndWritesNormalizedRecords() {
@@ -34,7 +34,7 @@ class CloudConsensusCollectorTest {
         var gateway = new StubGateway();
         var client = new SignalDataClient(gateway,
             new EastMoneyRateLimiter(gateway, 0));
-        var collector = new CloudConsensusCollector(client, new OneCodeCatalog(),
+        var collector = new ConsensusCollector(client, new OneCodeCatalog(),
             new EmptyReader(), writer);
         assertEquals(1, collector.collectStale(7));
         assertEquals(1, writer.byCode.size());

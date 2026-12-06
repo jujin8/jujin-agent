@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -35,6 +36,16 @@ public final class CloudFundamentalsRefresh implements FundamentalsRefreshPort {
     }
 
     @Override
+    public int refreshAll(Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) return 0;
+        int ok = 0;
+        for (String code : codes) {
+            if (refreshForced(code)) ok++;
+        }
+        return ok;
+    }
+
+    @Override
     public void ensureFresh(String code) {
         if (code == null || code.isBlank()) return;
         try {
@@ -48,16 +59,24 @@ public final class CloudFundamentalsRefresh implements FundamentalsRefreshPort {
         var previous = lastRefresh.get(code);
         if (previous != null && now - previous < COOLDOWN_MS) return;
         lastRefresh.put(code, now);
+        refreshForced(code);
+    }
+
+    /** 显式刷新不检查已有记录/冷却，直接拉取并写入；返回是否拿到数据。 */
+    private boolean refreshForced(String code) {
         try {
             var rows = client.fetch(StockIdentity.of(code, Market.CN));
             if (rows != null && !rows.isEmpty()) {
                 store.append(code, rows);
+                lastRefresh.put(code, System.currentTimeMillis());
                 LOG.info("[cloud] 财报刷新 {} 条", rows.size());
+                return true;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
             LOG.debug("[cloud] 财报刷新 {} 失败: {}", code, e.getMessage());
         }
+        return false;
     }
 }

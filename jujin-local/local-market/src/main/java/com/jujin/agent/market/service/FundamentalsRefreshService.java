@@ -173,6 +173,12 @@ public final class FundamentalsRefreshService implements com.jujin.agent.market.
      *
      * @return 实际提交的只数
      */
+    @Override
+    public int refreshAll(java.util.Collection<String> codes) {
+        if (codes == null || codes.isEmpty()) return 0;
+        return refreshAll(new java.util.LinkedHashSet<>(codes));
+    }
+
     public int refreshAll(Set<String> codes) {
         resetBatch();
         okCount.set(0);

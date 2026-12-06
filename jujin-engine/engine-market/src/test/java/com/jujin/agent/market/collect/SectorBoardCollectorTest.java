@@ -1,4 +1,4 @@
-package com.jujin.agent.cloud;
+package com.jujin.agent.market.collect;
 
 import com.jujin.agent.market.client.EastMoneyRateLimiter;
 import com.jujin.agent.market.client.HttpGateway;
@@ -20,14 +20,14 @@ import javax.net.ssl.SSLSession;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class CloudSectorCollectorTest {
+class SectorBoardCollectorTest {
 
     @Test
-    void collectsAndNormalizesIndustryAndConceptBoards() {
+    void collectsAndNormalizesIndustryAndConceptBoards() throws Exception {
         var writer = new RecordingWriter();
-        var collector = new CloudSectorCollector(
+        var collector = new SectorBoardCollector(
             new EastMoneyRateLimiter(new StubGateway(), 0), writer);
-        assertEquals(2, collector.collect(LocalDate.of(2026, 12, 4)));
+        assertEquals(2, collector.collect(LocalDate.of(2026, 12, 4), 200));
         assertEquals(2, writer.entries.size());
 
         var industry = writer.entries.getFirst();

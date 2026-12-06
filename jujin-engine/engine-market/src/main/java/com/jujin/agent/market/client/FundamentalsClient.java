@@ -145,21 +145,122 @@ public final class FundamentalsClient {
 
         String url = fundamentalsUrl(reportName, filterField, apiCode, market);
 
-        var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(10))
-            .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://data.eastmoney.com/").GET().build();
-        var resp = HttpExecutor.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (resp.statusCode() != 200) return List.of();
-        if (market != Market.CN)
-    return parseGmain(JsonUtils.parseObject(resp.body()));
+        if (market != Market.CN) {
+            var req = HttpRequest.newBuilder().uri(URI.create(url))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://data.eastmoney.com/").GET().build();
+            var resp = HttpExecutor.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) return List.of();
+            return parseGmain(JsonUtils.parseObject(resp.body()));
+        }
 
-        // CN: 利润表 + 资产负债表合并
-        var indicators = parseLicp(JsonUtils.parseObject(resp.body()));
-        if (indicators.isEmpty()) return List.of();
-        var bs = fetchBalanceSheet(apiCode);
-        if (!bs.isEmpty()) indicators = mergeBalanceSheet(indicators, bs);
-        return indicators;
+        // CN: 东财优先；不可达/空结果时回退新浪财务 JSON。
+        // 东财 datacenter-web 在部分出口 443 超时，但新浪 quotes.sina.cn 可达。
+        try {
+            var req = HttpRequest.newBuilder().uri(URI.create(url))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://data.eastmoney.com/").GET().build();
+            var resp = HttpExecutor.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() == 200) {
+                var indicators = parseLicp(JsonUtils.parseObject(resp.body()));
+                if (!indicators.isEmpty()) {
+                    var bs = fetchBalanceSheet(apiCode);
+                    if (!bs.isEmpty()) indicators = mergeBalanceSheet(indicators, bs);
+                    return indicators;
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw e;
+        } catch (Exception e) {
+            LOG.debug("[fundamentals] 东财不可用，回退新浪: {}", e.getMessage());
+        }
+        return fetchSina(code);
+    }
+
+    /** 新浪财务 JSON（免 token）：东财 datacenter 不可用时的 CN 备用源。 */
+    List<FinIndicator> fetchSina(String code) throws IOException, InterruptedException {
+        String symbol = code.startsWith("6") ? "sh" + code
+            : (code.startsWith("4") || code.startsWith("8") || code.startsWith("9"))
+                ? "bj" + code : "sz" + code;
+        String url = "https://quotes.sina.cn/cn/api/openapi.php/"
+            + "CompanyFinanceService.getFinanceReport2022?paperCode=" + symbol
+            + "&source=gjzb&type=0&page=1&num=100";
+        try {
+            var req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(12))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://finance.sina.com.cn/").GET().build();
+            var resp = HttpExecutor.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) return List.of();
+            var rows = parseSina(JsonUtils.parseObject(resp.body()));
+            LOG.info("[fundamentals] 新浪备用源 {} 返回 {} 期", code, rows.size());
+            return rows;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw e;
+        } catch (Exception e) {
+            LOG.debug("[fundamentals] 新浪备用源失败 {}: {}", code, e.getMessage());
+            return List.of();
+        }
+    }
+
+    /** 解析新浪 getFinanceReport2022；字段按 FinIndicator 语义归一。 */
+    static List<FinIndicator> parseSina(JsonObject root) {
+        if (root == null) return List.of();
+        var result = root.getObject("result");
+        var data = result == null ? null : result.getObject("data");
+        if (data == null) return List.of();
+        var dates = data.getArray("report_date");
+        var reports = data.getObject("report_list");
+        if (dates == null || reports == null) return List.of();
+        var out = new ArrayList<FinIndicator>();
+        for (int i = 0; i < dates.size(); i++) {
+            var meta = dates.getObject(i);
+            if (meta == null) continue;
+            String rawDate = meta.getString("date_value");
+            var report = rawDate == null ? null : reports.getObject(rawDate);
+            if (report == null) continue;
+            var values = new java.util.HashMap<String, Double>();
+            var items = report.getArray("data");
+            if (items != null) {
+                for (int j = 0; j < items.size(); j++) {
+                    var item = items.getObject(j);
+                    if (item == null) continue;
+                    String field = item.getString("item_field");
+                    if (field == null || field.isBlank()) continue;
+                    var value = item.getBigDecimal("item_value");
+                    if (value != null) values.put(field, value.doubleValue());
+                }
+            }
+            out.add(new FinIndicator(
+                formatSinaDate(rawDate),
+                formatSinaDate(report.getString("publish_date")),
+                meta.getString("date_description"),
+                values.get("BIZTOTINCO"), values.get("TAGRT"),
+                values.get("PARENETP"), values.get("NPGRT"),
+                values.get("SGPMARGIN"), values.get("SNPMARGINCONMS"),
+                values.get("ROEWEIGHTED"), values.get("ROA"),
+                values.get("EPSBASIC"), values.get("NAPS"),
+                values.get("ASSLIABRT"), values.get("CURRENTRT"),
+                values.get("OPNCFPS"),
+                null, values.get("RIGHAGGR")));
+        }
+        return out;
+    }
+
+    private static String formatSinaDate(String raw) {
+        if (raw == null) return null;
+        String s = raw.strip();
+        if (s.length() == 8 && s.chars().allMatch(Character::isDigit)) {
+            return s.substring(0, 4) + "-" + s.substring(4, 6) + "-" + s.substring(6, 8);
+        }
+        return s.length() >= 10 ? s.substring(0, 10) : s;
     }
 
     /** 资产负债表条目: debtRatio, currentRatio, totalAssets, totalEquity。 */

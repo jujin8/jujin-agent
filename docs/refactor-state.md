@@ -490,7 +490,8 @@ schema/description/whenToUse/sensitivity，并加入 `ActionGrounding.STRUCTURED
 
 - 接线：`MarketAbility` 增加 `SectorHeatService`（保留 7/4 参构造）；`DataOpsAbility` 增加
   `DataL0Check`（保留 5/4 参构造）；`CapabilityWiring` 显式绑定 `DataL0Check`。
-- `refresh_data` 的 fundamental/event/snapshot 仍未接线（保持"未接线"行为，不新增虚假能力）。
+- `refresh_data` 的 fundamental/event/snapshot 已接线（2026-12-06，见 4.cp）；
+  quote 路径保持不变。
 - 测试：`MarketDataToolsTest`（大盘三指数/缺指数/日期越界/limit 截断、板块空/有数据/回退/缺失服务）、
   `ReportReadToolsTest`（空列表/list/read/截断/未知/正文缺失/账户隔离）、
   `DataOpsAbilityTest`（全过/违规/未注入）、`AutomationAbilityTest`（pause/resume 成功/不存在/排期失败）；
@@ -1392,9 +1393,10 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 
 ## 4.ck Cloud 板块采集与派生（2026-12-06）
 
-- 新增 `CloudSectorCollector`：东财 push2 行业/概念 clist，解析后归一成
-  同一套 `SectorEntry`（change_pct 百分比、stock_count=涨+跌+平、leader 名称），
-  写 `cloud_sector_snapshot`（source=eastmoney）。采集失败返回 0，不伪装成功。
+- 板块采集源码已统一到 `engine-market` 的 `SectorBoardCollector`：东财 push2
+  行业/概念 clist，解析后归一成同一套 `SectorEntry`（change_pct 百分比、
+  stock_count=涨+跌+平、leader 名称），宿主只绑 `SectorWritePort`。
+  采集失败返回 0，不伪装成功。
 - 采集连通性实测：东财 push2 行业/概念接口在本机返回
   `HTTP/1.1 header parser received no bytes` / curl `Empty reply from server`；
   当前网络不可用，运行时自动回退到派生。
@@ -1403,22 +1405,24 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   写 `cloud_sector_snapshot`（source=derived，change_pct 为百分比）。
 - 派生接入两处：
   - `CloudDerivedDataRefresher.rebuild`：snapshot 重建后、market_context 之前派生；
-  - `CloudMarketCollection.sectors()`：先尝试 `CloudSectorCollector.collect()`，
+  - `CloudMarketCollection.sectors()`：先尝试 `SectorBoardCollector.collect(day,200)`，
     无论成败都再派生最近 5 天；采集成功写 eastmoney，失败时派生兜底。
+  - local 的 `SectorCollector` 复用同一采集器，只保留熔断和本地派生回退。
 - 实机 PG 合成验证（2026-12-08，600519/000858）：
   - 两股行业不同（食品饮料 / 白酒Ⅱ），行业板块各 1 只，按规则跳过；
   - 共有概念 17 个满足 ≥2 成员，写入 17 条；
   - 验证后已清理合成 snapshot 与 sector 行。
 - 补 `CloudSectorDeriverTest`：白酒行业 + 消费概念各 2 只，涨跌幅 10%、成分数 2、
-  领涨股正确；`CloudSectorCollectorTest`：采集解析、百分比/家数/领涨股归一。
+  领涨股正确；`SectorBoardCollectorTest`：采集解析、百分比/家数/领涨股归一。
 
 ## 4.cl Cloud 一致预期与财报刷新（2026-12-06）
 
-- 新增 `CloudConsensusCollector`：东财 F10 `ProfitForecast`，按股票写
-  `cloud_consensus`；周频由 `weekly-collect` 的 `consensusStale(7)` 触发，
+- 一致预期采集已统一到 `engine-market` 的 `ConsensusCollector`：东财 F10
+  `ProfitForecast`，按股票写宿主提供的 `ConsensusWritePort`；local/cloud 只绑
+  自己的 SQLite/PG 端口。周频由 `weekly-collect` 的 `consensusStale(7)` 触发，
   默认跳过 7 天内已采过的股票。实机该接口可达（600519 返回真实预测）。
 - `SignalDataClient` 从 local-market 移到 engine-market，cloud 直接复用；
-  没有把 local 采集器整体搬进 cloud。
+  cloud/local 不再各写一份解析/采集。
 - `FundamentalsRefreshPort` 不再 no-op：`CloudFundamentalsRefresh` 在财报记录
   少于 12 期时按需拉取 `FundamentalsClient`，成功写 `cloud_fundamentals`；
   1 小时冷却，网络失败静默保留已有数据。
@@ -1469,6 +1473,63 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 结论：当前因子整体可用，继续沿用；只保留“未来点不提前生效”的修复。
   若以后需要历史精度（回测/跨年因子），再按 `4.cn` 的定向重建步骤处理历史
   0.1%~1% 的源口径差。
+
+## 4.cp refresh_data 三类刷新接线（2026-12-06）
+
+- `FundamentalsRefreshPort` 增加 `refreshAll(Collection<String>)` 默认方法；
+  - local `FundamentalsRefreshService` 覆盖为原有背压批量刷新，返回提交只数；
+  - cloud `CloudFundamentalsRefresh` 覆盖为显式逐只拉取并写入，返回成功只数；
+  - 0 只时工具返回 FAILED，不把“上游无数据”伪装成成功。
+- `DataRefreshService` 新增依赖：`FundamentalsRefreshPort` / `EventBackfillPort` /
+  `MarketCollectionPort` / `StockCatalogPort`；保留 2 参构造兼容旧测试。
+- 三类行为：
+  - `fundamental`：传 codes 只刷这些；不传走股票目录全市场；全市场很慢。
+  - `event`：按日期全市场后台回填，不支持 codes；`maxAgeDays` 作为回看天数，
+    默认 7；返回进度而不是假装同步完成。
+  - `snapshot`：全市场跑 `sectors()`/`margin()`/`valuation()`，不支持 codes；
+    分别报告条数，单个失败不掩盖其它结果。
+- 测试：新增 `DataRefreshServiceKindsTest` 覆盖 codes/全市场、event 后台启动、
+  snapshot 三类计数与 codes 拒绝。
+- 工作量评估：**小到中，约 0.5~1 个工作日**；核心是端口批量方法、两个实现和
+  `DataRefreshService` 分支，采集器本身已有，不需要新建网络客户端。
+- 实机限制与备用源：本机 `datacenter-web.eastmoney.com` 443 超时，但
+  `quotes.sina.cn` 可达；`FundamentalsClient` 已加新浪财务 JSON 回退（见 4.cq）。
+  事件/快照依赖对应采集链路，工具返回真实 0 行/后台进度，不伪造成功。
+
+## 4.cq 财报备用源：新浪财务 JSON（2026-12-06）
+
+- `FundamentalsClient.fetch` 的 CN 路径改为：东财 `RPT_LICO_FN_CPD` 优先，
+  不可达或空结果时回退新浪：
+  `https://quotes.sina.cn/cn/api/openapi.php/CompanyFinanceService.getFinanceReport2022`
+  （`paperCode=sh600519`、`num=100`，免 token）。
+- 字段归一：
+  - 营收 `BIZTOTINCO`、归母净利 `PARENETP`、营收同比 `TAGRT`、净利同比 `NPGRT`；
+  - 毛利率 `SGPMARGIN`、净利率 `SNPMARGINCONMS`、ROE `ROEWEIGHTED`、
+    ROA `ROA`、EPS `EPSBASIC`、BPS `NAPS`；
+  - 资产负债率 `ASSLIABRT`、流动比率 `CURRENTRT`、每股经营现金流 `OPNCFPS`；
+  - 公告日取 `report_list[*].publish_date`；`20260930` 统一转 `2026-09-30`。
+- 实机验证（mac-mini，真实网络）：
+  - 东财连接超时约 10s 后自动回退；
+  - 新浪返回 600519 100 期，最新 `2026-09-30`，营收 1.3328e11、
+    归母净利 6.4467e10、ROE 24.47、EPS 51.53、公告日 2026-10-31；
+  - 总耗时约 12.3s（含东财超时）；东财可达时不会走备用源。
+- 补 `FundamentalsClientTest.parseSinaNormalizesReportDateAndCoreFields`。
+- 边界：仅 CN 有新浪备用；US/HK 仍走东财，替代源需要另接（Tushare/其他）。
+  备用源没有总资产字段，`totalAssets` 为空；`totalEquity` 用新浪净资产。
+
+## 4.cr 数据源采集收口到 engine-market（2026-12-06）
+
+- 删除两份宿主实现：
+  - `local-market` 的 `ConsensusCollector`；
+  - `cloud-core` 的 `CloudConsensusCollector` / `CloudSectorCollector`。
+- `engine-market` 新增：
+  - `collect/ConsensusCollector`：依赖 `SignalDataClient`、`StockCatalogPort`、
+    `ConsensusPort`、`ConsensusWritePort`；
+  - `collect/SectorBoardCollector`：依赖 `EastMoneyRateLimiter`、`SectorWritePort`。
+- local/cloud 只负责绑定写端口、调度、熔断/派生回退；`CloudMarketCollection`
+  和 local `SectorCollector` 都复用 `SectorBoardCollector`。
+- 测试迁移到 engine-market：`ConsensusCollectorTest`、`SectorBoardCollectorTest`。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m31s）。
 
 ## 5. 归档
 

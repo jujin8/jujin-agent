@@ -86,8 +86,10 @@ public final class CloudMarketModule implements ModuleEx {
             .to(com.jujin.agent.market.derive.SectorAccelerationService.class);
         b.bind(com.jujin.agent.market.client.SignalDataClient.class)
             .to(com.jujin.agent.market.client.SignalDataClient.class);
-        b.bind(CloudConsensusCollector.class).to(CloudConsensusCollector.class);
-        b.bind(CloudSectorCollector.class).to(CloudSectorCollector.class);
+        b.bind(com.jujin.agent.market.collect.ConsensusCollector.class)
+            .to(com.jujin.agent.market.collect.ConsensusCollector.class);
+        b.bind(com.jujin.agent.market.collect.SectorBoardCollector.class)
+            .to(com.jujin.agent.market.collect.SectorBoardCollector.class);
         b.bind(CloudSectorDerivePort.class).to(CloudSectorDeriver.class);
         b.bind(CloudStockClassification.class).to(CloudStockClassification.class);
         b.bind(StockClassificationPort.class).to(c -> c.get(CloudStockClassification.class));
