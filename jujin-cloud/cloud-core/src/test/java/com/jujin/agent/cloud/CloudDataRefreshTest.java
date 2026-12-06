@@ -43,6 +43,29 @@ class CloudDataRefreshTest {
         assertEquals("tencent-kline", source.sources().getFirst().id());
     }
 
+    @Test
+    void refreshIndexUsesIndexSymbolAndIndexWriter() throws Exception {
+        var write = new RecordingWrite();
+        var gateway = new FakeGateway();
+        var derived = new FakeDerived();
+        var source = new CloudDataRefresh(new EmptyRead(), write, new OneStockCatalog(),
+            gateway, derived);
+        assertEquals(1, source.refreshIndex("000300"));
+        assertTrue(gateway.lastUrl.contains("param=sh000300,day,"), gateway.lastUrl);
+        assertEquals(1, write.indexBars.size());
+        assertTrue(write.bars.isEmpty());
+        assertEquals(LocalDate.of(2026, 12, 4), derived.from);
+    }
+
+    @Test
+    void bseStockUsesBjPrefix() throws Exception {
+        var gateway = new FakeGateway();
+        var source = new CloudDataRefresh(new EmptyRead(), new RecordingWrite(),
+            new OneStockCatalog(), gateway, null);
+        source.refreshOne("830799", RouteProfile.QUALITY, Set.of());
+        assertTrue(gateway.lastUrl.contains("param=bj830799,day,"), gateway.lastUrl);
+    }
+
     private static final class FakeDerived implements CloudDerivedDataRefresherPort {
         LocalDate from;
         LocalDate to;
@@ -54,12 +77,17 @@ class CloudDataRefreshTest {
     }
 
     private static final class FakeGateway implements HttpGateway {
+        String lastUrl;
+
         @Override public HttpResponse<String> send(HttpRequest request) {
+            lastUrl = request.uri().toString();
+            String symbol = lastUrl.substring(lastUrl.indexOf("param=") + 6,
+                lastUrl.indexOf(",day,"));
             String body = """
-                {"code":0,"data":{"sh600519":{"day":[
+                {"code":0,"data":{"%s":{"day":[
                   ["2026-12-04","1489.88","1513","1518.51","1472.8","57515"]
                 ]}}}
-                """;
+                """.formatted(symbol);
             return new Response(200, body);
         }
         @Override public HttpResponse<String> send(HttpRequest request, RequestOptions options) {
@@ -79,6 +107,7 @@ class CloudDataRefreshTest {
 
     private static final class RecordingWrite implements KlineWritePort {
         final List<KLineBar> bars = new ArrayList<>();
+        final List<KLineBar> indexBars = new ArrayList<>();
         @Override public int upsert(List<? extends KLineBar> bars, String code, Market market,
                                     KlinePeriod period) {
             this.bars.addAll(bars);
@@ -86,7 +115,7 @@ class CloudDataRefreshTest {
         }
         @Override public int upsertIndex(List<? extends KLineBar> bars, String code, Market market,
                                          KlinePeriod period) {
-            this.bars.addAll(bars);
+            this.indexBars.addAll(bars);
             return bars.size();
         }
     }

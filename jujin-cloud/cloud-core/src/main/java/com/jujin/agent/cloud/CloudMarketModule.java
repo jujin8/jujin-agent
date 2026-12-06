@@ -68,7 +68,14 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(MarketDataGateway.class).to(CloudMarketDataGateway.class);
         b.bind(QuoteFetchPort.class).to(CloudQuoteFetch.class);
         b.bind(FundamentalsRefreshPort.class).to(c -> code -> { });
-        b.bind(DataRefreshPort.class).to(CloudDataRefresh.class);
+        b.bind(CloudDataRefresh.class).to(CloudDataRefresh.class);
+        b.bind(DataRefreshPort.class).to(c -> c.get(CloudDataRefresh.class));
+        b.bind(com.jujin.agent.market.client.MarginClient.class)
+            .to(c -> new com.jujin.agent.market.client.MarginClient(c.get(HttpGateway.class)));
+        b.bind(com.jujin.agent.market.client.ValuationClient.class)
+            .to(c -> new com.jujin.agent.market.client.ValuationClient(c.get(HttpGateway.class)));
+        b.bind(com.jujin.agent.market.port.MarketCollectionPort.class)
+            .to(CloudMarketCollection.class);
         b.bind(SectorRSPort.class).to(c -> (code, asOf) -> 0.0);
         b.bind(CloudStockClassification.class).to(CloudStockClassification.class);
         b.bind(StockClassificationPort.class).to(c -> c.get(CloudStockClassification.class));

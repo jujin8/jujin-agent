@@ -1251,6 +1251,31 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 实机核对：`sh000001`/`sz399001`/`sz399006` 三个指数、600519/300750 个股批量报价、
   600519 近 6 日量能均返回真实数据；`DailyBriefing` 在空自选账户下可正常输出大盘段。
 
+## 4.ce Cloud 盘后采集（2026-12-06）
+
+- `MarketCollectionPort` 不再只在 local 绑定：新增 `CloudMarketCollection`，
+  `RuntimeWiring` 注册的 `collect`/`weekly-collect` 在 cloud 上不再因缺绑定记为 FAILED。
+- 已接通的步骤：
+  - `indexes()`：刷新 000001/000016/000300/000905/000906/399001/399006 日线，
+    写 `is_index=1`（000001 同时是平安银行股票代码，指数单独存）；
+  - `staleKlines()` / `fullRecollect()`：`CloudDataRefresh` 全市场增量/全量；
+  - `margin()` / `valuation()`：东财两融/估值增量写 PostgreSQL。
+- `CloudDataRefresh` 改进：
+  - 指数刷新按 `sh/sz` 前缀；个股 6→sh、4/8/9→bj、其余→sz；
+  - 刷新窗口改为“从 active 最新日期往前 3 天”，不再固定 45 天，停机后能补缺口。
+- 板块快照、一致预期、前复权漂移重采在 cloud 尚无采集实现：返回 0 并记录日志，
+  不伪装成功；漂移重采由 `weekly-collect` 全量重采兜底。
+- 估值首次无数据时只补近 30 日；历史深度由迁移/显式回填负责，避免日任务对
+  5000 只股票翻页。
+- 实机（本机 PG）：
+  - `indexes()` 写入 35 根，`cloud_bars` 指数行保持 31,769（幂等 upsert），
+    各指数 max 仍为 2026-12-04；
+  - `staleKlines()`（2 只测试代码）写 6 根，600519 max=2026-12-04；
+  - 本机到东财 `datacenter-web.eastmoney.com` 连接超时，两融/估值改用假网关 +
+    真实 PG 测试 schema 验证：各写入 4 行，latest=2026-12-05。
+- 补 `CloudMarketCollectionTest`、`CloudDataRefreshTest` 指数/BJ 前缀用例；
+  `CloudEntryWiringTest` 断言 `MarketCollectionPort` 可解析。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

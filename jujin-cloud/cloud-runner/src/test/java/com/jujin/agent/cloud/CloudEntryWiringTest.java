@@ -95,6 +95,8 @@ class CloudEntryWiringTest {
         try {
             // 即使消费循环被测试关闭，也必须能解析全部 CloudJobHandler 依赖。
             assertNotNull(app.get(CloudJobRunner.class));
+            // cloud 基础设施调度注册了 collect/weekly-collect，采集端口必须可解析。
+            assertNotNull(app.get(com.jujin.agent.market.port.MarketCollectionPort.class));
             var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
             var response = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/internal/v1/sessions"))

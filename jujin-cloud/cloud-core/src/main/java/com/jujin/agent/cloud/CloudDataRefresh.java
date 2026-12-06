@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -40,6 +41,10 @@ public final class CloudDataRefresh implements DataRefreshPort {
     private static final String KLINE_URL =
         "https://ifzq.gtimg.cn/appstock/app/kline/kline?param=";
     private static final int LOOKBACK_DAYS = 45;
+
+    /** Cloud 采集的基准指数；000001 同时是平安银行股票代码，指数单独按 is_index 写。 */
+    private static final Set<String> INDEX_CODES = Set.of(
+        "000001", "000016", "000300", "000905", "000906", "399001", "399006");
 
     private final KlineReadPort read;
     private final KlineWritePort write;
@@ -69,7 +74,7 @@ public final class CloudDataRefresh implements DataRefreshPort {
             SourceDescriptor.AsOfMode.NONE, SourceDescriptor.CostTier.FREE,
             Set.of(Market.CN), Set.of(DataTopic.KLINE_DAILY), Set.of(Market.CN),
             0, true, false, true, 0, 0, 0, null, null, null, null,
-            null, "腾讯日线；仅支持 CN 日线刷新"));
+            null, "腾讯日线；支持 CN 日线与基准指数刷新"));
     }
 
     @Override public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters) {
@@ -84,8 +89,11 @@ public final class CloudDataRefresh implements DataRefreshPort {
             throw new IllegalArgumentException("cloud 行情刷新只支持 6 位 CN 代码: " + code);
         }
         try {
-            var bars = fetch(normalized, LocalDate.now().minusDays(LOOKBACK_DAYS),
-                LocalDate.now());
+            var to = LocalDate.now();
+            var from = read.latestDate(normalized, Market.CN, KlinePeriod.DAILY)
+                .map(d -> d.minusDays(3))
+                .orElse(to.minusDays(LOOKBACK_DAYS));
+            var bars = fetch(normalized, from, to, false);
             if (bars.isEmpty()) return 0;
             write.upsert(bars, normalized, Market.CN, KlinePeriod.DAILY);
             if (derived != null) {
@@ -97,6 +105,61 @@ public final class CloudDataRefresh implements DataRefreshPort {
         } catch (Exception e) {
             throw new IllegalStateException("刷新 " + normalized + " 失败: " + e.getMessage(), e);
         }
+    }
+
+    /** 刷新基准指数（日线，写 is_index=1）；返回写入的 bar 数。 */
+    public int refreshIndexes() {
+        int bars = 0;
+        int failed = 0;
+        for (String code : INDEX_CODES) {
+            try {
+                bars += refreshIndex(code);
+                Thread.sleep(120);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception e) {
+                failed++;
+                LOG.warn("[cloud-refresh] 指数 {} 失败: {}", code, e.getMessage());
+            }
+        }
+        if (failed > 0) {
+            LOG.warn("[cloud-refresh] 指数刷新完成，{} 个失败，写入 {} 根", failed, bars);
+        }
+        return bars;
+    }
+
+    /** 刷新单个基准指数；只接受带 index 语义的代码。 */
+    public int refreshIndex(String code) {
+        if (code == null || code.isBlank()) return 0;
+        var normalized = code.strip();
+        if (!INDEX_CODES.contains(normalized)) {
+            throw new IllegalArgumentException("不是 cloud 指数刷新代码: " + code);
+        }
+        try {
+            var to = LocalDate.now();
+            var from = lastIndexDate(normalized)
+                .map(d -> d.minusDays(5))
+                .orElse(to.minusDays(LOOKBACK_DAYS));
+            var bars = fetch(normalized, from, to, true);
+            if (bars.isEmpty()) return 0;
+            write.upsertIndex(bars, normalized, Market.CN, KlinePeriod.DAILY);
+            if (derived != null) {
+                derived.schedule(bars.getFirst().date(), bars.getLast().date());
+            }
+            return bars.size();
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("刷新指数 " + normalized + " 失败: " + e.getMessage(), e);
+        }
+    }
+
+    private Optional<LocalDate> lastIndexDate(String code) {
+        var bars = read.queryIndex(code, Market.CN, KlinePeriod.DAILY,
+            LocalDate.of(2000, 1, 1), LocalDate.now());
+        return bars == null || bars.isEmpty()
+            ? Optional.empty() : Optional.of(bars.getLast().date());
     }
 
     @Override public Result refreshAll(RouteProfile profile, Set<String> skipAdapters) {
@@ -148,8 +211,9 @@ public final class CloudDataRefresh implements DataRefreshPort {
         return new Result(bars, succeeded, failed, skipped, total);
     }
 
-    private List<Bar> fetch(String code, LocalDate start, LocalDate end) throws Exception {
-        String symbol = (code.startsWith("6") ? "sh" : "sz") + code;
+    private List<Bar> fetch(String code, LocalDate start, LocalDate end, boolean index)
+            throws Exception {
+        String symbol = symbol(code, index);
         String url = KLINE_URL + symbol + ",day," + start + "," + end + ",700";
         var req = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(15))
@@ -161,6 +225,16 @@ public final class CloudDataRefresh implements DataRefreshPort {
             throw new IllegalStateException("腾讯日线返回 HTTP " + response.statusCode());
         }
         return parse(response.body(), symbol);
+    }
+
+    /** 腾讯符号：指数按 sh/sz 分；个股 6→sh、4/8/9→bj、其余→sz。 */
+    private static String symbol(String code, boolean index) {
+        if (index) return (code.startsWith("39") ? "sz" : "sh") + code;
+        if (code.startsWith("6")) return "sh" + code;
+        if (code.startsWith("4") || code.startsWith("8") || code.startsWith("9")) {
+            return "bj" + code;
+        }
+        return "sz" + code;
     }
 
     private static List<Bar> parse(String body, String symbol) {
