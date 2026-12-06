@@ -1304,6 +1304,28 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `CloudMarketReadTest` 估值横截面/市值/回退日期用例；
   `CloudEntryWiringTest` 断言四个端口可解析。
 
+## 4.cg Cloud L0 数据质量与事件覆盖（2026-12-06）
+
+- `DataQualityPort` 从空报告改为 `CloudDataQuality`：与 local `DataL0Check` 同一组规则，
+  SQL 换 PostgreSQL，按 active ingest 执行：
+  - 行情 OHLC 关系、非正价格/负量、high<low、未来日期、周末行、
+    量单位不一致、有量无额；
+  - 复权非正因子、同日重复、累计因子倒退；
+  - 板块涨跌幅越界；
+  - 最新交易日只有指数/非日线、没有个股日线。
+- `EventCoveragePort` 从恒 0 改为 `CloudEventCoverage`：白名单
+  news/announcements/valuation/margin/fundflow/consensus，
+  按 active ingest 统计行数、股票数、日期范围；未登记表名直接拒绝。
+- 实机（本机 PG）：
+  - L0 全量 11,255,427 根 bars，1.7s，12 项规则全部为 0；
+  - news 51,370 行/5,225 只/2026-11-09→11-30；
+  - announcements 326,203 行/5,638 只/2026-03-30→11-25；
+  - valuation 879,160 行/5,225 只/2026-03-30→12-04；
+  - margin 256,409 行/3,726 只/2012-11-02→12-04；
+  - fundflow 17 行/7 只；consensus 10,426 行/5,225 只/2026-11-06→12-05。
+- 补 `CloudDataQualityTest`：干净数据通过、坏 bar/板块越界被报、事件覆盖与白名单；
+  `CloudEntryWiringTest` 断言两个端口可解析。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

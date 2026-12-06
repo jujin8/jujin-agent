@@ -87,11 +87,9 @@ public final class CloudMarketModule implements ModuleEx {
             c.get(com.jujin.agent.cloud.store.PostgresValuationStore.class).marketCaps(date));
         b.bind(ValuationSnapshotPort.class).to(c -> (ValuationSnapshotPort) date ->
             c.get(com.jujin.agent.cloud.store.PostgresValuationStore.class).snapshot(date));
-        b.bind(EventCoveragePort.class)
-            .to(c -> table -> new EventCoveragePort.Coverage(0, 0, null, null));
+        b.bind(EventCoveragePort.class).to(CloudEventCoverage.class);
         b.bind(DataCoveragePort.class).to(CloudDataCoverage.class);
-        b.bind(DataQualityPort.class)
-            .to(c -> () -> new com.jujin.agent.storage.model.DataQualityReport(0, java.util.Map.of()));
+        b.bind(DataQualityPort.class).to(CloudDataQuality.class);
 
         // 诊断分析师的 topic 读取侧：cloud 没有本地实时适配器，持久缓存直接读 PostgreSQL。
         var topicCaches = b.contribute(com.jujin.agent.market.store.TopicCache.class);

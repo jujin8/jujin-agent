@@ -102,6 +102,8 @@ class CloudEntryWiringTest {
             assertNotNull(app.get(com.jujin.agent.market.service.SectorRSPort.class));
             assertNotNull(app.get(com.jujin.agent.storage.port.MarketCapPort.class));
             assertNotNull(app.get(com.jujin.agent.storage.port.ValuationSnapshotPort.class));
+            assertNotNull(app.get(com.jujin.agent.storage.port.DataQualityPort.class));
+            assertNotNull(app.get(com.jujin.agent.storage.port.EventCoveragePort.class));
             var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
             var response = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/internal/v1/sessions"))
