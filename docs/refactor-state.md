@@ -1751,6 +1751,20 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `SectorAggregatorTest` 随计算类移到 `engine-quant`；新增
   `SectorBaselinesTest` / `SectorRankingTest`。
 
+## 4.dc 数据刷新编排下沉（2026-12-07）
+
+- 新增 `engine-market/source/MarketDataRefreshService`：quote/fundamental/event/
+  snapshot 的刷新编排改为类型化结果（`QuoteRefresh` / `FundamentalRefresh` /
+  `EventRefresh` / `SnapshotRefresh`，失败用 `Failure` 枚举 + 上下文），
+  不再返回 `ToolResult` 或工具文案。
+- 取源语义集中在 market：只允许 LIVE 且声明写该市场的源、quote 的 CN-only
+  边界、强制单源的可用/熔断/topic/写库校验都在这里。
+- `abilities/support/dataops/DataRefreshService` 收敛为适配层：kind/source 参数
+  校验、结果文案、`ToolResult` 组装；因子重算（`FactorPrecomputeService`）仍由它调用。
+- 工具文案与状态语义保持不变（含“全部已是最新”“单源不回落”“0 行不是失败”等）。
+- `DataRefreshServiceTest` / `DataRefreshServiceKindsTest` 改为构造
+  `MarketDataRefreshService`；`DataOpsAbilityTest` 的 Fake 不变。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

@@ -272,6 +272,8 @@ final class CapabilityWiring {
             .to(com.jujin.agent.market.service.DailyBriefing.class);
         b.bind(com.jujin.agent.abilities.support.dataops.DataCoverage.class)
             .to(com.jujin.agent.abilities.support.dataops.DataCoverage.class);
+        b.bind(com.jujin.agent.market.source.MarketDataRefreshService.class)
+            .to(com.jujin.agent.market.source.MarketDataRefreshService.class);
         b.bind(com.jujin.agent.abilities.support.dataops.DataRefreshService.class)
             .to(com.jujin.agent.abilities.support.dataops.DataRefreshService.class);
         // 进度查询：abilities 不依赖 app，故用函数注入（app 侧的 TaskProgress 是实际数据源）

@@ -1,6 +1,7 @@
 package com.jujin.agent.abilities.support.dataops;
 
 import com.jujin.agent.market.port.StockCatalogPort;
+import com.jujin.agent.market.source.MarketDataRefreshService;
 import com.jujin.agent.market.port.EventBackfillPort;
 import com.jujin.agent.market.port.MarketCollectionPort;
 import com.jujin.agent.market.port.FundamentalsRefreshPort;
@@ -81,7 +82,8 @@ class DataRefreshServiceKindsTest {
                                               EventBackfillPort events,
                                               MarketCollectionPort snapshots,
                                               StockCatalogPort catalog) {
-        return new DataRefreshService(null, null, fundamentals, events, snapshots, catalog);
+        return new DataRefreshService(
+            new MarketDataRefreshService(null, fundamentals, events, snapshots, catalog), null);
     }
 
     private static final class FakeFundamentals implements FundamentalsRefreshPort {

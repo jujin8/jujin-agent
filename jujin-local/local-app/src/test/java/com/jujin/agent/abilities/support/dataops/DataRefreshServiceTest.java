@@ -4,6 +4,7 @@ import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.market.collect.DataCollector;
 import com.jujin.agent.market.index.StockInfoIndex;
 import com.jujin.agent.market.source.MarketDataFeed;
+import com.jujin.agent.market.source.MarketDataRefreshService;
 import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.market.spi.SourceAdapter;
 import com.jujin.agent.runtime.core.ToolStatus;
@@ -127,7 +128,8 @@ class DataRefreshServiceTest {
         var collector = new DataCollector(feed, store,
             new com.jujin.agent.market.normalize.MarketBarIngestor(store), NO_WATCHLIST,
             new StockInfoIndex(dir, null), null, null);
-        return new DataRefreshService(collector, null);
+        return new DataRefreshService(
+            new MarketDataRefreshService(collector, null, null, null, null), null);
     }
 
     /** 写最小股票索引，供全市场采集路径读取（不触发任何网络）。 */
