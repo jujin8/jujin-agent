@@ -20,7 +20,7 @@ import com.jujin.agent.market.client.HkKLineClient;
 import com.jujin.agent.market.client.HkQuoteClient;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.market.service.QuoteService;
+import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.market.client.UsKLineClient;
 import com.jujin.agent.market.client.UsQuoteClient;
 import com.jujin.agent.account.WatchlistPort;
@@ -131,7 +131,8 @@ public final class MarketQuoteHandlers {
 
     public static final class CnQuote implements DelegatedRoute {
         private final RouteHandler delegate;
-        @Inject public CnQuote(QuoteService svc) { this.delegate = new QuoteHandler(svc::snapshot); }
+        @Inject public CnQuote(LatestQuotePort svc) { this.delegate = new QuoteHandler(
+            code -> svc.latest(com.jujin.agent.storage.StockIdentity.of(code, Market.CN))); }
         @Override public RouteHandler delegate() { return delegate; }
     }
 
@@ -161,8 +162,8 @@ public final class MarketQuoteHandlers {
 
     public static final class CnBatchQuote implements DelegatedRoute {
         private final RouteHandler delegate;
-        @Inject public CnBatchQuote(QuoteService svc) {
-            this.delegate = new BatchHandler(svc::snapshotBatch);
+        @Inject public CnBatchQuote(LatestQuotePort svc) {
+            this.delegate = new BatchHandler(codes -> svc.latestBatch(codes, Market.CN));
         }
         @Override public RouteHandler delegate() { return delegate; }
     }

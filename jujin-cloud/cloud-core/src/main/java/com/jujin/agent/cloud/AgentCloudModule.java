@@ -257,6 +257,8 @@ public final class AgentCloudModule implements ModuleEx {
         binder.bind(PostgresKlineStore.class).to(PostgresKlineStore.class);
         binder.bind(com.jujin.agent.storage.port.KlineReadPort.class)
             .id("postgres").to(c -> c.get(PostgresKlineStore.class)).primary();
+        binder.bind(com.jujin.agent.storage.port.KlineMaintenancePort.class)
+            .id("postgres").to(c -> c.get(PostgresKlineStore.class)).primary();
         binder.bind(PostgresKlineWriter.class).to(PostgresKlineWriter.class);
         binder.bind(com.jujin.agent.storage.port.KlineWritePort.class)
             .id("postgres").to(c -> c.get(PostgresKlineWriter.class)).primary();

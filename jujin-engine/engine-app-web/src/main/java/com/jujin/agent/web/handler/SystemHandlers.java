@@ -31,7 +31,7 @@ import static com.jujin.agent.web.support.ApiSupport.intParam;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.market.service.DataFeed;
-import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.market.index.StockCatalogPort;
 
 /**
  * System-level routes — status, DAG, diagnostics metadata, SSE event stream, scheduler.
@@ -236,8 +236,8 @@ public final class SystemHandlers {
 
     /** Stock search — GET /api/search?q=xxx */
     public static final class Search implements RouteHandler {
-        private final StockInfoIndex idx;
-        public Search(@Inject StockInfoIndex idx) { this.idx = idx; }
+        private final StockCatalogPort idx;
+        public Search(@Inject StockCatalogPort idx) { this.idx = idx; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String q = queryParam(ctx, "q");
             if (q == null || q.isBlank()) {

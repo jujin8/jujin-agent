@@ -23,13 +23,16 @@ class AccountBoundaryGuardTest {
     @Test
     void handlersMustNotReadCurrentAccount() throws Exception {
         Path root = repoRoot();
-        Path handlers = root.resolve("jujin-local/local-web/src/main/java/com/jujin/agent/web/handler");
         var leaks = new java.util.ArrayList<String>();
-        try (var files = Files.walk(handlers)) {
-            for (Path p : files.filter(f -> f.toString().endsWith(".java")).toList()) {
-                String code = codeOnly(Files.readString(p));
-                if (code.contains("accounts.currentId(") || code.contains("accounts.current(")) {
-                    leaks.add(root.relativize(p).toString());
+        for (String dir : List.of(
+                "jujin-local/local-web/src/main/java/com/jujin/agent/web/handler",
+                "jujin-engine/engine-app-web/src/main/java/com/jujin/agent/web/handler")) {
+            try (var files = Files.walk(root.resolve(dir))) {
+                for (Path p : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                    String code = codeOnly(Files.readString(p));
+                    if (code.contains("accounts.currentId(") || code.contains("accounts.current(")) {
+                        leaks.add(root.relativize(p).toString());
+                    }
                 }
             }
         }

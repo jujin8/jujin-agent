@@ -117,6 +117,51 @@ class CloudEntryWiringTest {
     }
 
     @Test
+    void clientApiServesCoreEndpoints() throws Exception {
+        int port = freePort();
+        System.setProperty("freeway.http.server.port", String.valueOf(port));
+        System.setProperty("freeway.data.warmup.skip", "true");
+        System.setProperty("agent.cloud.jwt-secret", SECRET);
+        System.setProperty("agent.cloud.jwt-audience", "jujin-agent");
+        System.setProperty("agent.profile", "cloud");
+        PostgresTestSupport.configure();
+
+        var app = FreewayApp.create(CloudApp.modules())
+            .config(AgentConfigLoader.load(CloudEntryWiringTest.class.getClassLoader()))
+            .shutdownHook(false)
+            .start();
+        try {
+            var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+            for (String path : List.of(
+                "/internal/v1/search?q=600",
+                "/internal/v1/data/freshness?code=600519",
+                "/internal/v1/data/stats?code=600519",
+                "/internal/v1/sectors/trend",
+                "/internal/v1/watchlist/CN",
+                "/internal/v1/portfolio",
+                "/internal/v1/profile",
+                "/internal/v1/reports",
+                "/internal/v1/backtest/results",
+                "/internal/v1/schedules",
+                "/internal/v1/abilities",
+                "/internal/v1/metrics",
+                "/internal/v1/dag",
+                "/internal/v1/analysis/stats")) {
+                var response = client.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + path))
+                    .header("Authorization", "Bearer " + token())
+                    .timeout(Duration.ofSeconds(10)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+                int status = response.statusCode();
+                assertTrue(status == 200 || (path.endsWith("/profile") && status == 404),
+                    path + " => " + status + " " + response.body());
+            }
+        } finally {
+            app.close();
+        }
+    }
+
+    @Test
     void cloudApiSubmitsDeepDiagnosisToDurableQueue() throws Exception {
         int port = freePort();
         System.setProperty("freeway.http.server.port", String.valueOf(port));

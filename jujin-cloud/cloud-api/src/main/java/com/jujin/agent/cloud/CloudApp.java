@@ -40,6 +40,8 @@ public final class CloudApp {
         var composition = CloudModules.base(true);
         composition.modules().add(new com.jujin.agent.cloud.api.CloudInternalApiModule(
             composition.webSupport().llmRoutes()));
+        composition.modules().add(new com.jujin.agent.cloud.api.CloudClientApiModule(
+            composition.webSupport().llmRoutes()));
         return composition.array();
     }
 

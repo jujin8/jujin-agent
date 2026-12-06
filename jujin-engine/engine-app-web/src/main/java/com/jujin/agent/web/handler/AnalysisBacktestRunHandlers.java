@@ -2,7 +2,7 @@ package com.jujin.agent.web.handler;
 
 import com.jujin.agent.analysis.StrategyHealthService;
 import com.jujin.agent.analysis.event.BacktestEventBridge;
-import com.jujin.agent.market.service.SectorRSService;
+import com.jujin.agent.market.service.SectorRSPort;
 import com.jujin.agent.storage.StoragePaths;
 import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.quant.factor.SectorHeatService;
@@ -66,7 +66,7 @@ public final class AnalysisBacktestRunHandlers {
          *  无上限并发会内存/磁盘双耗尽（历史缺陷）。 */
         /** 回测的**唯一编排点** —— 校验、并发闸、阈值默认值、持久化都在服务里。 */
         private final com.jujin.agent.quant.backtest.BacktestJobService jobs;
-        private final SectorRSService sectorRSService;
+        private final SectorRSPort sectorRSService;
         private final com.jujin.agent.quant.factor.SectorHeatService sectorHeatService;
         private final BatchScoringService batchService;
         private final EventBus eventBus;
@@ -79,7 +79,7 @@ public final class AnalysisBacktestRunHandlers {
         private final com.jujin.agent.judgment.LedgerBackfill ledgerBackfill;
 
         public BacktestRun(@Inject com.jujin.agent.quant.backtest.BacktestJobService jobs,
-                           @Inject SectorRSService sectorRSService,
+                           @Inject SectorRSPort sectorRSService,
                            @Inject com.jujin.agent.quant.factor.SectorHeatService sectorHeatService,
                            @Inject BatchScoringService batchService,
                            @Inject EventBus eventBus,

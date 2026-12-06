@@ -2,8 +2,10 @@ package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.TradingCalendar;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.FactorPoint;
+import com.jujin.agent.storage.port.KlineMaintenancePort;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -12,11 +14,12 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 
 /** cloud 共享 K 线读端口；bars / adj_factor 都按 active ingest 读取。 */
-public final class PostgresKlineStore implements KlineReadPort {
+public final class PostgresKlineStore implements KlineReadPort, KlineMaintenancePort {
 
     private static final String BARS = "quote.bars";
     private static final String ADJ = "quote.adj_factor";
@@ -147,12 +150,52 @@ public final class PostgresKlineStore implements KlineReadPort {
 
     @Override
     public long count(String code, Market market, KlinePeriod period) {
+        return count(code, market, period, false);
+    }
+
+    @Override
+    public long countIndex(String code, Market market, KlinePeriod period) {
+        return count(code, market, period, true);
+    }
+
+    private long count(String code, Market market, KlinePeriod period, boolean index) {
         var ingest = active(BARS);
         if (ingest.isEmpty()) return 0;
         return db.query("SELECT COUNT(*) AS n FROM cloud_bars WHERE code = ? AND market = ? "
-                + "AND period = ? AND is_index = 0 AND ingest_id = ?",
-                code, market.name(), period.code(), ingest.get())
+                + "AND period = ? AND is_index = ? AND ingest_id = ?",
+                code, market.name(), period.code(), index ? 1 : 0, ingest.get())
             .one(Row.class).map(r -> r.asLong("n")).orElse(0L);
+    }
+
+    @Override
+    public List<LocalDate> detectGaps(String code, Market market, KlinePeriod period,
+                                      int toleranceDays) {
+        var ingest = active(BARS);
+        if (ingest.isEmpty()) return List.of();
+        var present = new HashSet<LocalDate>();
+        for (Row row : db.query("SELECT d FROM cloud_bars WHERE code = ? AND market = ? "
+                + "AND period = ? AND is_index = 0 AND ingest_id = ? ORDER BY d",
+                code, market.name(), period.code(), ingest.get()).list(Row.class)) {
+            present.add(row.asLocalDate("d"));
+        }
+        if (present.size() < 2) return List.of();
+        var dates = new ArrayList<>(present);
+        dates.sort(LocalDate::compareTo);
+        var out = new ArrayList<LocalDate>();
+        for (int i = 1; i < dates.size(); i++) {
+            var prev = dates.get(i - 1);
+            var cur = dates.get(i);
+            int missing = 0;
+            for (var d = prev.plusDays(1); d.isBefore(cur); d = d.plusDays(1)) {
+                if (TradingCalendar.isTradingDay(d, market)) missing++;
+            }
+            if (missing > toleranceDays) {
+                for (var d = prev.plusDays(1); d.isBefore(cur); d = d.plusDays(1)) {
+                    if (TradingCalendar.isTradingDay(d, market)) out.add(d);
+                }
+            }
+        }
+        return List.copyOf(out);
     }
 
     private Optional<Long> active(String dataset) {

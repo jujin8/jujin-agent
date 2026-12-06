@@ -9,7 +9,7 @@ import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.score.RecommendationService;
 import com.jujin.agent.quant.factor.StockFactors;
 import com.jujin.agent.quant.contract.StrategyPlugin;
-import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.market.index.StockCatalogPort;
 import com.jujin.agent.web.support.ApiException;
 import com.jujin.agent.web.support.StrategyLookup;
 import com.jujin.freeway.http.HttpExchange;
@@ -120,12 +120,12 @@ public final class AnalysisBatchScoresHandlers {
     /** GET /api/strategy/score/{code} — 单只股票多策略评分 + 因子明细。 */
     public static final class StrategyScore implements RouteHandler {
         private final BatchScoreEngine scoreEngine;
-        private final StockInfoIndex stockInfoIndex;
+        private final StockCatalogPort stockInfoIndex;
         private final FactorEngine factorEngine;
         private final List<StrategyPlugin> strategyPlugins;
 
         @Inject
-        public StrategyScore(BatchScoreEngine scoreEngine, StockInfoIndex stockInfoIndex,
+        public StrategyScore(BatchScoreEngine scoreEngine, StockCatalogPort stockInfoIndex,
                               FactorEngine factorEngine, List<StrategyPlugin> strategyPlugins) {
             this.scoreEngine = scoreEngine;
             this.stockInfoIndex = stockInfoIndex;

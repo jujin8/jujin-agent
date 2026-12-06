@@ -1,6 +1,6 @@
 package com.jujin.agent.market.derive;
 
-import com.jujin.agent.storage.db.SectorCache;
+import com.jujin.agent.storage.port.SectorPort;
 import com.jujin.agent.storage.model.SectorDay;
 
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -20,10 +20,10 @@ import java.util.Map;
  */
 public final class SectorAccelerationService {
 
-    private final SectorCache sectorCache;
+    private final SectorPort sectorCache;
 
     @Inject
-    public SectorAccelerationService(SectorCache sectorCache) {
+    public SectorAccelerationService(SectorPort sectorCache) {
         this.sectorCache = sectorCache;
     }
 

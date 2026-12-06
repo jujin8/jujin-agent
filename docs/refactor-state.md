@@ -1326,6 +1326,29 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 补 `CloudDataQualityTest`：干净数据通过、坏 bar/板块越界被报、事件覆盖与白名单；
   `CloudEntryWiringTest` 断言两个端口可解析。
 
+## 4.ch Cloud 核心客户端 API（2026-12-06）
+
+- 新增 `jujin-engine/engine-app-web`：承载依赖已装配应用服务的共享 HTTP handler。
+  `local-web` 只保留本地专属 handler（设置/首启/采集回填/站点/美股港股/回放），
+  依赖收缩为真正用到的模块。
+- 新增 `CloudClientApiModule`：108 条 `/internal/v1/*` 核心客户端路由，
+  与已有 19 条聊天/会话/诊断/账单路由合并为 BFF 的完整 API 面：
+  - 行情/搜索/板块/行情体检/数据来源；
+  - 自选/预警/持仓/画像/记忆/报告/账本/复盘/心法/内容索引/能力/角色/命令；
+  - 回测/批量评分/预计算/运行状态；
+  - 会话状态/回放/历史、调度/定时任务、指标、DAG、健康。
+- 明确不暴露：local 设置/首启、数据采集/回填/周期重建、美股/港股、诊断回放、站点管理。
+- 新增 `CloudSectorHandlers`（板块趋势/加速度，读 PostgreSQL 板块快照）和
+  `CloudDataHandlers`（行情统计/新鲜度）；`PostgresKlineStore` 实现
+  `KlineMaintenancePort`，供行情体检使用。
+- 实机（本机 PG，真实进程）验证 15 个端点全部 200：
+  quote/quotes/kline/search/sectors trend+acceleration/data freshness+stats/
+  reports/backtest results/schedules/metrics/analysis stats/abilities/dag；
+  行情返回 600519 1513.00，搜索返回真实股票，板块返回 derived 快照。
+- `CloudEntryWiringTest` 新增客户端 API 冒烟：14 个端点（测试 schema）非 500；
+  所有 handler 在应用启动时即完成依赖解析。
+- 更新 `docs/api-contracts.md`、`AGENTS.md` 的 cloud 内部路由口径。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
