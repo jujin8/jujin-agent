@@ -2,8 +2,10 @@ package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.market.client.ValuationClient;
 import com.jujin.agent.market.client.ValuationWritePort;
+import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.agent.storage.port.ValuationPort;
 import com.jujin.agent.storage.port.ValuationRecord;
+import com.jujin.agent.storage.port.ValuationSnapshotPort;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Row;
@@ -12,11 +14,19 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 public final class PostgresValuationStore extends ReferenceReadSupport
     implements ValuationPort, ValuationWritePort {
+
+    private volatile SnapshotCache snapshotCache;
+
+    private record SnapshotCache(LocalDate requested, long ingestId,
+                                 ValuationSnapshotPort.Snapshot snapshot) {}
 
     @Inject
     public PostgresValuationStore(CloudDatabase database, CloudDataVersionStore versions) {
@@ -41,6 +51,59 @@ public final class PostgresValuationStore extends ReferenceReadSupport
                         + "DO UPDATE SET payload = EXCLUDED.payload",
                     code, r.date(), JsonUtils.toJson(m), ingestId);
             }
+        });
+        snapshotCache = null;
+    }
+
+    /** 某日全市场估值横截面；无数据时回退到之前最近一份，并带出实际日期。 */
+    public Optional<ValuationSnapshotPort.Snapshot> snapshot(LocalDate dateOrNull) {
+        var requested = dateOrNull != null ? dateOrNull : LocalDate.now();
+        var id = active(ReferencePayloadImporter.VALUATION);
+        if (id.isEmpty()) return Optional.empty();
+        var hit = snapshotCache;
+        if (hit != null && hit.ingestId() == id.get() && hit.requested().equals(requested)) {
+            return Optional.of(hit.snapshot());
+        }
+        var used = db.query("SELECT MAX(as_of) AS d FROM cloud_valuation "
+                + "WHERE ingest_id = ? AND as_of <= ?", id.get(), requested)
+            .one(Row.class).map(r -> r.asLocalDate("d")).orElse(null);
+        if (used == null) return Optional.empty();
+
+        var byCode = new HashMap<String, ValuationRecord>();
+        for (Row row : db.query("SELECT code, payload FROM cloud_valuation "
+                + "WHERE ingest_id = ? AND as_of = ?", id.get(), used).list(Row.class)) {
+            try {
+                JsonObject obj = JsonUtils.parseObject(row.asString("payload"));
+                if (obj == null) continue;
+                var rec = new ValuationRecord(used,
+                    obj.getBigDecimal("peTtm"), obj.getBigDecimal("pbMrq"),
+                    obj.getBigDecimal("psTtm"), obj.getBigDecimal("pcfOcfTtm"),
+                    obj.getBigDecimal("totalMcap"));
+                if (rec.peTtm() != null || rec.pbMrq() != null
+                    || rec.psTtm() != null || rec.totalMcap() != null) {
+                    byCode.put(row.asString("code"), rec);
+                }
+            } catch (RuntimeException ignored) {
+                // 单条 payload 损坏不影响横截面。
+            }
+        }
+        if (byCode.isEmpty()) return Optional.empty();
+        var snapshot = new ValuationSnapshotPort.Snapshot(used, Map.copyOf(byCode));
+        snapshotCache = new SnapshotCache(requested, id.get(), snapshot);
+        return Optional.of(snapshot);
+    }
+
+    /** 某日全市场总市值（元）；与估值横截面同源。 */
+    public Optional<MarketCapPort.Caps> marketCaps(LocalDate dateOrNull) {
+        return snapshot(dateOrNull).flatMap(snapshot -> {
+            var caps = new HashMap<String, Double>();
+            snapshot.byCode().forEach((code, rec) -> {
+                if (rec.totalMcap() != null && rec.totalMcap().signum() > 0) {
+                    caps.put(code, rec.totalMcap().doubleValue());
+                }
+            });
+            return caps.isEmpty() ? Optional.empty()
+                : Optional.of(new MarketCapPort.Caps(snapshot.date(), Map.copyOf(caps)));
         });
     }
 

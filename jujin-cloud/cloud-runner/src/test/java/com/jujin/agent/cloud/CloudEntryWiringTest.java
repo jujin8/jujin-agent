@@ -97,6 +97,11 @@ class CloudEntryWiringTest {
             assertNotNull(app.get(CloudJobRunner.class));
             // cloud 基础设施调度注册了 collect/weekly-collect，采集端口必须可解析。
             assertNotNull(app.get(com.jujin.agent.market.port.MarketCollectionPort.class));
+            // 选股/板块/估值读端口不能回落到空实现。
+            assertNotNull(app.get(com.jujin.agent.storage.port.SectorPerfPort.class));
+            assertNotNull(app.get(com.jujin.agent.market.service.SectorRSPort.class));
+            assertNotNull(app.get(com.jujin.agent.storage.port.MarketCapPort.class));
+            assertNotNull(app.get(com.jujin.agent.storage.port.ValuationSnapshotPort.class));
             var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
             var response = client.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/internal/v1/sessions"))

@@ -76,12 +76,17 @@ public final class CloudMarketModule implements ModuleEx {
             .to(c -> new com.jujin.agent.market.client.ValuationClient(c.get(HttpGateway.class)));
         b.bind(com.jujin.agent.market.port.MarketCollectionPort.class)
             .to(CloudMarketCollection.class);
-        b.bind(SectorRSPort.class).to(c -> (code, asOf) -> 0.0);
+        b.bind(SectorRSPort.class).to(CloudSectorRS.class);
         b.bind(CloudStockClassification.class).to(CloudStockClassification.class);
         b.bind(StockClassificationPort.class).to(c -> c.get(CloudStockClassification.class));
-        b.bind(SectorPerfPort.class).to(CloudSectorPerf.class);
-        b.bind(MarketCapPort.class).to(c -> date -> java.util.Optional.empty());
-        b.bind(ValuationSnapshotPort.class).to(c -> date -> java.util.Optional.empty());
+        b.bind(com.jujin.agent.market.service.SectorPerformanceService.class)
+            .to(com.jujin.agent.market.service.SectorPerformanceService.class);
+        b.bind(SectorPerfPort.class)
+            .to(c -> c.get(com.jujin.agent.market.service.SectorPerformanceService.class));
+        b.bind(MarketCapPort.class).to(c -> (MarketCapPort) date ->
+            c.get(com.jujin.agent.cloud.store.PostgresValuationStore.class).marketCaps(date));
+        b.bind(ValuationSnapshotPort.class).to(c -> (ValuationSnapshotPort) date ->
+            c.get(com.jujin.agent.cloud.store.PostgresValuationStore.class).snapshot(date));
         b.bind(EventCoveragePort.class)
             .to(c -> table -> new EventCoveragePort.Coverage(0, 0, null, null));
         b.bind(DataCoveragePort.class).to(CloudDataCoverage.class);

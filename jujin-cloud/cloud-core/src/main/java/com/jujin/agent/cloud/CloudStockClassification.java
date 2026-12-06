@@ -23,6 +23,7 @@ public final class CloudStockClassification implements StockClassificationPort {
 
     private final CloudDatabase database;
     private volatile List<Entry> cache = List.of();
+    private volatile Map<String, Entry> byCode = Map.of();
     private volatile long loadedAt;
 
     @Inject
@@ -74,8 +75,10 @@ public final class CloudStockClassification implements StockClassificationPort {
 
     @Override public Optional<Member> of(String code) {
         if (code == null || code.isBlank()) return Optional.empty();
-        return entries().stream().filter(e -> e.code().equals(code))
-            .findFirst().map(e -> new Member(e.code(), e.name(), e.industry()));
+        entries();
+        var e = byCode.get(code);
+        return e == null ? Optional.empty()
+            : Optional.of(new Member(e.code(), e.name(), e.industry()));
     }
 
     /** 个股完整分类（行业 + 概念）；供诊断的 INDUSTRY topic 使用。 */
@@ -83,8 +86,10 @@ public final class CloudStockClassification implements StockClassificationPort {
 
     public Optional<Profile> profile(String code) {
         if (code == null || code.isBlank()) return Optional.empty();
-        return entries().stream().filter(e -> e.code().equals(code))
-            .findFirst().map(e -> new Profile(e.code(), e.name(), e.industry(), e.concepts()));
+        entries();
+        var e = byCode.get(code);
+        return e == null ? Optional.empty()
+            : Optional.of(new Profile(e.code(), e.name(), e.industry(), e.concepts()));
     }
 
     private List<Sector> sectors(Kind kind, String query) {
@@ -125,6 +130,9 @@ public final class CloudStockClassification implements StockClassificationPort {
         } catch (RuntimeException ignored) {
             // 表未迁移时保持空分类，调用方按“未加载”处理。
         }
+        var map = new LinkedHashMap<String, Entry>(out.size() * 2);
+        for (Entry e : out) map.put(e.code(), e);
+        byCode = Map.copyOf(map);
         cache = List.copyOf(out);
         loadedAt = now;
         return cache;

@@ -127,6 +127,21 @@ class CloudMarketReadTest {
     }
 
     @Test
+    void valuationSnapshotAndMarketCapsReadPg() {
+        seed();
+        var store = new PostgresValuationStore(db, versions);
+        var snapshot = store.snapshot(D4).orElseThrow();
+        assertEquals(D4, snapshot.date());
+        assertEquals(25.5, snapshot.byCode().get(CODE).peTtm().doubleValue(), 1e-9);
+
+        var caps = store.marketCaps(D4).orElseThrow();
+        assertEquals(210_000_000_000.0, caps.byCode().get(CODE), 1e-9);
+
+        // 请求日无数据 → 回退到之前最近一份，并带出实际日期
+        assertEquals(D4, store.snapshot(D4.plusDays(10)).orElseThrow().date());
+    }
+
+    @Test
     void quoteFetchServesIndexesAndDailyVolumes() {
         db.db().execute("INSERT INTO cloud_stock(code,name,market,exchange,board,area,industry,"
                 + "concepts) VALUES (?, ?, 'CN', 'SSE', 'MAIN', '贵州', '白酒', '[]')",

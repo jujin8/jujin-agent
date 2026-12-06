@@ -1276,6 +1276,34 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 补 `CloudMarketCollectionTest`、`CloudDataRefreshTest` 指数/BJ 前缀用例；
   `CloudEntryWiringTest` 断言 `MarketCollectionPort` 可解析。
 
+## 4.cf Cloud 选股/板块/估值读取（2026-12-06）
+
+- `SectorPerformanceService` 从 local-market 移到 engine-market：它只依赖
+  `MarketSnapshotPort`，属于通用计算；cloud 直接绑定为 `SectorPerfPort`，
+  不再保留空实现 `CloudSectorPerf`。
+- 新增 `CloudSectorRS`：用每日全市场快照聚合成行业日收益，对比 000905 日收益，
+  计算“近 10 日平均 RS − 前序平均 RS”，映射到 0–100（50 中性）；
+  按 asOf 缓存，供 `ValueStrategy` 的板块相对强弱使用。
+- `CloudStockClassification` 增加 code → Entry 的 O(1) 索引，避免
+  `profile()/of()` 在 5000 只股票上线性扫描。
+- `PostgresValuationStore` 新增：
+  - `snapshot(date)`：某日全市场 PE/PB/PS/PCF/总市值横截面；
+    请求日无数据回退之前最近一份并带出实际日期；
+  - `marketCaps(date)`：同源的 code → 总市值（元）。
+  - 两者按 `(requested, ingestId)` 缓存；`append` 后主动失效。
+- `CloudMarketModule` 替换原来的空 lambda：
+  `SectorRSPort`、`SectorPerfPort`、`MarketCapPort`、`ValuationSnapshotPort`
+  全部有真实实现。
+- 实机（本机 PG，2026-12-04）：
+  - `history(20)` 20 个收益日、5,218 只；`compute(20)` 5,215 只；
+  - 市值横截面 5,222 只，600519 总市值 1.891e12 元；
+  - 估值横截面 5,222 只，600519 PE(TTM)=23.02；
+  - `CloudSectorRS`：600519=43.42、300750=42.58、601198=40.96；
+    首次计算 1.65s，后续同日调用 0ms（缓存）。
+- 补 `CloudSectorRSTest`（加速行业 >50、无数据中性 50）、
+  `CloudMarketReadTest` 估值横截面/市值/回退日期用例；
+  `CloudEntryWiringTest` 断言四个端口可解析。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
