@@ -26,6 +26,8 @@ class FundamentalsClientUrlTest {
     /** 一只能有的全部历史（上游单页上限实测 ≥200，600519 共 104 期）。 */
     @Test
     void cnFetchesFullHistoryInOnePage() {
+        assertTrue(cnUrl().startsWith("https://datacenter.eastmoney.com/api/data/v1/get"),
+            "必须用可达的 datacenter 主机: " + cnUrl());
         assertTrue(cnUrl().contains("pageSize=200"),
             "页大小必须是 200：20 期 ≈ 5 年，会让 2022 的成长因子拿不到去年同期 → " + cnUrl());
     }

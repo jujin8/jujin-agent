@@ -1,4 +1,4 @@
-package com.jujin.agent.cloud;
+package com.jujin.agent.market.service;
 
 import com.jujin.agent.market.client.FundamentalsClient;
 import com.jujin.agent.market.service.FundamentalsRefreshPort;
@@ -14,14 +14,12 @@ import java.util.Collection;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Cloud 财报按需刷新：只在该股财报记录不足时拉取，成功写 PostgreSQL。
- *
- * <p>与 local 的 `FundamentalsRefreshService` 同一语义；网络不可达时静默跳过，
- * 不阻断因子/诊断读取已有数据。
+ * 财报按需刷新（engine 共享实现）：记录不足时拉取，成功写宿主提供的
+ * {@link FundamentalStorePort}。网络不可达时静默跳过，不阻断已有数据读取。
  */
-public final class CloudFundamentalsRefresh implements FundamentalsRefreshPort {
+public final class FundamentalsRefresher implements FundamentalsRefreshPort {
 
-    private static final Logger LOG = LoggerFactory.getLogger(CloudFundamentalsRefresh.class);
+    private static final Logger LOG = LoggerFactory.getLogger(FundamentalsRefresher.class);
     private static final int MIN_RECORDS = 12;
     private static final long COOLDOWN_MS = 3_600_000L;
 
@@ -30,19 +28,26 @@ public final class CloudFundamentalsRefresh implements FundamentalsRefreshPort {
     private final ConcurrentHashMap<String, Long> lastRefresh = new ConcurrentHashMap<>();
 
     @Inject
-    public CloudFundamentalsRefresh(FundamentalsClient client, FundamentalStorePort store) {
+    public FundamentalsRefresher(FundamentalsClient client, FundamentalStorePort store) {
         this.client = client;
         this.store = store;
     }
+
+    public enum Outcome { WRITTEN, EMPTY, FAILED }
 
     @Override
     public int refreshAll(Collection<String> codes) {
         if (codes == null || codes.isEmpty()) return 0;
         int ok = 0;
         for (String code : codes) {
-            if (refreshForced(code)) ok++;
+            if (refresh(code) == Outcome.WRITTEN) ok++;
         }
         return ok;
+    }
+
+    /** 强制刷新单只；供宿主批量回填统计空/失败。 */
+    public Outcome refresh(String code) {
+        return fetchAndStore(code);
     }
 
     @Override
@@ -59,24 +64,26 @@ public final class CloudFundamentalsRefresh implements FundamentalsRefreshPort {
         var previous = lastRefresh.get(code);
         if (previous != null && now - previous < COOLDOWN_MS) return;
         lastRefresh.put(code, now);
-        refreshForced(code);
+        fetchAndStore(code);
     }
 
-    /** 显式刷新不检查已有记录/冷却，直接拉取并写入；返回是否拿到数据。 */
-    private boolean refreshForced(String code) {
+    /** 显式刷新不检查已有记录/冷却，直接拉取并写入。 */
+    private Outcome fetchAndStore(String code) {
         try {
             var rows = client.fetch(StockIdentity.of(code, Market.CN));
             if (rows != null && !rows.isEmpty()) {
                 store.append(code, rows);
                 lastRefresh.put(code, System.currentTimeMillis());
-                LOG.info("[cloud] 财报刷新 {} 条", rows.size());
-                return true;
+                LOG.info("[fundamentals] 刷新 {} 条", rows.size());
+                return Outcome.WRITTEN;
             }
+            return Outcome.EMPTY;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return Outcome.FAILED;
         } catch (Exception e) {
-            LOG.debug("[cloud] 财报刷新 {} 失败: {}", code, e.getMessage());
+            LOG.debug("[fundamentals] 刷新 {} 失败: {}", code, e.getMessage());
+            return Outcome.FAILED;
         }
-        return false;
     }
 }

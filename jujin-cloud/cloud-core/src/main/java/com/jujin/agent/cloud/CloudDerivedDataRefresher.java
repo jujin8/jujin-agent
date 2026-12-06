@@ -25,7 +25,7 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
 
     private final CloudDatabase database;
     private final CloudDataVersionStore versions;
-    private final CloudSectorDerivePort sectors;
+    private final com.jujin.agent.market.derive.SectorDerivePort sectors;
     private final MarketContextRebuilder context;
     private final ScheduledExecutorService executor =
         Executors.newSingleThreadScheduledExecutor(r -> {
@@ -40,7 +40,7 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
 
     @Inject
     public CloudDerivedDataRefresher(CloudDatabase database, CloudDataVersionStore versions,
-                                     MarketSnapshotPort snapshots, CloudSectorDerivePort sectors,
+                                     MarketSnapshotPort snapshots, com.jujin.agent.market.derive.SectorDerivePort sectors,
                                      MarketContextRebuilder context) {
         this.database = database;
         this.versions = versions;

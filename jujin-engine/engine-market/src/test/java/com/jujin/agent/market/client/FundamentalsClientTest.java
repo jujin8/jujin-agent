@@ -49,6 +49,24 @@ class FundamentalsClientTest {
     }
 
     @Test
+    void parseGmainFallsBackToHolderProfitForHk() {
+        var root = JsonUtils.parseObject("""
+            {"result":{"data":[
+              {"REPORT_DATE":"2026-09-30 00:00:00","NOTICE_DATE":"2026-11-18 00:00:00",
+               "REPORT_TYPE":"三季报","OPERATE_INCOME":608579000000,
+               "OPERATE_INCOME_YOY":9.18,"HOLDER_PROFIT":182508000000,
+               "HOLDER_PROFIT_YOY":6.9,"GROSS_PROFIT_RATIO":56.7,
+               "NET_PROFIT_RATIO":29.9,"ROE_AVG":15.0,"BASIC_EPS":19.7,
+               "BPS":133.2,"DEBT_ASSET_RATIO":44.6,"CURRENT_RATIO":1.3}
+            ]}}
+            """);
+        var rows = new FundamentalsClient().parseGmain(root);
+        assertEquals(1, rows.size());
+        assertEquals(182508000000.0, rows.getFirst().netProfit());
+        assertEquals(6.9, rows.getFirst().netProfitYoy());
+    }
+
+    @Test
     void parseSinaNormalizesReportDateAndCoreFields() {
         var root = JsonUtils.parseObject("""
             {"result":{"status":{"code":0},"data":{

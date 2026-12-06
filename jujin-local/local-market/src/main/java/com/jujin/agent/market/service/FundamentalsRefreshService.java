@@ -1,8 +1,6 @@
 package com.jujin.agent.market.service;
 
-import com.jujin.agent.storage.StockIdentity;
 
-import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.market.client.FundamentalsClient;
 
@@ -11,7 +9,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,8 +24,8 @@ public final class FundamentalsRefreshService implements com.jujin.agent.market.
 
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsRefreshService.class);
 
-    private final FundamentalsClient client;
     private final FinDataStore finDataStore;
+    private final FundamentalsRefresher refresher;
 
     /** 最少需要的记录数。低于此值触发刷新。 */
     private static final int MIN_RECORDS = 12;
@@ -52,8 +49,8 @@ public final class FundamentalsRefreshService implements com.jujin.agent.market.
 
     @Inject
     public FundamentalsRefreshService(FundamentalsClient client, FinDataStore finDataStore) {
-        this.client = client;
         this.finDataStore = finDataStore;
+        this.refresher = new FundamentalsRefresher(client, finDataStore);
     }
 
     /**
@@ -141,21 +138,15 @@ public final class FundamentalsRefreshService implements com.jujin.agent.market.
      */
     void fetchInto(String code) {
         try {
-            var stock = StockIdentity.of(code, Market.CN);
-            var indicators = client.fetch(stock);
-            if (!indicators.isEmpty()) {
-                finDataStore.append(code, indicators);
+            var outcome = refresher.refresh(code);
+            if (outcome == FundamentalsRefresher.Outcome.WRITTEN) {
                 okCount.incrementAndGet();
-                LOG.debug("Fundamentals collected: {} ({} records)", code, indicators.size());
-            } else {
+            } else if (outcome == FundamentalsRefresher.Outcome.EMPTY) {
                 emptyCount.incrementAndGet();
+            } else {
+                failCount.incrementAndGet();
+                LOG.warn("Fundamentals collect failed for {}", code);
             }
-        } catch (IOException | InterruptedException e) {
-            failCount.incrementAndGet();
-            LOG.warn("Fundamentals collect failed for {}: {}", code, e.getMessage());
-        } catch (Exception e) {
-            failCount.incrementAndGet();
-            LOG.warn("Fundamentals collect error for {}: {}", code, e.getMessage());
         } finally {
             batchCount.decrementAndGet();
         }
@@ -215,22 +206,15 @@ public final class FundamentalsRefreshService implements com.jujin.agent.market.
 
         Thread.ofVirtual().name("fund-refresh-" + code).start(() -> {
             try {
-                var stock = StockIdentity.of(code, Market.CN);
-                var indicators = client.fetch(stock);
-                if (!indicators.isEmpty()) {
-                    finDataStore.append(code, indicators);
+                var outcome = refresher.refresh(code);
+                if (outcome == FundamentalsRefresher.Outcome.WRITTEN) {
                     okCount.incrementAndGet();
-                    LOG.debug("Fundamentals collected: {} ({} records)", code, indicators.size());
-                } else {
+                } else if (outcome == FundamentalsRefresher.Outcome.EMPTY) {
                     emptyCount.incrementAndGet();
+                } else {
+                    failCount.incrementAndGet();
+                    LOG.warn("Fundamentals collect failed for {}", code);
                 }
-            } catch (IOException | InterruptedException e) {
-                failCount.incrementAndGet();
-                // **必须 warn**：曾经是 debug，导致全量回填静默失败（请求在发、库里没数据、日志干净）
-                LOG.warn("Fundamentals collect failed for {}: {}", code, e.getMessage());
-            } catch (Exception e) {
-                failCount.incrementAndGet();
-                LOG.warn("Fundamentals collect error for {}: {}", code, e.getMessage());
             } finally {
                 batchCount.decrementAndGet();
             }

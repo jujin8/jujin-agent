@@ -20,6 +20,7 @@ import com.jujin.agent.market.service.FundamentalsRefreshPort;
 import com.jujin.agent.market.service.DataRefreshPort;
 import com.jujin.agent.market.service.SectorRSPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
+import com.jujin.agent.storage.port.StockProfilePort;
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.agent.storage.port.ValuationSnapshotPort;
@@ -72,7 +73,8 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(com.jujin.agent.market.client.FundamentalsClient.class)
             .to(com.jujin.agent.market.client.FundamentalsClient.class);
         b.bind(QuoteFetchPort.class).to(CloudQuoteFetch.class);
-        b.bind(FundamentalsRefreshPort.class).to(CloudFundamentalsRefresh.class);
+        b.bind(FundamentalsRefreshPort.class)
+            .to(com.jujin.agent.market.service.FundamentalsRefresher.class);
         b.bind(CloudDataRefresh.class).to(CloudDataRefresh.class);
         b.bind(DataRefreshPort.class).to(c -> c.get(CloudDataRefresh.class));
         b.bind(com.jujin.agent.market.client.MarginClient.class)
@@ -90,9 +92,11 @@ public final class CloudMarketModule implements ModuleEx {
             .to(com.jujin.agent.market.collect.ConsensusCollector.class);
         b.bind(com.jujin.agent.market.collect.SectorBoardCollector.class)
             .to(com.jujin.agent.market.collect.SectorBoardCollector.class);
-        b.bind(CloudSectorDerivePort.class).to(CloudSectorDeriver.class);
+        b.bind(com.jujin.agent.market.derive.SectorDerivePort.class)
+            .to(com.jujin.agent.market.derive.SectorDeriver.class);
         b.bind(CloudStockClassification.class).to(CloudStockClassification.class);
         b.bind(StockClassificationPort.class).to(c -> c.get(CloudStockClassification.class));
+        b.bind(StockProfilePort.class).to(c -> c.get(CloudStockClassification.class));
         b.bind(com.jujin.agent.market.service.SectorPerformanceService.class)
             .to(com.jujin.agent.market.service.SectorPerformanceService.class);
         b.bind(SectorPerfPort.class)

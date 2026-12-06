@@ -37,7 +37,7 @@ public final class FundamentalsClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsClient.class);
 
-    private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
+    private static final String DATACENTER_URL = "https://datacenter.eastmoney.com/api/data/v1/get";
 
     /**
      * 单次抓取的报表期数上限 —— 上游单页上限实测 ≥200，取 200 即"一只能有的全部历史"
@@ -274,6 +274,9 @@ public final class FundamentalsClient {
      * 上游单次可取全（pageSize=200 ⇒ 600519 一期不落，104 期回到 1998），
      * 请求数不变、只多传字节；限流按请求数计（2 req/s），所以不增加耗时。
      *
+     * <p>主机用 {@code datacenter.eastmoney.com}：同内容但 CDN 可达性更好；
+     * {@code datacenter-web.eastmoney.com} 在部分出口会 443 超时。
+     *
      * <p>独立成方法是为了让 {@code FundamentalsClientUrlTest} 能断言这两点 ——
      * 否则"某次清理把 pageSize 改回 20"不会有任何测试变红。
      */
@@ -422,7 +425,10 @@ public final class FundamentalsClient {
             items.add(new FinIndicator(
                 r.getString("REPORT_DATE"), r.getString("NOTICE_DATE"), r.getString("REPORT_TYPE"),
                 DataUtils.dblOrNull(r, "OPERATE_INCOME"), DataUtils.dblOrNull(r, "OPERATE_INCOME_YOY"),
-                DataUtils.dblOrNull(r, "PARENT_HOLDER_NETPROFIT"), DataUtils.dblOrNull(r, "PARENT_HOLDER_NETPROFIT_YOY"),
+                firstNonNull(DataUtils.dblOrNull(r, "PARENT_HOLDER_NETPROFIT"),
+                    DataUtils.dblOrNull(r, "HOLDER_PROFIT")),
+                firstNonNull(DataUtils.dblOrNull(r, "PARENT_HOLDER_NETPROFIT_YOY"),
+                    DataUtils.dblOrNull(r, "HOLDER_PROFIT_YOY")),
                 DataUtils.dblOrNull(r, "GROSS_PROFIT_RATIO"), DataUtils.dblOrNull(r, "NET_PROFIT_RATIO"),
                 DataUtils.dblOrNull(r, "ROE_AVG"), DataUtils.dblOrNull(r, "ROA"),
                 DataUtils.dblOrNull(r, "BASIC_EPS"), DataUtils.dblOrNull(r, "BPS"),
@@ -450,6 +456,10 @@ public final class FundamentalsClient {
               .append(fmt(ind.currentRatio())).append("\n");
         }
         return sb.toString();
+    }
+
+    private static Double firstNonNull(Double first, Double second) {
+        return first != null ? first : second;
     }
 
     private static String toSecuCode(String code, Market market) {

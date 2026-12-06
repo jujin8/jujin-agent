@@ -1400,7 +1400,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 采集连通性实测：东财 push2 行业/概念接口在本机返回
   `HTTP/1.1 header parser received no bytes` / curl `Empty reply from server`；
   当前网络不可用，运行时自动回退到派生。
-- 新增 `CloudSectorDeriver`：用 `cloud_snapshot` 的成分股日收益 +
+- 新增通用 `SectorDeriver`：用宿主快照的成分股日收益 +
   `cloud_stock` 行业/概念，等权聚合板块涨跌幅、成分数、领涨股，
   写 `cloud_sector_snapshot`（source=derived，change_pct 为百分比）。
 - 派生接入两处：
@@ -1412,7 +1412,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   - 两股行业不同（食品饮料 / 白酒Ⅱ），行业板块各 1 只，按规则跳过；
   - 共有概念 17 个满足 ≥2 成员，写入 17 条；
   - 验证后已清理合成 snapshot 与 sector 行。
-- 补 `CloudSectorDeriverTest`：白酒行业 + 消费概念各 2 只，涨跌幅 10%、成分数 2、
+- 补 `SectorDeriverTest`：白酒行业 + 消费概念各 2 只，涨跌幅 10%、成分数 2、
   领涨股正确；`SectorBoardCollectorTest`：采集解析、百分比/家数/领涨股归一。
 
 ## 4.cl Cloud 一致预期与财报刷新（2026-12-06）
@@ -1423,7 +1423,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   默认跳过 7 天内已采过的股票。实机该接口可达（600519 返回真实预测）。
 - `SignalDataClient` 从 local-market 移到 engine-market，cloud 直接复用；
   cloud/local 不再各写一份解析/采集。
-- `FundamentalsRefreshPort` 不再 no-op：`CloudFundamentalsRefresh` 在财报记录
+- `FundamentalsRefreshPort` 不再 no-op：`FundamentalsRefresher` 在财报记录
   少于 12 期时按需拉取 `FundamentalsClient`，成功写 `cloud_fundamentals`；
   1 小时冷却，网络失败静默保留已有数据。
 - 实机 `datacenter-web.eastmoney.com` 连接超时，财报刷新只完成编译/装配验证，
@@ -1478,7 +1478,7 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 
 - `FundamentalsRefreshPort` 增加 `refreshAll(Collection<String>)` 默认方法；
   - local `FundamentalsRefreshService` 覆盖为原有背压批量刷新，返回提交只数；
-  - cloud `CloudFundamentalsRefresh` 覆盖为显式逐只拉取并写入，返回成功只数；
+  - cloud `FundamentalsRefresher` 覆盖为显式逐只拉取并写入，返回成功只数；
   - 0 只时工具返回 FAILED，不把“上游无数据”伪装成成功。
 - `DataRefreshService` 新增依赖：`FundamentalsRefreshPort` / `EventBackfillPort` /
   `MarketCollectionPort` / `StockCatalogPort`；保留 2 参构造兼容旧测试。
@@ -1498,8 +1498,9 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 
 ## 4.cq 财报备用源：新浪财务 JSON（2026-12-06）
 
-- `FundamentalsClient.fetch` 的 CN 路径改为：东财 `RPT_LICO_FN_CPD` 优先，
-  不可达或空结果时回退新浪：
+- `FundamentalsClient` 的主机改为可达的 `https://datacenter.eastmoney.com`；
+  `datacenter-web` 在部分出口会 443 超时，不再作为默认。
+- CN 路径：东财 `RPT_LICO_FN_CPD` 优先，不可达或空结果时回退新浪：
   `https://quotes.sina.cn/cn/api/openapi.php/CompanyFinanceService.getFinanceReport2022`
   （`paperCode=sh600519`、`num=100`，免 token）。
 - 字段归一：
@@ -1508,14 +1509,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
     ROA `ROA`、EPS `EPSBASIC`、BPS `NAPS`；
   - 资产负债率 `ASSLIABRT`、流动比率 `CURRENTRT`、每股经营现金流 `OPNCFPS`；
   - 公告日取 `report_list[*].publish_date`；`20260930` 统一转 `2026-09-30`。
-- 实机验证（mac-mini，真实网络）：
-  - 东财连接超时约 10s 后自动回退；
-  - 新浪返回 600519 100 期，最新 `2026-09-30`，营收 1.3328e11、
-    归母净利 6.4467e10、ROE 24.47、EPS 51.53、公告日 2026-10-31；
-  - 总耗时约 12.3s（含东财超时）；东财可达时不会走备用源。
-- 补 `FundamentalsClientTest.parseSinaNormalizesReportDateAndCoreFields`。
-- 边界：仅 CN 有新浪备用；US/HK 仍走东财，替代源需要另接（Tushare/其他）。
-  备用源没有总资产字段，`totalAssets` 为空；`totalEquity` 用新浪净资产。
+- 实机验证（mac-mini，真实网络，datacenter.eastmoney.com）：
+  - CN 600519：104 期，约 0.6s；
+  - HK 00700：97 期，归母净利用 `HOLDER_PROFIT` 回退，约 0.15s；
+  - US AAPL：186 期，约 0.2s；
+  - 东财不可达时 CN 才走新浪；US/HK 直接使用 datacenter 主机。
+- 补 `FundamentalsClientTest.parseSina...`、`parseGmainFallsBackToHolderProfitForHk`。
+- 备用源边界：新浪仍只覆盖 CN；`totalAssets` 目前不影响因子（因子只检查
+  `totalEquity`），新浪用净资产补 `totalEquity`。
 
 ## 4.cr 数据源采集收口到 engine-market（2026-12-06）
 
@@ -1530,6 +1531,30 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   和 local `SectorCollector` 都复用 `SectorBoardCollector`。
 - 测试迁移到 engine-market：`ConsensusCollectorTest`、`SectorBoardCollectorTest`。
 - 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m31s）。
+
+## 4.cs 通用刷新器与板块派生收口（2026-12-06）
+
+- `FundamentalsRefresher` 从 cloud 移到 `engine-market/service`：
+  - 依赖 `FundamentalsClient` + `FundamentalStorePort`；
+  - 提供 `ensureFresh`、`refresh`、`refreshAll`，返回 WRITTEN/EMPTY/FAILED；
+  - local `FundamentalsRefreshService` 复用它，只保留并发/背压/统计；
+  - cloud 直接绑定它，删除 `CloudFundamentalsRefresh`。
+- `SectorDeriver` 从 cloud 移到 `engine-market/derive`：
+  - 依赖 `MarketSnapshotPort` + 新增的 `StockProfilePort` + `SectorWritePort`；
+  - cloud `CloudStockClassification` 实现 `StockProfilePort`；
+  - 删除 `CloudSectorDeriver` / `CloudSectorDerivePort`，cloud 只绑定通用实现。
+- local `SectorDerivedService` 保留：它基于本地自选/K 线，和快照派生的输入不同，
+  不是重复实现。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m42s）。
+
+## 4.ct P3 评估：漂移重推与逐笔行情（2026-12-06）
+
+- 前复权漂移定向重推：未实施。需要 qfq 全历史 + raw bars 对照后全量替换
+  `cloud_adj_factor`，会改变历史前复权 K 线；当前 `4.co` 评估显示近期因子与
+  qfq 一致，先不改历史数据。下一步应先做 dry-run 候选检测，再接单股重建。
+- 逐笔行情：腾讯 `qt.gtimg.cn` 是快照/报价接口，不是逐笔成交流；当前 `watch-quotes`
+  1 分钟轮询是可用上限。真逐笔需要新增行情源/推送链路，暂不实现。
+- 本次已完成 P1/P2；P3 保持评估结论，不阻塞内容/诊断。
 
 ## 5. 归档
 

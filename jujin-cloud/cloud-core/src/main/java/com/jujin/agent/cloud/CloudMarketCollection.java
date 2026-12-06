@@ -33,7 +33,7 @@ public final class CloudMarketCollection implements MarketCollectionPort {
     private final CloudDataRefresh refresh;
     private final StockCatalogPort catalog;
     private final com.jujin.agent.market.collect.SectorBoardCollector sectorCollector;
-    private final CloudSectorDerivePort sectors;
+    private final com.jujin.agent.market.derive.SectorDerivePort sectors;
     private final com.jujin.agent.market.collect.ConsensusCollector consensusCollector;
     private final MarginClient marginClient;
     private final ValuationClient valuationClient;
@@ -45,7 +45,7 @@ public final class CloudMarketCollection implements MarketCollectionPort {
     @Inject
     public CloudMarketCollection(CloudDataRefresh refresh, StockCatalogPort catalog,
                                  com.jujin.agent.market.collect.SectorBoardCollector sectorCollector,
-                                 CloudSectorDerivePort sectors,
+                                 com.jujin.agent.market.derive.SectorDerivePort sectors,
                                  com.jujin.agent.market.collect.ConsensusCollector consensusCollector,
                                  MarginClient marginClient, ValuationClient valuationClient,
                                  MarginPort marginReader, MarginWritePort marginWriter,

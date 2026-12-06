@@ -45,7 +45,7 @@ class CloudSectorDeriverTest {
         snapshots.upsertDailyChunk(DATE, List.of(
             row("600519", DATE, 12), row("000858", DATE, 20)));
 
-        var deriver = new CloudSectorDeriver(snapshots,
+        var deriver = new com.jujin.agent.market.derive.SectorDeriver(snapshots,
             new CloudStockClassification(db), sectors);
         assertEquals(2, deriver.derive(PREV, DATE),
             "白酒行业 + 消费概念，各 2 只成分股");

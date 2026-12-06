@@ -1,8 +1,9 @@
-package com.jujin.agent.cloud;
+package com.jujin.agent.market.derive;
 
 import com.jujin.agent.storage.model.SectorEntry;
 import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.agent.storage.port.SectorWritePort;
+import com.jujin.agent.storage.port.StockProfilePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,25 +17,24 @@ import java.util.Map;
 /**
  * 从每日全市场快照派生板块快照（source=derived）。
  *
- * <p>Cloud 没有本地板块采集器，且东财 push2 在部分网络不可达；这里用
- * {@code cloud_snapshot} 的成分股日收益 + {@code cloud_stock} 行业/概念，
- * 等权聚合出板块涨跌幅、成分数和领涨股，写回 {@code cloud_sector_snapshot}。
+ * <p>用 {@link MarketSnapshotPort} 的成分股日收益 + {@link StockProfilePort}
+ * 行业/概念，等权聚合出板块涨跌幅、成分数和领涨股，写回宿主的板块表。
  *
  * <p>口径：涨跌幅为百分比（与东财 f3 一致）；成员少于 2 只的板块跳过。
  */
-public final class CloudSectorDeriver implements CloudSectorDerivePort {
+public final class SectorDeriver implements SectorDerivePort {
 
-    private static final Logger LOG = LoggerFactory.getLogger(CloudSectorDeriver.class);
+    private static final Logger LOG = LoggerFactory.getLogger(SectorDeriver.class);
     private static final int LOOKBACK_DAYS = 30;
 
     private final MarketSnapshotPort snapshots;
-    private final CloudStockClassification classification;
+    private final StockProfilePort classification;
     private final SectorWritePort writer;
 
     @Inject
-    public CloudSectorDeriver(MarketSnapshotPort snapshots,
-                              CloudStockClassification classification,
-                              SectorWritePort writer) {
+    public SectorDeriver(MarketSnapshotPort snapshots,
+                         StockProfilePort classification,
+                         SectorWritePort writer) {
         this.snapshots = snapshots;
         this.classification = classification;
         this.writer = writer;

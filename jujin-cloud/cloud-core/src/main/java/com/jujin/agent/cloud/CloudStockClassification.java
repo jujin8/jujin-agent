@@ -2,6 +2,7 @@ package com.jujin.agent.cloud;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.storage.port.StockClassificationPort;
+import com.jujin.agent.storage.port.StockProfilePort;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Row;
@@ -17,7 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /** Cloud 股票分类：读取 cloud_stock 的 industry/concepts，提供行业和概念反向索引。 */
-public final class CloudStockClassification implements StockClassificationPort {
+public final class CloudStockClassification implements StockClassificationPort, StockProfilePort {
 
     private record Entry(String code, String name, String industry, List<String> concepts) {}
 
@@ -81,9 +82,8 @@ public final class CloudStockClassification implements StockClassificationPort {
             : Optional.of(new Member(e.code(), e.name(), e.industry()));
     }
 
-    /** 个股完整分类（行业 + 概念）；供诊断的 INDUSTRY topic 使用。 */
-    public record Profile(String code, String name, String industry, List<String> concepts) {}
-
+    /** 个股完整分类（行业 + 概念）；供诊断 INDUSTRY topic 与板块派生使用。 */
+    @Override
     public Optional<Profile> profile(String code) {
         if (code == null || code.isBlank()) return Optional.empty();
         entries();

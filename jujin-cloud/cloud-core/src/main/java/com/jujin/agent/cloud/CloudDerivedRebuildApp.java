@@ -52,7 +52,7 @@ public final class CloudDerivedRebuildApp {
                 Path.of(System.getProperty("user.home"), ".jujin-agent-cloud").toString());
             var heat = new SectorHeatService(Path.of(home).resolve("data"), catalog, sectors);
             var context = new MarketContextRebuilder(kline, market, heat);
-            var deriver = new CloudSectorDeriver(market,
+            var deriver = new com.jujin.agent.market.derive.SectorDeriver(market,
                 new CloudStockClassification(database), sectors);
             var refresher = new CloudDerivedDataRefresher(database, versions, market, deriver,
                 context);
