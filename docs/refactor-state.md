@@ -1714,6 +1714,17 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   分位文本与区间文本仍由两个渲染器各自格式化。
 - 新增 `ValuationStatsTest`（正样本过滤/奇偶中位/分位边界/区间空样本）。
 
+## 4.cz 板块事件排行统计下沉（2026-12-06）
+
+- 新增 `engine-market/derive/SectorEventRanker`：板块排行只做纯计算——
+  行业中性基准（同行业事件 20 日收益的市值/等权平均）、板块内加权聚合
+  （均值/胜率/超额/MAE）、`minSamples` 过滤；权重全 0 时回退等权。
+- `abilities/events/SectorEventResearch` 删除 `RankEvent` / `RankStats` /
+  `rankStats` 与行业中性基准循环，只保留取数、排序与渲染。
+- `EventImpactCalculatorTest` 随计算类移到 `engine-market`；
+  新增 `SectorEventRankerTest`（等权/市值加权/零权回退/行业中性/minSamples）。
+- 口径保持不变：胜率按样本计数、超额/MAE 缺失项不计入对应均值。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

@@ -6,6 +6,7 @@ import com.jujin.agent.market.derive.EventImpactCalculator;
 
 import com.jujin.agent.market.derive.EventInputLoader;
 
+import com.jujin.agent.market.derive.SectorEventRanker;
 import com.jujin.agent.market.derive.EventImpactCalculator.EventInput;
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.market.port.StockCatalogPort;
@@ -304,61 +305,22 @@ final class SectorEventResearch {
                 + "可换类别（如风险提示/权益分派/业绩预告）、放宽 days，或提高 maxStocks。");
         }
 
-        // 行业中性：先算每个行业的事件 20 日基准，概念成员再减所属行业。
-        Map<String, Double> industryMean20 = Map.of();
-        if (neutralize) {
-            var acc = new java.util.HashMap<String, double[]>();
-            for (var e : byStock.entrySet()) {
-                var ind = classifications.of(e.getKey()).orElse(null);
-                if (ind == null || ind.industry() == null || ind.industry().isBlank()) continue;
-                double w = useMcap ? caps.getOrDefault(e.getKey(), 0.0) : 1.0;
-                var a = acc.computeIfAbsent(ind.industry(), k -> new double[2]);
-                for (var o : e.getValue()) {
-                    if (o.fwd20() == null) continue;
-                    a[0] += w;
-                    a[1] += w * o.fwd20();
-                }
-            }
-            var m = new java.util.HashMap<String, Double>();
-            for (var e : acc.entrySet()) {
-                if (e.getValue()[0] > 0) m.put(e.getKey(), e.getValue()[1] / e.getValue()[0]);
-            }
-            industryMean20 = Map.copyOf(m);
-        }
-
-        var rows = new ArrayList<RankRow>();
-        for (var sector : classifications.sectors(kind)) {
-            var evs = new ArrayList<RankEvent>();
-            for (var m : classifications.match(kind, sector.name())) {
-                var list = byStock.get(m.code());
-                if (list == null) continue;
-                double w = useMcap ? caps.getOrDefault(m.code(), 0.0) : 1.0;
-                for (var o : list) {
-                    Double neutral = null;
-                    if (neutralize && o.fwd20() != null) {
-                        Double base = industryMean20.get(m.industry());
-                        if (base != null) neutral = o.fwd20() - base;
-                    }
-                    evs.add(new RankEvent(o, w, neutral));
-                }
-            }
-            if (evs.size() < minSamples) continue;
-            var st = rankStats(evs);
-            if (st.samples() < minSamples) continue;
-            rows.add(new RankRow(sector.name(), st.samples(), st.events(), st.mean20(),
-                st.winRate(), st.meanExcess20(), st.meanMae20()));
-        }
+        var rows = new ArrayList<>(SectorEventRanker.rank(byStock, classifications, kind,
+            caps, useMcap, neutralize, minSamples));
         if (rows.isEmpty()) {
             return ToolResult.ok("「" + category + "」事件样本不足（minSamples="
                 + minSamples + "），没有可排行的板块。");
         }
         switch (sortBy) {
-            case "winRate" -> rows.sort(Comparator.comparingDouble(RankRow::winRate).reversed()
-                .thenComparing(RankRow::sector));
-            case "count" -> rows.sort(Comparator.comparingInt(RankRow::events).reversed()
-                .thenComparing(RankRow::sector));
-            default -> rows.sort(Comparator.comparingDouble(RankRow::mean20).reversed()
-                .thenComparing(RankRow::sector));
+            case "winRate" -> rows.sort(Comparator
+                .comparingDouble(SectorEventRanker.Row::winRate).reversed()
+                .thenComparing(SectorEventRanker.Row::sector));
+            case "count" -> rows.sort(Comparator
+                .comparingInt(SectorEventRanker.Row::events).reversed()
+                .thenComparing(SectorEventRanker.Row::sector));
+            default -> rows.sort(Comparator
+                .comparingDouble(SectorEventRanker.Row::mean20).reversed()
+                .thenComparing(SectorEventRanker.Row::sector));
         }
 
         var sb = new StringBuilder();
@@ -395,53 +357,6 @@ final class SectorEventResearch {
         if (truncated) sb.append("只扫描前 ").append(maxStocks).append(" 只股票（按代码序，可能漏掉部分股票）；");
         sb.append("同一事件可能被多只成分股触发；样本少时结论不稳健；收益未计费用，超额基准 000905。");
         return ToolResult.ok(sb.toString().trim());
-    }
-
-    private record RankEvent(EventImpactCalculator.Outcome outcome, double weight, Double neutral20) {}
-
-    private record RankStats(int samples, int events, double mean20, double winRate,
-                             double meanExcess20, double meanMae20) {}
-
-    /** 事件排行用的加权汇总；权重全 0（如全缺市值）时回退等权。 */
-    private static RankStats rankStats(List<RankEvent> events) {
-        double sw = 0, s20 = 0, sEx = 0, sMae = 0;
-        int samples = 0, wins = 0;
-        double fallbackW = 0, fallback20 = 0, fallbackEx = 0, fallbackMae = 0;
-        int fallbackN = 0;
-        for (var e : events) {
-            var o = e.outcome();
-            double v = e.neutral20() != null ? e.neutral20() : (o.fwd20() == null ? Double.NaN : o.fwd20());
-            if (!Double.isFinite(v)) continue;
-            samples++;
-            if (v > 0) wins++;
-            double w = e.weight() > 0 ? e.weight() : 0;
-            if (w > 0) {
-                sw += w;
-                s20 += w * v;
-                if (o.excess20() != null) sEx += w * o.excess20();
-                if (o.mae20() != null) sMae += w * o.mae20();
-            } else {
-                fallbackN++;
-                fallback20 += v;
-                if (o.excess20() != null) fallbackEx += o.excess20();
-                if (o.mae20() != null) fallbackMae += o.mae20();
-            }
-        }
-        if (samples == 0) return new RankStats(0, events.size(), Double.NaN, Double.NaN,
-            Double.NaN, Double.NaN);
-        double mean20, meanEx, meanMae;
-        if (sw > 0) {
-            mean20 = s20 / sw;
-            // 超额/MAE 的样本数可能与 20 日样本不同；当前口径按权重和近似（缺失项不计）。
-            meanEx = sEx / sw;
-            meanMae = sMae / sw;
-        } else {
-            mean20 = fallbackN > 0 ? fallback20 / fallbackN : Double.NaN;
-            meanEx = fallbackN > 0 ? fallbackEx / fallbackN : Double.NaN;
-            meanMae = fallbackN > 0 ? fallbackMae / fallbackN : Double.NaN;
-        }
-        return new RankStats(samples, events.size(), mean20,
-            (double) wins / samples, meanEx, meanMae);
     }
 
     private static void appendImpactRow(StringBuilder sb, EventImpactCalculator.Stats s) {
