@@ -1725,6 +1725,18 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   新增 `SectorEventRankerTest`（等权/市值加权/零权回退/行业中性/minSamples）。
 - 口径保持不变：胜率按样本计数、超额/MAE 缺失项不计入对应均值。
 
+## 4.da 组合现价估值下沉（2026-12-06）
+
+- 新增 `engine-quant/quant/portfolio/PortfolioValuation`：
+  持仓 + 现价 → 市值/浮盈亏/权重；取不到行情回退成本价并标记 `estimated`，
+  汇总 `holdingsValue` / `totalValue`（现金 + 持仓）。
+- `PortfolioAbility` 的 `list_holdings` / `portfolio_risk` / `holding_review`
+  删除各自的价格回退、`price * shares`、权重与估算清单计算，统一调用
+  `PortfolioValuation`；行情获取仍在工具层（返回 null 由估值器兜底）。
+- 口径保持：成本价是缺失行情时的兜底；`holding_review` 仍按 `max(cash,0)`
+  计算权重与现金占比，`portfolio_risk` 继续由风险服务内部夹取现金。
+- 新增 `PortfolioValuationTest`（报价/回退/零值/负现金/权重分母）。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

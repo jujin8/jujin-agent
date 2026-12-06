@@ -3,6 +3,7 @@ package com.jujin.agent.abilities.portfolio;
 import com.jujin.agent.quant.portfolio.Holding;
 import com.jujin.agent.quant.portfolio.PortfolioAttributionCalculator;
 import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.PortfolioValuation;
 import com.jujin.agent.quant.portfolio.TradeSide;
 
 import com.jujin.agent.abilities.support.ToolArgs;
@@ -167,26 +168,23 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             sb.append("当前没有持仓。");
             return ToolResult.ok(sb.toString());
         }
-        var estimated = new ArrayList<String>();
-        double holdingsValue = 0;
+        var valuation = PortfolioValuation.value(state.holdings(),
+            code -> priceOf(code, market), state.cash());
         sb.append("\n持仓：\n");
-        for (var h : state.holdings()) {
-            double price = priceOf(h.code(), h.costBasis(), market, estimated);
-            double marketValue = price * h.shares();
-            holdingsValue += marketValue;
-            double pnl = (price - h.costBasis().doubleValue()) * h.shares();
-            sb.append("- ").append(h.code()).append(" ").append(h.name())
-                .append("｜").append(h.shares()).append(" 股")
-                .append("｜成本 ").append(h.costBasis().stripTrailingZeros().toPlainString())
-                .append("｜最新 ").append(String.format(java.util.Locale.ROOT, "%.2f", price))
-                .append("｜市值 ").append(String.format(java.util.Locale.ROOT, "%.2f", marketValue))
-                .append("｜浮盈亏 ").append(String.format(java.util.Locale.ROOT, "%+.2f", pnl))
+        for (var p : valuation.positions()) {
+            sb.append("- ").append(p.code()).append(" ").append(p.name())
+                .append("｜").append(p.shares()).append(" 股")
+                .append("｜成本 ").append(p.costBasis() == null
+                    ? "—" : p.costBasis().stripTrailingZeros().toPlainString())
+                .append("｜最新 ").append(amount(p.price()))
+                .append("｜市值 ").append(amount(p.marketValue()))
+                .append("｜浮盈亏 ").append(signedAmount(p.pnl()))
                 .append('\n');
         }
-        double total = state.cash().doubleValue() + holdingsValue;
-        sb.append("总资产（现金+按现价持仓）：").append(String.format(java.util.Locale.ROOT, "%.2f", total)).append(" 元");
-        if (!estimated.isEmpty()) {
-            sb.append("\n⚠ 行情不可用、按成本价估算的持仓：").append(String.join(", ", estimated));
+        sb.append("总资产（现金+按现价持仓）：").append(amount(valuation.totalValue())).append(" 元");
+        if (!valuation.estimatedCodes().isEmpty()) {
+            sb.append("\n⚠ 行情不可用、按成本价估算的持仓：")
+                .append(String.join(", ", valuation.estimatedCodes()));
         }
         return ToolResult.ok(sb.toString());
     }
@@ -450,6 +448,14 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         return String.format(java.util.Locale.ROOT, "%,.2f", v);
     }
 
+    private static String amount(BigDecimal v) {
+        return v == null ? "—" : String.format(java.util.Locale.ROOT, "%.2f", v);
+    }
+
+    private static String signedAmount(BigDecimal v) {
+        return v == null ? "—" : String.format(java.util.Locale.ROOT, "%+.2f", v);
+    }
+
     private static String scoreCol(double v) {
         return v > 0 ? String.format(java.util.Locale.ROOT, "%.1f", v) : "—";
     }
@@ -610,18 +616,18 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                         + "现金 " + state.cash().setScale(0, java.math.RoundingMode.HALF_UP) + " 元。";
                 }
 
+                var valuation = PortfolioValuation.value(state.holdings(),
+                    code -> priceOf(code, market), state.cash());
                 var positions = new ArrayList<PortfolioRiskService.Position>();
-                var estimated = new ArrayList<String>();
                 var priceSeries = new LinkedHashMap<String, List<Double>>();
 
-                for (var h : state.holdings()) {
-                    double price = priceOf(h.code(), h.costBasis(), market, estimated);
-                    double marketValue = price * h.shares();
+                for (var p : valuation.positions()) {
                     positions.add(new PortfolioRiskService.Position(
-                        h.code(), h.name(), marketValue, industryOf(h.code(), market)));
-                    var closes = closesOf(h.code(), market);
+                        p.code(), p.name(), p.marketValue().doubleValue(),
+                        industryOf(p.code(), market)));
+                    var closes = closesOf(p.code(), market);
                     if (closes.size() >= PortfolioRiskService.MIN_RETURNS + 1) {
-                        priceSeries.put(h.code(), closes);
+                        priceSeries.put(p.code(), closes);
                     }
                 }
 
@@ -630,25 +636,24 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                 base.weights().forEach(e -> weights.put(e.getKey(), e.getValue()));
                 var report = PortfolioRiskService.withMarketStats(base, priceSeries, weights);
 
-                return format(account, report, topN, estimated);
+                return format(account, report, topN, valuation.estimatedCodes());
             }
         };
     }
 
     // ── 取数 ────────────────────────────────────────────────
 
-    /** 现价；取不到则用成本价并记入估算清单。 */
-    private double priceOf(String code, BigDecimal costBasis, Market market, List<String> estimated) {
+    /** 现价；取不到返回 null（PortfolioValuation 会回退成本价并标记估算）。 */
+    private BigDecimal priceOf(String code, Market market) {
         try {
             var q = quotes.latest(StockIdentity.of(code, market));
             if (q != null && q.curPrice() != null && q.curPrice().signum() > 0) {
-                return q.curPrice().doubleValue();
+                return q.curPrice();
             }
         } catch (Exception e) {
             LOG.debug("取行情失败 {}: {}", code, e.getMessage());
         }
-        estimated.add(code);
-        return costBasis == null ? 0 : costBasis.doubleValue();
+        return null;
     }
 
     private String industryOf(String code, Market market) {
@@ -714,18 +719,13 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                     return ToolResult.ok("当前账户（" + account.accountName() + "）没有持仓，无需体检。");
                 }
 
-                // 先按现价算权重（与 portfolio_risk 同一口径）
-                var priced = new ArrayList<Map.Entry<Holding, Double>>();
-                var estimated = new ArrayList<String>();
-                double holdingsValue = 0;
-                for (var h : state.holdings()) {
-                    double px = priceOf(h.code(), h.costBasis(), market, estimated);
-                    double mv = px * h.shares();
-                    holdingsValue += mv;
-                    priced.add(Map.entry(h, mv));
-                }
-                double total = holdingsValue + Math.max(state.cash().doubleValue(), 0);
-                priced.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
+                // 先按现价算权重（与 portfolio_risk 同一口径；现金为负时按 0 计）
+                BigDecimal cash = state.cash().signum() > 0 ? state.cash() : BigDecimal.ZERO;
+                var valuation = PortfolioValuation.value(state.holdings(),
+                    code -> priceOf(code, market), cash);
+                var priced = new ArrayList<>(valuation.positions());
+                priced.sort((a, b) -> Double.compare(
+                    b.marketValue().doubleValue(), a.marketValue().doubleValue()));
 
                 var toReview = priced.stream().limit(topN).toList();
                 var inputs = new ArrayList<com.jujin.agent.quant.risk.HoldingReview.Holding>();
@@ -735,31 +735,31 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                 sb.append("共 ").append(state.holdings().size()).append(" 只持仓，本次体检前 ")
                     .append(toReview.size()).append(" 大。\n");
 
-                for (var e : toReview) {
-                    var h = e.getKey();
-                    double weight = total > 0 ? e.getValue() / total : 0;
+                for (var p : toReview) {
+                    double weight = p.weight();
                     try {
                         // 体检逐票只看结论，进度按"票"汇报（不是按 DAG 节点）
-                        var r = diagnosis.light(account.accountId(), h.code(), market, style, null);
+                        var r = diagnosis.light(account.accountId(), p.code(), market, style, null);
                         inputs.add(new com.jujin.agent.quant.risk.HoldingReview.Holding(
-                            h.code(), h.name(), weight,
+                            p.code(), p.name(), weight,
                             r == null || r.decision() == null ? null : r.decision().name(),
                             r == null || r.confidence() == null ? null : r.confidence().doubleValue(),
                             r == null || r.position() == null ? null : r.position().doubleValue()));
-                        sb.append(String.format("  · %s 权重 %.1f%% → %s%n", h.code(), weight * 100,
+                        sb.append(String.format("  · %s 权重 %.1f%% → %s%n", p.code(), weight * 100,
                             r == null || r.decision() == null ? "诊断无结论"
                                 : r.decision().name()
                                   + (r.confidence() == null ? "" :
                                      String.format("（置信度 %.0f%%）", r.confidence().doubleValue()))));
                     } catch (Exception ex) {
-                        LOG.warn("体检诊断失败 {}: {}", h.code(), ex.getMessage());
-                        sb.append("  · ").append(h.code()).append(" 诊断失败（")
+                        LOG.warn("体检诊断失败 {}: {}", p.code(), ex.getMessage());
+                        sb.append("  · ").append(p.code()).append(" 诊断失败（")
                             .append(ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage())
                             .append("）—— 该只未参与比对\n");
                     }
                 }
 
-                double cashPct = total > 0 ? Math.max(state.cash().doubleValue(), 0) / total : 0;
+                double cashPct = valuation.totalValue().signum() > 0
+                    ? valuation.cash().doubleValue() / valuation.totalValue().doubleValue() : 0;
                 var findings = com.jujin.agent.quant.risk.HoldingReview.sorted(
                     com.jujin.agent.quant.risk.HoldingReview.evaluate(inputs, cashPct));
 
@@ -776,8 +776,9 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                         if (!f.todo().isBlank()) sb.append("  可以做什么：").append(f.todo()).append('\n');
                     }
                 }
-                if (!estimated.isEmpty()) {
-                    sb.append("\n注：以下按成本价估算市值 —— ").append(String.join("、", estimated)).append('\n');
+                if (!valuation.estimatedCodes().isEmpty()) {
+                    sb.append("\n注：以下按成本价估算市值 —— ")
+                        .append(String.join("、", valuation.estimatedCodes())).append('\n');
                 }
                 int failed = toReview.size() - inputs.size();
                 return ToolResult.counts(sb.toString().trim(), inputs.size(), failed);
