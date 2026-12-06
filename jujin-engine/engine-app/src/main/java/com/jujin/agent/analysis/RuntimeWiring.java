@@ -203,6 +203,10 @@ final class RuntimeWiring {
                 coordinator.register("watch", SchedulerSettings.get(cfg, SchedulerSettings.WATCH,
                         "0,10,20,30,40,50 9,10,11,13,14,15 * * 1-5"),
                     () -> ScheduledTasks.watch(c));
+                // 盘中价格预警单独每分钟扫一次：只读实时报价，不做公告/资金流/LLM 复核。
+                coordinator.register("watch-quotes", SchedulerSettings.get(cfg,
+                        "agent.scheduler.watch-quotes", "* 9,10,11,13,14,15 * * 1-5"),
+                    () -> ScheduledTasks.watchQuotes(c));
 
                 // ── weekly-collect: 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）──
                 coordinator.register("weekly-collect", SchedulerSettings.get(cfg, SchedulerSettings.WEEKLY_COLLECT, "0 14 * * 6"),

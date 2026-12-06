@@ -204,4 +204,4 @@ mvn -o -pl jujin-local/local-app -am test -Dtest=OpenApiSnapshotTest -Djujin.ope
   - 盯盘事件/复核 → `WatchEvent`/`WatchReview`；`pulse.lastDiagnosis` → `DiagnosisHistoryRow`；
     回测结果列表 → `BacktestLogRow`（log.jsonl 的 16 个字段）。
   "键任意、值同型"的读模型继续用 `mapOf(...)`，前端生成 `Record<string, T>`。
-- cloud 的 `/internal/v1/*` 是 BFF 入口，不在本快照内：`CloudInternalApiModule` 提供 19 条聊天/会话/诊断/账单路由，`CloudClientApiModule` 提供 108 条核心客户端路由（行情、自选、持仓、板块、回测、批量评分、报告、调度等）；local 设置/采集/美股港股/回放不暴露。
+- cloud 的 `/internal/v1/*` 是 BFF 入口，不在本快照内：`CloudInternalApiModule` 提供 19 条聊天/会话/诊断/账单路由，`CloudClientApiModule` 提供 86 条核心客户端路由（行情、自选、板块分析、持仓分析、报告、调度等；不含回测/量化选股/批量评分/预计算/组合交易写入）；local 设置/采集/美股港股/回放不暴露。

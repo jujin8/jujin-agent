@@ -14,6 +14,7 @@ import com.jujin.agent.storage.port.StockClassificationPort;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.risk.PortfolioRiskService;
 import com.jujin.agent.quant.score.BatchScoringService;
+import com.jujin.agent.runtime.config.LocalProfile;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.tool.ToolResult;
@@ -109,14 +110,21 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     // ── Ability（能力层）────────────────────────────────────
     @Override public String id() { return "portfolio"; }
     @Override public String name() { return "组合管理"; }
+
     @Override public String description() { return "组合风险画像与持仓体检"; }
     @Override public String whenToUse() { return "用户问「我的整体风险/是不是押在一个方向」时"; }
 
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var a = com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx);
         var m = com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx);
-        return java.util.List.of(portfolioRisk(a, m), holdingReview(a, m),
-            listHoldings(a, m), recordTrade(a, m), portfolioAttribution(a, m));
+        var tools = new java.util.ArrayList<>(java.util.List.of(
+            portfolioRisk(a, m), holdingReview(a, m), listHoldings(a, m),
+            recordTrade(a, m), portfolioAttribution(a, m)));
+        if (LocalProfile.isCloud()) {
+            // Cloud 只做内容/诊断：保留持仓分析，去掉交易写入。
+            tools.removeIf(t -> "record_trade".equals(t.name()));
+        }
+        return java.util.List.copyOf(tools);
     }
 
     // ── list_holdings ───────────────────────────────────────

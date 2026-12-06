@@ -1,8 +1,6 @@
 package com.jujin.agent.cloud;
 
 import com.jujin.agent.abilities.diagnosis.DiagnosisRunService;
-import com.jujin.agent.quant.backtest.BacktestJobService;
-import com.jujin.agent.quant.precompute.FactorPrecomputeService;
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.app.AgentConfigLoader;
 import com.jujin.agent.cloud.store.CloudDatabase;
@@ -137,11 +135,10 @@ class CloudEntryWiringTest {
                 "/internal/v1/data/freshness?code=600519",
                 "/internal/v1/data/stats?code=600519",
                 "/internal/v1/sectors/trend",
-                "/internal/v1/watchlist/CN",
                 "/internal/v1/portfolio",
+                "/internal/v1/watchlist/CN",
                 "/internal/v1/profile",
                 "/internal/v1/reports",
-                "/internal/v1/backtest/results",
                 "/internal/v1/schedules",
                 "/internal/v1/abilities",
                 "/internal/v1/metrics",
@@ -156,6 +153,24 @@ class CloudEntryWiringTest {
                 assertTrue(status == 200 || (path.endsWith("/profile") && status == 404),
                     path + " => " + status + " " + response.body());
             }
+            // 回测/量化策略不在 cloud API 面内。
+            var quant = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/internal/v1/backtest/results"))
+                .header("Authorization", "Bearer " + token())
+                .timeout(Duration.ofSeconds(10)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, quant.statusCode(), quant.body());
+
+            var abilities = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/internal/v1/abilities"))
+                .header("Authorization", "Bearer " + token())
+                .timeout(Duration.ofSeconds(10)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, abilities.statusCode(), abilities.body());
+            assertFalse(abilities.body().contains("run_backtest"), abilities.body());
+            assertFalse(abilities.body().contains("aigu_selection"), abilities.body());
+            assertTrue(abilities.body().contains("sector_trend"), abilities.body());
+            assertFalse(abilities.body().contains("record_trade"), abilities.body());
         } finally {
             app.close();
         }
@@ -190,83 +205,6 @@ class CloudEntryWiringTest {
                     "DELETE FROM cloud_run_job WHERE run_id = ?", handle.id().value());
             }
         } finally {
-            app.close();
-        }
-    }
-
-    @Test
-    void cloudApiSubmitsPrecomputeToDurableQueue() throws Exception {
-        int port = freePort();
-        System.setProperty("freeway.http.server.port", String.valueOf(port));
-        System.setProperty("freeway.data.warmup.skip", "true");
-        System.setProperty("agent.cloud.jwt-secret", SECRET);
-        System.setProperty("agent.cloud.jwt-audience", "jujin-agent");
-        System.setProperty("agent.profile", "cloud");
-        PostgresTestSupport.configure();
-
-        var app = FreewayApp.create(CloudApp.modules())
-            .config(AgentConfigLoader.load(CloudEntryWiringTest.class.getClassLoader()))
-            .shutdownHook(false)
-            .start();
-        FactorPrecomputeService precompute = null;
-        JobStore.Job job = null;
-        try {
-            precompute = app.get(FactorPrecomputeService.class);
-            job = precompute.submitAll("precompute-api-" + System.nanoTime(),
-                java.time.LocalDate.parse("2026-11-01"),
-                java.time.LocalDate.parse("2026-11-03"));
-            var queued = app.get(PostgresRunJobQueue.class)
-                .inspect(com.jujin.agent.runtime.run.RunId.of(job.id())).orElseThrow();
-            assertEquals("PENDING", queued.asString("state"));
-            assertEquals("precompute", queued.asString("kind"));
-            assertEquals(JobStore.RUNNING, app.get(JobStore.class).get(job.id()).orElseThrow().state());
-        } finally {
-            if (precompute != null && job != null) {
-                precompute.markFailedIfActive(job.id(), "test cleanup");
-                app.get(CloudDatabase.class).db().execute(
-                    "DELETE FROM cloud_run_job WHERE run_id = ?", job.id());
-            }
-            app.close();
-        }
-    }
-
-    @Test
-    void cloudApiSubmitsBacktestToDurableQueue() throws Exception {
-        int port = freePort();
-        System.setProperty("freeway.http.server.port", String.valueOf(port));
-        System.setProperty("freeway.data.warmup.skip", "true");
-        System.setProperty("agent.cloud.jwt-secret", SECRET);
-        System.setProperty("agent.cloud.jwt-audience", "jujin-agent");
-        System.setProperty("agent.profile", "cloud");
-        PostgresTestSupport.configure();
-
-        var app = FreewayApp.create(CloudApp.modules())
-            .config(AgentConfigLoader.load(CloudEntryWiringTest.class.getClassLoader()))
-            .shutdownHook(false)
-            .start();
-        BacktestJobService jobs = null;
-        String runId = null;
-        try {
-            jobs = app.get(BacktestJobService.class);
-            var result = jobs.submit("bt-queue-" + System.nanoTime(),
-                BacktestJobService.Request.basic("momentum",
-                    java.time.LocalDate.parse("2024-01-02"),
-                    java.time.LocalDate.parse("2024-03-01"), 100_000d),
-                new BacktestJobService.Listener() { });
-            assertInstanceOf(BacktestJobService.Accepted.class, result, result.toString());
-            runId = ((BacktestJobService.Accepted) result).runId();
-
-            var queue = app.get(PostgresRunJobQueue.class);
-            var queued = queue.inspect(com.jujin.agent.runtime.run.RunId.of(runId)).orElseThrow();
-            assertEquals("PENDING", queued.asString("state"));
-            assertTrue(queued.asString("payload").contains("momentum"), queued.asString("payload"));
-            assertEquals(JobStore.RUNNING, app.get(JobStore.class).get(runId).orElseThrow().state());
-        } finally {
-            if (jobs != null && runId != null) {
-                jobs.markFailedIfActive(runId, "test cleanup");
-                app.get(CloudDatabase.class).db().execute(
-                    "DELETE FROM cloud_run_job WHERE run_id = ?", runId);
-            }
             app.close();
         }
     }

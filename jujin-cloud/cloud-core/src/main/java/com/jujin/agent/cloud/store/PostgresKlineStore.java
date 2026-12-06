@@ -83,8 +83,14 @@ public final class PostgresKlineStore implements KlineReadPort, KlineMaintenance
 
     private List<KLineBar> adjust(String code, Market market, List<KLineBar> raw) {
         var points = factorPoints(code, market);
-        if (points.isEmpty()) return raw;
-        double latest = points.get(points.size() - 1).factor();
+        if (points.isEmpty() || raw.isEmpty()) return raw;
+        // 因子文件可能包含“已公告但尚未到除权日”的未来点；归一化基准必须取
+        // 最新一根 bar 当日有效的因子，不能直接拿序列最后一点，否则会把未来
+        // 除权提前折算到当前价格（实测 37 只股票最多偏差 3.1%）。
+        var lastDate = raw.getFirst().date();
+        for (var b : raw) if (b.date().isAfter(lastDate)) lastDate = b.date();
+        double latest = factorAt(points, lastDate);
+        if (latest <= 0) latest = points.get(points.size() - 1).factor();
         if (latest <= 0) return raw;
         var out = new ArrayList<KLineBar>(raw.size());
         for (var b : raw) {

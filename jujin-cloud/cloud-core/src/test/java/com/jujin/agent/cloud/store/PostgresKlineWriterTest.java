@@ -2,7 +2,6 @@ package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
@@ -48,13 +47,13 @@ class PostgresKlineWriterTest {
     @Test
     void liveWriterCreatesActiveIngestAndReaderSeesUpserts() {
         var d = LocalDate.parse("2026-11-03");
-        var bar = new KlineStore.Bar(d, new BigDecimal("10"), new BigDecimal("11"),
+        var bar = com.jujin.agent.cloud.TestBars.bar(d, new BigDecimal("10"), new BigDecimal("11"),
             new BigDecimal("9"), new BigDecimal("10.5"), 100, new BigDecimal("1000"));
         assertEquals(1, writer.upsert(List.of(bar), "600519", Market.CN, KlinePeriod.DAILY));
         assertEquals(10.5, reader.queryRaw("600519", Market.CN, KlinePeriod.DAILY, d, d)
             .getFirst().close().doubleValue());
 
-        var updated = new KlineStore.Bar(d, new BigDecimal("10"), new BigDecimal("11"),
+        var updated = com.jujin.agent.cloud.TestBars.bar(d, new BigDecimal("10"), new BigDecimal("11"),
             new BigDecimal("9"), new BigDecimal("10.8"), 200, new BigDecimal("2000"));
         assertEquals(1, writer.upsert(List.of(updated), "600519", Market.CN, KlinePeriod.DAILY));
         assertEquals(10.8, reader.queryRaw("600519", Market.CN, KlinePeriod.DAILY, d, d)
@@ -64,7 +63,7 @@ class PostgresKlineWriterTest {
     @Test
     void indexWritesUseSeparateNamespace() {
         var d = LocalDate.parse("2026-11-03");
-        var bar = new KlineStore.Bar(d, new BigDecimal("3000"), new BigDecimal("3010"),
+        var bar = com.jujin.agent.cloud.TestBars.bar(d, new BigDecimal("3000"), new BigDecimal("3010"),
             new BigDecimal("2990"), new BigDecimal("3000"), 10, new BigDecimal("100"));
         assertEquals(1, writer.upsertIndex(List.of(bar), "000001", Market.CN, KlinePeriod.DAILY));
         assertTrue(reader.query("000001", Market.CN, KlinePeriod.DAILY, d, d).isEmpty());

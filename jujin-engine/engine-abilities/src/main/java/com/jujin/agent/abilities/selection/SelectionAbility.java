@@ -8,6 +8,7 @@ import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.quant.strategy.AiguSelectionService;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.config.LocalProfile;
 import com.jujin.agent.runtime.core.ToolFreshness;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
@@ -167,6 +168,7 @@ public final class SelectionAbility implements Ability {
 
     @Override public String id() { return "selection"; }
     @Override public String name() { return "选股研究"; }
+
     @Override public String description() {
         return "规则选股、批量评分与板块研究：找候选、按行业/概念取成分、看板块强度/估值/涨跌分布";
     }
@@ -177,9 +179,16 @@ public final class SelectionAbility implements Ability {
     @Override
     public List<Tool> toolsFor(AbilityContext ctx) {
         Market market = AbilityContexts.marketOf(ctx);
-        return List.of(aiguSelectionTool(market), screenStocksTool(market),
+        var tools = new ArrayList<Tool>(List.of(
+            aiguSelectionTool(market), screenStocksTool(market),
             listSectorsTool(market), sectorStocksTool(market), sectorOverviewTool(market),
-            sectorTrendTool(market));
+            sectorTrendTool(market)));
+        if (LocalProfile.isCloud()) {
+            // Cloud 只做内容/诊断：保留板块内容，去掉选股量化工具。
+            tools.removeIf(t -> "aigu_selection".equals(t.name())
+                || "screen_stocks".equals(t.name()));
+        }
+        return List.copyOf(tools);
     }
 
     // ── aigu_selection ─────────────────────────────────────

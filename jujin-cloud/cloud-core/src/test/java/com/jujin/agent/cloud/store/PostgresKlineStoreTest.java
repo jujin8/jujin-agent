@@ -2,7 +2,6 @@ package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.FactorPoint;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
@@ -83,6 +82,23 @@ class PostgresKlineStoreTest {
     }
 
     @Test
+    void futureFactorPointDoesNotRescaleHistoryBeforeEvent() {
+        LocalDate day = LocalDate.parse("2026-11-03");
+        LocalDate earlier = day.minusDays(10);
+        barWriter.upsert(List.of(bar(earlier, "10"), bar(day, "12")),
+            "600519", Market.CN, KlinePeriod.DAILY);
+        adjWriter.save("600519", Market.CN, List.of(
+            new FactorPoint(day.minusDays(20), 1.0),
+            new FactorPoint(day, 1.2),
+            new FactorPoint(day.plusDays(10), 1.5)));
+
+        var adjusted = reader.query("600519", Market.CN, KlinePeriod.DAILY, earlier, day);
+        assertEquals(10 * (1.0 / 1.2), adjusted.getFirst().close().doubleValue(), 1e-9,
+            "未来除权点不能提前缩放当前历史");
+        assertEquals(12.0, adjusted.getLast().close().doubleValue(), 1e-9);
+    }
+
+    @Test
     void newAdjIngestDropsAllCachedFactors() {
         LocalDate day = LocalDate.parse("2026-11-03");
         LocalDate earlier = day.minusDays(10);
@@ -118,8 +134,7 @@ class PostgresKlineStoreTest {
         assertTrue(present, "单股序列索引缺失，回测取历史 K 线会退化为跨截面索引");
     }
 
-    private static KlineStore.Bar bar(LocalDate date, String close) {
-        var c = new BigDecimal(close);
-        return new KlineStore.Bar(date, c, c, c, c, 100, new BigDecimal("1000"));
+    private static com.jujin.agent.storage.KLineBar bar(LocalDate date, String close) {
+        return com.jujin.agent.cloud.TestBars.bar(date, close);
     }
 }

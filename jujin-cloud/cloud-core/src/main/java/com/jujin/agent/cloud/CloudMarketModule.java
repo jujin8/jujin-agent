@@ -12,6 +12,7 @@ import com.jujin.agent.market.client.FundFlowClient;
 import com.jujin.agent.market.client.HttpGateway;
 import com.jujin.agent.market.client.DefaultHttpGateway;
 import com.jujin.agent.market.client.EastMoneyRateLimiter;
+import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.market.port.QuoteFetchPort;
 import com.jujin.agent.market.gateway.MarketDataGateway;
@@ -64,12 +65,14 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);
         b.bind(EastMoneyRateLimiter.class).to(EastMoneyRateLimiter.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
-        b.bind(LatestQuotePort.class).to(CloudLatestQuote.class);
+        b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
+        b.bind(CloudLatestQuote.class).to(CloudLatestQuote.class);
+        b.bind(LatestQuotePort.class).to(CloudLiveQuote.class);
         b.bind(MarketDataGateway.class).to(CloudMarketDataGateway.class);
         b.bind(com.jujin.agent.market.client.FundamentalsClient.class)
             .to(com.jujin.agent.market.client.FundamentalsClient.class);
         b.bind(QuoteFetchPort.class).to(CloudQuoteFetch.class);
-        b.bind(FundamentalsRefreshPort.class).to(c -> code -> { });
+        b.bind(FundamentalsRefreshPort.class).to(CloudFundamentalsRefresh.class);
         b.bind(CloudDataRefresh.class).to(CloudDataRefresh.class);
         b.bind(DataRefreshPort.class).to(c -> c.get(CloudDataRefresh.class));
         b.bind(com.jujin.agent.market.client.MarginClient.class)
@@ -81,6 +84,11 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(SectorRSPort.class).to(CloudSectorRS.class);
         b.bind(com.jujin.agent.market.derive.SectorAccelerationService.class)
             .to(com.jujin.agent.market.derive.SectorAccelerationService.class);
+        b.bind(com.jujin.agent.market.client.SignalDataClient.class)
+            .to(com.jujin.agent.market.client.SignalDataClient.class);
+        b.bind(CloudConsensusCollector.class).to(CloudConsensusCollector.class);
+        b.bind(CloudSectorCollector.class).to(CloudSectorCollector.class);
+        b.bind(CloudSectorDerivePort.class).to(CloudSectorDeriver.class);
         b.bind(CloudStockClassification.class).to(CloudStockClassification.class);
         b.bind(StockClassificationPort.class).to(c -> c.get(CloudStockClassification.class));
         b.bind(com.jujin.agent.market.service.SectorPerformanceService.class)

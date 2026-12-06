@@ -57,7 +57,7 @@ class CloudMarketCollectionTest {
         var catalog = new TwoCodeCatalog();
         var refresh = new CloudDataRefresh(new EmptyRead(), new NoopWrite(), catalog,
             gateway, null);
-        collection = new CloudMarketCollection(refresh, catalog,
+        collection = new CloudMarketCollection(refresh, catalog, null, (f, t) -> 0, null,
             new MarginClient(gateway), new ValuationClient(gateway),
             margins, margins, valuations, valuations);
     }

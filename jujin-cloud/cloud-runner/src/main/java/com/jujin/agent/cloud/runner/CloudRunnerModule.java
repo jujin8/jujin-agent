@@ -8,8 +8,8 @@ import com.jujin.freeway.ioc.symbol.SymbolSpec;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
 
 /**
- * Worker role 的装配：按 kind 注册全部 CloudJobHandler，只启动 durable 消费循环，
- * 不注册 BFF 路由。新增 backtest/batch/precompute/backfill 时只需贡献 handler。
+ * Worker role 的装配：按 kind 注册 CloudJobHandler，只启动 durable 消费循环，
+ * 不注册 BFF 路由。Cloud 只承载诊断/内容任务，不再注册回测/批量评分/预计算。
  */
 public final class CloudRunnerModule implements ModuleEx {
 
@@ -21,12 +21,6 @@ public final class CloudRunnerModule implements ModuleEx {
     public void bind(Binder binder) {
         binder.bind(DiagnosisCloudJobHandler.class).to(DiagnosisCloudJobHandler.class);
         binder.contribute(CloudJobHandler.class).addDeferred(DiagnosisCloudJobHandler.class);
-        binder.bind(BacktestCloudJobHandler.class).to(BacktestCloudJobHandler.class);
-        binder.contribute(CloudJobHandler.class).addDeferred(BacktestCloudJobHandler.class);
-        binder.bind(BatchCloudJobHandler.class).to(BatchCloudJobHandler.class);
-        binder.contribute(CloudJobHandler.class).addDeferred(BatchCloudJobHandler.class);
-        binder.bind(PrecomputeCloudJobHandler.class).to(PrecomputeCloudJobHandler.class);
-        binder.contribute(CloudJobHandler.class).addDeferred(PrecomputeCloudJobHandler.class);
         binder.bind(CloudJobRunner.class).to(CloudJobRunner.class);
         binder.contribute(RuntimeHook.class).add("cloud.runner", new RuntimeHook() {
             @Override public void start(Container c) {

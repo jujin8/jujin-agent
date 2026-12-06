@@ -32,6 +32,9 @@ public final class CloudMarketCollection implements MarketCollectionPort {
 
     private final CloudDataRefresh refresh;
     private final StockCatalogPort catalog;
+    private final CloudSectorCollector sectorCollector;
+    private final CloudSectorDerivePort sectors;
+    private final CloudConsensusCollector consensusCollector;
     private final MarginClient marginClient;
     private final ValuationClient valuationClient;
     private final MarginPort marginReader;
@@ -41,12 +44,18 @@ public final class CloudMarketCollection implements MarketCollectionPort {
 
     @Inject
     public CloudMarketCollection(CloudDataRefresh refresh, StockCatalogPort catalog,
+                                 CloudSectorCollector sectorCollector,
+                                 CloudSectorDerivePort sectors,
+                                 CloudConsensusCollector consensusCollector,
                                  MarginClient marginClient, ValuationClient valuationClient,
                                  MarginPort marginReader, MarginWritePort marginWriter,
                                  ValuationPort valuationReader,
                                  ValuationWritePort valuationWriter) {
         this.refresh = refresh;
         this.catalog = catalog;
+        this.sectorCollector = sectorCollector;
+        this.sectors = sectors;
+        this.consensusCollector = consensusCollector;
         this.marginClient = marginClient;
         this.valuationClient = valuationClient;
         this.marginReader = marginReader;
@@ -83,13 +92,15 @@ public final class CloudMarketCollection implements MarketCollectionPort {
     }
 
     @Override public int consensusStale(int days) {
-        LOG.info("[cloud-collect] 一致预期采集暂无 cloud 实现，跳过（days={}）", days);
-        return 0;
+        return consensusCollector == null ? 0 : consensusCollector.collectStale(days);
     }
 
     @Override public int sectors() {
-        LOG.info("[cloud-collect] 板块快照采集暂无 cloud 实现，跳过");
-        return 0;
+        var day = com.jujin.agent.storage.TradingCalendar.adjustToLastTradingDay(
+            LocalDate.now(), com.jujin.agent.storage.Market.CN);
+        int collected = sectorCollector == null ? 0 : sectorCollector.collect(day);
+        int derived = sectors == null ? 0 : sectors.derive(day.minusDays(5), day);
+        return collected + derived;
     }
 
     @Override public int margin() {

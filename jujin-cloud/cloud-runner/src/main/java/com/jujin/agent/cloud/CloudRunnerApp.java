@@ -9,8 +9,8 @@ import com.jujin.freeway.ioc.ModuleEx;
  *
  * <p>Worker 与 API 共享 PostgreSQL、会话、run/job 状态和同一套 {@code server}
  * 业务装配，但不注册 BFF internal API。它消费 {@code cloud_run_job} 的
- * diagnosis durable queue，并承载用户定时任务循环；后续 backtest/batch/precompute
- * 的执行租约也应收口到这里，而不是占用 BFF 的 API 进程。
+ * diagnosis durable queue，并承载用户定时任务循环。Cloud 只承载诊断/内容任务，
+ * 不注册回测、批量评分、预计算等量化 Worker。
  */
 public final class CloudRunnerApp {
 

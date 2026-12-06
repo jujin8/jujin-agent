@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Cloud Worker 的 durable run 消费循环。
  *
- * <p>按 {@link CloudJobHandler#kind()} 分发当前已注册的能力（diagnosis/backtest/batch-score/precompute/data-backfill）。领取、心跳、完成/重试由 Postgres 队列负责；领域执行
+ * <p>按 {@link CloudJobHandler#kind()} 分发当前已注册的能力（cloud 只有 diagnosis）。领取、心跳、完成/重试由 Postgres 队列负责；领域执行
  * 只走各能力唯一的 service 方法，local inline 与 cloud worker 共享业务实现。
  *
  * <p>Worker 不提供 HTTP/BFF 入口。API 只负责入队；这样 BFF 的 SSE 请求进程不会被

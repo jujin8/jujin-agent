@@ -257,7 +257,7 @@ cli 只经 HTTP 访问后端
 
 ## API 与前端
 
-local 路由全部在 `jujin-local/local-app/src/main/java/com/jujin/agent/local/web/HttpModule.java`（160 条注册 / 151 个唯一路径），用 `grep 'Route\.'` 查精确签名；cloud 装配 `CloudInternalApiModule`（19 条聊天/会话/诊断/账单）+ `CloudClientApiModule`（108 条核心客户端 API）的 `/internal/v1/*`，不加载 local `/api/**`；
+local 路由全部在 `jujin-local/local-app/src/main/java/com/jujin/agent/local/web/HttpModule.java`（160 条注册 / 151 个唯一路径），用 `grep 'Route\.'` 查精确签名；cloud 装配 `CloudInternalApiModule`（19 条聊天/会话/诊断/账单）+ `CloudClientApiModule`（86 条核心客户端 API）的 `/internal/v1/*`，不加载 local `/api/**`；
 前端请求只走 `src/api/client.ts`：base URL、JSON 头、错误 envelope `{error, code, details}` 解析成 `ApiError(status, code, message, details)`；其他文件出现裸 `fetch` 会被 `scripts/check-api-fetch.mjs` 拦下（`npm run build` 内）。
 响应类型由 `npm run gen:api` 从 `docs/openapi.json` 生成到 `src/api/generated.ts`，不要手写重复 DTO；`npm run check:api-types` 防漂移（也在 `npm run build` 内）。
 不要在本文件维护端点清单。健康检查 `GET /healthz`。

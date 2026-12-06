@@ -101,6 +101,11 @@ public final class ScheduledTasks {
         c.get(com.jujin.agent.watch.WatchScanner.class).scan();
     }
 
+    /** watch-quotes — 盘中只跑价格预警，独立于 10 分钟一次的完整盯盘扫描。 */
+    public static void watchQuotes(Container c) {
+        c.get(com.jujin.agent.watch.WatchScanner.class).scanPriceAlerts();
+    }
+
     /** weekly-collect — 定期全量重采（兜底 drift 检测漏报的小比例分红/跳空<板上限）。 */
     public static void weeklyCollect(Container c) {
         var market = c.get(com.jujin.agent.market.port.MarketCollectionPort.class);

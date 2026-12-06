@@ -10,7 +10,6 @@ import com.jujin.agent.cloud.store.PostgresNewsStore;
 import com.jujin.agent.cloud.store.QuoteSqliteImporter;
 import com.jujin.agent.cloud.store.ReferencePayloadImporter;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.Announcement;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.model.NewsArticle;
@@ -64,7 +63,7 @@ class CloudDataQualityTest {
     void badBarAndSectorChangeAreReported() {
         seedClean();
         new PostgresKlineWriter(db, versions).upsert(
-            List.of(new KlineStore.Bar(D3, new BigDecimal("10"), new BigDecimal("8"),
+            List.of(TestBars.bar(D3, new BigDecimal("10"), new BigDecimal("8"),
                 new BigDecimal("9"), new BigDecimal("11"), 0, BigDecimal.ZERO)),
             "000001", Market.CN, KlinePeriod.DAILY);
         long sector = versions.begin(ReferencePayloadImporter.SECTOR_SNAPSHOT, "test:sector", null);
@@ -106,7 +105,7 @@ class CloudDataQualityTest {
 
     private void seedClean() {
         new PostgresKlineWriter(db, versions).upsert(
-            List.of(new KlineStore.Bar(D4, new BigDecimal("10"), new BigDecimal("12"),
+            List.of(TestBars.bar(D4, new BigDecimal("10"), new BigDecimal("12"),
                 new BigDecimal("9"), new BigDecimal("11"), 100, new BigDecimal("10.5"))),
             CODE, Market.CN, KlinePeriod.DAILY);
         new PostgresAdjFactorWriter(db, versions, new AdjFactorPointCache()).save(

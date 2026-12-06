@@ -17,6 +17,7 @@ import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunHandle;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
+import com.jujin.agent.runtime.config.LocalProfile;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolFreshness;
 import com.jujin.agent.runtime.tool.Tool;
@@ -105,6 +106,8 @@ public final class BacktestAbility implements Ability {
 
     @Override public String id() { return "backtest"; }
     @Override public String name() { return "回测与长任务"; }
+
+    @Override public boolean isEnabled() { return !LocalProfile.isCloud(); }
     @Override public String description() {
         return "用历史数据检验策略，并统一查询/取消长任务（回测、full 深挖）："
             + "策略与能力边界、提交回测、任务状态/结果/取消。";

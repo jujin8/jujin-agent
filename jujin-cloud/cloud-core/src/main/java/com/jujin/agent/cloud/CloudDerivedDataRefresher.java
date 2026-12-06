@@ -25,6 +25,7 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
 
     private final CloudDatabase database;
     private final CloudDataVersionStore versions;
+    private final CloudSectorDerivePort sectors;
     private final MarketContextRebuilder context;
     private final ScheduledExecutorService executor =
         Executors.newSingleThreadScheduledExecutor(r -> {
@@ -39,10 +40,11 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
 
     @Inject
     public CloudDerivedDataRefresher(CloudDatabase database, CloudDataVersionStore versions,
-                                     MarketSnapshotPort snapshots,
+                                     MarketSnapshotPort snapshots, CloudSectorDerivePort sectors,
                                      MarketContextRebuilder context) {
         this.database = database;
         this.versions = versions;
+        this.sectors = sectors;
         this.context = context;
     }
 
@@ -80,17 +82,64 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
         if (from == null || to == null || from.isAfter(to)) {
             throw new IllegalArgumentException("日期区间非法: " + from + " → " + to);
         }
+        ensureDailyUniverse(from, to);
         try {
             rebuildSnapshot(from, to);
         } catch (RuntimeException e) {
             LOG.warn("[cloud] snapshot 派生重建失败 [{}, {}]: {}", from, to, e.getMessage());
             throw e;
         }
+        if (sectors != null) {
+            try {
+                sectors.derive(from, to);
+            } catch (RuntimeException e) {
+                LOG.warn("[cloud] 板块派生失败 [{}, {}]: {}", from, to, e.getMessage());
+            }
+        }
         try {
             context.rebuild(from, to);
         } catch (RuntimeException e) {
             LOG.warn("[cloud] market_context 派生重建失败 [{}, {}]: {}", from, to, e.getMessage());
             throw e;
+        }
+    }
+
+    /**
+     * 给行情刷新后的新日期补 universe 行：行情刷新只写 bars，snapshot 重建需要
+     * bars ∩ daily_universe；没有这一步，新交易日的 snapshot 会整日缺失。
+     *
+     * <p>标记口径：is_st / liquid 从该股最近一条历史 universe 继承；
+     * tradeable = 非 ST 且当日有成交量。新代码没有历史时默认 is_st=0、liquid=1。
+     */
+    private void ensureDailyUniverse(LocalDate from, LocalDate to) {
+        var bars = versions.active(QuoteSqliteImporter.BARS);
+        if (bars.isEmpty()) return;
+        long universe = versions.ensureLiveIngest(QuoteSqliteImporter.DAILY_UNIVERSE,
+            "live:universe").ingestId();
+        // 逐日插入：INSERT ... SELECT 看不到同一条语句刚插入的 universe 行，
+        // 连续缺失多个交易日时 is_st/liquid 无法逐日继承。
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            database.db().execute("""
+                INSERT INTO cloud_daily_universe(code, market, as_of, is_st, tradeable, liquid,
+                    ingest_id)
+                SELECT b.code, b.market, b.d,
+                       COALESCE(u.is_st, 0),
+                       CASE WHEN COALESCE(u.is_st, 0) = 1 THEN 0
+                            WHEN b.v > 0 THEN 1 ELSE 0 END,
+                       COALESCE(u.liquid, 1),
+                       ?
+                FROM cloud_bars b
+                LEFT JOIN LATERAL (
+                    SELECT is_st, liquid
+                    FROM cloud_daily_universe u2
+                    WHERE u2.code = b.code AND u2.market = b.market AND u2.as_of < b.d
+                    ORDER BY u2.as_of DESC
+                    LIMIT 1
+                ) u ON TRUE
+                WHERE b.ingest_id = ? AND b.period = 'D' AND b.is_index = 0
+                  AND b.d = ?
+                ON CONFLICT (code, market, as_of, ingest_id) DO NOTHING
+                """, universe, bars.get().ingestId(), d);
         }
     }
 

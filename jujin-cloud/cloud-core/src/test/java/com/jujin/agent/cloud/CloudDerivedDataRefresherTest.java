@@ -64,10 +64,55 @@ class CloudDerivedDataRefresherTest {
         var heat = new SectorHeatService(data, catalog, sectors);
         var context = new MarketContextRebuilder(
             new PostgresKlineStore(db, versions, new AdjFactorPointCache()), market, heat);
-        var refresher = new CloudDerivedDataRefresher(db, versions, market, context);
+        var refresher = new CloudDerivedDataRefresher(db, versions, market, (f, t) -> 0, context);
         refresher.rebuild(date, date);
 
         assertEquals(1, db.db().query("SELECT COUNT(*) AS n FROM cloud_snapshot WHERE as_of = ?",
             date).one(com.jujin.freeway.db.Row.class).orElseThrow().asInt("n"));
+    }
+
+    @Test
+    void rebuildDerivesMissingUniverseAndCarriesFlags() {
+        LocalDate prev = LocalDate.of(2026, 12, 3);
+        LocalDate d1 = LocalDate.of(2026, 12, 4);
+        LocalDate d2 = LocalDate.of(2026, 12, 5);
+
+        long bars = versions.begin(QuoteSqliteImporter.BARS, "test:derived", null);
+        for (LocalDate d : new LocalDate[]{d1, d2}) {
+            db.db().execute("INSERT INTO cloud_bars(code,market,period,is_index,d,o,h,l,c,v,amt,"
+                    + "ingest_id) VALUES ('600519','CN','D',0,?,1489.88,1518.51,1472.8,1513,"
+                    + "57515,865815.1399,?)", d, bars);
+        }
+        versions.loaded(bars, 2, d1.toString(), d2.toString());
+        versions.promote(QuoteSqliteImporter.BARS, bars, "v1");
+
+        long universe = versions.begin(QuoteSqliteImporter.DAILY_UNIVERSE, "test:derived", null);
+        db.db().execute("INSERT INTO cloud_daily_universe(code,market,as_of,is_st,tradeable,"
+                + "liquid,ingest_id) VALUES ('600519','CN',?,1,0,1,?)", prev, universe);
+        versions.loaded(universe, 1, prev.toString(), prev.toString());
+        versions.promote(QuoteSqliteImporter.DAILY_UNIVERSE, universe, "v1");
+
+        refresher().rebuild(d1, d2);
+
+        for (LocalDate d : new LocalDate[]{d1, d2}) {
+            var row = db.db().query("SELECT is_st, tradeable, liquid FROM cloud_daily_universe "
+                    + "WHERE code='600519' AND as_of=?",
+                d).one(com.jujin.freeway.db.Row.class).orElseThrow();
+            assertEquals(1, row.asInt("is_st"), "ST 标记应逐日继承 @" + d);
+            assertEquals(0, row.asInt("tradeable"), "ST 不可交易 @" + d);
+            assertEquals(1, row.asInt("liquid"), "liquid 应继承 @" + d);
+            assertEquals(1, db.db().query("SELECT COUNT(*) AS n FROM cloud_snapshot WHERE as_of=?",
+                d).one(com.jujin.freeway.db.Row.class).orElseThrow().asInt("n"));
+        }
+    }
+
+    private CloudDerivedDataRefresher refresher() {
+        var market = new PostgresMarketSnapshotStore(db);
+        var catalog = new CloudStockCatalog(db, versions);
+        var sectors = new PostgresSectorStore(db, versions);
+        var heat = new SectorHeatService(data, catalog, sectors);
+        var context = new MarketContextRebuilder(
+            new PostgresKlineStore(db, versions, new AdjFactorPointCache()), market, heat);
+        return new CloudDerivedDataRefresher(db, versions, market, (f, t) -> 0, context);
     }
 }

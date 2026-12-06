@@ -18,7 +18,6 @@ import com.jujin.agent.market.spi.DataSpec;
 import com.jujin.agent.market.store.TopicCache;
 import com.jujin.agent.market.store.TopicDataResolver;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
@@ -237,8 +236,7 @@ class CloudMarketReadTest {
         versions.promote(dataset, ingest, dataset + "-v1");
     }
 
-    private static KlineStore.Bar bar(LocalDate date, String close) {
-        var c = new BigDecimal(close);
-        return new KlineStore.Bar(date, c, c, c, c, 100, new BigDecimal("1000"));
+    private static com.jujin.agent.storage.KLineBar bar(LocalDate date, String close) {
+        return TestBars.bar(date, close);
     }
 }

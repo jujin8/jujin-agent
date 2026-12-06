@@ -518,6 +518,10 @@ schema/description/whenToUse/sensitivity，并加入 `ActionGrounding.STRUCTURED
 
 无必须项，也无"待做但排期"的项。
 
+- **Cloud 内容/诊断：已收口（2026-12-06）** —— 板块采集+派生、一致预期、财报按需刷新、
+  盘中报价/watch 最小链路、qfq 因子评估均已完成；没有阻塞项。后续增强只有
+  前复权漂移定向重推（见 4.cn）和逐笔行情，不影响当前内容/诊断。
+
 - **P2 方案评估：完成（2026-11-16，仅文档）** —— 能力手册 / 只读 research subagent /
   消息级 rewind 三选一的可实施设计见 `docs/p2-evaluation.md`；建议优先 P2c rewind，
   P2a 条件性，P2b 暂缓。P2 不打包成一个版本。
@@ -699,10 +703,10 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `~/.jujin-agent/outputs/event-backfill.json` 记录 328/328 天、完成。
 - `NewsCache`/`AnnouncementsCache` 改批量 upsert（单票 10 条新闻一条 SQL），
   公告 2.2 万条回填约 6 分钟。
-- 数据位置：公开市场数据仍是 **SQLite + JSONL**（`quote.db` 的 `bars`/`daily_universe`、
+- 数据位置：当时公开市场数据是 **SQLite + JSONL**（`quote.db` 的 `bars`/`daily_universe`、
   `reference.db` 的 `valuation`、`market/stock_info.jsonl`、`outputs/batch/*/scores.jsonl`）；
-  组合持仓 local 走 JSON、cloud 走 PG。本轮没有新增表、迁移或双写。
-- **TODO（cloud，后续单独做）**：BFF + agent 的 cloud 版把公开市场数据同步到 PG：
+  该状态已被后续 cloud 迁移取代，local 仍保留 SQLite + JSONL，见下一条。
+- **已完成（cloud，2026-12-05/06）**：BFF + agent 的 cloud 版公开市场数据已同步到 PG：
   - 行情：`quote.db` 的 `bars`、`daily_universe`（含 ST/可交易/流动性标记）；
   - 估值与资金面：`reference.db` 的 `valuation`、`fundflow`、`margin`、`consensus`；
   - 事件：`reference.db` 的 `news`、`announcements`；
@@ -1138,7 +1142,8 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   的行数、代码数和最新日期，替换空实现。
 - `CloudStockCatalog` 从 active `cloud_bars` 的 distinct code 提供目录；名称暂用代码占位。
 - 新增对应用例测试；实际 PG 已有 bars 时，工具不再误报无覆盖。
-- 仍待补：股票名称/行业/概念表、reference 数据集、sector 派生性能。
+- 上述缺口已在后续收口：股票名录/分类见 4.bv，reference 全量迁移见 4.bw，
+  派生快照见 4.bx，板块性能与派生见 4.ck。
 
 ## 4.bv 股票名录/分类入库（2026-12-05）
 
@@ -1247,7 +1252,8 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
     指数 bars 的 `amt` 是“成交量×价格”推出来的，不填成交额，避免简报显示失真；
   - `fetchDailyVolumes` 读 active 日线，供简报量比。
 - `CloudLatestQuote` 对基准指数不填 `amount`；个股仍使用 active bars 的万元口径。
-- 报价语义仍是**最近交易日收盘快照**，不是盘中实时；盘中报价需要后续行情采集链路。
+- 报价语义：`LatestQuotePort` 已接腾讯盘中快照（见 4.cm），不可用时回退最近交易日收盘；
+  历史 K 线/估值仍读 PostgreSQL，不使用实时价。
 - 实机核对：`sh000001`/`sz399001`/`sz399006` 三个指数、600519/300750 个股批量报价、
   600519 近 6 日量能均返回真实数据；`DailyBriefing` 在空自选账户下可正常输出大盘段。
 
@@ -1263,8 +1269,9 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `CloudDataRefresh` 改进：
   - 指数刷新按 `sh/sz` 前缀；个股 6→sh、4/8/9→bj、其余→sz；
   - 刷新窗口改为“从 active 最新日期往前 3 天”，不再固定 45 天，停机后能补缺口。
-- 板块快照、一致预期、前复权漂移重采在 cloud 尚无采集实现：返回 0 并记录日志，
-  不伪装成功；漂移重采由 `weekly-collect` 全量重采兜底。
+- 板块快照为采集+派生双实现（见 4.ck）；一致预期已接东财 F10 采集（见 4.cl）；
+  前复权漂移定向重采已完成评估（见 4.cn / 4.co）：当前因子可沿用，暂不做全量重推；
+  `driftedRecollect()` 仍返回 0 并由 `weekly-collect` 全量行情重采兜底。
 - 估值首次无数据时只补近 30 日；历史深度由迁移/显式回填负责，避免日任务对
   5000 只股票翻页。
 - 实机（本机 PG）：
@@ -1331,23 +1338,133 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增 `jujin-engine/engine-app-web`：承载依赖已装配应用服务的共享 HTTP handler。
   `local-web` 只保留本地专属 handler（设置/首启/采集回填/站点/美股港股/回放），
   依赖收缩为真正用到的模块。
-- 新增 `CloudClientApiModule`：108 条 `/internal/v1/*` 核心客户端路由，
+- 新增 `CloudClientApiModule`：86 条 `/internal/v1/*` 核心客户端路由，
   与已有 19 条聊天/会话/诊断/账单路由合并为 BFF 的完整 API 面：
-  - 行情/搜索/板块/行情体检/数据来源；
-  - 自选/预警/持仓/画像/记忆/报告/账本/复盘/心法/内容索引/能力/角色/命令；
-  - 回测/批量评分/预计算/运行状态；
+  - 行情/搜索/板块分析/行情体检/数据来源；
+  - 自选/预警/持仓分析/画像/记忆/报告/账本/复盘/心法/内容索引/能力/角色/命令；
+  - 运行状态（诊断长任务）；
   - 会话状态/回放/历史、调度/定时任务、指标、DAG、健康。
-- 明确不暴露：local 设置/首启、数据采集/回填/周期重建、美股/港股、诊断回放、站点管理。
+- 明确不暴露：回测/量化选股/批量评分/预计算/组合交易、local 设置/首启、数据采集/回填/周期重建、美股/港股、诊断回放、站点管理。
 - 新增 `CloudSectorHandlers`（板块趋势/加速度，读 PostgreSQL 板块快照）和
   `CloudDataHandlers`（行情统计/新鲜度）；`PostgresKlineStore` 实现
   `KlineMaintenancePort`，供行情体检使用。
 - 实机（本机 PG，真实进程）验证 15 个端点全部 200：
-  quote/quotes/kline/search/sectors trend+acceleration/data freshness+stats/
-  reports/backtest results/schedules/metrics/analysis stats/abilities/dag；
+  quote/quotes/kline/search/data freshness+stats/
+  reports/schedules/metrics/analysis stats/abilities/dag；
   行情返回 600519 1513.00，搜索返回真实股票，板块返回 derived 快照。
-- `CloudEntryWiringTest` 新增客户端 API 冒烟：14 个端点（测试 schema）非 500；
+- `CloudEntryWiringTest` 新增客户端 API 冒烟：13 个端点（测试 schema）非 500，并断言回测路由 404；
   所有 handler 在应用启动时即完成依赖解析。
 - 更新 `docs/api-contracts.md`、`AGENTS.md` 的 cloud 内部路由口径。
+
+## 4.ci Cloud 新交易日 universe 派生（2026-12-06）
+
+- `CloudDerivedDataRefresher.rebuild` 在重建 snapshot 前调用
+  `ensureDailyUniverse(from, to)`：行情刷新只写 `cloud_bars`，snapshot 需要
+  `cloud_bars ∩ cloud_daily_universe`，缺 universe 会导致新交易日 snapshot 整日缺失。
+- 标记口径：
+  - `is_st` / `liquid` 从该股最近一条历史 universe 继承；
+  - `tradeable` = 非 ST 且当日成交量 > 0；
+  - 新代码无历史时默认 `is_st=0`、`liquid=1`。
+- 逐日执行 INSERT：同一条 `INSERT ... SELECT` 看不到本语句刚插入的行，
+  连续缺失多个交易日时无法逐日继承 ST/liquid。
+- 实机 PG 合成验证（2026-12-08、代码 999999）：
+  - 派生 universe `is_st=0 tradeable=1 liquid=1`；
+  - snapshot `is_st=false tradeable=true close=10.5`；
+  - 验证后已清理 bars/universe/snapshot/market_context 的合成行。
+- 补 `CloudDerivedDataRefresherTest.rebuildDerivesMissingUniverseAndCarriesFlags`：
+  ST/liquid 跨两个缺失交易日继承，snapshot 同步生成。
+
+## 4.cj Cloud 范围收口：回测/量化只在 local（2026-12-06）
+
+- Cloud API 移除回测/批量评分/预计算/量化选股/策略评分路由；
+  `CloudClientApiModule` 从 108 条收缩到 86 条。
+- Cloud Runner 只保留 `DiagnosisCloudJobHandler`；
+  删除 backtest/batch/precompute 三个 CloudJobHandler。
+- Agent 能力：
+  - `BacktestAbility` 在 cloud 关闭；
+  - `SelectionAbility` 保留板块分析，移除 `aigu_selection` / `screen_stocks`；
+  - `PortfolioAbility` 保留持仓分析，移除 `record_trade`。
+- 板块分析、持仓分析、诊断/评估都属于内容服务，保留在 cloud。
+
+## 4.ck Cloud 板块采集与派生（2026-12-06）
+
+- 新增 `CloudSectorCollector`：东财 push2 行业/概念 clist，解析后归一成
+  同一套 `SectorEntry`（change_pct 百分比、stock_count=涨+跌+平、leader 名称），
+  写 `cloud_sector_snapshot`（source=eastmoney）。采集失败返回 0，不伪装成功。
+- 采集连通性实测：东财 push2 行业/概念接口在本机返回
+  `HTTP/1.1 header parser received no bytes` / curl `Empty reply from server`；
+  当前网络不可用，运行时自动回退到派生。
+- 新增 `CloudSectorDeriver`：用 `cloud_snapshot` 的成分股日收益 +
+  `cloud_stock` 行业/概念，等权聚合板块涨跌幅、成分数、领涨股，
+  写 `cloud_sector_snapshot`（source=derived，change_pct 为百分比）。
+- 派生接入两处：
+  - `CloudDerivedDataRefresher.rebuild`：snapshot 重建后、market_context 之前派生；
+  - `CloudMarketCollection.sectors()`：先尝试 `CloudSectorCollector.collect()`，
+    无论成败都再派生最近 5 天；采集成功写 eastmoney，失败时派生兜底。
+- 实机 PG 合成验证（2026-12-08，600519/000858）：
+  - 两股行业不同（食品饮料 / 白酒Ⅱ），行业板块各 1 只，按规则跳过；
+  - 共有概念 17 个满足 ≥2 成员，写入 17 条；
+  - 验证后已清理合成 snapshot 与 sector 行。
+- 补 `CloudSectorDeriverTest`：白酒行业 + 消费概念各 2 只，涨跌幅 10%、成分数 2、
+  领涨股正确；`CloudSectorCollectorTest`：采集解析、百分比/家数/领涨股归一。
+
+## 4.cl Cloud 一致预期与财报刷新（2026-12-06）
+
+- 新增 `CloudConsensusCollector`：东财 F10 `ProfitForecast`，按股票写
+  `cloud_consensus`；周频由 `weekly-collect` 的 `consensusStale(7)` 触发，
+  默认跳过 7 天内已采过的股票。实机该接口可达（600519 返回真实预测）。
+- `SignalDataClient` 从 local-market 移到 engine-market，cloud 直接复用；
+  没有把 local 采集器整体搬进 cloud。
+- `FundamentalsRefreshPort` 不再 no-op：`CloudFundamentalsRefresh` 在财报记录
+  少于 12 期时按需拉取 `FundamentalsClient`，成功写 `cloud_fundamentals`；
+  1 小时冷却，网络失败静默保留已有数据。
+- 实机 `datacenter-web.eastmoney.com` 连接超时，财报刷新只完成编译/装配验证，
+  未做真实写入；一致预期接口实测可达。
+
+## 4.cm Cloud 盘中报价最小链路（2026-12-06）
+
+- 新增 `CloudLiveQuote`，实现 `LatestQuotePort`：
+  - 先用腾讯 `qt.gtimg.cn` 实时报价；
+  - 单只/批量失败、停牌或休市时回退 `CloudLatestQuote`（active bars 收盘快照）；
+  - 只替换报价读取，K 线/复权/估值/快照仍走 PostgreSQL。
+- `LatestQuotePort` 在 cloud 绑定到 `CloudLiveQuote`；自选、持仓、简报、watch 都走同一入口。
+- 新增 `watch-quotes` 调度：交易日 9/10/11/13/14/15 点每分钟只跑
+  `WatchScanner.scanPriceAlerts()`，公告/资金流/LLM 复核仍由原来的 10 分钟
+  `watch` 任务承担。
+- 实机（本机网络 + 真实 PG）：
+  - 600519 返回 `1513.00 source=tencent`；
+  - 批量 600519/000001 返回 `1513.00`/`12.19`，均 source=tencent；
+  - 与 active bars 收盘价一致，休市时等价于 EOD。
+- 仍是“最小版本”：1 分钟轮询、非逐笔；腾讯不可达时自动退回 EOD，不伪造实时。
+
+## 4.cn 前复权漂移小步方案评估（2026-12-06）
+
+- 可以小步做，但不建议直接全市场重推。建议顺序：
+  1. **只检测**：对候选股票拉腾讯 qfq 最近若干日，与 PostgreSQL raw bars
+     计算隐含因子，和 `cloud_adj_factor` 比较；只记录候选，不写因子。
+  2. **单股重建**：候选股拉完整 qfq + raw 历史，重建因子点，
+     经 `AdjFactorWritePort.save()` 全量替换，并失效 `AdjFactorPointCache`。
+  3. **定向触发**：先只处理行情刷新中出现大跳空/除权特征的股票，再考虑
+     watchlist；仍不跑全市场。
+- 风险：因子重推会改变历史前复权 K 线，影响诊断/回测结果，必须带版本、
+  可回滚、先 dry-run；因此本轮不实现，只把路径和边界定下来。
+
+## 4.co Cloud qfq 因子评估（2026-12-06）
+
+- 数据规模：active `quote.adj_factor` 56,443 点、5,128 只；日期 1991-02-26 至
+  2026-12-11；无 `factor<=0`、无空值、无重复（PK）。
+- 与腾讯 qfq 对比：
+  - 近 60 日抽样 40 只：调整后收盘与 qfq 最大偏差 0.0000%；
+  - 近 300 日抽样 40 只：18 只 >0.1%，5 只 >0.5%，最大 0.9864%（000030），
+    无 >1%；差异集中在较早的历史段，属于因子源/历史事件口径差，不影响当前。
+  - 97 只无因子，主要是 001/301 新上市股票，尚无除权事件；qfq 也无可用数据。
+- 发现并修复一个真实问题：37 只股票的因子文件包含“已公告但尚未到除权日”的
+  未来点；`PostgresKlineStore.adjust` 原来用序列最后一点作归一化基准，会把未来
+  除权提前折算到当前价，最新偏差最大 3.12%（603101）。改为取最新一根 bar
+  当日有效的因子作基准后，37 只全部回到 0%。
+- 结论：当前因子整体可用，继续沿用；只保留“未来点不提前生效”的修复。
+  若以后需要历史精度（回测/跨年因子），再按 `4.cn` 的定向重建步骤处理历史
+  0.1%~1% 的源口径差。
 
 ## 5. 归档
 

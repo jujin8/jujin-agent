@@ -2,14 +2,10 @@ package com.jujin.agent.cloud.api;
 
 import com.jujin.agent.web.LlmRouteRegistry;
 import com.jujin.agent.web.handler.AbilityHandlers;
-import com.jujin.agent.web.handler.AnalysisBacktestRunHandlers;
-import com.jujin.agent.web.handler.AnalysisBatchRunHandlers;
-import com.jujin.agent.web.handler.AnalysisBatchScoresHandlers;
 import com.jujin.agent.web.handler.AnalysisDiagnosisHandlers;
 import com.jujin.agent.web.handler.AnalysisHistoryHandlers;
 import com.jujin.agent.web.handler.AnalysisMemoryHandlers;
 import com.jujin.agent.web.handler.AnalysisOpsHandlers;
-import com.jujin.agent.web.handler.AnalysisPrecomputeHandlers;
 import com.jujin.agent.web.handler.ChatHandlers;
 import com.jujin.agent.web.handler.CommandHandlers;
 import com.jujin.agent.web.handler.ContentIndexExportHandlers;
@@ -114,45 +110,7 @@ public final class CloudClientApiModule implements ModuleEx {
         r.add(Route.post("/internal/v1/commands/{id}", CommandHandlers.RunCommand.class));
         r.add(Route.get("/internal/v1/commands/audit", CommandHandlers.Audit.class));
 
-        // ── 长任务：回测 / 批量评分 / 预计算 / 运行状态 ────────────
-        r.add(Route.post("/internal/v1/backtest/run",
-            AnalysisBacktestRunHandlers.BacktestRun.class));
-        r.add(Route.post("/internal/v1/backtest/cancel",
-            AnalysisBacktestRunHandlers.CancelBacktest.class));
-        r.add(Route.get("/internal/v1/backtest/progress",
-            AnalysisBacktestRunHandlers.BacktestProgress.class));
-        r.add(Route.get("/internal/v1/backtest/results",
-            AnalysisBacktestRunHandlers.BacktestResultsList.class));
-        r.add(Route.get("/internal/v1/backtest/results/{runId}",
-            AnalysisBacktestRunHandlers.BacktestResultGet.class));
-        r.add(Route.get("/internal/v1/backtest/latest",
-            AnalysisBacktestRunHandlers.BacktestLatest.class));
-        r.add(Route.post("/internal/v1/batch/run", AnalysisBatchRunHandlers.BatchRun.class));
-        r.add(Route.get("/internal/v1/batch/status", AnalysisBatchRunHandlers.BatchStatus.class));
-        r.add(Route.delete("/internal/v1/batch", AnalysisBatchRunHandlers.BatchStop.class));
-        r.add(Route.get("/internal/v1/batch/scores",
-            AnalysisBatchScoresHandlers.BatchScores.class));
-        r.add(Route.get("/internal/v1/batch/recommendations",
-            AnalysisBatchScoresHandlers.BatchRecommendations.class));
-        r.add(Route.get("/internal/v1/selection/aigu",
-            AnalysisBatchScoresHandlers.AiguSelection.class));
-        r.add(Route.get("/internal/v1/strategy/score/{code}",
-            AnalysisBatchScoresHandlers.StrategyScore.class));
-        r.add(Route.get("/internal/v1/strategy/health", SystemHandlers.StrategyHealth.class));
-        r.add(Route.get("/internal/v1/precompute/readiness",
-            AnalysisPrecomputeHandlers.PrecomputeReadiness.class));
-        r.add(Route.get("/internal/v1/precompute/status",
-            AnalysisPrecomputeHandlers.PrecomputeStatus.class));
-        r.add(Route.get("/internal/v1/precompute/tech-status",
-            AnalysisPrecomputeHandlers.PrecomputeTechStatus.class));
-        r.add(Route.post("/internal/v1/precompute/factor",
-            AnalysisPrecomputeHandlers.PrecomputeFactor.class));
-        r.add(Route.post("/internal/v1/precompute/tech",
-            AnalysisPrecomputeHandlers.PrecomputeTech.class));
-        r.add(Route.post("/internal/v1/precompute/reset",
-            AnalysisPrecomputeHandlers.PrecomputeReset.class));
-        r.add(Route.post("/internal/v1/precompute/reset/tech",
-            AnalysisPrecomputeHandlers.PrecomputeResetTech.class));
+        // ── 运行状态（诊断长任务） ────────────────────────────────
         r.add(Route.get("/internal/v1/runs/{id}", RunHandlers.GetRun.class));
         r.add(Route.post("/internal/v1/runs/{id}/cancel", RunHandlers.CancelRun.class));
 
@@ -216,8 +174,6 @@ public final class CloudClientApiModule implements ModuleEx {
                 AnalysisDiagnosisHandlers.BatchDiagnose.class),
             Route.get("/internal/v1/compare", AnalysisHistoryHandlers.Compare.class),
             Route.post("/internal/v1/memory/{code}/reflect",
-                AnalysisMemoryHandlers.MemoryReflect.class),
-            Route.post("/internal/v1/portfolio/execute",
-                AnalysisOpsHandlers.PortfolioExecute.class));
+                AnalysisMemoryHandlers.MemoryReflect.class));
     }
 }
