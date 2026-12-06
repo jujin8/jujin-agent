@@ -1216,6 +1216,29 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `PostgresKlineStoreTest` 覆盖因子原地替换、换 ingest 清空缓存和索引存在；
   `AdjFactorPointCacheTest` 覆盖按代码缓存、独立失效和分代清空。
 
+## 4.cc Cloud 市场数据读取适配器（2026-12-05）
+
+- `CloudMarketDataGateway` 不再是空实现：股票身份/名称/行业概念来自 `cloud_stock`，
+  K 线走 active bars（CN 前复权，指数走 `queryIndex`），行情走 `CloudLatestQuote`，
+  topic 数据经 `TopicDataResolver` 读取持久缓存。
+- `getStockInfoStable` 只返回 identity/exchange/board/area，不注入行业与概念，
+  保持历史/回测模式的前视防护。
+- `CloudLatestQuote` 用 active 日线提供最近收盘行情（`curPrice/lastClose/open/high/low/
+  volume/amount/changePct`），并从 `reference.valuation` 补 PE(TTM)/PB/总市值（元→亿元）；
+  quote 语义是收盘快照，不是盘中实时价。`latestBatch` 单只失败不影响其它代码。
+- `CloudStockCatalog` 现在携带完整 `StockInfo`（名称/地区/行业/概念），
+  bars 兜底只取 `is_index=0` 的股票代码，避免指数代码进入股票目录。
+- 新增 7 个 PostgreSQL `TopicCache`：K 线、财报、新闻、公告、两融、资金流、行业/概念+估值。
+  `TopicDataResolver` 在 cloud 上不再因 `DataFeed` 为空而让七位分析师拿到空数据。
+- `CloudBarPartitionManager.ensureYear` 增加事务级 advisory lock：
+  两个 Worker 同时首次写入同一年时，`CREATE TABLE IF NOT EXISTS ... PARTITION OF`
+  不是并发安全的，会在建分区阶段撞 `relation already exists`。
+- 实机（本机 PG）核对 600519/300750：目录名称与行业概念正常；K 线 175 根
+  （2026-12-04，前复权）；收盘行情 1513.00 / 205.02；PE/PB/总市值 23.02/6.97/18913.73 亿、
+  10.82/2.45/9486.79 亿；KLINE_DAILY/FINANCIALS/NEWS/POLICY/MARGIN/FUND_FLOW/INDUSTRY
+  七个 topic 均返回非空内容。
+- 新增 `CloudMarketReadTest`：网关、最新行情、目录指数过滤、六个 topic 缓存。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

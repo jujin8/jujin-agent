@@ -77,10 +77,10 @@ class MemoryStaleTest {
         Files.writeString(dir.resolve("600519_value.json"), """
             {"v":1,"ticker":"600519","investStyle":"value","market":"CN",
              "date":"2026-11-05","decision":"BUY","confidence":80,"position":30,
-             "reasoning":"老判断","pending":false,"rawReturn":"+2.0%","alphaReturn":"+3.0%",
+             "reasoning":"老判断","pending":false,"rawReturn":"+2.0%%","alphaReturn":"+3.0%%",
              "holdingDays":"40d","reflection":"老反思","importance":7,
-             "expiresAt":"2026-12-05","caliber":"v0|value|h=120d|pos=30|sl=15"}
-            """);
+             "expiresAt":"%s","caliber":"v0|value|h=120d|pos=30|sl=15"}
+            """.formatted(LocalDate.now().plusDays(30)));
 
         var mem = new DiagnosisMemory(homeDir.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50);
 

@@ -78,6 +78,15 @@ public final class CloudStockClassification implements StockClassificationPort {
             .findFirst().map(e -> new Member(e.code(), e.name(), e.industry()));
     }
 
+    /** 个股完整分类（行业 + 概念）；供诊断的 INDUSTRY topic 使用。 */
+    public record Profile(String code, String name, String industry, List<String> concepts) {}
+
+    public Optional<Profile> profile(String code) {
+        if (code == null || code.isBlank()) return Optional.empty();
+        return entries().stream().filter(e -> e.code().equals(code))
+            .findFirst().map(e -> new Profile(e.code(), e.name(), e.industry(), e.concepts()));
+    }
+
     private List<Sector> sectors(Kind kind, String query) {
         var counts = new LinkedHashMap<String, Integer>();
         for (Entry e : entries()) {

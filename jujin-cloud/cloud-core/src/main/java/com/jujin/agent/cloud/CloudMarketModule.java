@@ -77,7 +77,8 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(FundamentalsRefreshPort.class).to(c -> code -> { });
         b.bind(DataRefreshPort.class).to(CloudDataRefresh.class);
         b.bind(SectorRSPort.class).to(c -> (code, asOf) -> 0.0);
-        b.bind(StockClassificationPort.class).to(CloudStockClassification.class);
+        b.bind(CloudStockClassification.class).to(CloudStockClassification.class);
+        b.bind(StockClassificationPort.class).to(c -> c.get(CloudStockClassification.class));
         b.bind(SectorPerfPort.class).to(CloudSectorPerf.class);
         b.bind(MarketCapPort.class).to(c -> date -> java.util.Optional.empty());
         b.bind(ValuationSnapshotPort.class).to(c -> date -> java.util.Optional.empty());
@@ -86,5 +87,15 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(DataCoveragePort.class).to(CloudDataCoverage.class);
         b.bind(DataQualityPort.class)
             .to(c -> () -> new com.jujin.agent.storage.model.DataQualityReport(0, java.util.Map.of()));
+
+        // 诊断分析师的 topic 读取侧：cloud 没有本地实时适配器，持久缓存直接读 PostgreSQL。
+        var topicCaches = b.contribute(com.jujin.agent.market.store.TopicCache.class);
+        topicCaches.addDeferred(CloudKlineTopicCache.class);
+        topicCaches.addDeferred(CloudFundamentalsTopicCache.class);
+        topicCaches.addDeferred(CloudNewsTopicCache.class);
+        topicCaches.addDeferred(CloudAnnouncementTopicCache.class);
+        topicCaches.addDeferred(CloudMarginTopicCache.class);
+        topicCaches.addDeferred(CloudFundFlowTopicCache.class);
+        topicCaches.addDeferred(CloudIndustryTopicCache.class);
     }
 }
