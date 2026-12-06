@@ -534,8 +534,12 @@ schema/description/whenToUse/sensitivity，并加入 `ActionGrounding.STRUCTURED
 - 事件流保留（只在超阈值时删增量）：完成，见"事件流保留"段。
 - **目标结构与迁移方案**：见 `docs/target-structure-2026-11-11.md`（从 agent 的本质推出，
   不是排期承诺）。S1（`runs`）→ M2、S1b（取消即作废）、S2（`effects` 抽出）均已完成；
-  目标结构的 S1–S6 已全部落地（S6 的"时钟"部分；其正文提到的调度拆分见待办）。
-  另有两组待办：S5 清出的三处账户串味（需磁盘迁移）、调度器的触发/定义分离。
+  目标结构的 S1–S6 已全部落地：
+  - S5 的三处账户串味（诊断记忆/历史/预警）已分区到 `accounts/<id>/`，
+    旧位置只在首次启动迁移；`MemoryCatalog.withRisk()` 为空，相关测试已绿。
+  - 调度器的触发/定义分离已完成：`ScheduledTasks` 只留顺序、进度与通知，
+    采集/预计算/评分/保留清理分别在 `MarketCollectionTasks`/`PrecomputeTasks`/
+    `BatchScoringTask`/`RetentionSweep`。
 
 ### 站点配方界面：列表 / 编辑 / 试抓 / 保存（2026-11-10，✅ 已完成）
 

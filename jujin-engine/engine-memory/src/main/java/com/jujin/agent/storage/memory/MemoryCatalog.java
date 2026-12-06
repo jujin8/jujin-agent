@@ -62,8 +62,8 @@ public final class MemoryCatalog {
             "accounts/{id}/*.db#decision_ledger", "ledger",
             "只增不改（回填改写自身的收益列）", null),
 
-        // ── ACCOUNT 应为，现状仍是全局（风险已登记）─────────────────
-        // 2026-11-11：三处账户串味已分区（路径见下）。旧位置降级为 legacy.*，只服务迁移。
+        // ── ACCOUNT：三处串味已于 2026-11-11 分区 ─────────────────
+        // 诊断记忆/历史/预警都在 accounts/{id}/ 下；旧位置降级为 legacy.*，只服务迁移。
         new MemoryDomain("diagnosis.memory", MemoryScope.ACCOUNT,
             "accounts/{id}/diagnosis/memory", "assess",
             "按条目 TTL 与条数上限淘汰", null),
