@@ -1,6 +1,8 @@
 package com.jujin.agent.abilities.selection;
 
 import com.jujin.agent.quant.selection.SectorAggregator;
+import com.jujin.agent.quant.selection.SectorBaselines;
+import com.jujin.agent.quant.selection.SectorRanking;
 
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.abilities.valuation.SectorValuationView;
@@ -124,7 +126,7 @@ public final class SectorOverviewService {
         }
         var history = historyOpt.get();
         int actualDays = history.days();
-        var windows = SectorMetrics.effectiveWindows(requestedWindows, actualDays);
+        var windows = SectorBaselines.effectiveWindows(requestedWindows, actualDays);
         LocalDate end = history.dates().get(actualDays - 1);
         String dateNote = date != null && !date.equals(end)
             ? "（请求 " + date + " 无完整快照，已用 " + end + "）" : "";
@@ -142,12 +144,12 @@ public final class SectorOverviewService {
         Map<String, Map<Integer, Double>> industryWindow = Map.of();
         Map<String, Double> industryLatest = Map.of();
         if (neutralize) {
-            var baselines = SectorMetrics.industryBaselines(classifications, history, windows, weightingUsed,
+            var baselines = SectorBaselines.industryBaselines(classifications, history, windows, weightingUsed,
                 capsInfo.byCode(), excludeSt);
             industryWindow = baselines.windows();
             industryLatest = baselines.latest();
         }
-        var marketMeans = SectorMetrics.marketWindowMeans(classifications, history, windows, weightingUsed,
+        var marketMeans = SectorBaselines.marketWindowMeans(classifications, history, windows, weightingUsed,
             capsInfo.byCode(), excludeSt);
 
         var context = new OverviewContext(history, windows, weightingUsed, capsInfo,
@@ -281,17 +283,9 @@ public final class SectorOverviewService {
     private ToolResult sectorRanking(StockClassificationPort.Kind kind, OverviewContext ctx,
                                      String sortBy, boolean excludeSt, int minMembers, int limit) {
         int primaryWindow = ctx.windows()[ctx.windows().length - 1];
-        int minPriced = minMembers == 0 ? 1 : Math.max(2, (minMembers + 1) / 2);
-        var aggs = new ArrayList<SectorAggregator.MultiAgg>();
-        for (var sector : classifications.sectors(kind)) {
-            if (sector.count() < minMembers) continue;
-            var members = classifications.match(kind, sector.name());
-            var multi = SectorAggregator.aggregateMulti(sector.name(), members, ctx.history(),
-                ctx.windows(), ctx.scoreByCode(), excludeSt, 0, ctx.weighting(), ctx.caps().byCode(),
-                ctx.neutralize(), ctx.industryWindow(), ctx.industryLatest());
-            if (multi.base().eligible() < minMembers || multi.base().priced() < minPriced) continue;
-            aggs.add(multi);
-        }
+        var aggs = new ArrayList<>(SectorRanking.aggregateAll(kind, classifications, ctx.history(),
+            ctx.windows(), ctx.scoreByCode(), excludeSt, ctx.weighting(), ctx.caps().byCode(),
+            ctx.neutralize(), ctx.industryWindow(), ctx.industryLatest(), minMembers));
         if (aggs.isEmpty()) {
             return ToolResult.ok("没有满足成分/行情条件的" + kind.label()
                 + "（minMembers=" + minMembers + "）。可以降低 minMembers 或先补行情数据。");

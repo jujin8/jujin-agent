@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.selection;
 
+import com.jujin.agent.quant.selection.SectorBaselines;
+import com.jujin.agent.quant.selection.SectorRanking;
 import com.jujin.agent.quant.selection.SectorSeriesCalculator;
 
 import com.jujin.agent.quant.selection.SectorAggregator;
@@ -12,9 +14,6 @@ import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /** sector_trend：板块逐日强度、累计净值、多窗口与同类排名。 */
@@ -103,35 +102,15 @@ public final class SectorTrendService {
         Map<String, Map<Integer, Double>> industryWindow = Map.of();
         Map<String, Double> industryLatest = Map.of();
         if (neutralize) {
-            var baselines = SectorMetrics.industryBaselines(classifications, history, winArr, weightingUsed,
+            var baselines = SectorBaselines.industryBaselines(classifications, history, winArr, weightingUsed,
                 capsInfo.byCode(), excludeSt);
             industryWindow = baselines.windows();
             industryLatest = baselines.latest();
         }
-        var rankByWindow = new HashMap<Integer, Integer>();
-        var countsByWindow = new HashMap<Integer, Integer>();
-        var peers = new ArrayList<SectorAggregator.MultiAgg>();
-        for (var sector : classifications.sectors(kind)) {
-            var sectorMembers = classifications.match(kind, sector.name());
-            peers.add(SectorAggregator.aggregateMulti(sector.name(), sectorMembers, history,
-                winArr, Map.of(), excludeSt, 0, weightingUsed, capsInfo.byCode(),
-                neutralize, industryWindow, industryLatest));
-        }
-        for (int w : new int[]{1, 5, 20, 60}) {
-            if (w > actualDays) continue;
-            double target = series.windowReturns().getOrDefault(w, Double.NaN);
-            if (!Double.isFinite(target)) continue;
-            int rank = 1;
-            int count = 0;
-            for (var p : peers) {
-                double v = p.windowMeans().getOrDefault(w, Double.NaN);
-                if (!Double.isFinite(v)) continue;
-                count++;
-                if (v > target) rank++;
-            }
-            rankByWindow.put(w, rank);
-            countsByWindow.put(w, count);
-        }
+        var peers = SectorRanking.aggregateAll(kind, classifications, history, winArr,
+            Map.of(), excludeSt, weightingUsed, capsInfo.byCode(), neutralize,
+            industryWindow, industryLatest, 0);
+        var ranks = SectorRanking.ranks(series, peers, winArr, actualDays);
 
         var sb = new StringBuilder();
         sb.append("板块时间序列：").append(name).append("（").append(kind.label()).append("）\n");
@@ -154,9 +133,8 @@ public final class SectorTrendService {
             if (!first) sb.append("｜");
             first = false;
             sb.append(w).append("日 ").append(SectorMetrics.pctSigned(ret));
-            Integer rank = rankByWindow.get(w);
-            Integer count = countsByWindow.get(w);
-            if (rank != null && count != null) sb.append("（同类 ").append(rank).append('/').append(count).append("）");
+            var rank = ranks.get(w);
+            if (rank != null) sb.append("（同类 ").append(rank.rank()).append('/').append(rank.count()).append("）");
             Double exc = series.windowExcess().get(w);
             if (!neutralize && exc != null) sb.append(" 超额 ").append(SectorMetrics.pctSigned(exc));
         }

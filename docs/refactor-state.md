@@ -1737,6 +1737,20 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   计算权重与现金占比，`portfolio_risk` 继续由风险服务内部夹取现金。
 - 新增 `PortfolioValuationTest`（报价/回退/零值/负现金/权重分母）。
 
+## 4.db 板块基线与排行下沉（2026-12-07）
+
+- 新增 `engine-quant/quant/selection/SectorBaselines`：行业中性基准、
+  全市场窗口均值、有效窗口裁剪；`sector_overview` 与 `sector_trend` 共用。
+- 新增 `engine-quant/quant/selection/SectorRanking`：全板块聚合与
+  `minMembers` 过滤（`0` = 不按成分数过滤），以及目标板块的多窗口同类排名。
+- `abilities/selection/SectorMetrics` 只保留参数解析、市值读取与格式化；
+  `SectorTrendService` / `SectorOverviewService` 删除各自的“遍历全板块聚合”循环
+  与排名计数。
+- ST 判定统一为 `SectorAggregator.isSt`，删除 `SectorMetrics.isStName` 与
+  `StockScreener.isStName` 两份重复实现。
+- `SectorAggregatorTest` 随计算类移到 `engine-quant`；新增
+  `SectorBaselinesTest` / `SectorRankingTest`。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

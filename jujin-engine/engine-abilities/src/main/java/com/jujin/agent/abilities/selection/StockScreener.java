@@ -2,6 +2,7 @@ package com.jujin.agent.abilities.selection;
 
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.selection.SectorAggregator;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.storage.Board;
 import com.jujin.agent.storage.Market;
@@ -256,7 +257,7 @@ public final class StockScreener {
                     if (requireTradeable && !row.tradeable()) continue;
                     if (requireLiquid && !row.liquid()) continue;
                 }
-            } else if (excludeSt && isStName(s.name())) {
+            } else if (excludeSt && SectorAggregator.isSt(s.name())) {
                 continue;
             }
             afterUniverse++;
@@ -450,7 +451,7 @@ public final class StockScreener {
         var scored = new ArrayList<StockScore>();
         var unscored = new ArrayList<StockClassificationPort.Member>();
         for (var m : members) {
-            if (excludeSt && isStName(m.name())) continue;
+            if (excludeSt && SectorAggregator.isSt(m.name())) continue;
             memberByCode.put(m.code(), m);
             var s = byCode.get(m.code());
             if (s != null) scored.add(s);
@@ -558,9 +559,6 @@ public final class StockScreener {
         };
     }
 
-    private static boolean isStName(String name) {
-        return name != null && name.toUpperCase(Locale.ROOT).contains("ST");
-    }
 
     public static List<String> parseCodes(Object raw) {
         String s = ToolArgs.text(raw);

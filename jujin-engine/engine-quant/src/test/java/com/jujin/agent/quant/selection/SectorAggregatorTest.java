@@ -1,6 +1,4 @@
-package com.jujin.agent.abilities.selection;
-
-import com.jujin.agent.quant.selection.SectorAggregator;
+package com.jujin.agent.quant.selection;
 
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.storage.port.SectorPerfPort;

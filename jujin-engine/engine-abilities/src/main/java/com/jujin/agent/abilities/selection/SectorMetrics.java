@@ -4,26 +4,19 @@ import com.jujin.agent.quant.selection.SectorAggregator;
 
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.storage.port.MarketCapPort;
-import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
 
-/** 板块强度/走势共用的窗口解析、加权基线与格式化。 */
+/** 板块工具的参数解析、市值回退与输出格式化；计算口径见 quant/selection。 */
 public final class SectorMetrics {
 
     private SectorMetrics() {}
 
     record CapsInfo(LocalDate date, Map<String, Double> byCode, boolean available) {}
-
-    record IndustryBaselines(Map<String, Map<Integer, Double>> windows,
-                             Map<String, Double> latest) {}
 
     public static CapsInfo loadCaps(MarketCapPort marketCaps, LocalDate end,
                              SectorAggregator.Weighting weighting) {
@@ -33,51 +26,6 @@ public final class SectorMetrics {
         var caps = marketCaps.marketCaps(end).orElse(null);
         return caps == null ? new CapsInfo(null, Map.of(), false)
             : new CapsInfo(caps.date(), caps.byCode(), true);
-    }
-
-    public static IndustryBaselines industryBaselines(StockClassificationPort classifications,
-                                                SectorPerfPort.History history, int[] windows,
-                                                SectorAggregator.Weighting weighting,
-                                                Map<String, Double> caps, boolean excludeSt) {
-        var byIndustry = new HashMap<String, Map<Integer, Double>>();
-        var latest = new HashMap<String, Double>();
-        for (var sector : classifications.sectors(StockClassificationPort.Kind.INDUSTRY)) {
-            var members = classifications.match(StockClassificationPort.Kind.INDUSTRY, sector.name());
-            var m = SectorAggregator.aggregateMulti(sector.name(), members, history, windows,
-                Map.of(), excludeSt, 0, weighting, caps, false, Map.of(), Map.of());
-            byIndustry.put(sector.name(), m.windowMeans());
-            latest.put(sector.name(), m.base().meanLatest());
-        }
-        return new IndustryBaselines(Map.copyOf(byIndustry), Map.copyOf(latest));
-    }
-
-    public static Map<Integer, Double> marketWindowMeans(StockClassificationPort classifications,
-                                                  SectorPerfPort.History history, int[] windows,
-                                                  SectorAggregator.Weighting weighting,
-                                                  Map<String, Double> caps, boolean excludeSt) {
-        var codes = new ArrayList<String>(history.index().size());
-        for (String code : history.index().keySet()) {
-            if (excludeSt) {
-                var m = classifications.of(code).orElse(null);
-                if (m != null && isStName(m.name())) continue;
-            }
-            codes.add(code);
-        }
-        var out = new LinkedHashMap<Integer, Double>();
-        for (int w : windows) {
-            var vals = new ArrayList<Double>();
-            var weights = new ArrayList<Double>();
-            for (String code : codes) {
-                Double r = history.windowReturn(w, code);
-                if (r == null) continue;
-                vals.add(r);
-                Double cap = caps.get(code);
-                weights.add(weighting == SectorAggregator.Weighting.MCAP
-                    ? (cap != null && cap > 0 ? cap : 0) : 1);
-            }
-            out.put(w, SectorAggregator.weightedMean(vals, weights));
-        }
-        return Map.copyOf(out);
     }
 
     public static int[] parseWindows(Map<String, Object> args) {
@@ -101,13 +49,6 @@ public final class SectorMetrics {
         if (set.isEmpty()) throw new IllegalArgumentException("至少需要一个窗口。");
         if (set.size() > 4) throw new IllegalArgumentException("最多同时看 4 个窗口。");
         return set.stream().mapToInt(Integer::intValue).toArray();
-    }
-
-    public static int[] effectiveWindows(int[] requested, int days) {
-        var out = new ArrayList<Integer>();
-        for (int w : requested) if (w <= days) out.add(w);
-        if (out.isEmpty()) out.add(Math.max(1, days));
-        return out.stream().mapToInt(Integer::intValue).toArray();
     }
 
     public static SectorAggregator.Weighting parseWeighting(String raw) {
@@ -143,10 +84,6 @@ public final class SectorMetrics {
             case "concept", "概念" -> StockClassificationPort.Kind.CONCEPT;
             default -> null;
         };
-    }
-
-    public static boolean isStName(String name) {
-        return name != null && name.toUpperCase(Locale.ROOT).contains("ST");
     }
 
     public static String sectorSortLabel(String sortBy) {
