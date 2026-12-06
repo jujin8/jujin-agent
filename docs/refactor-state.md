@@ -1237,7 +1237,19 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   （2026-12-04，前复权）；收盘行情 1513.00 / 205.02；PE/PB/总市值 23.02/6.97/18913.73 亿、
   10.82/2.45/9486.79 亿；KLINE_DAILY/FINANCIALS/NEWS/POLICY/MARGIN/FUND_FLOW/INDUSTRY
   七个 topic 均返回非空内容。
-- 新增 `CloudMarketReadTest`：网关、最新行情、目录指数过滤、六个 topic 缓存。
+- 新增 `CloudMarketReadTest`：网关、最新行情、目录指数过滤、七个 topic 缓存。
+
+## 4.cd Cloud 报价/持仓/简报读取（2026-12-06）
+
+- `QuoteFetchPort` 从空实现改为 `CloudQuoteFetch`：
+  - `fetch(codes, market)` 复用 `CloudLatestQuote`，供自选/持仓批量报价；
+  - `fetchBySymbols` 按 `sh000001` 等前缀读 active index bars，返回 code → 收盘报价；
+    指数 bars 的 `amt` 是“成交量×价格”推出来的，不填成交额，避免简报显示失真；
+  - `fetchDailyVolumes` 读 active 日线，供简报量比。
+- `CloudLatestQuote` 对基准指数不填 `amount`；个股仍使用 active bars 的万元口径。
+- 报价语义仍是**最近交易日收盘快照**，不是盘中实时；盘中报价需要后续行情采集链路。
+- 实机核对：`sh000001`/`sz399001`/`sz399006` 三个指数、600519/300750 个股批量报价、
+  600519 近 6 日量能均返回真实数据；`DailyBriefing` 在空自选账户下可正常输出大盘段。
 
 ## 5. 归档
 

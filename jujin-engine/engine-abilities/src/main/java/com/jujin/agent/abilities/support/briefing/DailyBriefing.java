@@ -95,7 +95,7 @@ public final class DailyBriefing {
         appendWatchlist(sb, codes, day, quoteMap);
         appendAnnouncements(sb, codes, day, quoteMap);
 
-        sb.append('\n').append("数据来源：腾讯实时行情 + 巨潮公告（在线取数，本地库仅作回退）· 生成于 ")
+        sb.append('\n').append("数据来源：行情报价 + 巨潮公告（本地库仅作回退）· 生成于 ")
           .append(java.time.LocalTime.now().withNano(0)).append('\n');
         return sb.toString();
     }

@@ -66,14 +66,7 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(LatestQuotePort.class).to(CloudLatestQuote.class);
         b.bind(MarketDataGateway.class).to(CloudMarketDataGateway.class);
-        b.bind(QuoteFetchPort.class).to(c -> new QuoteFetchPort() {
-            @Override public java.util.Map<String, com.jujin.agent.market.model.GlobalQuote> fetch(
-                    java.util.List<String> codes, com.jujin.agent.storage.Market market) { return java.util.Map.of(); }
-            @Override public java.util.Map<String, com.jujin.agent.market.model.GlobalQuote> fetchBySymbols(
-                    java.util.List<String> symbols) { return java.util.Map.of(); }
-            @Override public java.util.List<String[]> fetchDailyVolumes(
-                    String code, com.jujin.agent.storage.Market market, int days) { return java.util.List.of(); }
-        });
+        b.bind(QuoteFetchPort.class).to(CloudQuoteFetch.class);
         b.bind(FundamentalsRefreshPort.class).to(c -> code -> { });
         b.bind(DataRefreshPort.class).to(CloudDataRefresh.class);
         b.bind(SectorRSPort.class).to(c -> (code, asOf) -> 0.0);

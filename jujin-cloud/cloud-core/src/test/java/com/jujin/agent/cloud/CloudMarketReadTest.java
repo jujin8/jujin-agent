@@ -49,6 +49,7 @@ class CloudMarketReadTest {
     private CloudStockClassification classification;
     private PostgresKlineStore klines;
     private CloudLatestQuote latest;
+    private CloudQuoteFetch quotes;
     private CloudMarketDataGateway gateway;
     private TopicDataResolver resolver;
 
@@ -68,6 +69,7 @@ class CloudMarketReadTest {
         var fundFlows = new PostgresFundFlowStore(db, versions);
         var valuations = new PostgresValuationStore(db, versions);
         latest = new CloudLatestQuote(klines, catalog, valuations);
+        quotes = new CloudQuoteFetch(latest, klines, catalog);
         List<TopicCache> caches = List.of(
             new CloudKlineTopicCache(klines),
             new CloudFundamentalsTopicCache(fundamentals),
@@ -122,6 +124,34 @@ class CloudMarketReadTest {
         assertTopic(session, DataTopic.INDUSTRY, "白酒");
 
         assertNotNull(gateway.getData(DataTopic.NEWS, identity));
+    }
+
+    @Test
+    void quoteFetchServesIndexesAndDailyVolumes() {
+        db.db().execute("INSERT INTO cloud_stock(code,name,market,exchange,board,area,industry,"
+                + "concepts) VALUES (?, ?, 'CN', 'SSE', 'MAIN', '贵州', '白酒', '[]')",
+            CODE, "贵州茅台");
+        var writer = new PostgresKlineWriter(db, versions);
+        writer.upsert(List.of(bar(D2, "10"), bar(D3, "11"), bar(D4, "12")),
+            CODE, Market.CN, KlinePeriod.DAILY);
+        writer.upsertIndex(List.of(bar(D3, "4000"), bar(D4, "4100")),
+            "000300", Market.CN, KlinePeriod.DAILY);
+
+        var batch = quotes.fetch(List.of(CODE), Market.CN);
+        assertNotNull(batch.get(CODE));
+        assertEquals(12.0, batch.get(CODE).curPrice().doubleValue(), 1e-9);
+
+        var indexes = quotes.fetchBySymbols(List.of("sh000300"));
+        var index = indexes.get("000300");
+        assertNotNull(index);
+        assertEquals(4100.0, index.curPrice().doubleValue(), 1e-9);
+        assertEquals(2.5, index.changePct().doubleValue(), 1e-9);
+        assertNull(index.amount(), "指数 bars 的 amt 不可当成交额");
+
+        var volumes = quotes.fetchDailyVolumes(CODE, Market.CN, 3);
+        assertEquals(3, volumes.size());
+        assertEquals("2026-12-04", volumes.getLast()[0]);
+        assertEquals("100", volumes.getLast()[1]);
     }
 
     @Test

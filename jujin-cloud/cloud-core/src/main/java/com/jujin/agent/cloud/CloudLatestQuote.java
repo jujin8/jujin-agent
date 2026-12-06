@@ -60,6 +60,8 @@ public final class CloudLatestQuote implements LatestQuotePort {
                 .divide(lastClose, 4, RoundingMode.HALF_UP);
         var info = catalog.getCore(stock);
         var name = info != null ? info.name() : stock.name();
+        // 指数 bars 的 amt 是“成交量×价格”推出来的，不能当成交额展示。
+        boolean index = IndexCatalog.isCnBenchmark(stock.code());
         var builder = GlobalQuote.builder(StockIdentity.of(stock.code(), name, stock.market()))
             .curPrice(last.close())
             .lastClose(lastClose)
@@ -67,7 +69,7 @@ public final class CloudLatestQuote implements LatestQuotePort {
             .high(last.high())
             .low(last.low())
             .volume(last.volume())
-            .amount(last.amount())
+            .amount(index ? null : last.amount())
             .changePct(changePct)
             .timestamp(last.date().atTime(15, 0)
                 .atZone(ZoneId.of("Asia/Shanghai")).toInstant())
