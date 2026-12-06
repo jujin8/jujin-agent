@@ -1,5 +1,8 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.web.app.handler.*;
+import com.jujin.agent.web.local.handler.*;
+
 import com.jujin.agent.abilities.diagnosis.DiagnosisReplayRunService;
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
 import com.jujin.agent.assess.engine.DiagnosisReplayPort;

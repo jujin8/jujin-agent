@@ -5,7 +5,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.market.client.CninfoClient;
 import com.jujin.agent.market.client.FundFlowClient;
@@ -17,7 +17,7 @@ import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.market.port.QuoteFetchPort;
 import com.jujin.agent.market.port.MarketDataGateway;
 import com.jujin.agent.market.port.FundamentalsRefreshPort;
-import com.jujin.agent.market.service.DataRefreshPort;
+import com.jujin.agent.market.source.MarketDataRefreshPort;
 import com.jujin.agent.market.port.SectorRSPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
 import com.jujin.agent.storage.port.StockProfilePort;
@@ -60,7 +60,7 @@ public final class CloudMarketModule implements ModuleEx {
         });
         b.bind(Path.class).id("dataDir").to(c -> data);
         b.bind(StockCatalogPort.class).to(CloudStockCatalog.class);
-        b.bind(DataFeed.class).to(c -> new DataFeed(List.of()));
+        b.bind(MarketDataFeed.class).to(c -> new MarketDataFeed(List.of()));
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);
@@ -76,7 +76,7 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(FundamentalsRefreshPort.class)
             .to(com.jujin.agent.market.service.FundamentalsRefresher.class);
         b.bind(CloudDataRefresh.class).to(CloudDataRefresh.class);
-        b.bind(DataRefreshPort.class).to(c -> c.get(CloudDataRefresh.class));
+        b.bind(MarketDataRefreshPort.class).to(c -> c.get(CloudDataRefresh.class));
         b.bind(com.jujin.agent.market.client.MarginClient.class)
             .to(c -> new com.jujin.agent.market.client.MarginClient(c.get(HttpGateway.class)));
         b.bind(com.jujin.agent.market.client.ValuationClient.class)

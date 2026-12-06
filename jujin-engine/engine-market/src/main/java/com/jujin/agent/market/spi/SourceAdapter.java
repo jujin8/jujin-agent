@@ -25,7 +25,7 @@ public interface SourceAdapter {
 
     /**
      * Fetch data items. Return empty list on "no data", throw on "source down"
-     * to trigger fallback chain in DataFeed.
+     * to trigger fallback chain in MarketDataFeed.
      */
     List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception;
 

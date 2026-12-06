@@ -2,7 +2,7 @@ package com.jujin.agent.cloud;
 
 import com.jujin.agent.market.client.HttpGateway;
 import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
@@ -34,7 +34,7 @@ class CloudDataRefreshTest {
         var derived = new FakeDerived();
         var source = new CloudDataRefresh(new EmptyRead(), write, new OneStockCatalog(),
             new FakeGateway(), derived);
-        int count = source.refreshOne("600519", RouteProfile.QUALITY, Set.of());
+        int count = source.refreshOne("600519", SourceRouteProfile.QUALITY, Set.of());
         assertEquals(1, count);
         assertEquals(1, write.bars.size());
         assertEquals(LocalDate.of(2026, 12, 4), write.bars.getFirst().date());
@@ -62,7 +62,7 @@ class CloudDataRefreshTest {
         var gateway = new FakeGateway();
         var source = new CloudDataRefresh(new EmptyRead(), new RecordingWrite(),
             new OneStockCatalog(), gateway, null);
-        source.refreshOne("830799", RouteProfile.QUALITY, Set.of());
+        source.refreshOne("830799", SourceRouteProfile.QUALITY, Set.of());
         assertTrue(gateway.lastUrl.contains("param=bj830799,day,"), gateway.lastUrl);
     }
 

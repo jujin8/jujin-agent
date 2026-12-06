@@ -3,7 +3,7 @@ package com.jujin.agent.market.store;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.jujin.agent.market.event.MetricEvent;
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
  * <ol>
  *   <li>会话缓存 —— 本轮诊断已经解析过？直接返回</li>
  *   <li>持久缓存 —— 在且够新？返回</li>
- *   <li>经 {@link DataFeed} 实时抓取 → 落缓存 → 合并 → 返回</li>
+ *   <li>经 {@link MarketDataFeed} 实时抓取 → 落缓存 → 合并 → 返回</li>
  *   <li>都失败就返回本地陈旧数据（宁可旧，不要空）</li>
  * </ol>
  *
@@ -45,11 +45,11 @@ public final class TopicDataResolver {
     private static final Logger LOG = LoggerFactory.getLogger(TopicDataResolver.class);
 
     private final Map<DataTopic, TopicCache> topicCaches = new HashMap<>();
-    private final DataFeed dataFeed;
+    private final MarketDataFeed dataFeed;
     private final EventBus eventBus;
 
     @Inject
-    public TopicDataResolver(List<TopicCache> topicCaches, DataFeed dataFeed, EventBus eventBus) {
+    public TopicDataResolver(List<TopicCache> topicCaches, MarketDataFeed dataFeed, EventBus eventBus) {
         for (var tc : topicCaches) {
             for (var t : tc.topics()) this.topicCaches.put(t, tc);
         }

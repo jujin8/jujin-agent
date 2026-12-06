@@ -5,7 +5,7 @@ import com.jujin.agent.storage.Market;
 import java.util.Set;
 
 /**
- * 数据源的**静态**身份与能力描述 —— 台账的一半（另一半是 DataFeed 里的运行时健康度）。
+ * 数据源的**静态**身份与能力描述 —— 台账的一半（另一半是 MarketDataFeed 里的运行时健康度）。
  *
  * <p>为什么放在代码里而不是 Markdown：这个台账要回答"有哪些源、各自覆盖什么、
  * 需要什么凭证"，而这三件事会随代码演进。写在文档里必然会和适配器实现漂移，
@@ -13,7 +13,7 @@ import java.util.Set;
  *
  * <p>字段都是**声明**，不是探测结果：{@link #asOf()} 说明历史（asOf）数据从哪来——
  * 适配器自己回放、还是本地存储/Resolver 读取，或者根本不支持。
- * 真正的健康度看 {@code DataFeed.sources()}。
+ * 真正的健康度看 {@code MarketDataFeed.sources()}。
  *
  * @param provider       数据提供方标识；默认用适配器 {@link SourceAdapter#name()}
  * @param mode           取数方式：外部实时 / 本地缓存 / 本地派生

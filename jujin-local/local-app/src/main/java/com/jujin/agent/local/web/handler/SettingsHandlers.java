@@ -1,4 +1,4 @@
-package com.jujin.agent.local.web.handler;
+package com.jujin.agent.web.local.handler;
 
 import com.jujin.agent.local.settings.ApiKeyStore;
 import com.jujin.agent.assess.llm.LlmHealthProbe;

@@ -14,7 +14,7 @@ import java.util.Objects;
 /**
  * Collects daily sector/industry performance snapshots for trend analysis.
  *
- * <p>Uses {@link DataFeed} for industry data acquisition — same multi-source,
+ * <p>Uses {@link MarketDataFeed} for industry data acquisition — same multi-source,
  * health-aware routing as all other data topics. Concept block rankings
  * fetched directly (market-wide data, not per-stock).
  */

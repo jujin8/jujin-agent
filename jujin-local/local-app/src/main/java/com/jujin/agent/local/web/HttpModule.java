@@ -2,8 +2,10 @@ package com.jujin.agent.local.web;
 
 import com.jujin.agent.web.WebSupportModule;
 import com.jujin.agent.web.handler.*;
-import com.jujin.agent.local.web.handler.SetupHandlers;
-import com.jujin.agent.local.web.handler.SettingsHandlers;
+import com.jujin.agent.web.app.handler.*;
+import com.jujin.agent.web.local.handler.*;
+import com.jujin.agent.web.local.handler.SetupHandlers;
+import com.jujin.agent.web.local.handler.SettingsHandlers;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.ModuleEx;
@@ -113,7 +115,7 @@ public final class HttpModule implements ModuleEx {
         r.add(Route.get("/api/analysis/stats", SystemHandlers.Stats.class));
         r.add(Route.get("/api/analysis/latest", SystemHandlers.Latest.class));
         r.add(Route.get("/api/health/all", SystemHandlers.FullHealth.class));
-        // DataFeed 健康（纯 DataFeed 读，无 LLM 依赖）
+        // MarketDataFeed 健康（纯 MarketDataFeed 读，无 LLM 依赖）
         r.add(Route.get("/api/datafeed", SystemHandlers.DataFeedInfo.class));
         // 数据源台账（只读快照：不调 healthCheck，不触发上游请求）
         r.add(Route.get("/api/data/sources", SystemHandlers.DataSources.class));
@@ -264,7 +266,7 @@ public final class HttpModule implements ModuleEx {
         // Scheduler（不依赖 LLM — ScheduleManager 常驻绑定）
         r.add(Route.get("/api/scheduler", SystemHandlers.SchedulerStatus.class));
         r.add(Route.post("/api/scheduler/{id}/run", SystemHandlers.SchedulerRun.class));
-        r.add(Route.get("/api/metrics/channels", com.jujin.agent.web.handler.MetricsChannelsHandler.class));
+        r.add(Route.get("/api/metrics/channels", com.jujin.agent.web.local.handler.MetricsChannelsHandler.class));
         r.add(Route.get("/api/schedules", SystemHandlers.SchedulesHandler.class));
         r.add(Route.post("/api/schedules", SystemHandlers.SchedulesHandler.class));
         r.add(Route.post("/api/schedules/{id}/resume", SystemHandlers.SchedulesHandler.class));

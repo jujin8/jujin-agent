@@ -3,8 +3,8 @@ package com.jujin.agent.abilities.dataops;
 import com.jujin.agent.abilities.support.dataops.DataCoverage;
 import com.jujin.agent.abilities.support.dataops.DataRefreshService;
 import com.jujin.agent.abilities.support.dataops.DataUpdateStatus;
-import com.jujin.agent.market.service.DataFeed;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.MarketDataFeed;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.market.spi.SourceAdapter;
 import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -41,14 +41,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class DataOpsAbilityTest {
 
     private static final class Fake extends DataRefreshService {
-        RouteProfile lastProfile;
+        SourceRouteProfile lastProfile;
         String lastKind;
         String lastSource;
         boolean called;
         Fake() { super(null, null); }
 
         @Override public ToolResult refreshResult(String kind, List<String> codes, int maxAgeDays,
-                                                  RouteProfile profile, String source) {
+                                                  SourceRouteProfile profile, String source) {
             this.called = true;
             this.lastKind = kind;
             this.lastProfile = profile;
@@ -99,11 +99,11 @@ class DataOpsAbilityTest {
         }
     }
 
-    private static DataFeed feed(StubAdapter... adapters) {
-        return new DataFeed(List.<SourceAdapter>of(adapters));
+    private static MarketDataFeed feed(StubAdapter... adapters) {
+        return new MarketDataFeed(List.<SourceAdapter>of(adapters));
     }
 
-    private static DataFeed sampleFeed() {
+    private static MarketDataFeed sampleFeed() {
         return feed(
             new StubAdapter("live-quote", Set.of(DataTopic.QUOTE), Set.of(Market.CN),
                 new SourceDescriptor("tencent-quote", SourceDescriptor.Mode.LIVE, SourceDescriptor.AsOfMode.NONE,
@@ -116,13 +116,13 @@ class DataOpsAbilityTest {
                     "INFOWAY_API_KEY", "")));
     }
 
-    private static Map<String, Tool> tools(DataFeed feed) {
+    private static Map<String, Tool> tools(MarketDataFeed feed) {
         return new DataOpsAbility(new Fake(), null, null, feed)
             .toolsFor(AbilityContext.local("CN")).stream()
             .collect(Collectors.toMap(Tool::name, Function.identity()));
     }
 
-    private static ToolResult sourcesOf(DataFeed feed, Map<String, Object> args) throws Exception {
+    private static ToolResult sourcesOf(MarketDataFeed feed, Map<String, Object> args) throws Exception {
         return tools(feed).get("data_sources").invoke(args);
     }
 
@@ -187,17 +187,17 @@ class DataOpsAbilityTest {
         var r = toolWith(fake, "refresh_data").invoke(Map.of("kind", "quote"));
         assertEquals(ToolStatus.PARTIAL, r.status());
         assertEquals("quote", fake.lastKind);
-        assertEquals(RouteProfile.QUALITY, fake.lastProfile, "未传 profile 时默认 quality");
+        assertEquals(SourceRouteProfile.QUALITY, fake.lastProfile, "未传 profile 时默认 quality");
     }
 
     @Test
     void refreshPassesExplicitProfile() throws Exception {
         var fake = new Fake();
         toolWith(fake, "refresh_data").invoke(Map.of("kind", "quote", "profile", "SPEED"));
-        assertEquals(RouteProfile.SPEED, fake.lastProfile, "profile 大小写不敏感并透传");
+        assertEquals(SourceRouteProfile.SPEED, fake.lastProfile, "profile 大小写不敏感并透传");
 
         toolWith(fake, "refresh_data").invoke(Map.of("kind", "quote", "profile", "local_first"));
-        assertEquals(RouteProfile.LOCAL_FIRST, fake.lastProfile);
+        assertEquals(SourceRouteProfile.LOCAL_FIRST, fake.lastProfile);
     }
 
     @Test
@@ -212,7 +212,7 @@ class DataOpsAbilityTest {
         toolWith(fake, "refresh_data")
             .invoke(Map.of("kind", "quote", "source", "tencent-fq-kline", "profile", "speed"));
         assertEquals("tencent-fq-kline", fake.lastSource);
-        assertEquals(RouteProfile.SPEED, fake.lastProfile, "source 与 profile 同时传：都透传，服务层 source 优先");
+        assertEquals(SourceRouteProfile.SPEED, fake.lastProfile, "source 与 profile 同时传：都透传，服务层 source 优先");
     }
 
     @Test
@@ -365,7 +365,7 @@ class DataOpsAbilityTest {
             "line1\nline2 token=secret123 " + longTail);
         var feed = feed(broken);
         try {
-            // 触发一次失败，让 DataFeed 记录 lastError
+            // 触发一次失败，让 MarketDataFeed 记录 lastError
             feed.fetch(DataTopic.QUOTE, "600519", Market.CN);
 
             var r = sourcesOf(feed, Map.of());
@@ -435,7 +435,7 @@ class DataOpsAbilityTest {
     void dataSources_withoutFeedReturnsReadableFailure() throws Exception {
         var r = sourcesOf(null, Map.of());
         assertEquals(ToolStatus.FAILED, r.status());
-        assertTrue(r.text().contains("DataFeed 未注入"), r.text());
+        assertTrue(r.text().contains("MarketDataFeed 未注入"), r.text());
     }
 
     // ── data_quality_check ──────────────────────────────────

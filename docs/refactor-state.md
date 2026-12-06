@@ -1574,16 +1574,31 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   - 删除 local `SectorRSService` 与 cloud `CloudSectorRS`；
   - local/cloud 均绑定 `SectorPerfPort + StockClassificationPort + KlineReadPort` 的通用实现。
 - 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m33s）。
+- P1-6 Web split package 已处理：
+  - `engine-web` 保持 `com.jujin.agent.web.handler`；
+  - `engine-app-web` 独立为 `com.jujin.agent.web.app.handler`；
+  - `local-web` 独立为 `com.jujin.agent.web.local.handler`；
+  - route 模块/测试改为显式 import，不再依赖同包可见性。
 - 第二批：`SinaAdjFactorClient`、`EastMoneyDividendClient`、`InfowayClient`、
   `FuyaoClient`、`TickFlowClient`、`CailianPressClient`、`DabanClient`、
   `HotStocksClient`、`ChannelPolicies` 已从 local-market 移到 engine-market；
   local 只保留 `EastMoneyKLineAmountClient` / `KLineAmountSource` 两个本地量能补充客户端。
 - 第二批全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m34s）。
 
+- P0-4 实施：源路由命名与边界收口到 `engine-market/source`：
+  - `DataFeed` → `MarketDataFeed`；
+  - `RouteProfile` → `SourceRouteProfile`；
+  - `DataRefreshPort` → `MarketDataRefreshPort`（留在 source 层，因为它暴露
+    `MarketDataFeed.SourceInfo` 健康台账，放 engine-ports 会造成端口反向依赖）；
+  - `SourceErrorText` 同步移到 source。
+- `MarketDataFeed` 仍在 engine-market，不需要再搬模块；local 通过它实现
+  `MarketDataRefreshPort`，cloud 通过 `CloudDataRefresh` 实现同一契约。宿主差异
+  只剩 adapter 注册/健康路由与写入实现，属于合理边界。
+
 后续仍保留：
-- 源路由层：local `DataFeed` 与 cloud 直接 client 两套策略尚未统一；
-- `com.jujin.agent.web.handler` / `storage.*` 仍有跨模块 split package；
-- `engine-assess` / `engine-abilities` / `cloud-core` 的包级拆分尚未开始。
+- `com.jujin.agent.storage.*` 仍跨 model/ports/config/host 多个模块；
+- `engine-assess` / `engine-abilities` / `cloud-core` 的包级拆分尚未开始；
+- 阶段 0 的 `instrument/series` 包骨架尚未落代码。
 
 ## 5. 归档
 

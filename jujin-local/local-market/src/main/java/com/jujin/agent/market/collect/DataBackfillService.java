@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import com.jujin.agent.market.derive.AdjFactorRebuildService;
 import com.jujin.agent.market.derive.PeriodRebuildService;
 import com.jujin.agent.market.collect.ConsensusCollector;
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 import com.jujin.agent.market.collect.MarginCollector;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.index.StockInfoEnricher;
@@ -53,7 +53,7 @@ import com.jujin.agent.runtime.config.LocalProfile;
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。
  *
- * <p>与现有 DataFeed/TopicDataResolver 体系互补：负责批量预填缓存，
+ * <p>与现有 MarketDataFeed/TopicDataResolver 体系互补：负责批量预填缓存，
  * 诊股时 TopicDataResolver 的 persistent cache 命中就不再走 live fetch。
  *
  * <h3>阶段</h3>
@@ -80,7 +80,7 @@ public final class DataBackfillService {
     private final StockInfoEnricher stockInfoEnricher;
     private final MarketBarIngestor ingestor;
     private final TencentFqKLineClient tencentFqKLineClient;
-    private final DataFeed dataFeed;
+    private final MarketDataFeed dataFeed;
     private final DataBackfillReadPorts readPorts;
     private final ConsensusCollector consensusCollector;
     private final MarginCollector marginCollector;
@@ -105,7 +105,7 @@ public final class DataBackfillService {
             StockInfoEnricher stockInfoEnricher,
             MarketBarIngestor ingestor,
             TencentFqKLineClient tencentFqKLineClient,
-            DataFeed dataFeed,
+            MarketDataFeed dataFeed,
             NewsCache newsCache,
             FinDataStore finDataStore,
             FundFlowCache fundFlowCache,
@@ -130,7 +130,7 @@ public final class DataBackfillService {
             StockInfoEnricher stockInfoEnricher,
             MarketBarIngestor ingestor,
             TencentFqKLineClient tencentFqKLineClient,
-            DataFeed dataFeed,
+            MarketDataFeed dataFeed,
             NewsCache newsCache,
             FinDataStore finDataStore,
             FundFlowCache fundFlowCache,
@@ -157,7 +157,7 @@ public final class DataBackfillService {
             StockInfoEnricher stockInfoEnricher,
             MarketBarIngestor ingestor,
             TencentFqKLineClient tencentFqKLineClient,
-            DataFeed dataFeed,
+            MarketDataFeed dataFeed,
             DataBackfillReadPorts readPorts,
             ConsensusCollector consensusCollector,
             MarginCollector marginCollector,

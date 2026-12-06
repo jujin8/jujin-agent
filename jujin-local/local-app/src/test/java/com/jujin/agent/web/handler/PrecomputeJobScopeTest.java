@@ -1,5 +1,8 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.web.app.handler.*;
+import com.jujin.agent.web.local.handler.*;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicBoolean;

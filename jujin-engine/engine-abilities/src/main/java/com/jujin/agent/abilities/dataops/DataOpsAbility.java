@@ -6,8 +6,8 @@ import com.jujin.agent.abilities.support.dataops.DataRefreshService;
 import com.jujin.agent.storage.maintenance.FactorArchiveMaintenancePort;
 import com.jujin.agent.storage.port.DataQualityPort;
 import com.jujin.agent.storage.model.DataQualityReport;
-import com.jujin.agent.market.service.DataFeed;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.MarketDataFeed;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -51,7 +51,7 @@ public final class DataOpsAbility implements Ability {
     private final DataCoverage coverage;
     private final com.jujin.agent.abilities.support.dataops.DataUpdateStatus status;
     /** 只读台账来源；构造时可为 null（测试/裁剪场景），工具会返回可读的不可用说明。 */
-    private final DataFeed feed;
+    private final MarketDataFeed feed;
     /** 因子年度归档维护；测试/裁剪场景可为 null（工具会返回可读的不可用说明）。 */
     private final FactorArchiveMaintenancePort archiveMaintenance;
     /** L0 数据不变量校验端口（只读 quote/reference）；测试/裁剪场景可为 null。 */
@@ -60,7 +60,7 @@ public final class DataOpsAbility implements Ability {
     @Inject
     public DataOpsAbility(DataRefreshService refresher, DataCoverage coverage,
                           com.jujin.agent.abilities.support.dataops.DataUpdateStatus status,
-                          DataFeed feed, FactorArchiveMaintenancePort archiveMaintenance,
+                          MarketDataFeed feed, FactorArchiveMaintenancePort archiveMaintenance,
                           DataQualityPort dataCheck) {
         this.refresher = refresher;
         this.coverage = coverage;
@@ -73,13 +73,13 @@ public final class DataOpsAbility implements Ability {
     /** 兼容旧测试：归档/校验工具在未接线时返回可读的不可用说明。 */
     public DataOpsAbility(DataRefreshService refresher, DataCoverage coverage,
                           com.jujin.agent.abilities.support.dataops.DataUpdateStatus status,
-                          DataFeed feed, FactorArchiveMaintenancePort archiveMaintenance) {
+                          MarketDataFeed feed, FactorArchiveMaintenancePort archiveMaintenance) {
         this(refresher, coverage, status, feed, archiveMaintenance, null);
     }
 
     public DataOpsAbility(DataRefreshService refresher, DataCoverage coverage,
                           com.jujin.agent.abilities.support.dataops.DataUpdateStatus status,
-                          DataFeed feed) {
+                          MarketDataFeed feed) {
         this(refresher, coverage, status, feed, null, null);
     }
 
@@ -136,7 +136,7 @@ public final class DataOpsAbility implements Ability {
 
     private ToolResult renderSources(Map<String, Object> args) {
         if (feed == null) {
-            return ToolResult.failed("数据源台账不可用：DataFeed 未注入。");
+            return ToolResult.failed("数据源台账不可用：MarketDataFeed 未注入。");
         }
         String topicRaw = textArg(args, "topic");
         String marketRaw = textArg(args, "market");
@@ -306,7 +306,7 @@ public final class DataOpsAbility implements Ability {
                         "description", "quote：只刷落后超过 N 天的（默认 0=只要不是最新就刷）；"
                             + "event：回填最近 N 天（默认 7）；fundamental/snapshot 暂不按此过滤。"
                             + "全部已是最新时返回「已是最新」，这是正常无操作，不是失败"),
-                    "profile", Map.of("type", "string", "enum", RouteProfile.names(),
+                    "profile", Map.of("type", "string", "enum", SourceRouteProfile.names(),
                         "description", "quote 取源策略（可选，默认 quality）：quality / speed / cost / local_first"),
                     "source", Map.of("type", "string",
                         "description", "强制单源（可选，仅 quote）：只调用该网络源，失败不回落；"
@@ -322,13 +322,13 @@ public final class DataOpsAbility implements Ability {
                     : args.get("max_age_days") instanceof Number n ? n.intValue() : 0;
                 String profileRaw = textArg(args, "profile");
                 String source = textArg(args, "source");
-                RouteProfile profileArg;
+                SourceRouteProfile profileArg;
                 if (source != null) {
                     // source 优先：**不因非法 profile 报错**，只把能解析的 profile 作为展示信息。
-                    RouteProfile parsed = null;
+                    SourceRouteProfile parsed = null;
                     if (profileRaw != null) {
                         try {
-                            parsed = RouteProfile.parse(profileRaw);
+                            parsed = SourceRouteProfile.parse(profileRaw);
                         } catch (IllegalArgumentException ignored) {
                             // source 覆盖时 profile 不参与路由，非法值直接忽略
                         }
@@ -336,7 +336,7 @@ public final class DataOpsAbility implements Ability {
                     profileArg = parsed;
                 } else {
                     try {
-                        profileArg = RouteProfile.parse(profileRaw);
+                        profileArg = SourceRouteProfile.parse(profileRaw);
                     } catch (IllegalArgumentException e) {
                         return ToolResult.failed(e.getMessage());
                     }

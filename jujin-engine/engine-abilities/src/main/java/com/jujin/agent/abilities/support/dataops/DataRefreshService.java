@@ -3,10 +3,10 @@ package com.jujin.agent.abilities.support.dataops;
 import com.jujin.agent.market.port.EventBackfillPort;
 import com.jujin.agent.market.port.MarketCollectionPort;
 import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.market.service.DataRefreshPort;
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataRefreshPort;
+import com.jujin.agent.market.source.MarketDataFeed;
 import com.jujin.agent.market.port.FundamentalsRefreshPort;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.DataTopic;
@@ -61,7 +61,7 @@ public class DataRefreshService {
         return markets.stream().allMatch(m -> m == Market.CN);
     }
 
-    private final DataRefreshPort collector;
+    private final MarketDataRefreshPort collector;
     private final com.jujin.agent.quant.precompute.FactorPrecomputeService precompute;
     private final FundamentalsRefreshPort fundamentals;
     private final EventBackfillPort events;
@@ -69,7 +69,7 @@ public class DataRefreshService {
     private final StockCatalogPort catalog;
 
     @Inject
-    public DataRefreshService(DataRefreshPort collector,
+    public DataRefreshService(MarketDataRefreshPort collector,
                               com.jujin.agent.quant.precompute.FactorPrecomputeService precompute,
                               FundamentalsRefreshPort fundamentals,
                               EventBackfillPort events,
@@ -84,7 +84,7 @@ public class DataRefreshService {
     }
 
     /** 兼容旧测试/裁剪装配：非行情能力为 null 时对应类别明确失败。 */
-    public DataRefreshService(DataRefreshPort collector,
+    public DataRefreshService(MarketDataRefreshPort collector,
                               com.jujin.agent.quant.precompute.FactorPrecomputeService precompute) {
         this(collector, precompute, null, null, null, null);
     }
@@ -101,17 +101,17 @@ public class DataRefreshService {
     /**
      * 结构化刷新：按 code 的循环统计成功/失败；非 quote 类别当前无法刷新 -> FAILED。
      *
-     * <p>等价于 {@code refreshResult(kind, codes, maxAgeDays, RouteProfile.QUALITY)}。
+     * <p>等价于 {@code refreshResult(kind, codes, maxAgeDays, SourceRouteProfile.QUALITY)}。
      */
     public ToolResult refreshResult(String kind, List<String> codes, int maxAgeDays) {
-        return refreshResult(kind, codes, maxAgeDays, RouteProfile.QUALITY);
+        return refreshResult(kind, codes, maxAgeDays, SourceRouteProfile.QUALITY);
     }
 
     /**
      * 带取源策略的结构化刷新。{@code profile} 只作用于 quote；其他类别仍如实返回未接通。
      */
     public ToolResult refreshResult(String kind, List<String> codes, int maxAgeDays,
-                                    RouteProfile profile) {
+                                    SourceRouteProfile profile) {
         return refreshResult(kind, codes, maxAgeDays, profile, null);
     }
 
@@ -122,7 +122,7 @@ public class DataRefreshService {
      * 与 profile 同时出现时 source 优先。其他类别不支持 source。
      */
     public ToolResult refreshResult(String kind, List<String> codes, int maxAgeDays,
-                                    RouteProfile profile, String source) {
+                                    SourceRouteProfile profile, String source) {
         String k = kind == null ? "" : kind.strip().toLowerCase(Locale.ROOT);
         String src = source == null ? "" : source.strip();
         long start = System.currentTimeMillis();
@@ -225,8 +225,8 @@ public class DataRefreshService {
     }
 
     private ToolResult refreshQuoteResult(List<String> codes, int maxAgeDays, long start,
-                                          RouteProfile profile) {
-        RouteProfile p = RouteProfile.orDefault(profile);
+                                          SourceRouteProfile profile) {
+        SourceRouteProfile p = SourceRouteProfile.orDefault(profile);
         if (codes == null || codes.isEmpty()) {
             return refreshQuoteAllMarket(maxAgeDays, p, start);
         }
@@ -263,9 +263,9 @@ public class DataRefreshService {
 
     /** 校验 source 并走强制单源刷新（失败不回落）。 */
     private ToolResult refreshQuoteWithSource(List<String> codes, int maxAgeDays, long start,
-                                              RouteProfile profile, String source) {
+                                              SourceRouteProfile profile, String source) {
         var all = collector.sources();
-        DataFeed.SourceInfo info = null;
+        MarketDataFeed.SourceInfo info = null;
         for (var s : all) {
             if (s.id().equals(source)) { info = s; break; }
         }
@@ -310,7 +310,7 @@ public class DataRefreshService {
             }
             return refreshQuoteAllMarketWithSource(maxAgeDays, profile, start, source);
         }
-        final DataFeed.SourceInfo resolved = info;
+        final MarketDataFeed.SourceInfo resolved = info;
         var unsupported = codes.stream()
             .filter(c -> !resolved.markets().contains(Market.detect(c)))
             .distinct().toList();
@@ -321,32 +321,32 @@ public class DataRefreshService {
         return refreshQuoteCodesWithSource(codes, profile, start, source);
     }
 
-    private static String availableNetworkIds(java.util.List<DataFeed.SourceInfo> sources,
+    private static String availableNetworkIds(java.util.List<MarketDataFeed.SourceInfo> sources,
                                               java.util.Set<Market> targetMarkets) {
         var ids = sources.stream()
             .filter(s -> s.mode() == SourceDescriptor.Mode.LIVE)
-            .filter(DataFeed.SourceInfo::available)
+            .filter(MarketDataFeed.SourceInfo::available)
             .filter(s -> !s.circuitOpen())
             .filter(s -> s.topics().contains(DataTopic.KLINE_DAILY))
             .filter(s -> s.writeBackMarkets().stream().anyMatch(targetMarkets::contains))
-            .map(DataFeed.SourceInfo::id)
+            .map(MarketDataFeed.SourceInfo::id)
             .toList();
         return ids.isEmpty() ? "(无)" : String.join(", ", ids);
     }
 
-    private String sourceTail(String source, RouteProfile profile) {
+    private String sourceTail(String source, SourceRouteProfile profile) {
         if (profile == null) return "（source=" + source + "；强制单源，失败不回落）";
         return "（source=" + source + "；source 优先，profile=" + profile.wireName() + " 未参与）";
     }
 
-    private ToolResult refreshQuoteCodesWithSource(List<String> codes, RouteProfile profile,
+    private ToolResult refreshQuoteCodesWithSource(List<String> codes, SourceRouteProfile profile,
                                                    long start, String source) {
         var sb = new StringBuilder("行情按标的刷新" + sourceTail(source, profile)
             + "（已排除本地缓存及不写该市场的源）：\n");
         int ok = 0, failed = 0;
         for (String code : codes) {
             try {
-                int n = collector.refreshOne(code, RouteProfile.orDefault(profile),
+                int n = collector.refreshOne(code, SourceRouteProfile.orDefault(profile),
                     refreshSkipFor(Market.detect(code)), java.util.Set.of(source));
                 if (n > 0) {
                     sb.append("  ").append(code).append(": ").append(n).append(" 根\n");
@@ -366,9 +366,9 @@ public class DataRefreshService {
         return ToolResult.counts(sb.toString(), ok, failed);
     }
 
-    private ToolResult refreshQuoteAllMarketWithSource(int maxAgeDays, RouteProfile profile,
+    private ToolResult refreshQuoteAllMarketWithSource(int maxAgeDays, SourceRouteProfile profile,
                                                        long start, String source) {
-        var p = RouteProfile.orDefault(profile);
+        var p = SourceRouteProfile.orDefault(profile);
         var skip = refreshSkipFor(Market.CN);
         var r = maxAgeDays > 0
             ? collector.refreshAllIfStale(maxAgeDays, p, skip, java.util.Set.of(source))
@@ -403,7 +403,7 @@ public class DataRefreshService {
      * <p>关键：`max_age_days>0` 且全部新鲜时是正常 no-op，必须返回 OK（已是最新），
      * 不能因为 bars=0 就报 FAILED —— refresh_data 在 STRUCTURED_TOOLS 里，假失败会被当成失败证据。
      */
-    private ToolResult refreshQuoteAllMarket(int maxAgeDays, RouteProfile p, long start) {
+    private ToolResult refreshQuoteAllMarket(int maxAgeDays, SourceRouteProfile p, long start) {
         var skip = refreshSkipFor(Market.CN);
         var r = maxAgeDays > 0
             ? collector.refreshAllIfStale(maxAgeDays, p, skip)

@@ -22,7 +22,7 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.market.port.MarketDataGateway;
 
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 
 import com.jujin.agent.market.adapter.DbKLineAdapter;
 import com.jujin.agent.storage.port.KlineReadPort;
@@ -58,7 +58,7 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
     private static final Logger LOG = LoggerFactory.getLogger(MarketDataGatewayImpl.class);
 
     private final KlineReadPort klines;
-    private final DataFeed dataFeed;
+    private final MarketDataFeed dataFeed;
     private final LatestQuotePort quoteClient;
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
@@ -66,7 +66,7 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
     private final com.jujin.agent.market.normalize.MarketBarIngestor ingestor;
 
     public MarketDataGatewayImpl(@Inject KlineReadPort klines,
-                       @Inject DataFeed dataFeed,
+                       @Inject MarketDataFeed dataFeed,
                        @Inject LatestQuotePort quoteClient,
                        @Inject StockInfoIndex stockInfoIndex,
                        @Inject StockInfoEnricher stockInfoEnricher,
@@ -215,7 +215,7 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
     /**
      * 从外部采集 K 线并持久化，返回新增条数。
      *
-     * <p>统一走 DataFeed 适配器优先级链 + 健康感知路由（与 DataBackfillService 同一入口）：
+     * <p>统一走 MarketDataFeed 适配器优先级链 + 健康感知路由（与 DataBackfillService 同一入口）：
      * <ul>
      *   <li>CN: TickFlow / 腾讯前复权日 K</li>
      *   <li>US: TickFlow → Sina（250 根，周/月线聚合）</li>

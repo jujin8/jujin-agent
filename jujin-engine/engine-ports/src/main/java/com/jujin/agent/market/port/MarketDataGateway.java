@@ -19,14 +19,14 @@ import java.util.List;
  * **结构化**行情读取门面 —— 分析管线取"对象"（K 线 / 报价 / 证券身份）的入口。
  *
  * <p>每个方法遵循 read-through：本地查 → 判新鲜度 → 必要时采集 → 落库 → 返回。
- * 默认实现 {@code MarketDataGatewayImpl} 整合 KlineStore + DataFeed + QuoteClient。
+ * 默认实现 {@code MarketDataGatewayImpl} 整合 KlineStore + MarketDataFeed + QuoteClient。
  *
  * <h2>命名：它为什么叫 Gateway 而不是 Service/Store</h2>
  * 数据层有四个层次，名字必须能一眼分开它们：
  * <ul>
  *   <li>{@link com.jujin.agent.market.spi.SourceAdapter} — **一个上游**（腾讯/新浪/本地库），
  *       抓回来的是拼好的文本 {@code DataItem}</li>
- *   <li>{@link com.jujin.agent.market.service.DataFeed} — 多源扇出、故障转移、健康度</li>
+ *   <li>{@link com.jujin.agent.market.source.MarketDataFeed} — 多源扇出、故障转移、健康度</li>
  *   <li>{@link com.jujin.agent.market.store.TopicDataResolver} — **按主题解析**
  *       （会话缓存 → 持久缓存 → 实时），返回文本</li>
  *   <li>本接口 — **结构化**读取：返回 {@code KLineBar}/{@code GlobalQuote}/{@code StockInfo}

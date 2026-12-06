@@ -54,7 +54,7 @@ public final class DbKLineAdapter implements SourceAdapter {
     /**
      * 回测/历史模式（asOfDate 非空）：一律返回空，禁止把"截至今天"的本地 K 线
      * 泄漏给历史日期（前视偏差）。历史数据应由 TopicDataResolver 按 asOf 从 KlineStore
-     * 直接读取，而非经 DataFeed live fetch。
+     * 直接读取，而非经 MarketDataFeed live fetch。
      */
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market, LocalDate asOfDate) throws Exception {

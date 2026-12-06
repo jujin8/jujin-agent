@@ -2,7 +2,7 @@ package com.jujin.agent.market.wiring;
 
 import com.jujin.agent.storage.EnvCascade;
 
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 
 import com.jujin.agent.market.derive.InfowayDataEnricher;
 
@@ -115,9 +115,9 @@ final class DataRuntimeWiring {
             @Override public void stop(Container c) {
                 closeCache(c);
                 try {
-                    c.get(DataFeed.class).close(); // 健康探测调度器 — 平台线程，热重启必关
+                    c.get(MarketDataFeed.class).close(); // 健康探测调度器 — 平台线程，热重启必关
                 } catch (Exception e) {
-                    LOG.warn("Failed to close DataFeed: {}", e.getMessage());
+                    LOG.warn("Failed to close MarketDataFeed: {}", e.getMessage());
                 }
             }
             private void closeCache(Container c) {

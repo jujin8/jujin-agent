@@ -3,8 +3,8 @@ package com.jujin.agent.abilities.support.dataops;
 import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.market.collect.DataCollector;
 import com.jujin.agent.market.index.StockInfoIndex;
-import com.jujin.agent.market.service.DataFeed;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.MarketDataFeed;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.market.spi.SourceAdapter;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.storage.KLineBar;
@@ -119,11 +119,11 @@ class DataRefreshServiceTest {
                 Set.of(), null, ""));
     }
 
-    private DataRefreshService service(DataFeed feed) {
+    private DataRefreshService service(MarketDataFeed feed) {
         return service(feed, new KlineStore(dir));
     }
 
-    private DataRefreshService service(DataFeed feed, KlineStore store) {
+    private DataRefreshService service(MarketDataFeed feed, KlineStore store) {
         var collector = new DataCollector(feed, store,
             new com.jujin.agent.market.normalize.MarketBarIngestor(store), NO_WATCHLIST,
             new StockInfoIndex(dir, null), null, null);
@@ -158,10 +158,10 @@ class DataRefreshServiceTest {
     void quoteRefreshSkipsLocalCacheAndUsesNetworkSource() {
         var local = localCacheStub();
         var live = new Stub("tencent-fq-kline", "网络新数据", false);
-        var feed = new DataFeed(List.of(local, live));
+        var feed = new MarketDataFeed(List.of(local, live));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.LOCAL_FIRST);
+                SourceRouteProfile.LOCAL_FIRST);
 
             assertEquals(ToolStatus.OK, r.status(), r.text());
             assertTrue(r.text().contains("profile=local_first"), r.text());
@@ -177,10 +177,10 @@ class DataRefreshServiceTest {
     void quoteRefreshReportsZeroWhenOnlyLocalCacheHasData() {
         var local = localCacheStub();
         var brokenLive = new Stub("tencent-fq-kline", null, true);
-        var feed = new DataFeed(List.of(local, brokenLive));
+        var feed = new MarketDataFeed(List.of(local, brokenLive));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.LOCAL_FIRST);
+                SourceRouteProfile.LOCAL_FIRST);
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("0 根"), r.text());
@@ -201,11 +201,11 @@ class DataRefreshServiceTest {
 
         var local = localCacheStub();
         var live = new Stub("tencent-fq-kline", "网络新数据", false);
-        var feed = new DataFeed(List.of(local, live));
+        var feed = new MarketDataFeed(List.of(local, live));
         try {
             // max_age_days=1 → 两只都已是最新 → 正常 no-op，必须 OK 而不是 FAILED
             var r = service(feed, store).refreshResult("quote", List.of(), freshAgeDays(),
-                RouteProfile.LOCAL_FIRST);
+                SourceRouteProfile.LOCAL_FIRST);
 
             assertEquals(ToolStatus.OK, r.status(), r.text());
             assertTrue(r.text().contains("全部已是最新"), r.text());
@@ -222,9 +222,9 @@ class DataRefreshServiceTest {
         writeStockIndex("600519", "000001");
         var local = localCacheStub();
         var live = new Stub("tencent-fq-kline", "网络新数据", false, "000001");
-        var feed = new DataFeed(List.of(local, live));
+        var feed = new MarketDataFeed(List.of(local, live));
         try {
-            var r = service(feed).refreshResult("quote", List.of(), 0, RouteProfile.COST);
+            var r = service(feed).refreshResult("quote", List.of(), 0, SourceRouteProfile.COST);
 
             assertEquals(ToolStatus.PARTIAL, r.status(), r.text());
             assertTrue(r.text().contains("成功 1 只"), r.text());
@@ -240,9 +240,9 @@ class DataRefreshServiceTest {
         writeStockIndex("600519", "000001");
         var local = localCacheStub();
         var live = new Stub("tencent-fq-kline", null, true);
-        var feed = new DataFeed(List.of(local, live));
+        var feed = new MarketDataFeed(List.of(local, live));
         try {
-            var r = service(feed).refreshResult("quote", List.of(), 0, RouteProfile.SPEED);
+            var r = service(feed).refreshResult("quote", List.of(), 0, SourceRouteProfile.SPEED);
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("网络源无数据"), r.text());
@@ -258,10 +258,10 @@ class DataRefreshServiceTest {
     void forcedSourceUsesOnlyThatSource() {
         var a = new Stub("tencent-fq-kline", "A 数据", false);
         var b = new Stub("sina-kline", "B 数据", false);
-        var feed = new DataFeed(List.of(a, b));
+        var feed = new MarketDataFeed(List.of(a, b));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.COST, "tencent-fq-kline");
+                SourceRouteProfile.COST, "tencent-fq-kline");
 
             assertEquals(ToolStatus.OK, r.status(), r.text());
             assertTrue(r.text().contains("source=tencent-fq-kline"), r.text());
@@ -276,10 +276,10 @@ class DataRefreshServiceTest {
     void forcedSourceFailureDoesNotFallBack() {
         var a = new Stub("tencent-fq-kline", null, true);
         var b = new Stub("sina-kline", "B 数据", false);
-        var feed = new DataFeed(List.of(a, b));
+        var feed = new MarketDataFeed(List.of(a, b));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.COST, "tencent-fq-kline");
+                SourceRouteProfile.COST, "tencent-fq-kline");
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("0 根"), r.text());
@@ -294,10 +294,10 @@ class DataRefreshServiceTest {
     void unknownSourceFailsWithAvailableList() {
         var a = new Stub("tencent-fq-kline", "A", false);
         var b = new Stub("sina-kline", "B", false);
-        var feed = new DataFeed(List.of(a, b));
+        var feed = new MarketDataFeed(List.of(a, b));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "no-such-source");
+                SourceRouteProfile.QUALITY, "no-such-source");
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("未知 source"), r.text());
@@ -318,10 +318,10 @@ class DataRefreshServiceTest {
                 com.jujin.agent.market.spi.SourceDescriptor.AsOfMode.STORAGE,
                 com.jujin.agent.market.spi.SourceDescriptor.CostTier.FREE, null, ""));
         var live = new Stub("tencent-fq-kline", "网络数据", false);
-        var feed = new DataFeed(List.of(local, live));
+        var feed = new MarketDataFeed(List.of(local, live));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "db-kline");
+                SourceRouteProfile.QUALITY, "db-kline");
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("LOCAL_CACHE"), r.text());
@@ -336,10 +336,10 @@ class DataRefreshServiceTest {
     void unavailableSourceIsRejected() {
         var off = new Stub("infoway-fundamentals", "数据", false);
         off.enabled = false;
-        var feed = new DataFeed(List.of(off));
+        var feed = new MarketDataFeed(List.of(off));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "infoway-fundamentals");
+                SourceRouteProfile.QUALITY, "infoway-fundamentals");
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("不可用"), r.text());
@@ -352,13 +352,13 @@ class DataRefreshServiceTest {
     @Test
     void circuitOpenSourceIsRejected() {
         var broken = new Stub("tencent-fq-kline", null, true);
-        var feed = new DataFeed(List.of(broken));
+        var feed = new MarketDataFeed(List.of(broken));
         try {
             for (int i = 0; i < 3; i++) feed.fetch(DataTopic.KLINE_DAILY, CODE, Market.CN);
             int callsBeforeRefresh = broken.fetchCalls;
 
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "tencent-fq-kline");
+                SourceRouteProfile.QUALITY, "tencent-fq-kline");
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("熔断"), r.text());
@@ -372,10 +372,10 @@ class DataRefreshServiceTest {
     void sourceWithoutKlineTopicIsRejected() {
         var quoteOnly = new Stub("tencent-quote", "行情", false, null,
             Set.of(DataTopic.QUOTE), Set.of(Market.CN));
-        var feed = new DataFeed(List.of(quoteOnly));
+        var feed = new MarketDataFeed(List.of(quoteOnly));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "tencent-quote");
+                SourceRouteProfile.QUALITY, "tencent-quote");
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("KLINE_DAILY"), r.text());
@@ -389,15 +389,15 @@ class DataRefreshServiceTest {
     void sourceWithoutMarketIsRejected() {
         var usOnly = new Stub("sina-kline", "美股", false, null,
             Set.of(DataTopic.KLINE_DAILY), Set.of(Market.US));
-        var feed = new DataFeed(List.of(usOnly));
+        var feed = new MarketDataFeed(List.of(usOnly));
         try {
             var byCode = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "sina-kline");
+                SourceRouteProfile.QUALITY, "sina-kline");
             assertEquals(ToolStatus.FAILED, byCode.status(), byCode.text());
             assertTrue(byCode.text().contains("不覆盖以下代码的市场"), byCode.text());
 
             var allMarket = service(feed).refreshResult("quote", List.of(), 0,
-                RouteProfile.QUALITY, "sina-kline");
+                SourceRouteProfile.QUALITY, "sina-kline");
             assertEquals(ToolStatus.FAILED, allMarket.status(), allMarket.text());
             assertTrue(allMarket.text().contains("不覆盖 CN 市场"), allMarket.text());
             assertEquals(0, usOnly.fetchCalls);
@@ -410,10 +410,10 @@ class DataRefreshServiceTest {
     void sourceTakesPriorityOverProfileAndSaysSo() {
         var a = new Stub("tencent-fq-kline", "A", false);
         var b = new Stub("sina-kline", "B", false);
-        var feed = new DataFeed(List.of(a, b));
+        var feed = new MarketDataFeed(List.of(a, b));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.SPEED, "sina-kline");
+                SourceRouteProfile.SPEED, "sina-kline");
 
             assertEquals(ToolStatus.OK, r.status(), r.text());
             assertTrue(r.text().contains("source=sina-kline"), r.text());
@@ -428,10 +428,10 @@ class DataRefreshServiceTest {
     @Test
     void sourceOnNonQuoteKindIsRejected() {
         var a = new Stub("tencent-fq-kline", "A", false);
-        var feed = new DataFeed(List.of(a));
+        var feed = new MarketDataFeed(List.of(a));
         try {
             var r = service(feed).refreshResult("fundamental", List.of(CODE), 0,
-                RouteProfile.QUALITY, "tencent-fq-kline");
+                SourceRouteProfile.QUALITY, "tencent-fq-kline");
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("只支持 kind=quote"), r.text());
@@ -458,10 +458,10 @@ class DataRefreshServiceTest {
             Set.of(DataTopic.KLINE_DAILY), Set.of(Market.CN, Market.US, Market.HK),
             liveDescriptor("tickflow-kline", Set.of(Market.CN, Market.US, Market.HK),
                 Set.of(Market.CN)));
-        var feed = new DataFeed(List.of(tickflow));
+        var feed = new MarketDataFeed(List.of(tickflow));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "tickflow-kline");
+                SourceRouteProfile.QUALITY, "tickflow-kline");
 
             assertEquals(ToolStatus.OK, r.status(), r.text());
             assertEquals(1, tickflow.fetchCalls);
@@ -473,15 +473,15 @@ class DataRefreshServiceTest {
     @Test
     void nonCnRefreshIsRejected() {
         var live = new Stub("tencent-fq-kline", "数据", false);
-        var feed = new DataFeed(List.of(live));
+        var feed = new MarketDataFeed(List.of(live));
         try {
             var byCode = service(feed).refreshResult("quote", List.of("AAPL"), 0,
-                RouteProfile.QUALITY);
+                SourceRouteProfile.QUALITY);
             assertEquals(ToolStatus.FAILED, byCode.status(), byCode.text());
             assertTrue(byCode.text().contains("只支持 CN"), byCode.text());
 
             var bySource = service(feed).refreshResult("quote", List.of("AAPL"), 0,
-                RouteProfile.QUALITY, "tencent-fq-kline");
+                SourceRouteProfile.QUALITY, "tencent-fq-kline");
             assertEquals(ToolStatus.FAILED, bySource.status(), bySource.text());
             assertTrue(bySource.text().contains("只支持 CN"), bySource.text());
             assertEquals(0, live.fetchCalls);
@@ -495,10 +495,10 @@ class DataRefreshServiceTest {
         var usWriter = new Stub("sina-kline", "美股", false, null,
             Set.of(DataTopic.KLINE_DAILY), Set.of(Market.CN, Market.US),
             liveDescriptor("sina-kline", Set.of(Market.CN, Market.US), Set.of(Market.US)));
-        var feed = new DataFeed(List.of(usWriter));
+        var feed = new MarketDataFeed(List.of(usWriter));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "sina-kline");
+                SourceRouteProfile.QUALITY, "sina-kline");
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("不写 CN 的 KlineStore"), r.text());
             assertEquals(0, usWriter.fetchCalls);
@@ -517,9 +517,9 @@ class DataRefreshServiceTest {
             Set.of(DataTopic.KLINE_DAILY), Set.of(Market.CN, Market.US, Market.HK),
             liveDescriptor("tickflow-kline", Set.of(Market.CN, Market.US, Market.HK),
                 Set.of(Market.US, Market.HK)));
-        var feed = new DataFeed(List.of(tencent, tickflow));
+        var feed = new MarketDataFeed(List.of(tencent, tickflow));
         try {
-            var r = service(feed).refreshResult("quote", List.of(), 0, RouteProfile.QUALITY);
+            var r = service(feed).refreshResult("quote", List.of(), 0, SourceRouteProfile.QUALITY);
 
             assertEquals(ToolStatus.OK, r.status(), r.text());
             assertEquals(1, tencent.fetchCalls);
@@ -537,10 +537,10 @@ class DataRefreshServiceTest {
         var tencent = new Stub("tencent-fq-kline", "腾讯", false, null,
             Set.of(DataTopic.KLINE_DAILY), Set.of(Market.CN),
             liveDescriptor("tencent-fq-kline", Set.of(Market.CN), Set.of(Market.CN)));
-        var feed = new DataFeed(List.of(tencent));
+        var feed = new MarketDataFeed(List.of(tencent));
         try {
             var r = service(feed, store).refreshResult("quote", List.of(), freshAgeDays(),
-                RouteProfile.QUALITY, "tencent-fq-kline");
+                SourceRouteProfile.QUALITY, "tencent-fq-kline");
 
             assertEquals(ToolStatus.OK, r.status(), r.text());
             assertTrue(r.text().contains("全部已是最新"), r.text());
@@ -556,10 +556,10 @@ class DataRefreshServiceTest {
         var tencent = new Stub("tencent-fq-kline", "腾讯", false, "000001",
             Set.of(DataTopic.KLINE_DAILY), Set.of(Market.CN),
             liveDescriptor("tencent-fq-kline", Set.of(Market.CN), Set.of(Market.CN)));
-        var feed = new DataFeed(List.of(tencent));
+        var feed = new MarketDataFeed(List.of(tencent));
         try {
             var r = service(feed).refreshResult("quote", List.of(), 0,
-                RouteProfile.QUALITY, "tencent-fq-kline");
+                SourceRouteProfile.QUALITY, "tencent-fq-kline");
 
             assertEquals(ToolStatus.PARTIAL, r.status(), r.text());
             assertTrue(r.text().contains("成功 1 只"), r.text());
@@ -576,10 +576,10 @@ class DataRefreshServiceTest {
             Set.of(DataTopic.QUOTE), Set.of(Market.CN));
         var news = new Stub("eastmoney-news", "N", false, null,
             Set.of(DataTopic.NEWS), Set.of(Market.CN));
-        var feed = new DataFeed(List.of(kline, quoteOnly, news));
+        var feed = new MarketDataFeed(List.of(kline, quoteOnly, news));
         try {
             var r = service(feed).refreshResult("quote", List.of(CODE), 0,
-                RouteProfile.QUALITY, "nope");
+                SourceRouteProfile.QUALITY, "nope");
 
             assertEquals(ToolStatus.FAILED, r.status(), r.text());
             assertTrue(r.text().contains("tencent-fq-kline"), r.text());

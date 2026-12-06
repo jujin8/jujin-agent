@@ -1,4 +1,4 @@
-package com.jujin.agent.local.web.handler;
+package com.jujin.agent.web.local.handler;
 
 import com.jujin.agent.app.setup.SetupStatusService;
 import com.jujin.agent.app.setup.SetupVerificationCache;

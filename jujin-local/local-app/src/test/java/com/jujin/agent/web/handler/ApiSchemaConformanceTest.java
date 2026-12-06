@@ -1,5 +1,8 @@
 package com.jujin.agent.web.handler;
 
+import com.jujin.agent.web.app.handler.*;
+import com.jujin.agent.web.local.handler.*;
+
 import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
@@ -175,7 +178,7 @@ class ApiSchemaConformanceTest {
 
     @Test
     void dataFeedInfoMatchesActualResponse() throws Exception {
-        var feed = new com.jujin.agent.market.service.DataFeed(List.of());
+        var feed = new com.jujin.agent.market.source.MarketDataFeed(List.of());
         try {
             var ctx = new FakeCtx(null);
             new SystemHandlers.DataFeedInfo(feed).handle(ctx.proxy());
@@ -189,7 +192,7 @@ class ApiSchemaConformanceTest {
 
     @Test
     void dataSourcesLedgerMatchesActualResponse() throws Exception {
-        var feed = new com.jujin.agent.market.service.DataFeed(List.of(
+        var feed = new com.jujin.agent.market.source.MarketDataFeed(List.of(
             new LedgerAdapter("quote-a", java.util.Set.of(DataTopic.QUOTE),
                 java.util.Set.of(Market.CN),
                 new SourceDescriptor("provider-a", SourceDescriptor.Mode.LIVE,
@@ -228,7 +231,7 @@ class ApiSchemaConformanceTest {
 
     @Test
     void dataSourcesLedgerFiltersByTopicAndMarket() throws Exception {
-        var feed = new com.jujin.agent.market.service.DataFeed(List.of(
+        var feed = new com.jujin.agent.market.source.MarketDataFeed(List.of(
             new LedgerAdapter("quote-a", java.util.Set.of(DataTopic.QUOTE),
                 java.util.Set.of(Market.CN),
                 new SourceDescriptor("provider-a", SourceDescriptor.Mode.LIVE,

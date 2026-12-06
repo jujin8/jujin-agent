@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * asOf（历史重放）默认必须 **fail-closed**。
  *
  * <p>缺陷形态：适配器的 4 参 `fetch` 默认实现"忽略日期、返回今天的数据"。
- * 于是任何走 `DataFeed.collect(topic, code, market, asOfDate)` 的回放路径都会把
+ * 于是任何走 `MarketDataFeed.collect(topic, code, market, asOfDate)` 的回放路径都会把
  * **未来数据**当历史用 —— 回测指标虚高，而且从结果上完全看不出来。
  *
  * <p>现在默认返回空：忘了覆写只会"少一份数据"（可见），不会"多一份未来数据"（不可见）。

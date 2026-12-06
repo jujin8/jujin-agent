@@ -2,9 +2,9 @@ package com.jujin.agent.cloud;
 
 import com.jujin.agent.market.client.HttpGateway;
 import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.market.service.DataFeed;
-import com.jujin.agent.market.service.DataRefreshPort;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.MarketDataFeed;
+import com.jujin.agent.market.source.MarketDataRefreshPort;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
@@ -35,7 +35,7 @@ import java.util.Set;
  * Cloud 行情刷新：从腾讯日线接口拉取最近窗口，写入 active PostgreSQL K 线。
  * 只承诺 CN 日线；参考数据、财报、事件等有各自采集链路，不在此伪装成功。
  */
-public final class CloudDataRefresh implements DataRefreshPort {
+public final class CloudDataRefresh implements MarketDataRefreshPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(CloudDataRefresh.class);
     private static final String KLINE_URL =
@@ -68,8 +68,8 @@ public final class CloudDataRefresh implements DataRefreshPort {
         this.derived = derived;
     }
 
-    @Override public List<DataFeed.SourceInfo> sources() {
-        return List.of(new DataFeed.SourceInfo(
+    @Override public List<MarketDataFeed.SourceInfo> sources() {
+        return List.of(new MarketDataFeed.SourceInfo(
             "tencent-kline", "tencent", SourceDescriptor.Mode.LIVE,
             SourceDescriptor.AsOfMode.NONE, SourceDescriptor.CostTier.FREE,
             Set.of(Market.CN), Set.of(DataTopic.KLINE_DAILY), Set.of(Market.CN),
@@ -77,11 +77,11 @@ public final class CloudDataRefresh implements DataRefreshPort {
             null, "腾讯日线；支持 CN 日线与基准指数刷新"));
     }
 
-    @Override public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters) {
+    @Override public int refreshOne(String code, SourceRouteProfile profile, Set<String> skipAdapters) {
         return refreshOne(code, profile, skipAdapters, Set.of());
     }
 
-    @Override public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters,
+    @Override public int refreshOne(String code, SourceRouteProfile profile, Set<String> skipAdapters,
                                     Set<String> onlyAdapters) {
         if (code == null || code.isBlank()) return 0;
         String normalized = code.strip();
@@ -162,21 +162,21 @@ public final class CloudDataRefresh implements DataRefreshPort {
             ? Optional.empty() : Optional.of(bars.getLast().date());
     }
 
-    @Override public Result refreshAll(RouteProfile profile, Set<String> skipAdapters) {
+    @Override public Result refreshAll(SourceRouteProfile profile, Set<String> skipAdapters) {
         return refreshAll(profile, skipAdapters, Set.of());
     }
 
-    @Override public Result refreshAll(RouteProfile profile, Set<String> skipAdapters,
+    @Override public Result refreshAll(SourceRouteProfile profile, Set<String> skipAdapters,
                                        Set<String> onlyAdapters) {
         return refreshCodes(catalog.allCnCodes(), 0);
     }
 
-    @Override public Result refreshAllIfStale(int maxAgeDays, RouteProfile profile,
+    @Override public Result refreshAllIfStale(int maxAgeDays, SourceRouteProfile profile,
                                               Set<String> skipAdapters) {
         return refreshCodes(catalog.allCnCodes(), Math.max(0, maxAgeDays));
     }
 
-    @Override public Result refreshAllIfStale(int maxAgeDays, RouteProfile profile,
+    @Override public Result refreshAllIfStale(int maxAgeDays, SourceRouteProfile profile,
                                               Set<String> skipAdapters, Set<String> onlyAdapters) {
         return refreshCodes(catalog.allCnCodes(), Math.max(0, maxAgeDays));
     }
@@ -192,7 +192,7 @@ public final class CloudDataRefresh implements DataRefreshPort {
                     skipped++;
                     continue;
                 }
-                int n = refreshOne(code, RouteProfile.QUALITY, Set.of());
+                int n = refreshOne(code, SourceRouteProfile.QUALITY, Set.of());
                 if (n > 0) {
                     bars += n;
                     succeeded++;

@@ -2,7 +2,7 @@ package com.jujin.agent.market;
 
 
 
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 
 import com.jujin.agent.market.index.StockInfoIndex;
 
@@ -91,7 +91,7 @@ class StableStockInfoTest {
         var store = new KlineStore(homeDir);
         return new MarketDataGatewayImpl(
             store,
-            new DataFeed(List.<SourceAdapter>of()),
+            new MarketDataFeed(List.<SourceAdapter>of()),
             quotes,
             index,
             enricher,

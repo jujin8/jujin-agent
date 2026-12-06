@@ -13,7 +13,7 @@ import com.jujin.agent.cloud.store.PostgresNewsStore;
 import com.jujin.agent.cloud.store.PostgresValuationStore;
 import com.jujin.agent.cloud.store.QuoteSqliteImporter;
 import com.jujin.agent.cloud.store.ReferencePayloadImporter;
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 import com.jujin.agent.market.spi.DataSpec;
 import com.jujin.agent.market.store.TopicCache;
 import com.jujin.agent.market.store.TopicDataResolver;
@@ -77,7 +77,7 @@ class CloudMarketReadTest {
             new CloudMarginTopicCache(margins),
             new CloudFundFlowTopicCache(fundFlows),
             new CloudIndustryTopicCache(classification, valuations));
-        resolver = new TopicDataResolver(caches, new DataFeed(List.of()),
+        resolver = new TopicDataResolver(caches, new MarketDataFeed(List.of()),
             new EventBus(new NoopMetrics(), List.of(), null));
         gateway = new CloudMarketDataGateway(catalog, klines, latest, resolver);
     }

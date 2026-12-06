@@ -1,6 +1,6 @@
 package com.jujin.agent.market.store;
 
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 import com.jujin.agent.market.spi.DataSpec;
 import com.jujin.agent.market.spi.SourceAdapter;
 import com.jujin.agent.storage.Market;
@@ -58,7 +58,7 @@ class TopicDataResolverTest {
     @Test
     void freshPersistentCacheSkipsLiveFetchAndIsSessionCached() {
         var local = item("cache", "旧缓存");
-        var feed = new DataFeed(List.of(adapter(item("live", "实时"))));
+        var feed = new MarketDataFeed(List.of(adapter(item("live", "实时"))));
         var bus = new EventBus(new NoopMetrics(), List.of(), null);
         try {
             var resolver = new TopicDataResolver(List.of(new FakeCache(local, true)), feed, bus);
@@ -77,7 +77,7 @@ class TopicDataResolverTest {
     @Test
     void staleCacheFetchesLiveAndMerges() {
         var local = item("cache", "旧缓存");
-        var feed = new DataFeed(List.of(adapter(item("live", "实时"))));
+        var feed = new MarketDataFeed(List.of(adapter(item("live", "实时"))));
         var bus = new EventBus(new NoopMetrics(), List.of(), null);
         try {
             var resolver = new TopicDataResolver(List.of(new FakeCache(local, false)), feed, bus);
@@ -96,7 +96,7 @@ class TopicDataResolverTest {
     @Test
     void historicalSessionNeverFetchesLiveAndFallsBackToLocal() {
         var local = item("cache", "历史缓存");
-        var feed = new DataFeed(List.of(adapter(item("live", "实时"))));
+        var feed = new MarketDataFeed(List.of(adapter(item("live", "实时"))));
         var bus = new EventBus(new NoopMetrics(), List.of(), null);
         try {
             var resolver = new TopicDataResolver(List.of(new FakeCache(local, false)), feed, bus);

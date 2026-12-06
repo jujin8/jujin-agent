@@ -2,7 +2,7 @@ package com.jujin.agent.market.service;
 
 import com.jujin.agent.storage.Market;
 
-import com.jujin.agent.market.service.DataFeed;
+import com.jujin.agent.market.source.MarketDataFeed;
 
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
@@ -13,7 +13,7 @@ import com.jujin.agent.market.adapter.TickFlowKLineAdapter;
 import com.jujin.agent.market.adapter.YahooKLineAdapter;
 import com.jujin.agent.market.spi.SourceAdapter;
 import com.jujin.agent.market.spi.SourceDescriptor;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -81,7 +81,7 @@ class DataFeedTest {
     void mergeMode_combinesAllAdaptersByCredibility() {
         var low = new FixedAdapter("low-cred", 3, List.of(item("low-cred", "低可信数据", 3)));
         var high = new FixedAdapter("high-cred", 9, List.of(item("high-cred", "高可信数据", 9)));
-        var feed = new DataFeed(List.of(low, high));
+        var feed = new MarketDataFeed(List.of(low, high));
 
         // QUOTE 语义（mergeFirst）：按可信度取最高单条
         var collected = feed.collect(T, CODE, Market.CN, null);
@@ -89,7 +89,7 @@ class DataFeedTest {
         assertEquals(9, collected.credibility());
 
         // NEWS 语义（normalizeNews）：多源内容拼接，来源标记 merged
-        var newsFeed = new DataFeed(List.of(
+        var newsFeed = new MarketDataFeed(List.of(
             new FixedAdapter("n1", 3, List.of(item("n1", "新闻甲", 3)), Set.of(DataTopic.NEWS)),
             new FixedAdapter("n2", 9, List.of(item("n2", "新闻乙", 9)), Set.of(DataTopic.NEWS))));
         var news = newsFeed.collect(DataTopic.NEWS, CODE, Market.CN, null);
@@ -104,13 +104,13 @@ class DataFeedTest {
         var empty = new FixedAdapter("empty", 5, List.of());
         var first = new FixedAdapter("first", 5, List.of(item("first", "首个命中", 5)));
         var second = new FixedAdapter("second", 5, List.of(item("second", "不应到达", 5)));
-        var feed = new DataFeed(List.of(empty, first, second));
+        var feed = new MarketDataFeed(List.of(empty, first, second));
 
         var items = feed.fetch(T, CODE, Market.CN);
         assertEquals(1, items.size());
         assertTrue(items.get(0).content().contains("首个命中"));
 
-        var viaMode = feed.fetch(T, CODE, Market.CN, null, DataFeed.Mode.FIRST_HIT);
+        var viaMode = feed.fetch(T, CODE, Market.CN, null, MarketDataFeed.Mode.FIRST_HIT);
         assertEquals(items, viaMode);
     }
 
@@ -119,7 +119,7 @@ class DataFeedTest {
         var broken = new FixedAdapter("broken", 5, List.of());
         broken.fail = true;
         var good = new FixedAdapter("good", 5, List.of(item("good", "数据", 5)));
-        var feed = new DataFeed(List.of(broken, good));
+        var feed = new MarketDataFeed(List.of(broken, good));
 
         // 3 次失败后 broken 被禁用
         for (int i = 0; i < 3; i++) feed.fetch(T, CODE, Market.CN);
@@ -137,7 +137,7 @@ class DataFeedTest {
     void healthCheckCachesProbeWithinTtl() {
         var adapter = new FixedAdapter("cached", 5,
             List.of(item("cached", "缓存探测", 5)));
-        var feed = new DataFeed(List.of(adapter));
+        var feed = new MarketDataFeed(List.of(adapter));
 
         var first = feed.healthCheck();
         assertEquals(1, adapter.fetchCalls,
@@ -154,7 +154,7 @@ class DataFeedTest {
         var broken = new FixedAdapter("broken", 5, List.of());
         broken.fail = true;
         var good = new FixedAdapter("good", 5, List.of(item("good", "数据", 5)));
-        var feed = new DataFeed(List.of(broken, good));
+        var feed = new MarketDataFeed(List.of(broken, good));
 
         var collected = feed.collect(T, CODE, Market.CN, null);
         assertFalse(collected.content().isBlank());
@@ -190,10 +190,10 @@ class DataFeedTest {
     void firstHitMode_passesAsOfDateAndDoesNotLeakRealtime() {
         var realtime = new FixedAdapter("realtime", 9, List.of(item("realtime", "今天", 9)));
         var history = new AsOfOnlyAdapter("history");
-        var feed = new DataFeed(List.of(realtime, history));
+        var feed = new MarketDataFeed(List.of(realtime, history));
 
         var items = feed.fetch(T, CODE, Market.CN, LocalDate.of(2020, 1, 2),
-            DataFeed.Mode.FIRST_HIT);
+            MarketDataFeed.Mode.FIRST_HIT);
 
         assertEquals(1, items.size());
         assertTrue(items.get(0).content().contains("历史数据@2020-01-02"),
@@ -212,13 +212,13 @@ class DataFeedTest {
         var authed = new FixedAdapter("infoway", 5, List.of(), Set.of(T),
             new SourceDescriptor("infoway-fundamentals", SourceDescriptor.Mode.LIVE, SourceDescriptor.AsOfMode.NONE,
                 "INFOWAY_API_KEY", "需要 key"));
-        var feed = new DataFeed(List.of(plain, cache, authed));
+        var feed = new MarketDataFeed(List.of(plain, cache, authed));
         try {
             var sources = feed.sources();
             assertEquals(List.of("plain", "db-kline", "infoway"),
-                sources.stream().map(DataFeed.SourceInfo::id).toList());
+                sources.stream().map(MarketDataFeed.SourceInfo::id).toList());
             assertEquals(List.of(0, 1, 2),
-                sources.stream().map(DataFeed.SourceInfo::registrationOrder).toList());
+                sources.stream().map(MarketDataFeed.SourceInfo::registrationOrder).toList());
 
             var first = sources.get(0);
             assertEquals("plain", first.provider(), "provider 默认用 adapter name");
@@ -250,7 +250,7 @@ class DataFeedTest {
     @Test
     void sources_trackSuccessfulFetchStats() {
         var good = new FixedAdapter("good", 5, List.of(item("good", "数据", 5)));
-        var feed = new DataFeed(List.of(good));
+        var feed = new MarketDataFeed(List.of(good));
         try {
             feed.collect(T, CODE, Market.CN, null);
 
@@ -273,7 +273,7 @@ class DataFeedTest {
     void sources_trackFailuresUntilAdapterDisabled() {
         var broken = new FixedAdapter("broken", 5, List.of());
         broken.fail = true;
-        var feed = new DataFeed(List.of(broken));
+        var feed = new MarketDataFeed(List.of(broken));
         try {
             for (int i = 0; i < 3; i++) feed.fetch(T, CODE, Market.CN);
 
@@ -307,7 +307,7 @@ class DataFeedTest {
         var off = new FixedAdapter("off", 5, List.of(item("off", "不应被调用", 5)));
         off.enabled = false;
         var on = new FixedAdapter("on", 5, List.of(item("on", "数据", 5)));
-        var feed = new DataFeed(List.of(off, on));
+        var feed = new MarketDataFeed(List.of(off, on));
         try {
             var firstHit = feed.fetch(T, CODE, Market.CN);
             assertEquals(1, firstHit.size(), "应只由可用源供数");
@@ -336,7 +336,7 @@ class DataFeedTest {
     @Test
     void mergeMode_emptyResultRecordsLatencyButNotSuccess() {
         var quiet = new FixedAdapter("quiet", 5, List.of());
-        var feed = new DataFeed(List.of(quiet));
+        var feed = new MarketDataFeed(List.of(quiet));
         try {
             // 先制造两次真实失败（未到 3 次熔断阈值）
             quiet.fail = true;
@@ -371,7 +371,7 @@ class DataFeedTest {
                 return super.fetch(topic, code, market);
             }
         };
-        var feed = new DataFeed(List.of(slow), java.time.Duration.ofMillis(150));
+        var feed = new MarketDataFeed(List.of(slow), java.time.Duration.ofMillis(150));
         try {
             feed.collect(T, CODE, Market.CN, null);
 
@@ -424,7 +424,7 @@ class DataFeedTest {
         var good = new FixedAdapter("probe", 5, List.of(item("probe", "数据", 5)));
         var off = new FixedAdapter("off", 5, List.of(item("off", "不应被调用", 5)));
         off.enabled = false;
-        var feed = new DataFeed(List.of(good, off));
+        var feed = new MarketDataFeed(List.of(good, off));
         try {
             feed.healthCheck();
 
@@ -449,7 +449,7 @@ class DataFeedTest {
     void sources_surviveBrokenAdapterMetadata() {
         var broken = new BrokenMetaAdapter();
         var good = new FixedAdapter("good", 5, List.of(item("good", "数据", 5)));
-        var feed = new DataFeed(List.of(broken, good));
+        var feed = new MarketDataFeed(List.of(broken, good));
         try {
             var sources = feed.sources();
             assertEquals(2, sources.size(), "坏掉一个源不能让整个台账失败");
@@ -482,7 +482,7 @@ class DataFeedTest {
     @Test
     void sources_doNotTriggerAnyAdapterFetch() {
         var adapter = new FixedAdapter("quiet", 5, List.of(item("quiet", "数据", 5)));
-        var feed = new DataFeed(List.of(adapter));
+        var feed = new MarketDataFeed(List.of(adapter));
         try {
             var sources = feed.sources();
             var health = feed.adapterHealth();
@@ -496,16 +496,16 @@ class DataFeedTest {
     }
 
     // ═══════════════════════════════════════════════════════════
-    // RouteProfile 路由策略
+    // SourceRouteProfile 路由策略
     // ═══════════════════════════════════════════════════════════
 
     @Test
     void qualityProfileMergesAllSourcesByCredibility() {
         var low = new FixedAdapter("low", 3, List.of(item("low", "低可信", 3)));
         var high = new FixedAdapter("high", 9, List.of(item("high", "高可信", 9)));
-        var feed = new DataFeed(List.of(low, high));
+        var feed = new MarketDataFeed(List.of(low, high));
         try {
-            var item = feed.collect(T, CODE, Market.CN, null, RouteProfile.QUALITY);
+            var item = feed.collect(T, CODE, Market.CN, null, SourceRouteProfile.QUALITY);
             assertEquals("high", item.source());
             assertEquals(9, item.credibility());
         } finally {
@@ -529,10 +529,10 @@ class DataFeedTest {
         var fast = new FixedAdapter("fast", 5, List.of(item("fast", "快源", 5)));
         var off = new FixedAdapter("off", 9, List.of(item("off", "不可用", 9)));
         off.enabled = false;
-        var feed = new DataFeed(List.of(slow, fast, off));
+        var feed = new MarketDataFeed(List.of(slow, fast, off));
         try {
             feed.collect(T, CODE, Market.CN, null);   // MERGE 一次，记录两者实测延迟
-            var items = feed.fetch(T, CODE, Market.CN, null, RouteProfile.SPEED);
+            var items = feed.fetch(T, CODE, Market.CN, null, SourceRouteProfile.SPEED);
 
             assertEquals(1, items.size());
             assertTrue(items.get(0).content().contains("快源"), "SPEED 应选实测延迟更低者");
@@ -555,9 +555,9 @@ class DataFeedTest {
             SourceDescriptor.CostTier.FREE_TIER);
         var free = described("free", 5, "免费源", SourceDescriptor.Mode.LIVE,
             SourceDescriptor.CostTier.FREE);
-        var feed = new DataFeed(List.of(paid, tier, free));
+        var feed = new MarketDataFeed(List.of(paid, tier, free));
         try {
-            var item = feed.collect(T, CODE, Market.CN, null, RouteProfile.COST);
+            var item = feed.collect(T, CODE, Market.CN, null, SourceRouteProfile.COST);
             assertTrue(item.content().contains("免费源"), "COST 应优先 FREE");
         } finally {
             feed.close();
@@ -572,9 +572,9 @@ class DataFeedTest {
             SourceDescriptor.CostTier.PAID);
         var derived = described("derived", 5, "派生源", SourceDescriptor.Mode.DERIVED,
             SourceDescriptor.CostTier.FREE);
-        var feed = new DataFeed(List.of(liveFree, derived, localPaid));
+        var feed = new MarketDataFeed(List.of(liveFree, derived, localPaid));
         try {
-            var item = feed.collect(T, CODE, Market.CN, null, RouteProfile.LOCAL_FIRST);
+            var item = feed.collect(T, CODE, Market.CN, null, SourceRouteProfile.LOCAL_FIRST);
             assertTrue(item.content().contains("本地付费缓存"),
                 "LOCAL_FIRST 先看 mode（本地缓存/派生）再看成本");
         } finally {
@@ -587,12 +587,12 @@ class DataFeedTest {
         var broken = new FixedAdapter("broken", 9, List.of(item("broken", "坏源", 9)));
         broken.fail = true;
         var good = new FixedAdapter("good", 5, List.of(item("good", "好源", 5)));
-        var feed = new DataFeed(List.of(broken, good));
+        var feed = new MarketDataFeed(List.of(broken, good));
         try {
             for (int i = 0; i < 3; i++) feed.fetch(T, CODE, Market.CN);   // 熔断
             int callsAtOpen = broken.fetchCalls;
 
-            var items = feed.fetch(T, CODE, Market.CN, null, RouteProfile.SPEED);
+            var items = feed.fetch(T, CODE, Market.CN, null, SourceRouteProfile.SPEED);
             assertEquals(1, items.size());
             assertTrue(items.get(0).content().contains("好源"));
             assertEquals(callsAtOpen, broken.fetchCalls, "熔断源不参与任何 profile");
@@ -609,19 +609,19 @@ class DataFeedTest {
         var live = new FixedAdapter("tencent-fq-kline", 9, List.of(item("tencent-fq-kline", "网络新数据", 9)),
             Set.of(T), new SourceDescriptor("tencent-fq-kline", SourceDescriptor.Mode.LIVE,
                 SourceDescriptor.AsOfMode.STORAGE, SourceDescriptor.CostTier.FREE, null, ""));
-        var feed = new DataFeed(List.of(local, live));
+        var feed = new MarketDataFeed(List.of(local, live));
         try {
             // 普通采集：本地缓存仍参与，并因 LOCAL_FIRST 排在最前
-            var normal = feed.collect(T, CODE, Market.CN, null, RouteProfile.LOCAL_FIRST);
+            var normal = feed.collect(T, CODE, Market.CN, null, SourceRouteProfile.LOCAL_FIRST);
             assertTrue(normal.content().contains("本地旧数据"));
 
             // 刷新：排除本地缓存后，profile 只在网络源之间排序
             var refreshed = feed.collect(T, CODE, Market.CN, null, Set.of("db-kline"),
-                RouteProfile.LOCAL_FIRST);
+                SourceRouteProfile.LOCAL_FIRST);
             assertTrue(refreshed.content().contains("网络新数据"), refreshed.content());
 
             var speed = feed.fetch(T, CODE, Market.CN, null, Set.of("db-kline"),
-                RouteProfile.SPEED);
+                SourceRouteProfile.SPEED);
             assertEquals(1, speed.size());
             assertTrue(speed.get(0).content().contains("网络新数据"));
         } finally {
@@ -636,15 +636,15 @@ class DataFeedTest {
                 SourceDescriptor.AsOfMode.STORAGE, SourceDescriptor.CostTier.FREE, null, ""));
         var brokenLive = new FixedAdapter("tencent-fq-kline", 9, List.of());
         brokenLive.fail = true;
-        var feed = new DataFeed(List.of(local, brokenLive));
+        var feed = new MarketDataFeed(List.of(local, brokenLive));
         try {
             // 不排除时 MERGE 仍能拿到本地缓存（普通采集路径）
-            var normal = feed.collect(T, CODE, Market.CN, null, RouteProfile.QUALITY);
+            var normal = feed.collect(T, CODE, Market.CN, null, SourceRouteProfile.QUALITY);
             assertTrue(normal.content().contains("本地旧数据"));
 
             // 刷新排除本地缓存：网络全失败 → 空结果，不能用旧数据冒充刷新
             var refreshed = feed.collect(T, CODE, Market.CN, null, Set.of("db-kline"),
-                RouteProfile.QUALITY);
+                SourceRouteProfile.QUALITY);
             assertTrue(refreshed.content().isBlank(), refreshed.content());
         } finally {
             feed.close();
@@ -655,16 +655,16 @@ class DataFeedTest {
     void onlyAdaptersRoutesOnlySelectedSource() {
         var a = new FixedAdapter("tencent-fq-kline", 9, List.of(item("tencent-fq-kline", "A 数据", 9)));
         var b = new FixedAdapter("sina-kline", 5, List.of(item("sina-kline", "B 数据", 5)));
-        var feed = new DataFeed(List.of(a, b));
+        var feed = new MarketDataFeed(List.of(a, b));
         try {
             var item = feed.collect(T, CODE, Market.CN, null, Set.of(),
-                Set.of("sina-kline"), RouteProfile.QUALITY);
+                Set.of("sina-kline"), SourceRouteProfile.QUALITY);
             assertTrue(item.content().contains("B 数据"), item.content());
             assertEquals(0, a.fetchCalls, "onlyAdapters 之外的源不能被调用");
             assertEquals(1, b.fetchCalls);
 
             var items = feed.fetch(T, CODE, Market.CN, null, Set.of(),
-                Set.of("tencent-fq-kline"), RouteProfile.COST);
+                Set.of("tencent-fq-kline"), SourceRouteProfile.COST);
             assertEquals(1, items.size());
             assertTrue(items.get(0).content().contains("A 数据"));
             assertEquals(1, a.fetchCalls);
@@ -678,18 +678,18 @@ class DataFeedTest {
     void skipAndOnlyAdaptersIntersect() {
         var a = new FixedAdapter("a-source", 5, List.of(item("a-source", "A", 5)));
         var b = new FixedAdapter("b-source", 5, List.of(item("b-source", "B", 5)));
-        var feed = new DataFeed(List.of(a, b));
+        var feed = new MarketDataFeed(List.of(a, b));
         try {
             // only={a,b} 且 skip={a} → 只剩 b
             var item = feed.collect(T, CODE, Market.CN, null, Set.of("a-source"),
-                Set.of("a-source", "b-source"), RouteProfile.QUALITY);
+                Set.of("a-source", "b-source"), SourceRouteProfile.QUALITY);
             assertTrue(item.content().contains("B"), item.content());
             assertEquals(0, a.fetchCalls);
             assertEquals(1, b.fetchCalls);
 
             // only 与 skip 指向同一个源 → 交集为空，不回落
             var empty = feed.collect(T, CODE, Market.CN, null, Set.of("a-source"),
-                Set.of("a-source"), RouteProfile.COST);
+                Set.of("a-source"), SourceRouteProfile.COST);
             assertTrue(empty.content().isBlank(), empty.content());
         } finally {
             feed.close();
@@ -700,10 +700,10 @@ class DataFeedTest {
     void emptyOnlyAdaptersKeepsNormalRouting() {
         var a = new FixedAdapter("a-source", 3, List.of(item("a-source", "A", 3)));
         var b = new FixedAdapter("b-source", 9, List.of(item("b-source", "B", 9)));
-        var feed = new DataFeed(List.of(a, b));
+        var feed = new MarketDataFeed(List.of(a, b));
         try {
             var merged = feed.collect(T, CODE, Market.CN, null, Set.of(), Set.of(),
-                RouteProfile.QUALITY);
+                SourceRouteProfile.QUALITY);
             assertEquals("b-source", merged.source(), "空 onlyAdapters = 不限制，行为与原来一致");
             assertEquals(1, a.fetchCalls);
             assertEquals(1, b.fetchCalls);
@@ -720,9 +720,9 @@ class DataFeedTest {
             }
         };
         var ok = new FixedAdapter("ok", 5, List.of(item("ok", "正常源", 5)));
-        var feed = new DataFeed(List.of(brokenDesc, ok));
+        var feed = new MarketDataFeed(List.of(brokenDesc, ok));
         try {
-            var item = feed.collect(T, CODE, Market.CN, null, RouteProfile.SPEED);
+            var item = feed.collect(T, CODE, Market.CN, null, SourceRouteProfile.SPEED);
             assertNotNull(item);
             assertFalse(item.content().isBlank(), "descriptor 异常应按 LIVE/FREE 兜底排序，不能中断路由");
         } finally {

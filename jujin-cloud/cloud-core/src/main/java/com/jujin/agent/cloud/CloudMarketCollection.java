@@ -6,7 +6,7 @@ import com.jujin.agent.market.client.ValuationClient;
 import com.jujin.agent.market.port.ValuationWritePort;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.market.port.MarketCollectionPort;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.storage.port.MarginPort;
 import com.jujin.agent.storage.port.ValuationPort;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -69,7 +69,7 @@ public final class CloudMarketCollection implements MarketCollectionPort {
     }
 
     @Override public int staleKlines() {
-        var result = refresh.refreshAllIfStale(1, RouteProfile.QUALITY, Set.of());
+        var result = refresh.refreshAllIfStale(1, SourceRouteProfile.QUALITY, Set.of());
         if (result.failed() > 0) {
             LOG.warn("[cloud-collect] 行情刷新 failed={} total={}", result.failed(), result.total());
         }
@@ -83,7 +83,7 @@ public final class CloudMarketCollection implements MarketCollectionPort {
     }
 
     @Override public int fullRecollect() {
-        var result = refresh.refreshAll(RouteProfile.QUALITY, Set.of());
+        var result = refresh.refreshAll(SourceRouteProfile.QUALITY, Set.of());
         if (result.failed() > 0) {
             LOG.warn("[cloud-collect] 全量行情刷新 failed={} total={}",
                 result.failed(), result.total());

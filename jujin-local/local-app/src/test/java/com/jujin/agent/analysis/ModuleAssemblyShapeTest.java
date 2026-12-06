@@ -226,7 +226,7 @@ class ModuleAssemblyShapeTest {
                 com.jujin.agent.storage.db.KlineStore.class,
                 com.jujin.agent.market.service.QuoteService.class,
                 com.jujin.agent.account.AccountStore.class,
-                com.jujin.agent.market.service.DataFeed.class,
+                com.jujin.agent.market.source.MarketDataFeed.class,
                 com.jujin.agent.harness.session.SessionHub.class,
                 com.jujin.agent.harness.loop.TurnExecution.class,
                 com.jujin.agent.harness.ability.AbilityCatalog.class,

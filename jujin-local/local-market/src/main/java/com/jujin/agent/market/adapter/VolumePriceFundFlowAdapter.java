@@ -32,7 +32,7 @@ import com.jujin.agent.storage.model.KlinePeriod;
  * </ul>
  *
  * <p>精度低于东方财富直接数据，但始终可用、零外部依赖。
- * 在 DataFeed 中注册为低可信度，只有当 eastmoney-fundflow 失败时才激活。
+ * 在 MarketDataFeed 中注册为低可信度，只有当 eastmoney-fundflow 失败时才激活。
  */
 public final class VolumePriceFundFlowAdapter implements SourceAdapter {
 

@@ -1,7 +1,7 @@
 package com.jujin.agent.storage.model;
 
 /**
- * Stable query topics the diagnosis engine uses to request data from the DataFeed.
+ * Stable query topics the diagnosis engine uses to request data from the MarketDataFeed.
  */
 public enum DataTopic {
     QUOTE,         // Real-time price snapshot

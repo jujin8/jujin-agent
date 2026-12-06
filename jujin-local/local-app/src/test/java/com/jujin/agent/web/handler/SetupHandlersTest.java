@@ -1,6 +1,9 @@
 package com.jujin.agent.web.handler;
 
-import com.jujin.agent.local.web.handler.SetupHandlers;
+import com.jujin.agent.web.app.handler.*;
+import com.jujin.agent.web.local.handler.*;
+
+import com.jujin.agent.web.local.handler.SetupHandlers;
 
 import com.jujin.agent.app.setup.BackfillStatusSource;
 import com.jujin.agent.app.setup.SetupStatusService;

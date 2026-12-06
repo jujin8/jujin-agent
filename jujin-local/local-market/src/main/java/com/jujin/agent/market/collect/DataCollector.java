@@ -7,8 +7,8 @@ import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.market.event.DiagnosticContext;
 import com.jujin.agent.market.event.MetricEvent;
 import com.jujin.agent.market.event.NotifyEvent;
-import com.jujin.agent.market.service.DataFeed;
-import com.jujin.agent.market.service.RouteProfile;
+import com.jujin.agent.market.source.MarketDataFeed;
+import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.market.normalize.MarketBarIngestor;
 import com.jujin.agent.market.adapter.TencentFqKLineAdapter;
 import com.jujin.agent.market.index.StockInfoIndex;
@@ -33,7 +33,7 @@ import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.storage.model.KlinePeriod;
 
 /**
- * Periodically collects K-line data via {@link DataFeed} (multi-source failover).
+ * Periodically collects K-line data via {@link MarketDataFeed} (multi-source failover).
  *
  * <p>Three tiers of collection:
  * <ul>
@@ -43,7 +43,7 @@ import com.jujin.agent.storage.model.KlinePeriod;
  *       {@link #collectAllIfStale})</li>
  * </ul>
  */
-public final class DataCollector implements com.jujin.agent.market.service.DataRefreshPort {
+public final class DataCollector implements com.jujin.agent.market.source.MarketDataRefreshPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
 
@@ -76,7 +76,7 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
     private static final int COLLECT_PARALLELISM =
         Integer.getInteger("jujin.collect.parallelism", 4);
 
-    private final DataFeed dataFeed;
+    private final MarketDataFeed dataFeed;
     private final KlineReadPort repo;
     private final MarketBarIngestor ingestor;
     private final WatchlistPort watchlistStore;
@@ -99,7 +99,7 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
     }
 
     /** 兼容旧调用方的具体类型构造；生产走端口。 */
-    public DataCollector(DataFeed dataFeed, KlineStore repo, MarketBarIngestor ingestor,
+    public DataCollector(MarketDataFeed dataFeed, KlineStore repo, MarketBarIngestor ingestor,
                          WatchlistPort watchlistStore, StockInfoIndex stockInfoIndex,
                          EventBus eventBus,
                          com.jujin.agent.market.client.TencentFqKLineClient fqClient) {
@@ -108,7 +108,7 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public DataCollector(DataFeed dataFeed, KlineReadPort repo, MarketBarIngestor ingestor,
+    public DataCollector(MarketDataFeed dataFeed, KlineReadPort repo, MarketBarIngestor ingestor,
                          WatchlistPort watchlistStore, StockInfoIndex stockInfoIndex,
                          EventBus eventBus,
                          com.jujin.agent.market.client.TencentFqKLineClient fqClient) {
@@ -125,8 +125,8 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
 
     // ── Watchlist tier ──────────────────────────────────────────────────────
 
-    /** 数据源台账（只读，委托 DataFeed；供刷新入口校验 source id）。 */
-    public java.util.List<com.jujin.agent.market.service.DataFeed.SourceInfo> sources() {
+    /** 数据源台账（只读，委托 MarketDataFeed；供刷新入口校验 source id）。 */
+    public java.util.List<com.jujin.agent.market.source.MarketDataFeed.SourceInfo> sources() {
         return dataFeed.sources();
     }
 
@@ -137,7 +137,7 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
             long startTime = System.currentTimeMillis();
             Set<String> stocks = watchlist(accountId);
             if (eventBus != null) eventBus.publishEvent(new NotifyEvent.DataCollectStarted(stocks.size()));
-            int total = collectAllCodes(stocks, false, 0, RouteProfile.QUALITY, Set.of(), Set.of()).bars();
+            int total = collectAllCodes(stocks, false, 0, SourceRouteProfile.QUALITY, Set.of(), Set.of()).bars();
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Watchlist collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
             if (eventBus != null) {
@@ -159,7 +159,7 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
         try {
             long startTime = System.currentTimeMillis();
             Set<String> stocks = watchlist(accountId);
-            int total = collectIfStale(stocks, maxAgeDays, RouteProfile.QUALITY, Set.of(), Set.of()).bars();
+            int total = collectIfStale(stocks, maxAgeDays, SourceRouteProfile.QUALITY, Set.of(), Set.of()).bars();
             long durationMs = System.currentTimeMillis() - startTime;
             LOG.info("Watchlist stale collect: {} bars from {} stocks in {}ms", total, stocks.size(), durationMs);
             if (eventBus != null) {
@@ -176,37 +176,37 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
 
     /** Collect K-line for all ~5500 CN stocks (no staleness check). Heavy! */
     public int collectAll() {
-        return collectAll(RouteProfile.QUALITY, Set.of());
+        return collectAll(SourceRouteProfile.QUALITY, Set.of());
     }
 
-    /** 带取源策略的全市场采集（profile 作用于每只票的 DataFeed 路由）。 */
-    public int collectAll(RouteProfile profile) {
+    /** 带取源策略的全市场采集（profile 作用于每只票的 MarketDataFeed 路由）。 */
+    public int collectAll(SourceRouteProfile profile) {
         return collectAll(profile, Set.of());
     }
 
     /** 带取源策略 + 适配器排除集的全市场采集（刷新 quote 时排除本地缓存源）。 */
-    public int collectAll(RouteProfile profile, Set<String> skipAdapters) {
+    public int collectAll(SourceRouteProfile profile, Set<String> skipAdapters) {
         return collectAll(profile, skipAdapters, Set.of());
     }
 
     /** 带取源策略 + 排除集 + 允许集的全市场采集（允许集非空时只走这些源）。 */
-    public int collectAll(RouteProfile profile, Set<String> skipAdapters,
+    public int collectAll(SourceRouteProfile profile, Set<String> skipAdapters,
                           Set<String> onlyAdapters) {
         return collectAllResult(profile, skipAdapters, onlyAdapters).bars();
     }
 
     /** 全市场采集的详细计数（bars / 成功 / 失败 / 跳过 / 总数）。 */
     public CollectResult collectAllResult() {
-        return collectAllResult(RouteProfile.QUALITY, Set.of());
+        return collectAllResult(SourceRouteProfile.QUALITY, Set.of());
     }
 
     /** 全市场采集的详细计数（可指定 profile / 排除源）。 */
-    public CollectResult collectAllResult(RouteProfile profile, Set<String> skipAdapters) {
+    public CollectResult collectAllResult(SourceRouteProfile profile, Set<String> skipAdapters) {
         return collectAllResult(profile, skipAdapters, Set.of());
     }
 
     /** 全市场采集的详细计数（可指定 profile / 排除源 / 允许源）。 */
-    public CollectResult collectAllResult(RouteProfile profile, Set<String> skipAdapters,
+    public CollectResult collectAllResult(SourceRouteProfile profile, Set<String> skipAdapters,
                                           Set<String> onlyAdapters) {
         DiagnosticContext.put("task", "data-collection-all");
         try {
@@ -231,38 +231,38 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
      * {@code maxAgeDays}. Heavy but incremental.
      */
     public int collectAllIfStale(int maxAgeDays) {
-        return collectAllIfStale(maxAgeDays, RouteProfile.QUALITY, Set.of());
+        return collectAllIfStale(maxAgeDays, SourceRouteProfile.QUALITY, Set.of());
     }
 
     /** 带取源策略的增量全市场采集。 */
-    public int collectAllIfStale(int maxAgeDays, RouteProfile profile) {
+    public int collectAllIfStale(int maxAgeDays, SourceRouteProfile profile) {
         return collectAllIfStale(maxAgeDays, profile, Set.of());
     }
 
     /** 带取源策略 + 适配器排除集的增量全市场采集。 */
-    public int collectAllIfStale(int maxAgeDays, RouteProfile profile, Set<String> skipAdapters) {
+    public int collectAllIfStale(int maxAgeDays, SourceRouteProfile profile, Set<String> skipAdapters) {
         return collectAllIfStale(maxAgeDays, profile, skipAdapters, Set.of());
     }
 
     /** 带取源策略 + 排除集 + 允许集的增量全市场采集。 */
-    public int collectAllIfStale(int maxAgeDays, RouteProfile profile, Set<String> skipAdapters,
+    public int collectAllIfStale(int maxAgeDays, SourceRouteProfile profile, Set<String> skipAdapters,
                                  Set<String> onlyAdapters) {
         return collectAllIfStaleResult(maxAgeDays, profile, skipAdapters, onlyAdapters).bars();
     }
 
     /** 增量全市场采集的详细计数（skipped = 已新鲜被跳过的标的数）。 */
     public CollectResult collectAllIfStaleResult(int maxAgeDays) {
-        return collectAllIfStaleResult(maxAgeDays, RouteProfile.QUALITY, Set.of());
+        return collectAllIfStaleResult(maxAgeDays, SourceRouteProfile.QUALITY, Set.of());
     }
 
     /** 增量全市场采集的详细计数（可指定 profile / 排除源）。 */
-    public CollectResult collectAllIfStaleResult(int maxAgeDays, RouteProfile profile,
+    public CollectResult collectAllIfStaleResult(int maxAgeDays, SourceRouteProfile profile,
                                                  Set<String> skipAdapters) {
         return collectAllIfStaleResult(maxAgeDays, profile, skipAdapters, Set.of());
     }
 
     /** 增量全市场采集的详细计数（可指定 profile / 排除源 / 允许源）。 */
-    public CollectResult collectAllIfStaleResult(int maxAgeDays, RouteProfile profile,
+    public CollectResult collectAllIfStaleResult(int maxAgeDays, SourceRouteProfile profile,
                                                  Set<String> skipAdapters,
                                                  Set<String> onlyAdapters) {
         DiagnosticContext.put("task", "data-collection-all-stale");
@@ -316,7 +316,7 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
             int total = 0;
             for (String code : stale) {
                 try {
-                    int n = collectIncremental(code, 300, RouteProfile.QUALITY);
+                    int n = collectIncremental(code, 300, SourceRouteProfile.QUALITY);
                     total += n;
                     throttle();
                 } catch (Exception e) {
@@ -334,7 +334,7 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
 
     /** Collect every code in the iterable, no staleness check. 虚拟线程并行（8 路），保留逐只限速。 */
     private CollectResult collectAllCodes(Iterable<String> codes, boolean throttleEach, int maxBars,
-                                          RouteProfile profile, Set<String> skipAdapters,
+                                          SourceRouteProfile profile, Set<String> skipAdapters,
                                           Set<String> onlyAdapters) {
         var codeList = toList(codes);   // 物化一次，避免双重迭代计数
         final int totalCount = codeList.size();
@@ -400,7 +400,7 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
      * Iterate codes, skip if latest bar is fresh enough, collect otherwise.
      */
     private CollectResult collectIfStale(Iterable<String> codes, int maxAgeDays,
-                                         RouteProfile profile, Set<String> skipAdapters,
+                                         SourceRouteProfile profile, Set<String> skipAdapters,
                                          Set<String> onlyAdapters) {
         LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
         var codeList = toList(codes);   // 物化一次，避免双重迭代计数
@@ -447,25 +447,25 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
     }
 
     /**
-     * Fetch and store K-line for a single stock via {@link DataFeed} failover chain.
+     * Fetch and store K-line for a single stock via {@link MarketDataFeed} failover chain.
      */
     int collectIncremental(String code, int maxBars) throws IOException {
-        return collectIncremental(code, maxBars, RouteProfile.QUALITY, Set.of());
+        return collectIncremental(code, maxBars, SourceRouteProfile.QUALITY, Set.of());
     }
 
     /** 单只票的增量采集（可指定取源策略）。 */
-    int collectIncremental(String code, int maxBars, RouteProfile profile) throws IOException {
+    int collectIncremental(String code, int maxBars, SourceRouteProfile profile) throws IOException {
         return collectIncremental(code, maxBars, profile, Set.of());
     }
 
     /** 单只票的增量采集（可指定取源策略与排除的适配器，刷新时排除本地缓存源）。 */
-    int collectIncremental(String code, int maxBars, RouteProfile profile,
+    int collectIncremental(String code, int maxBars, SourceRouteProfile profile,
                            Set<String> skipAdapters) throws IOException {
         return collectIncremental(code, maxBars, profile, skipAdapters, Set.of());
     }
 
     /** 单只票的增量采集（可指定取源策略、排除集与允许集；允许集非空时只走这些源）。 */
-    int collectIncremental(String code, int maxBars, RouteProfile profile,
+    int collectIncremental(String code, int maxBars, SourceRouteProfile profile,
                            Set<String> skipAdapters, Set<String> onlyAdapters) throws IOException {
         Market market = Market.detect(code);
         var item = dataFeed.collect(DataTopic.KLINE_DAILY, code, market, null,
@@ -475,22 +475,22 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
 
     /** Collect K-line for a single stock. */
     public int collectOne(String code) throws IOException {
-        return collectOne(code, RouteProfile.QUALITY, Set.of());
+        return collectOne(code, SourceRouteProfile.QUALITY, Set.of());
     }
 
     /** Collect K-line for a single stock with an explicit routing profile. */
-    public int collectOne(String code, RouteProfile profile) throws IOException {
+    public int collectOne(String code, SourceRouteProfile profile) throws IOException {
         return collectOne(code, profile, Set.of());
     }
 
     /** Collect K-line for a single stock, excluding local-cache adapters when refreshing. */
-    public int collectOne(String code, RouteProfile profile, Set<String> skipAdapters)
+    public int collectOne(String code, SourceRouteProfile profile, Set<String> skipAdapters)
             throws IOException {
         return collectOne(code, profile, skipAdapters, Set.of());
     }
 
     /** Collect K-line for a single stock with an explicit allow-list (forced source). */
-    public int collectOne(String code, RouteProfile profile, Set<String> skipAdapters,
+    public int collectOne(String code, SourceRouteProfile profile, Set<String> skipAdapters,
                           Set<String> onlyAdapters) throws IOException {
         return collectIncremental(code, 300, profile, skipAdapters, onlyAdapters);
     }
@@ -550,44 +550,44 @@ public final class DataCollector implements com.jujin.agent.market.service.DataR
 
     public Set<String> watchlist(String accountId) { return watchlistStore.load(accountId, Market.CN); }
 
-    // ── DataRefreshPort adapter ─────────────────────────────────
+    // ── MarketDataRefreshPort adapter ─────────────────────────────────
     @Override
-    public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters) throws Exception {
+    public int refreshOne(String code, SourceRouteProfile profile, Set<String> skipAdapters) throws Exception {
         return collectOne(code, profile, skipAdapters);
     }
 
     @Override
-    public int refreshOne(String code, RouteProfile profile, Set<String> skipAdapters,
+    public int refreshOne(String code, SourceRouteProfile profile, Set<String> skipAdapters,
                           Set<String> onlyAdapters) throws Exception {
         return collectOne(code, profile, skipAdapters, onlyAdapters);
     }
 
     @Override
-    public com.jujin.agent.market.service.DataRefreshPort.Result refreshAll(
-            RouteProfile profile, Set<String> skipAdapters) {
+    public com.jujin.agent.market.source.MarketDataRefreshPort.Result refreshAll(
+            SourceRouteProfile profile, Set<String> skipAdapters) {
         return toPort(collectAllResult(profile, skipAdapters));
     }
 
     @Override
-    public com.jujin.agent.market.service.DataRefreshPort.Result refreshAll(
-            RouteProfile profile, Set<String> skipAdapters, Set<String> onlyAdapters) {
+    public com.jujin.agent.market.source.MarketDataRefreshPort.Result refreshAll(
+            SourceRouteProfile profile, Set<String> skipAdapters, Set<String> onlyAdapters) {
         return toPort(collectAllResult(profile, skipAdapters, onlyAdapters));
     }
 
     @Override
-    public com.jujin.agent.market.service.DataRefreshPort.Result refreshAllIfStale(
-            int maxAgeDays, RouteProfile profile, Set<String> skipAdapters) {
+    public com.jujin.agent.market.source.MarketDataRefreshPort.Result refreshAllIfStale(
+            int maxAgeDays, SourceRouteProfile profile, Set<String> skipAdapters) {
         return toPort(collectAllIfStaleResult(maxAgeDays, profile, skipAdapters));
     }
 
     @Override
-    public com.jujin.agent.market.service.DataRefreshPort.Result refreshAllIfStale(
-            int maxAgeDays, RouteProfile profile, Set<String> skipAdapters, Set<String> onlyAdapters) {
+    public com.jujin.agent.market.source.MarketDataRefreshPort.Result refreshAllIfStale(
+            int maxAgeDays, SourceRouteProfile profile, Set<String> skipAdapters, Set<String> onlyAdapters) {
         return toPort(collectAllIfStaleResult(maxAgeDays, profile, skipAdapters, onlyAdapters));
     }
 
-    private static com.jujin.agent.market.service.DataRefreshPort.Result toPort(CollectResult r) {
-        return new com.jujin.agent.market.service.DataRefreshPort.Result(
+    private static com.jujin.agent.market.source.MarketDataRefreshPort.Result toPort(CollectResult r) {
+        return new com.jujin.agent.market.source.MarketDataRefreshPort.Result(
             r.bars(), r.succeeded(), r.failed(), r.skipped(), r.total());
     }
 
