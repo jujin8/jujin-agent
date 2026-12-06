@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.events;
+package com.jujin.agent.market.derive;
 
 import com.jujin.agent.storage.KLineBar;
 
@@ -17,22 +17,22 @@ import java.util.TreeMap;
  * 入场取事件日收盘，不计费用、不复权之外的调整；事件日为周末/停牌时顺延到下一根 K 线，
  * 顺延超过 10 个自然日则视为不可评估（避免把长期停牌后的复牌算成"事件次日"）。
  */
-final class EventImpactCalculator {
+public final class EventImpactCalculator {
 
-    record EventInput(LocalDate date, String kind, String title, String category) {}
+    public record EventInput(LocalDate date, String kind, String title, String category) {}
 
-    record Outcome(EventInput event, Double fwd5, Double fwd20, Double fwd60,
+    public record Outcome(EventInput event, Double fwd5, Double fwd20, Double fwd60,
                    Double excess20, Double mae20) {}
 
-    record Stats(String category, int samples, double winRate,
+    public record Stats(String category, int samples, double winRate,
                  double mean5, double mean20, double mean60,
                  double meanExcess20, double meanMae20) {}
 
-    record Result(List<Outcome> outcomes, List<Stats> byCategory, Stats overall) {}
+    public record Result(List<Outcome> outcomes, List<Stats> byCategory, Stats overall) {}
 
     private EventImpactCalculator() {}
 
-    static Result compute(List<EventInput> events, List<KLineBar> bars, List<KLineBar> bench) {
+    public static Result compute(List<EventInput> events, List<KLineBar> bars, List<KLineBar> bench) {
         var barsByDate = index(bars);
         var benchByDate = index(bench);
         var outcomes = new ArrayList<Outcome>();
@@ -57,7 +57,7 @@ final class EventImpactCalculator {
     }
 
     /** 多个股票的事件结果合并汇总（行业/概念聚合用）。 */
-    static Result summarize(List<Outcome> outcomes) {
+    public static Result summarize(List<Outcome> outcomes) {
         var sorted = new ArrayList<>(outcomes);
         sorted.sort(Comparator.comparing((Outcome o) -> o.event().date()).reversed()
             .thenComparing(o -> o.event().kind()));

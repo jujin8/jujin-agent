@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.support.ledger;
+package com.jujin.agent.judgment.io;
 
 import com.jujin.agent.storage.port.SentimentStance;
 import com.jujin.agent.storage.port.RoleOpinion;
@@ -141,7 +141,7 @@ public final class LedgerImport {
                 String role = str(rep, "role");
                 if (role == null) continue;
                 // 旧数据用 `role_market`，新数据用 `analyst_technical`；统一成短名。
-                role = com.jujin.agent.assess.core.AnalystRole.shortName(role);
+                role = role.startsWith("analyst_") ? role.substring("analyst_".length()) : role;
                 ledger.recordRoleOpinions(accountId, diagnosisId,
                     new RoleOpinion(asOf, market == null ? "CN" : market, ticker,
                         role, SentimentStance.normalize(str(rep, "sentiment")), str(rep, "summary")));

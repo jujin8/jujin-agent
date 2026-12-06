@@ -1,6 +1,7 @@
-package com.jujin.agent.abilities.events;
+package com.jujin.agent.market.derive;
 
-import com.jujin.agent.abilities.events.EventImpactCalculator.EventInput;
+import com.jujin.agent.market.derive.EventImpactCalculator.EventInput;
+import com.jujin.agent.market.port.EventResearchSource;
 
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -13,15 +14,15 @@ import java.util.Map;
  * <p>单票研究、单板块汇总、板块排行共用同一套口径，避免三个工具各写一份
  * “官方类型优先、缺失回退标题关键词”的规则。
  */
-final class EventInputLoader {
+public final class EventInputLoader {
 
-    private final EventsAbility.EventSource source;
+    private final EventResearchSource source;
 
-    EventInputLoader(EventsAbility.EventSource source) {
+    public EventInputLoader(EventResearchSource source) {
         this.source = source;
     }
 
-    List<EventInput> load(String code, LocalDate since, LocalDate asOf,
+    public List<EventInput> load(String code, LocalDate since, LocalDate asOf,
                           boolean includeAnn, boolean includeNews) {
         return load(code, since, asOf, includeAnn, includeNews, "auto");
     }
@@ -30,7 +31,7 @@ final class EventInputLoader {
      * @param classification auto=官方类型优先、缺失回退标题；official=只用官方类型
      *                       （无类型公告跳过、新闻跳过）；title=无视官方类型，强制标题关键词。
      */
-    List<EventInput> load(String code, LocalDate since, LocalDate asOf,
+    public List<EventInput> load(String code, LocalDate since, LocalDate asOf,
                           boolean includeAnn, boolean includeNews, String classification) {
         var unique = new LinkedHashMap<String, Loaded>();
         if (includeAnn) {
@@ -65,7 +66,7 @@ final class EventInputLoader {
     }
 
     /** 标题关键词分类 —— 只做粗分，工具输出会注明“启发式、可能误分”。 */
-    static String classify(String title, boolean announcement) {
+    public static String classify(String title, boolean announcement) {
         String t = title == null ? "" : title;
         if (has(t, "立案", "调查", "处罚", "监管", "问询", "警示", "退市", "风险")) return "监管风险";
         if (has(t, "减持", "质押", "解押", "冻结")) return "股东减持/质押";

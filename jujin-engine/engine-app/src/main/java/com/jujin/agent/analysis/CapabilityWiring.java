@@ -303,8 +303,8 @@ final class CapabilityWiring {
             .to(c -> c.get(com.jujin.agent.ledger.store.PlaybookStore.class));
         b.bind(com.jujin.agent.judgment.PlaybookGenerator.class)
             .to(com.jujin.agent.judgment.PlaybookGenerator.class);
-        b.bind(com.jujin.agent.abilities.support.ledger.LedgerImport.class)
-            .to(com.jujin.agent.abilities.support.ledger.LedgerImport.class);
+        b.bind(com.jujin.agent.judgment.io.LedgerImport.class)
+            .to(com.jujin.agent.judgment.io.LedgerImport.class);
         b.bind(com.jujin.agent.scheduler.PreCondition.class)
             .to(com.jujin.agent.scheduler.PreCondition.class);
         b.bind(com.jujin.agent.scheduler.ScheduleRunner.class)

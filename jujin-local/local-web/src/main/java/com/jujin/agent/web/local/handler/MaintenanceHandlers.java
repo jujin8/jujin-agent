@@ -28,10 +28,10 @@ public final class MaintenanceHandlers {
      * 用真实日线按 horizon 重算。幂等，可反复跑。
      */
     public static final class LedgerImportRun implements RouteHandler {
-        private final com.jujin.agent.abilities.support.ledger.LedgerImport importer;
+        private final com.jujin.agent.judgment.io.LedgerImport importer;
         private final com.jujin.agent.web.support.RequestAccounts requestAccounts;
         public LedgerImportRun(
-                @Inject com.jujin.agent.abilities.support.ledger.LedgerImport importer,
+                @Inject com.jujin.agent.judgment.io.LedgerImport importer,
                 @Inject com.jujin.agent.web.support.RequestAccounts requestAccounts) {
             this.importer = importer;
             this.requestAccounts = requestAccounts;

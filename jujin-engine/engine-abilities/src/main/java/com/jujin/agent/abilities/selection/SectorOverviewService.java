@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.selection;
 
+import com.jujin.agent.quant.selection.SectorAggregator;
+
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.abilities.valuation.SectorValuationView;
 import com.jujin.agent.quant.contract.StockScore;

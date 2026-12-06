@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.events;
 
+import com.jujin.agent.market.derive.EventImpactCalculator;
+
 import com.jujin.agent.storage.KLineBar;
 import org.junit.jupiter.api.Test;
 

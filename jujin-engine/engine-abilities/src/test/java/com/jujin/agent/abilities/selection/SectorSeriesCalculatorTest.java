@@ -1,5 +1,9 @@
 package com.jujin.agent.abilities.selection;
 
+import com.jujin.agent.quant.selection.SectorSeriesCalculator;
+
+import com.jujin.agent.quant.selection.SectorAggregator;
+
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
 import org.junit.jupiter.api.Test;

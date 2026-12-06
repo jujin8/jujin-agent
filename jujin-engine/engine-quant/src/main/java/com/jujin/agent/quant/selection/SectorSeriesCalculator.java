@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.selection;
+package com.jujin.agent.quant.selection;
 
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
@@ -22,13 +22,13 @@ import java.util.TreeSet;
  * 当日等权/市值加权收益，再聚合成概念收益 —— 衡量"概念相对所属行业的超额"，
  * 避免概念只是因为集中在热门行业而显得强。行业板块自身中性化恒为 0，工具层禁用。
  */
-final class SectorSeriesCalculator {
+public final class SectorSeriesCalculator {
 
-    record Point(LocalDate date, double change, double cumulative,
+    public record Point(LocalDate date, double change, double cumulative,
                  double marketChange, double marketCumulative,
                  double upRatio, int members) {}
 
-    record Series(
+    public record Series(
         String name,
         List<Point> points,
         double cumulative,
@@ -41,7 +41,7 @@ final class SectorSeriesCalculator {
     ) {}
 
     /** 全市场逐日收益 + 行业逐日收益 —— 一次构建，多个板块复用。 */
-    record Context(
+    public record Context(
         SectorPerfPort.History history,
         double[] marketDaily,
         Map<String, double[]> industryDaily,
@@ -51,7 +51,7 @@ final class SectorSeriesCalculator {
 
     private SectorSeriesCalculator() {}
 
-    static Context context(SectorPerfPort.History history, StockClassificationPort classifications,
+    public static Context context(SectorPerfPort.History history, StockClassificationPort classifications,
                            Map<String, Double> caps,
                            SectorAggregator.Weighting weighting, boolean excludeSt) {
         int days = history.days();
@@ -107,7 +107,7 @@ final class SectorSeriesCalculator {
         return out;
     }
 
-    static Series series(String name, List<StockClassificationPort.Member> members,
+    public static Series series(String name, List<StockClassificationPort.Member> members,
                          Context ctx, SectorAggregator.Weighting weighting,
                          boolean neutralize, int[] windows, boolean excludeSt) {
         var history = ctx.history();

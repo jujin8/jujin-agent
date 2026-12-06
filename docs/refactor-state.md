@@ -1657,11 +1657,19 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 依赖调整：engine-assess 增加 engine-memory，engine-account 增加 engine-config。
 - 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m33s）。
 
+- P2 第二批下沉：
+  - 事件计算/装载/文本移到 `engine-market/derive`，新增
+    `EventResearchSource` 作为中性读取面；`EventsAbility.EventSource` 继承它；
+  - `SectorAggregator` / `SectorSeriesCalculator` 移到
+    `engine-quant/quant/selection`；
+  - `LedgerImport` 移到 `engine-judgment/judgment/io`，移除对 assess 的引用；
+  - local-web 不再直接依赖 engine-abilities。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m25s）。
+
 仍留在 abilities 的偏业务类（下一步再拆）：
-- `SectorAggregator` / `SectorMetrics` / `SectorOverviewService` / `SectorTrendService`
-  / `StockScreener`；
-- `PortfolioService` / `PortfolioCodec` / `PortfolioRepository`；
-- `DailyBriefing`、`DataRefreshService`、`Event*Research`、`LedgerImport`、
+- `SectorMetrics` / `SectorOverviewService` / `SectorTrendService` / `StockScreener`；
+- `PortfolioService` / `PortfolioCodec` / `PortfolioRepository` / `FilePortfolioRepository`；
+- `DailyBriefing`、`DataRefreshService`、`Event*Research`、
   `TaskLifecycleService`、`AigSignalStudy`。
 
 ## 5. 归档

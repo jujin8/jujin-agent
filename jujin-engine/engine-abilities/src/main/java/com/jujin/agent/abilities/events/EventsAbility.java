@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.events;
 
-import com.jujin.agent.abilities.events.EventImpactCalculator.EventInput;
+import com.jujin.agent.market.derive.EventImpactCalculator.EventInput;
 import com.jujin.agent.abilities.support.ToolArgs;
 
 import com.jujin.agent.market.port.EventBackfillPort;
@@ -45,7 +45,7 @@ import java.util.Map;
 public final class EventsAbility implements Ability {
 
     /** 事件数据源（测试注入 fake；生产包装缓存 + 回填服务）。 */
-    interface EventSource {
+    interface EventSource extends com.jujin.agent.market.port.EventResearchSource {
         EventCoveragePort.Coverage coverage(String table);
 
         List<AnnouncementPort.Item> announcements(String code, LocalDate since, LocalDate asOf);

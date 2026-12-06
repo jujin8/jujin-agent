@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.selection;
+package com.jujin.agent.quant.selection;
 
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.storage.port.SectorPerfPort;
@@ -22,12 +22,12 @@ import java.util.TreeSet;
  * {@link Weighting#MCAP} 按总市值加权。市值缺失的成员不贡献权重；
  * 全板块都没有市值时回退等权（不会把缺失当 0 权重）。
  */
-final class SectorAggregator {
+public final class SectorAggregator {
 
     /** 最新日涨跌分布的分桶边界（百分比）：<-9.5、-9.5~-5、-5~-2、-2~0、0~2、2~5、5~9.5、≥9.5。 */
-    static final double[] BUCKET_EDGES = {-9.5, -5, -2, 0, 2, 5, 9.5};
+    public static final double[] BUCKET_EDGES = {-9.5, -5, -2, 0, 2, 5, 9.5};
 
-    enum Weighting {
+    public enum Weighting {
         EQUAL("等权"),
         MCAP("市值加权");
 
@@ -35,10 +35,10 @@ final class SectorAggregator {
 
         Weighting(String label) { this.label = label; }
 
-        String label() { return label; }
+        public String label() { return label; }
     }
 
-    record Agg(
+    public record Agg(
         String name,
         int members,          // 输入成分数
         int eligible,         // 排除 ST 后
@@ -67,19 +67,19 @@ final class SectorAggregator {
         Double worstChange,
         List<StockScore> top
     ) {
-        double upRatio() {
+        public double upRatio() {
             int n = up + down + flat;
             return n == 0 ? Double.NaN : (double) up / n;
         }
     }
 
     /** 多窗口聚合：base 是"最长窗口"的单窗口视图，windowMeans/Medians 以交易日数为键。 */
-    record MultiAgg(Agg base, Map<Integer, Double> windowMeans,
+    public record MultiAgg(Agg base, Map<Integer, Double> windowMeans,
                     Map<Integer, Double> windowMedians) {}
 
     private SectorAggregator() {}
 
-    static Agg aggregate(String name, List<StockClassificationPort.Member> members,
+    public static Agg aggregate(String name, List<StockClassificationPort.Member> members,
                          Map<String, SectorPerfPort.Perf> perf,
                          Map<String, StockScore> scores,
                          boolean excludeSt, int topN) {
@@ -87,7 +87,7 @@ final class SectorAggregator {
             Weighting.EQUAL, Map.of());
     }
 
-    static Agg aggregate(String name, List<StockClassificationPort.Member> members,
+    public static Agg aggregate(String name, List<StockClassificationPort.Member> members,
                          Map<String, SectorPerfPort.Perf> perf,
                          Map<String, StockScore> scores,
                          boolean excludeSt, int topN,
@@ -170,7 +170,7 @@ final class SectorAggregator {
      *
      * @param windows 窗口交易日数；超过历史长度的窗口会被跳过
      */
-    static MultiAgg aggregateMulti(String name, List<StockClassificationPort.Member> members,
+    public static MultiAgg aggregateMulti(String name, List<StockClassificationPort.Member> members,
                                    SectorPerfPort.History history, int[] windows,
                                    Map<String, StockScore> scores,
                                    boolean excludeSt, int topN,
@@ -186,7 +186,7 @@ final class SectorAggregator {
      * 调用方用 {@link #aggregateMulti} 预先算好传入），得到"相对行业的超额"；
      * 最新日涨跌也做同样处理。行业本身没有行业可减，工具层会禁用。
      */
-    static MultiAgg aggregateMulti(String name, List<StockClassificationPort.Member> members,
+    public static MultiAgg aggregateMulti(String name, List<StockClassificationPort.Member> members,
                                    SectorPerfPort.History history, int[] windows,
                                    Map<String, StockScore> scores,
                                    boolean excludeSt, int topN,
@@ -348,7 +348,7 @@ final class SectorAggregator {
     }
 
     /** 加权均值；权重全为 0（如市值全缺）时回退等权。 */
-    static double weightedMean(List<Double> values, List<Double> weights) {
+    public static double weightedMean(List<Double> values, List<Double> weights) {
         if (values.isEmpty()) return Double.NaN;
         double sw = 0, sv = 0;
         for (int i = 0; i < values.size(); i++) {
@@ -361,7 +361,7 @@ final class SectorAggregator {
         return sw > 0 ? sv / sw : mean(values);
     }
 
-    static int bucket(double change) {
+    public static int bucket(double change) {
         double pct = change * 100;
         for (int i = 0; i < BUCKET_EDGES.length; i++) {
             if (pct < BUCKET_EDGES[i]) return i;
@@ -369,7 +369,7 @@ final class SectorAggregator {
         return BUCKET_EDGES.length;
     }
 
-    static String bucketLabel(int i) {
+    public static String bucketLabel(int i) {
         return switch (i) {
             case 0 -> "<-9.5%";
             case 1 -> "-9.5~-5%";
@@ -382,18 +382,18 @@ final class SectorAggregator {
         };
     }
 
-    static boolean isSt(String name) {
+    public static boolean isSt(String name) {
         return name != null && name.toUpperCase(Locale.ROOT).contains("ST");
     }
 
-    static double mean(List<Double> xs) {
+    public static double mean(List<Double> xs) {
         if (xs.isEmpty()) return Double.NaN;
         double sum = 0;
         for (double x : xs) sum += x;
         return sum / xs.size();
     }
 
-    static double median(List<Double> xs) {
+    public static double median(List<Double> xs) {
         if (xs.isEmpty()) return Double.NaN;
         var sorted = new ArrayList<>(xs);
         sorted.sort(Double::compareTo);
@@ -403,7 +403,7 @@ final class SectorAggregator {
     }
 
     /** 窗口列表 → 排序去重后的字符串（输出用）。 */
-    static String windowsLabel(int[] windows) {
+    public static String windowsLabel(int[] windows) {
         var copy = Arrays.stream(windows).sorted().distinct().toArray();
         var sb = new StringBuilder();
         for (int w : copy) {
