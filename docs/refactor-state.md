@@ -1574,10 +1574,14 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   - 删除 local `SectorRSService` 与 cloud `CloudSectorRS`；
   - local/cloud 均绑定 `SectorPerfPort + StockClassificationPort + KlineReadPort` 的通用实现。
 - 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m33s）。
+- 第二批：`SinaAdjFactorClient`、`EastMoneyDividendClient`、`InfowayClient`、
+  `FuyaoClient`、`TickFlowClient`、`CailianPressClient`、`DabanClient`、
+  `HotStocksClient`、`ChannelPolicies` 已从 local-market 移到 engine-market；
+  local 只保留 `EastMoneyKLineAmountClient` / `KLineAmountSource` 两个本地量能补充客户端。
+- 第二批全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m34s）。
 
 后续仍保留：
 - 源路由层：local `DataFeed` 与 cloud 直接 client 两套策略尚未统一；
-- local 仍有 `SinaAdjFactorClient`、`EastMoneyDividendClient` 等纯源客户端；
 - `com.jujin.agent.web.handler` / `storage.*` 仍有跨模块 split package；
 - `engine-assess` / `engine-abilities` / `cloud-core` 的包级拆分尚未开始。
 
