@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.valuation;
 
+import com.jujin.agent.quant.factor.ValuationStats;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.storage.port.StockClassificationPort;
 import com.jujin.agent.storage.port.ValuationRecord;
@@ -67,9 +68,9 @@ public final class SectorValuationView {
                 + " 没有估值数据。");
         }
         int limit = Math.max(1, Math.min(top, 20));
-        var pe = positive(rows.stream().map(x -> x.rec().peTtm()).toList());
-        var pb = positive(rows.stream().map(x -> x.rec().pbMrq()).toList());
-        var ps = positive(rows.stream().map(x -> x.rec().psTtm()).toList());
+        var pe = ValuationStats.positive(rows.stream().map(x -> x.rec().peTtm()).toList());
+        var pb = ValuationStats.positive(rows.stream().map(x -> x.rec().pbMrq()).toList());
+        var ps = ValuationStats.positive(rows.stream().map(x -> x.rec().psTtm()).toList());
         BigDecimal mcap = rows.stream().map(x -> x.rec().totalMcap())
             .filter(v -> v != null && v.signum() > 0)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -87,10 +88,10 @@ public final class SectorValuationView {
         sb.append("（").append(snapshot.date()).append("）\n");
         sb.append("成分 ").append(members.size()).append(" 只｜有估值 ").append(rows.size())
             .append("｜总市值 ").append(yi(mcap)).append(" 亿\n");
-        sb.append("PE 中位 ").append(numOrDash(median(pe)))
-            .append(range(pe)).append("｜PB 中位 ").append(numOrDash(median(pb)))
-            .append(range(pb)).append("｜PS 中位 ").append(numOrDash(median(ps)))
-            .append(range(ps)).append('\n');
+        sb.append("PE 中位 ").append(numOrDash(ValuationStats.median(pe)))
+            .append(rangeText(pe)).append("｜PB 中位 ").append(numOrDash(ValuationStats.median(pb)))
+            .append(rangeText(pb)).append("｜PS 中位 ").append(numOrDash(ValuationStats.median(ps)))
+            .append(rangeText(ps)).append('\n');
 
         var withPe = rows.stream()
             .filter(x -> x.rec().peTtm() != null && x.rec().peTtm().signum() > 0)
@@ -122,30 +123,10 @@ public final class SectorValuationView {
 
     private record MemberVal(String code, String name, ValuationRecord rec) {}
 
-    private static List<Double> positive(List<BigDecimal> values) {
-        var out = new ArrayList<Double>();
-        for (var v : values) {
-            if (v != null && v.signum() > 0 && Double.isFinite(v.doubleValue())) {
-                out.add(v.doubleValue());
-            }
-        }
-        return out;
-    }
-
-    private static Double median(List<Double> values) {
-        if (values.isEmpty()) return null;
-        var sorted = new ArrayList<>(values);
-        sorted.sort(Double::compareTo);
-        int n = sorted.size();
-        return n % 2 == 1 ? sorted.get(n / 2)
-            : (sorted.get(n / 2 - 1) + sorted.get(n / 2)) / 2;
-    }
-
-    private static String range(List<Double> values) {
-        if (values.isEmpty()) return "";
-        double min = values.stream().mapToDouble(Double::doubleValue).min().orElse(Double.NaN);
-        double max = values.stream().mapToDouble(Double::doubleValue).max().orElse(Double.NaN);
-        return "（" + String.format(Locale.ROOT, "%.2f~%.2f", min, max) + "）";
+    private static String rangeText(List<Double> values) {
+        var r = ValuationStats.range(values);
+        return r == null ? "" : "（"
+            + String.format(Locale.ROOT, "%.2f~%.2f", r.min(), r.max()) + "）";
     }
 
     private static String fmt(BigDecimal v, int decimals) {

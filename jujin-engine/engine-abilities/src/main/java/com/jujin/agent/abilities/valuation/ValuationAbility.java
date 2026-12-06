@@ -9,6 +9,7 @@ import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.abilities.support.ToolArgs;
+import com.jujin.agent.quant.factor.ValuationStats;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.StockClassificationPort;
 import com.jujin.agent.storage.port.ValuationPort;
@@ -173,9 +174,9 @@ public final class ValuationAbility implements Ability {
         sb.append("总市值 ").append(yi(latest.totalMcap())).append(" 亿\n");
 
         if (history != null && !history.isEmpty()) {
-            var pe = positive(history.stream().map(ValuationRecord::peTtm).toList());
-            var pb = positive(history.stream().map(ValuationRecord::pbMrq).toList());
-            var ps = positive(history.stream().map(ValuationRecord::psTtm).toList());
+            var pe = ValuationStats.positive(history.stream().map(ValuationRecord::peTtm).toList());
+            var pb = ValuationStats.positive(history.stream().map(ValuationRecord::pbMrq).toList());
+            var ps = ValuationStats.positive(history.stream().map(ValuationRecord::psTtm).toList());
             sb.append("历史分位（").append(history.get(0).date()).append(" ~ ")
                 .append(history.get(history.size() - 1).date()).append("，")
                 .append(history.size()).append(" 个样本）：")
@@ -194,12 +195,12 @@ public final class ValuationAbility implements Ability {
             sb.append("行业（").append(industry).append("）：该日期没有全市场估值快照，无法对比。\n");
         } else {
             var peers = industryRecords(industry, snapshot);
-            var peerPe = positive(peers.stream().map(ValuationRecord::peTtm).toList());
-            var peerPb = positive(peers.stream().map(ValuationRecord::pbMrq).toList());
-            var peerPs = positive(peers.stream().map(ValuationRecord::psTtm).toList());
-            Double medPe = median(peerPe);
-            Double medPb = median(peerPb);
-            Double medPs = median(peerPs);
+            var peerPe = ValuationStats.positive(peers.stream().map(ValuationRecord::peTtm).toList());
+            var peerPb = ValuationStats.positive(peers.stream().map(ValuationRecord::pbMrq).toList());
+            var peerPs = ValuationStats.positive(peers.stream().map(ValuationRecord::psTtm).toList());
+            Double medPe = ValuationStats.median(peerPe);
+            Double medPb = ValuationStats.median(peerPb);
+            Double medPs = ValuationStats.median(peerPs);
             sb.append("行业（").append(industry).append("）：")
                 .append("PE 中位 ").append(numOrDash(medPe))
                 .append("（").append(peers.size()).append(" 只）")
@@ -227,32 +228,10 @@ public final class ValuationAbility implements Ability {
 
     // ── helpers ────────────────────────────────────────────
 
-    static List<Double> positive(List<BigDecimal> values) {
-        var out = new ArrayList<Double>();
-        for (var v : values) {
-            if (v != null && v.signum() > 0 && Double.isFinite(v.doubleValue())) {
-                out.add(v.doubleValue());
-            }
-        }
-        return out;
-    }
-
-    static Double median(List<Double> values) {
-        if (values.isEmpty()) return null;
-        var sorted = new ArrayList<>(values);
-        sorted.sort(Double::compareTo);
-        int n = sorted.size();
-        return n % 2 == 1 ? sorted.get(n / 2)
-            : (sorted.get(n / 2 - 1) + sorted.get(n / 2)) / 2;
-    }
-
     /** 最新值在正样本中的分位（≤ 最新值的占比）；最新值缺失/≤0 返回 —。 */
     static String percentile(List<Double> values, BigDecimal latest) {
-        if (latest == null || latest.signum() <= 0 || values.isEmpty()) return "—";
-        double v = latest.doubleValue();
-        int le = 0;
-        for (double x : values) if (x <= v) le++;
-        return String.format(Locale.ROOT, "%.0f%%", 100.0 * le / values.size());
+        Double p = ValuationStats.percentileRank(values, latest);
+        return p == null ? "—" : String.format(Locale.ROOT, "%.0f%%", p * 100);
     }
 
     private static String vs(BigDecimal latest, Double bench) {

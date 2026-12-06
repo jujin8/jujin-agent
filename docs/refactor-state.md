@@ -1705,6 +1705,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 测试随领域走：`PortfolioServiceTest` / `PortfolioCodecTest` /
   `PortfolioAttributionCalculatorTest` 移到 `engine-quant`；工具测试留在 abilities。
 
+## 4.cy 估值统计去重（2026-12-06）
+
+- 新增 `engine-quant/quant/factor/ValuationStats`：正样本过滤（PE/PB/PS ≤ 0 不参与）、
+  中位数、历史分位、min/max 区间；只管数值，不负责格式化。
+- `ValuationAbility` 与 `SectorValuationView` 删除各自的一份
+  `positive`/`median`（后者还有 `range`），统一调用 `ValuationStats`；
+  分位文本与区间文本仍由两个渲染器各自格式化。
+- 新增 `ValuationStatsTest`（正样本过滤/奇偶中位/分位边界/区间空样本）。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
