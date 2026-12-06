@@ -1,6 +1,5 @@
-package com.jujin.agent.abilities.portfolio;
+package com.jujin.agent.quant.portfolio;
 
-import com.jujin.agent.assess.core.DiagnosisResult.Decision;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;
 
@@ -14,10 +13,10 @@ class PortfolioCodecTest {
 
     @Test
     void roundTripsCashTradesHoldings() {
-        var snapshot = new PortfolioRepository.Snapshot(new BigDecimal("123.45"),
-            List.of(new PortfolioService.Trade("2026-11-18", "600519", "贵州茅台",
-                Decision.BUY, 20, new BigDecimal("1680"), 100, new BigDecimal("5.2"), "回测")),
-            List.of(new PortfolioService.Holding("600519", "贵州茅台", 100,
+        var snapshot = new PortfolioSnapshot(new BigDecimal("123.45"),
+            List.of(new Trade("2026-11-18", "600519", "贵州茅台",
+                TradeDecision.BUY, 20, new BigDecimal("1680"), 100, new BigDecimal("5.2"), "回测")),
+            List.of(new Holding("600519", "贵州茅台", 100,
                 new BigDecimal("1680"))),
             7);
 
@@ -26,7 +25,7 @@ class PortfolioCodecTest {
 
         assertEquals(new BigDecimal("123.45"), decoded.cash());
         assertEquals(1, decoded.trades().size());
-        assertEquals(Decision.BUY, decoded.trades().get(0).decision());
+        assertEquals(TradeDecision.BUY, decoded.trades().get(0).decision());
         assertEquals(100, decoded.trades().get(0).shares());
         assertEquals(new BigDecimal("5.2"), decoded.trades().get(0).fee());
         assertEquals(1, decoded.holdings().size());

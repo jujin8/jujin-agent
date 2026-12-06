@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.portfolio;
+package com.jujin.agent.quant.portfolio;
 
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.config.AtomicFile;
@@ -46,10 +46,10 @@ public final class FilePortfolioRepository implements PortfolioRepository {
     }
 
     @Override
-    public Snapshot load(String accountId) {
+    public PortfolioSnapshot load(String accountId) {
         Path file = file(accountId);
         if (!Files.exists(file)) {
-            return new Snapshot(PortfolioCodec.INITIAL_CASH, List.of(), List.of());
+            return new PortfolioSnapshot(PortfolioCodec.INITIAL_CASH, List.of(), List.of());
         }
         try {
             JsonObject obj = JsonUtils.parseObject(Files.readString(file));
@@ -71,12 +71,12 @@ public final class FilePortfolioRepository implements PortfolioRepository {
                 LOG.error("持仓文件无法解析（{}）且备份失败（{}）—— 下一次 save 将覆盖原文件",
                     e.getMessage(), copyFail.getMessage(), e);
             }
-            return new Snapshot(PortfolioCodec.INITIAL_CASH, List.of(), List.of());
+            return new PortfolioSnapshot(PortfolioCodec.INITIAL_CASH, List.of(), List.of());
         }
     }
 
     @Override
-    public void save(String accountId, Snapshot snapshot) {
+    public void save(String accountId, PortfolioSnapshot snapshot) {
         Path file = file(accountId);
         try {
             var m = PortfolioCodec.toMap(snapshot);

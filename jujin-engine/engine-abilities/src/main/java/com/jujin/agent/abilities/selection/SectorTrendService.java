@@ -18,20 +18,20 @@ import java.util.List;
 import java.util.Map;
 
 /** sector_trend：板块逐日强度、累计净值、多窗口与同类排名。 */
-final class SectorTrendService {
+public final class SectorTrendService {
 
     private final StockClassificationPort classifications;
     private final SectorPerfPort perf;
     private final MarketCapPort marketCaps;
 
-    SectorTrendService(StockClassificationPort classifications, SectorPerfPort perf,
+    public SectorTrendService(StockClassificationPort classifications, SectorPerfPort perf,
                        MarketCapPort marketCaps) {
         this.classifications = classifications;
         this.perf = perf;
         this.marketCaps = marketCaps;
     }
 
-    ToolResult run(Market market, Map<String, Object> args) {
+    public ToolResult run(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
             return ToolResult.failed("sector_trend 只支持 CN 市场；当前上下文是 " + market + "。");
         }

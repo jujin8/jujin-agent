@@ -1,6 +1,9 @@
 package com.jujin.agent.abilities.portfolio;
 
+import com.jujin.agent.quant.portfolio.Holding;
 import com.jujin.agent.quant.portfolio.PortfolioAttributionCalculator;
+import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.TradeSide;
 
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.storage.AccountContext;
@@ -489,9 +492,9 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         if (portfolio == null) return ToolResult.failed("组合端口未注入，无法记账。");
         String code = text(args.get("code"));
         if (code == null) return ToolResult.failed("缺少 code。");
-        PortfolioPort.Side side;
+        TradeSide side;
         try {
-            side = PortfolioPort.Side.valueOf(String.valueOf(args.get("side")).strip().toUpperCase(java.util.Locale.ROOT));
+            side = TradeSide.valueOf(String.valueOf(args.get("side")).strip().toUpperCase(java.util.Locale.ROOT));
         } catch (RuntimeException e) {
             return ToolResult.failed("side 必须是 BUY 或 SELL。");
         }
@@ -536,9 +539,9 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             if (trade == null) return ToolResult.failed("记账未成交（组合返回空）。");
             var after = portfolio.state(account.accountId());
             int afterShares = after == null ? 0 : after.holdings().stream()
-                .filter(h -> h.code().equals(code)).mapToInt(PortfolioService.Holding::shares).sum();
+                .filter(h -> h.code().equals(code)).mapToInt(Holding::shares).sum();
             var sb = new StringBuilder("已记账（虚拟组合，不接券商）：\n");
-            sb.append(side == PortfolioPort.Side.BUY ? "买入 " : "卖出 ")
+            sb.append(side == TradeSide.BUY ? "买入 " : "卖出 ")
                 .append(code).append(" ").append(name).append("：").append(shares).append(" 股 @ ")
                 .append(price.stripTrailingZeros().toPlainString()).append("\n");
             sb.append("费用：").append(trade.fee().toPlainString()).append(" 元\n");
@@ -558,7 +561,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         var state = portfolio.state(accountId);
         if (state == null) return 0;
         return state.holdings().stream().filter(h -> h.code().equals(code))
-            .mapToInt(PortfolioService.Holding::shares).sum();
+            .mapToInt(Holding::shares).sum();
     }
 
     private static String text(Object v) { return ToolArgs.text(v); }
@@ -712,7 +715,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                 }
 
                 // 先按现价算权重（与 portfolio_risk 同一口径）
-                var priced = new ArrayList<Map.Entry<com.jujin.agent.abilities.portfolio.PortfolioService.Holding, Double>>();
+                var priced = new ArrayList<Map.Entry<Holding, Double>>();
                 var estimated = new ArrayList<String>();
                 double holdingsValue = 0;
                 for (var h : state.holdings()) {

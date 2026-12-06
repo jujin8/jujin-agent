@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.contract;
 
-import com.jujin.agent.abilities.portfolio.PortfolioRepository;
+import com.jujin.agent.quant.portfolio.PortfolioRepository;
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;

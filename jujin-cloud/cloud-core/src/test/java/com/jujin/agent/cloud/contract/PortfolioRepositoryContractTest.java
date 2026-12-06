@@ -1,9 +1,11 @@
 package com.jujin.agent.cloud.contract;
 
-import com.jujin.agent.abilities.portfolio.PortfolioCodec;
-import com.jujin.agent.abilities.portfolio.PortfolioRepository;
-import com.jujin.agent.abilities.portfolio.PortfolioService;
-import com.jujin.agent.assess.core.DiagnosisResult.Decision;
+import com.jujin.agent.quant.portfolio.Holding;
+import com.jujin.agent.quant.portfolio.PortfolioCodec;
+import com.jujin.agent.quant.portfolio.PortfolioRepository;
+import com.jujin.agent.quant.portfolio.PortfolioSnapshot;
+import com.jujin.agent.quant.portfolio.Trade;
+import com.jujin.agent.quant.portfolio.TradeDecision;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -22,11 +24,11 @@ abstract class PortfolioRepositoryContractTest {
 
     protected abstract PortfolioRepository repository();
 
-    private static PortfolioRepository.Snapshot snapshot() {
-        return new PortfolioRepository.Snapshot(new BigDecimal("123.45"),
-            List.of(new PortfolioService.Trade("2026-11-18", "600519", "贵州茅台",
-                Decision.BUY, 20, new BigDecimal("1680"), 100, new BigDecimal("5.2"), "契约测试")),
-            List.of(new PortfolioService.Holding("600519", "贵州茅台", 100,
+    private static PortfolioSnapshot snapshot() {
+        return new PortfolioSnapshot(new BigDecimal("123.45"),
+            List.of(new Trade("2026-11-18", "600519", "贵州茅台",
+                TradeDecision.BUY, 20, new BigDecimal("1680"), 100, new BigDecimal("5.2"), "契约测试")),
+            List.of(new Holding("600519", "贵州茅台", 100,
                 new BigDecimal("1680"))));
     }
 
@@ -48,7 +50,7 @@ abstract class PortfolioRepositoryContractTest {
         assertEquals(1, loaded.trades().size());
         var trade = loaded.trades().get(0);
         assertEquals("600519", trade.code());
-        assertEquals(Decision.BUY, trade.decision());
+        assertEquals(TradeDecision.BUY, trade.decision());
         assertEquals(100, trade.shares());
         assertEquals(0, new BigDecimal("5.2").compareTo(trade.fee()));
         assertEquals(1, loaded.holdings().size());

@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.support.briefing;
+package com.jujin.agent.market.service;
 
 import com.jujin.agent.market.model.GlobalQuote;
 import com.jujin.agent.storage.Market;

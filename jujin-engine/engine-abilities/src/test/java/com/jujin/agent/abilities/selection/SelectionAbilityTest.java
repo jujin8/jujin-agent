@@ -39,7 +39,7 @@ class SelectionAbilityTest {
     @Test
     void declaresSixReadTools() {
         var ability = new SelectionAbility(
-            (SelectionAbility.SelectionSource) null, (SelectionAbility.ScoreSource) null);
+            (SelectionAbility.SelectionSource) null, (com.jujin.agent.quant.selection.ScoreSource) null);
         var tools = ability.toolsFor(AbilityContext.local("CN"));
         assertEquals(6, tools.size());
         assertEquals(List.of("aigu_selection", "screen_stocks",
@@ -421,21 +421,21 @@ class SelectionAbilityTest {
     // ── fakes ──────────────────────────────────────────────
 
     private static Tool tool(SelectionAbility.SelectionSource sel,
-                             SelectionAbility.ScoreSource scores, String name) {
+                             com.jujin.agent.quant.selection.ScoreSource scores, String name) {
         return tool(sel, scores, name, AbilityContext.local("CN"));
     }
 
     private static Tool tool(SelectionAbility.SelectionSource sel,
-                             SelectionAbility.ScoreSource scores, String name, AbilityContext ctx) {
+                             com.jujin.agent.quant.selection.ScoreSource scores, String name, AbilityContext ctx) {
         return new SelectionAbility(sel, scores).toolsFor(ctx).stream()
             .filter(t -> t.name().equals(name)).findFirst().orElseThrow();
     }
 
-    private static Tool screenTool(List<StockScore> all, SelectionAbility.UniverseSource universe) {
+    private static Tool screenTool(List<StockScore> all, com.jujin.agent.quant.selection.UniverseSource universe) {
         return screenTool(all, universe, null);
     }
 
-    private static Tool screenTool(List<StockScore> all, SelectionAbility.UniverseSource universe,
+    private static Tool screenTool(List<StockScore> all, com.jujin.agent.quant.selection.UniverseSource universe,
                                    StockClassificationPort classification) {
         return new SelectionAbility(new FakeSelection(selection()),
             new FakeScores(all, all, D), universe, classification)
@@ -513,7 +513,7 @@ class SelectionAbilityTest {
             10, 10, 10, 10, 1000, 10_000);
     }
 
-    private static final class FakeUniverse implements SelectionAbility.UniverseSource {
+    private static final class FakeUniverse implements com.jujin.agent.quant.selection.UniverseSource {
         final Map<String, SnapshotRow> rows;
 
         FakeUniverse(Map<String, SnapshotRow> rows) { this.rows = rows; }
@@ -645,7 +645,7 @@ class SelectionAbilityTest {
         }
     }
 
-    private static final class FakeScores implements SelectionAbility.ScoreSource {
+    private static final class FakeScores implements com.jujin.agent.quant.selection.ScoreSource {
         final List<StockScore> ranked;
         final List<StockScore> all;
         final LocalDate latest;

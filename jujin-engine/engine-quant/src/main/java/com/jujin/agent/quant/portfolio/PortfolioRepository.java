@@ -1,8 +1,6 @@
-package com.jujin.agent.abilities.portfolio;
+package com.jujin.agent.quant.portfolio;
 
-import java.math.BigDecimal;
 import java.nio.file.Path;
-import java.util.List;
 
 /**
  * 组合快照的持久化端口 —— 业务计算留在 {@link PortfolioService}，换存储只换本接口。
@@ -14,25 +12,17 @@ import java.util.List;
  */
 public interface PortfolioRepository {
 
-    record Snapshot(BigDecimal cash, List<PortfolioService.Trade> trades,
-                    List<PortfolioService.Holding> holdings, long version) {
-        public Snapshot(BigDecimal cash, List<PortfolioService.Trade> trades,
-                        List<PortfolioService.Holding> holdings) {
-            this(cash, trades, holdings, 0);
-        }
-    }
-
     /** 云端 CAS 冲突；local 文件实现不会抛。 */
     final class ConflictException extends RuntimeException {
         public ConflictException(String message) { super(message); }
     }
 
-    Snapshot load(String accountId);
+    PortfolioSnapshot load(String accountId);
 
-    void save(String accountId, Snapshot snapshot);
+    void save(String accountId, PortfolioSnapshot snapshot);
 
     /** @return 写入后的新版本（local 可返回 expected+1） */
-    default long save(String accountId, Snapshot snapshot, long expectedVersion) {
+    default long save(String accountId, PortfolioSnapshot snapshot, long expectedVersion) {
         save(accountId, snapshot);
         return expectedVersion + 1;
     }

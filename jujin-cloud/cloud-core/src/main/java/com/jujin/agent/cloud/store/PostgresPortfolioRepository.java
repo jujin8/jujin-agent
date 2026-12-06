@@ -1,7 +1,8 @@
 package com.jujin.agent.cloud.store;
 
-import com.jujin.agent.abilities.portfolio.PortfolioCodec;
-import com.jujin.agent.abilities.portfolio.PortfolioRepository;
+import com.jujin.agent.quant.portfolio.PortfolioCodec;
+import com.jujin.agent.quant.portfolio.PortfolioRepository;
+import com.jujin.agent.quant.portfolio.PortfolioSnapshot;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
@@ -19,10 +20,10 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
     }
 
     @Override
-    public Snapshot load(String accountId) {
+    public PortfolioSnapshot load(String accountId) {
         var row = db.query("SELECT payload, version FROM cloud_portfolio WHERE account_id = ?", accountId)
             .one(Row.class).orElse(null);
-        if (row == null) return new Snapshot(PortfolioCodec.INITIAL_CASH, List.of(), List.of(), 0);
+        if (row == null) return new PortfolioSnapshot(PortfolioCodec.INITIAL_CASH, List.of(), List.of(), 0);
         String payload = row.asString("payload");
         long version = row.asLong("version") == null ? 0 : row.asLong("version");
         try {
@@ -34,12 +35,12 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
     }
 
     @Override
-    public void save(String accountId, Snapshot snapshot) {
+    public void save(String accountId, PortfolioSnapshot snapshot) {
         save(accountId, snapshot, snapshot.version());
     }
 
     @Override
-    public long save(String accountId, Snapshot snapshot, long expectedVersion) {
+    public long save(String accountId, PortfolioSnapshot snapshot, long expectedVersion) {
         String json = payload(snapshot);
         int rows = db.execute("UPDATE cloud_portfolio SET payload = ?, updated_at = ?, "
                 + "version = version + 1 WHERE account_id = ? AND version = ?",
@@ -58,7 +59,7 @@ public final class PostgresPortfolioRepository implements PortfolioRepository {
         throw new ConflictException("组合快照版本冲突: " + accountId);
     }
 
-    private static String payload(Snapshot snapshot) {
+    private static String payload(PortfolioSnapshot snapshot) {
         return JsonUtils.toJson(PortfolioCodec.toMap(snapshot));
     }
 }

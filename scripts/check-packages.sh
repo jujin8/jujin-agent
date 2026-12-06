@@ -26,7 +26,9 @@ SRC="jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant"
 #   precompute / score / risk  基于 factor 的批量作业与判责
 #   strategy            策略实现（消费契约，产出买卖意图）
 #   backtest            回测引擎与交易模型（最上层，消费以上全部）
-LAYERS="contract=1 factor=1 precompute=3 score=3 risk=3 strategy=4 backtest=5"
+# portfolio 与 backtest 同层：虚拟组合复用回测的 A 股费用模型（FeeModel），
+# 二者不互相引用；portfolio 不得被更低层反向依赖。
+LAYERS="contract=1 factor=1 precompute=3 score=3 risk=3 strategy=4 backtest=5 portfolio=5"
 
 layer_of() { # $1=包名 → 层次数字（未知包返回空）
     for kv in $LAYERS; do
@@ -45,7 +47,7 @@ find "$SRC" -name '*.java' | while read -r f; do
     # 只取已知包前缀（backtest.trade 优先于 backtest）
     sed -n 's/^import com\.jujin\.agent\.quant\.\([a-zA-Z0-9_.]*\);/\1/p' "$f" | \
     while read -r full; do
-        for cand in backtest.trade backtest contract factor precompute score strategy risk; do
+        for cand in backtest.trade backtest contract factor precompute score strategy risk portfolio; do
             case "$full." in
                 "$cand".*) echo "$pkg $cand"; break ;;
             esac

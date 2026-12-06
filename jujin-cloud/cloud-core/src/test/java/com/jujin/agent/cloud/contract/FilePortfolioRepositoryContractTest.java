@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud.contract;
 
-import com.jujin.agent.abilities.portfolio.FilePortfolioRepository;
-import com.jujin.agent.abilities.portfolio.PortfolioRepository;
+import com.jujin.agent.quant.portfolio.FilePortfolioRepository;
+import com.jujin.agent.quant.portfolio.PortfolioRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 

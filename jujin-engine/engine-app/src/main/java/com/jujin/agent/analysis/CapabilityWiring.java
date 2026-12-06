@@ -268,8 +268,8 @@ final class CapabilityWiring {
             .to(com.jujin.agent.assess.memory.MemoryReranker.class);
         // 数据运维：让 agent **自己把数据补齐**（先查覆盖度，再按需刷新）
         // 公开库分家（quote/reference/factor）之后，"该刷哪个、够不够用"是判断而非触发，所以进能力池而不是只留 HTTP 接口
-        b.bind(com.jujin.agent.abilities.support.briefing.DailyBriefing.class)
-            .to(com.jujin.agent.abilities.support.briefing.DailyBriefing.class);
+        b.bind(com.jujin.agent.market.service.DailyBriefing.class)
+            .to(com.jujin.agent.market.service.DailyBriefing.class);
         b.bind(com.jujin.agent.abilities.support.dataops.DataCoverage.class)
             .to(com.jujin.agent.abilities.support.dataops.DataCoverage.class);
         b.bind(com.jujin.agent.abilities.support.dataops.DataRefreshService.class)

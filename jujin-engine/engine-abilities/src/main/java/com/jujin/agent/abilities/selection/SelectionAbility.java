@@ -1,5 +1,15 @@
 package com.jujin.agent.abilities.selection;
 
+import com.jujin.agent.abilities.selection.SectorTrendService;
+
+import com.jujin.agent.abilities.selection.SectorOverviewService;
+
+import com.jujin.agent.abilities.selection.StockScreener;
+
+import com.jujin.agent.quant.selection.UniverseSource;
+
+import com.jujin.agent.quant.selection.ScoreSource;
+
 import com.jujin.agent.abilities.support.AbilityContexts;
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.abilities.valuation.SectorValuationView;
@@ -59,25 +69,7 @@ public final class SelectionAbility implements Ability {
         AiguSelectionService.AiguSelection select(LocalDate date, int limit);
     }
 
-    /** 评分数据源（测试注入 fake；生产包装 BatchScoringService）。 */
-    interface ScoreSource {
-        LocalDate latestDate();
-
-        /** 不晚于 date 的最近一次评分日期；date=null 等价于 latestDate()。 */
-        LocalDate latestDateOnOrBefore(LocalDate date);
-
-        List<String> strategies();
-
-        boolean knowsStrategy(String strategy);
-
-        List<StockScore> query(LocalDate date, int topN, String strategy);
-    }
-
     /** 当日宇宙快照（ST/可交易/流动性）；没有快照返回 null。 */
-    interface UniverseSource {
-        Map<String, SnapshotRow> snapshot(LocalDate date);
-    }
-
     private final SelectionSource selections;
     private final ScoreSource scores;
     private final UniverseSource universe;

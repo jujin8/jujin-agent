@@ -2,8 +2,8 @@ package com.jujin.agent.cloud;
 
 import com.jujin.agent.account.Alert;
 
-import com.jujin.agent.abilities.portfolio.PortfolioPort;
-import com.jujin.agent.abilities.portfolio.PortfolioService;
+import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
@@ -96,11 +96,11 @@ class CloudStorageAdaptersTest {
     @Test
     void portfolioSnapshotRoundTripsThroughService() {
         PortfolioPort port = new PortfolioService(new PostgresPortfolioRepository(database));
-        var result = new com.jujin.agent.assess.core.DiagnosisResult(
-            "600519", "贵州茅台", "2026-11-12", com.jujin.agent.assess.core.DiagnosisResult.Decision.BUY,
-            BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
-            BigDecimal.valueOf(50), "", "", "", null, "[]", false, "");
-        var trade = port.execute(acct, result, new BigDecimal("100.00"), Market.CN);
+        var intent = new com.jujin.agent.quant.portfolio.TradeIntent(
+            "2026-11-12", "600519", "贵州茅台",
+            com.jujin.agent.quant.portfolio.TradeDecision.BUY,
+            50, new BigDecimal("100.00"), "r");
+        var trade = port.apply(acct, intent, Market.CN);
         assertNotNull(trade);
         var state = port.state(acct);
         assertEquals(1, state.holdings().size());

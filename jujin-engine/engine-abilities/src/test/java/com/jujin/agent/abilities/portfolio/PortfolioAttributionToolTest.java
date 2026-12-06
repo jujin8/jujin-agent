@@ -1,6 +1,12 @@
 package com.jujin.agent.abilities.portfolio;
 
 import com.jujin.agent.quant.contract.StockScore;
+import com.jujin.agent.quant.portfolio.Holding;
+import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.PortfolioState;
+import com.jujin.agent.quant.portfolio.Trade;
+import com.jujin.agent.quant.portfolio.TradeIntent;
+import com.jujin.agent.quant.portfolio.TradeSide;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
@@ -133,23 +139,21 @@ class PortfolioAttributionToolTest {
 
         FakePortfolio(boolean empty) { this.empty = empty; }
 
-        @Override public PortfolioService.PortfolioState state(String accountId) {
-            var holdings = empty ? List.<PortfolioService.Holding>of() : List.of(
-                new PortfolioService.Holding("600001", "甲", 100, new BigDecimal("10")),
-                new PortfolioService.Holding("600003", "丙", 100, new BigDecimal("16")));
-            return new PortfolioService.PortfolioState(new BigDecimal("1000"), List.of(),
+        @Override public PortfolioState state(String accountId) {
+            var holdings = empty ? List.<Holding>of() : List.of(
+                new Holding("600001", "甲", 100, new BigDecimal("10")),
+                new Holding("600003", "丙", 100, new BigDecimal("16")));
+            return new PortfolioState(new BigDecimal("1000"), List.of(),
                 holdings, BigDecimal.ZERO, BigDecimal.ZERO, 0);
         }
 
-        @Override public PortfolioService.Trade execute(String accountId,
-                                                       com.jujin.agent.assess.core.DiagnosisResult result,
-                                                       BigDecimal currentPrice, Market market) {
+        @Override public Trade apply(String accountId, TradeIntent intent, Market market) {
             throw new UnsupportedOperationException();
         }
 
-        @Override public PortfolioService.Trade recordTrade(String accountId, String code, String name,
-                                                            Side side, int shares, BigDecimal price,
-                                                            Market market, String reason) {
+        @Override public Trade recordTrade(String accountId, String code, String name,
+                                           TradeSide side, int shares, BigDecimal price,
+                                           Market market, String reason) {
             throw new UnsupportedOperationException();
         }
     }

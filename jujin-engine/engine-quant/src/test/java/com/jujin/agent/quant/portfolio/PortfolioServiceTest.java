@@ -1,7 +1,5 @@
-package com.jujin.agent.abilities.portfolio;
+package com.jujin.agent.quant.portfolio;
 
-import com.jujin.agent.assess.core.DiagnosisResult;
-import com.jujin.agent.assess.core.DiagnosisResult.Decision;
 import com.jujin.agent.storage.Market;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,7 +39,7 @@ class PortfolioServiceTest {
         var svc = new PortfolioService(homeDir);
         var before = svc.state(ACC);
 
-        var trade = svc.execute(ACC, diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        var trade = svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
 
         assertNotNull(trade, "BUY 必须成交");
         assertEquals(CODE, trade.code());
@@ -60,9 +58,9 @@ class PortfolioServiceTest {
     @Test
     void holdOrZeroPosition_isNoOp(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        assertNull(svc.execute(ACC, diag(Decision.HOLD, 50), new BigDecimal("100"), Market.CN),
+        assertNull(svc.apply(ACC, intent(TradeDecision.HOLD, 50, "100"), Market.CN),
             "HOLD 不成交");
-        assertNull(svc.execute(ACC, diag(Decision.BUY, 0), new BigDecimal("100"), Market.CN),
+        assertNull(svc.apply(ACC, intent(TradeDecision.BUY, 0, "100"), Market.CN),
             "仓位 0 不成交");
         assertTrue(svc.state(ACC).trades().isEmpty());
     }
@@ -70,7 +68,7 @@ class PortfolioServiceTest {
     @Test
     void sellWithoutHolding_isNoOp(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        assertNull(svc.execute(ACC, diag(Decision.SELL, 50), new BigDecimal("100"), Market.CN),
+        assertNull(svc.apply(ACC, intent(TradeDecision.SELL, 50, "100"), Market.CN),
             "无持仓卖出不成交");
     }
 
@@ -81,10 +79,10 @@ class PortfolioServiceTest {
     @Test
     void sell_positionIsPercentageOfHolding(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        svc.execute(ACC, diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
         assertEquals(5000, svc.state(ACC).holdings().get(0).shares(), "前提：建仓 5000 股");
 
-        var sell = svc.execute(ACC, diag(Decision.SELL, 50), new BigDecimal("110.00"), Market.CN);
+        var sell = svc.apply(ACC, intent(TradeDecision.SELL, 50, "110.00"), Market.CN);
 
         assertNotNull(sell);
         assertEquals(2500, sell.shares(), "5000 股卖出 50% = 2500 股");
@@ -94,9 +92,9 @@ class PortfolioServiceTest {
     @Test
     void sell_position100_clearsHolding(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        svc.execute(ACC, diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
 
-        var sell = svc.execute(ACC, diag(Decision.SELL, 100), new BigDecimal("110.00"), Market.CN);
+        var sell = svc.apply(ACC, intent(TradeDecision.SELL, 100, "110.00"), Market.CN);
 
         assertNotNull(sell);
         assertEquals(5000, sell.shares(), "100% = 清仓");
@@ -107,9 +105,9 @@ class PortfolioServiceTest {
     @Test
     void sell_positionBeyondHolding_isCappedAtHeld(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        svc.execute(ACC, diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
 
-        var sell = svc.execute(ACC, diag(Decision.SELL, 150), new BigDecimal("110.00"), Market.CN);
+        var sell = svc.apply(ACC, intent(TradeDecision.SELL, 150, "110.00"), Market.CN);
 
         assertNotNull(sell);
         assertEquals(5000, sell.shares(), "封顶到持仓总数");
@@ -121,9 +119,9 @@ class PortfolioServiceTest {
     @Test
     void underweight_usesSameHoldingBasedSemantics(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        svc.execute(ACC, diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
 
-        var t = svc.execute(ACC, diag(Decision.UNDERWEIGHT, 40), new BigDecimal("105.00"), Market.CN);
+        var t = svc.apply(ACC, intent(TradeDecision.UNDERWEIGHT, 40, "105.00"), Market.CN);
 
         assertNotNull(t);
         assertEquals(2000, t.shares(), "5000 股 × 40% = 2000 股");
@@ -132,9 +130,9 @@ class PortfolioServiceTest {
     @Test
     void sell_repeatedlyUntilHoldingEmpties(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        svc.execute(ACC, diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
         for (int i = 0; i < 20 && !svc.state(ACC).holdings().isEmpty(); i++)
-            svc.execute(ACC, diag(Decision.SELL, 100), new BigDecimal("110.00"), Market.CN);
+            svc.apply(ACC, intent(TradeDecision.SELL, 100, "110.00"), Market.CN);
         assertTrue(svc.state(ACC).holdings().isEmpty(), "反复卖出最终必须清空持仓");
         assertTrue(svc.state(ACC).cash().compareTo(new BigDecimal("1000000")) > 0, "含浮盈，现金应高于初始");
     }
@@ -143,11 +141,7 @@ class PortfolioServiceTest {
     @Test
     void usMarket_hasNoFee(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        var trade = svc.execute(ACC,
-            new DiagnosisResult("AAPL", "Apple", "2026-11-04", Decision.BUY,
-                BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
-                BigDecimal.valueOf(50), "", "", "", null, "[]", false, ""),
-            new BigDecimal("200.00"), Market.US);
+        var trade = svc.apply(ACC, intent(TradeDecision.BUY, 50, "200.00"), Market.US);
         assertNotNull(trade);
         assertEquals(0, trade.fee().compareTo(BigDecimal.ZERO), "US 免佣");
     }
@@ -157,7 +151,7 @@ class PortfolioServiceTest {
     @Test
     void reload_preservesCashTradesHoldings(@TempDir Path homeDir) {
         var svc1 = new PortfolioService(homeDir);
-        svc1.execute(ACC, diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc1.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
         var before = svc1.state(ACC);
 
         var svc2 = new PortfolioService(homeDir); // 同一 homeDir 重新加载
@@ -201,20 +195,20 @@ class PortfolioServiceTest {
     void state_shouldValueHoldingsByWeightedCost_notArithmeticMean(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
         // 第一笔：50% 仓位 @100 → 5000 股
-        svc.execute(ACC, diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
         // 第二笔：把剩余现金几乎全投 @110（仓位 100% 会按剩余现金算）
-        svc.execute(ACC, diag(Decision.BUY, 100), new BigDecimal("110.00"), Market.CN);
+        svc.apply(ACC, intent(TradeDecision.BUY, 100, "110.00"), Market.CN);
 
         var holdings = svc.state(ACC).holdings();
         assertEquals(2, holdings.size(), "应有两条 lot");
 
-        int totalShares = holdings.stream().mapToInt(PortfolioService.Holding::shares).sum();
+        int totalShares = holdings.stream().mapToInt(Holding::shares).sum();
         BigDecimal weighted = holdings.stream()
             .map(h -> h.costBasis().multiply(BigDecimal.valueOf(h.shares())))
             .reduce(BigDecimal.ZERO, BigDecimal::add)
             .divide(BigDecimal.valueOf(totalShares), 4, java.math.RoundingMode.HALF_UP);
 
-        BigDecimal arithmetic = holdings.stream().map(PortfolioService.Holding::costBasis)
+        BigDecimal arithmetic = holdings.stream().map(Holding::costBasis)
             .reduce(BigDecimal.ZERO, BigDecimal::add)
             .divide(BigDecimal.valueOf(holdings.size()), 2, java.math.RoundingMode.HALF_UP);
 
@@ -240,14 +234,14 @@ class PortfolioServiceTest {
     void switchingAccount_movesDataDomain(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
 
-        svc.execute("local", diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc.apply("local", intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
         var localHoldings = svc.state("local").holdings().size();
         assertTrue(localHoldings > 0);
 
         // family 首次访问：无持仓（不得看到 local 的）
         assertEquals(0, svc.state("family").holdings().size(), "不同账户不得看到上一账户持仓");
 
-        svc.execute("family", diag(Decision.BUY, 30), new BigDecimal("50.00"), Market.CN);
+        svc.apply("family", intent(TradeDecision.BUY, 30, "50.00"), Market.CN);
         var familyHoldings = svc.state("family").holdings().size();
         assertTrue(familyHoldings > 0);
 
@@ -264,7 +258,7 @@ class PortfolioServiceTest {
     @Test
     void inFlightWriteTargetsTheAccountItWasComputedFor(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
-        svc.execute("local", diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
+        svc.apply("local", intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
 
         Path localFile = homeDir.resolve(com.jujin.agent.config.StoragePaths.accountPath(
             com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
@@ -282,8 +276,8 @@ class PortfolioServiceTest {
     void accountsHaveDistinctPortfolioFiles(@TempDir Path homeDir) {
         var svc = new PortfolioService(homeDir);
 
-        svc.execute("local", diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
-        svc.execute("family", diag(Decision.BUY, 80), new BigDecimal("200.00"), Market.CN);
+        svc.apply("local", intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
+        svc.apply("family", intent(TradeDecision.BUY, 80, "200.00"), Market.CN);
 
         Path local = svc.dataFile("local");
         Path family = svc.dataFile("family");
@@ -296,9 +290,8 @@ class PortfolioServiceTest {
 
     // ── helpers ─────────────────────────────────────────────
 
-    private static DiagnosisResult diag(Decision decision, int positionPct) {
-        return new DiagnosisResult(CODE, NAME, "2026-11-04", decision,
-            BigDecimal.valueOf(0.8), "测试理由", List.of(), "", "", "", "",
-            BigDecimal.valueOf(positionPct), "", "", "", null, "[]", false, "");
+    private static TradeIntent intent(TradeDecision decision, int positionPct, String price) {
+        return new TradeIntent("2026-11-04", CODE, NAME, decision, positionPct,
+            new BigDecimal(price), "测试理由");
     }
 }

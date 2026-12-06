@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.support;
 
+import com.jujin.agent.abilities.support.ToolArgs;
+
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;

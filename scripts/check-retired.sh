@@ -295,7 +295,7 @@ if [ -n "$handler_accounts" ]; then
     fail=1
 fi
 
-account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-engine/engine-account/src/main/java/com/jujin/agent/account/WatchlistStore.java     jujin-engine/engine-abilities/src/main/java/com/jujin/agent/abilities/portfolio/PortfolioService.java     jujin-local/local-web/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-local/local-web/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
+account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-local/local-storage/src/main/java/com/jujin/agent/account/WatchlistStore.java     jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant/portfolio/PortfolioService.java     jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
 if [ -n "$account_store_leaks" ]; then
     echo "❌ 账户存储/服务又依赖当前账户（应显式接收 accountId）:"
     echo "$account_store_leaks" | sed 's/^/   /'

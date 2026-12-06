@@ -1665,12 +1665,45 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   - `LedgerImport` 移到 `engine-judgment/judgment/io`，移除对 assess 的引用；
   - local-web 不再直接依赖 engine-abilities。
 - 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m25s）。
+- P2 第三批边界纠正：
+  - `ToolArgs` 回到 abilities support：它是工具参数解析，不是领域中性 DTO；
+  - `SectorMetrics` / `SectorOverviewService` / `SectorTrendService` /
+    `StockScreener` / `SectorValuationView` 回到 abilities：它们仍接收
+    `Map<String,Object>` 并返回 `ToolResult`，属于工具适配层，不能因为“在算板块”就搬进 quant；
+  - 纯计算 `SectorAggregator` / `SectorSeriesCalculator` 保留在
+    `quant/selection`；`ScoreSource` / `UniverseSource` 也保留在那里；
+  - `DailyBriefing` 移到 `engine-market/service`，属于内容服务，不依赖 ToolResult；
+  - `PortfolioRepository` / `FilePortfolioRepository` 暂不搬：它们依赖
+    `PortfolioService` 的持仓模型和 `PortfolioCodec`，直接搬会形成新的跨层依赖。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m36s）。
 
-仍留在 abilities 的偏业务类（下一步再拆）：
-- `SectorMetrics` / `SectorOverviewService` / `SectorTrendService` / `StockScreener`；
-- `PortfolioService` / `PortfolioCodec` / `PortfolioRepository` / `FilePortfolioRepository`；
-- `DailyBriefing`、`DataRefreshService`、`Event*Research`、
-  `TaskLifecycleService`、`AigSignalStudy`。
+仍留在 abilities 的类分两类：
+- 工具适配/渲染：`SectorMetrics` / `SectorOverviewService` / `SectorTrendService` /
+  `StockScreener` / `SectorValuationView` / `DataRefreshService` /
+  `Event*Research` / `TaskLifecycleService` / `AigSignalStudy`；
+- 组合工具面：`PortfolioAbility`（只保留工具声明与渲染，领域服务已下沉）。
+
+## 4.cx 组合中性模型与领域服务下沉（2026-12-06）
+
+- 组合模型从 `PortfolioService` 内部抽出为顶层类型，统一放在
+  `engine-quant/quant/portfolio`：
+  `Trade` / `Holding` / `PortfolioState` / `PortfolioSnapshot` /
+  `TradeDecision` / `TradeSide` / `TradeIntent`。
+- `TradeDecision` 与诊断评级同名（BUY/OVERWEIGHT/HOLD/UNDERWEIGHT/SELL），
+  JSON 字段 `decision` 保持原值，旧 `portfolio.json` 与 `cloud_portfolio.payload`
+  无需迁移；组合模块不再 import `assess.DiagnosisResult`。
+- 新增 `TradeIntent`：诊断结果由调用方（工具/Web 适配层）映射成中性成交意图，
+  `PortfolioService.apply(accountId, intent, market)` 承接原 `execute` 的
+  买入按现金、卖出按持仓股数的口径。
+- 下沉到 `engine-quant/quant/portfolio` 的类：
+  `PortfolioService`、`PortfolioPort`、`PortfolioRepository`、`PortfolioCodec`、
+  `FilePortfolioRepository`。abilities 只保留 `PortfolioAbility`（工具面）。
+- `AnalysisOpsHandlers.PortfolioExecute` 负责 `DiagnosisResult → TradeIntent` 的
+  适配；`QuantWiring` 绑定 `PortfolioPort → PortfolioService` 不变。
+- `engine-quant` 的包守护登记 `portfolio`（与 `backtest` 同层：复用其
+  `FeeModel`，两者不互相引用）；cloud-core 不再需要声明 `engine-abilities`。
+- 测试随领域走：`PortfolioServiceTest` / `PortfolioCodecTest` /
+  `PortfolioAttributionCalculatorTest` 移到 `engine-quant`；工具测试留在 abilities。
 
 ## 5. 归档
 

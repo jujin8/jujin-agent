@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.TreeSet;
 
 /** 板块强度/走势共用的窗口解析、加权基线与格式化。 */
-final class SectorMetrics {
+public final class SectorMetrics {
 
     private SectorMetrics() {}
 
@@ -25,7 +25,7 @@ final class SectorMetrics {
     record IndustryBaselines(Map<String, Map<Integer, Double>> windows,
                              Map<String, Double> latest) {}
 
-    static CapsInfo loadCaps(MarketCapPort marketCaps, LocalDate end,
+    public static CapsInfo loadCaps(MarketCapPort marketCaps, LocalDate end,
                              SectorAggregator.Weighting weighting) {
         if (weighting != SectorAggregator.Weighting.MCAP || marketCaps == null) {
             return new CapsInfo(null, Map.of(), false);
@@ -35,7 +35,7 @@ final class SectorMetrics {
             : new CapsInfo(caps.date(), caps.byCode(), true);
     }
 
-    static IndustryBaselines industryBaselines(StockClassificationPort classifications,
+    public static IndustryBaselines industryBaselines(StockClassificationPort classifications,
                                                 SectorPerfPort.History history, int[] windows,
                                                 SectorAggregator.Weighting weighting,
                                                 Map<String, Double> caps, boolean excludeSt) {
@@ -51,7 +51,7 @@ final class SectorMetrics {
         return new IndustryBaselines(Map.copyOf(byIndustry), Map.copyOf(latest));
     }
 
-    static Map<Integer, Double> marketWindowMeans(StockClassificationPort classifications,
+    public static Map<Integer, Double> marketWindowMeans(StockClassificationPort classifications,
                                                   SectorPerfPort.History history, int[] windows,
                                                   SectorAggregator.Weighting weighting,
                                                   Map<String, Double> caps, boolean excludeSt) {
@@ -80,7 +80,7 @@ final class SectorMetrics {
         return Map.copyOf(out);
     }
 
-    static int[] parseWindows(Map<String, Object> args) {
+    public static int[] parseWindows(Map<String, Object> args) {
         String raw = ToolArgs.text(args.get("windows"));
         if (raw == null) {
             int single = ToolArgs.intArg(args, "window", 0);
@@ -103,14 +103,14 @@ final class SectorMetrics {
         return set.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    static int[] effectiveWindows(int[] requested, int days) {
+    public static int[] effectiveWindows(int[] requested, int days) {
         var out = new ArrayList<Integer>();
         for (int w : requested) if (w <= days) out.add(w);
         if (out.isEmpty()) out.add(Math.max(1, days));
         return out.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    static SectorAggregator.Weighting parseWeighting(String raw) {
+    public static SectorAggregator.Weighting parseWeighting(String raw) {
         if (raw == null || raw.isBlank()) return SectorAggregator.Weighting.EQUAL;
         return switch (raw.strip().toLowerCase(Locale.ROOT)) {
             case "equal", "等权" -> SectorAggregator.Weighting.EQUAL;
@@ -119,24 +119,24 @@ final class SectorMetrics {
         };
     }
 
-    static String index(double cumulativeReturn) {
+    public static String index(double cumulativeReturn) {
         return Double.isFinite(cumulativeReturn)
             ? String.format(Locale.ROOT, "%.1f", (1 + cumulativeReturn) * 100) : "—";
     }
 
-    static String pctSigned(double v) {
+    public static String pctSigned(double v) {
         return Double.isFinite(v) ? String.format(Locale.ROOT, "%+.1f%%", v * 100) : "—";
     }
 
-    static String pctSigned(Double v) {
+    public static String pctSigned(Double v) {
         return v == null ? "—" : pctSigned(v.doubleValue());
     }
 
-    static String ratio(double v) {
+    public static String ratio(double v) {
         return Double.isFinite(v) ? String.format(Locale.ROOT, "%.1f%%", v * 100) : "—";
     }
 
-    static StockClassificationPort.Kind parseKind(String raw) {
+    public static StockClassificationPort.Kind parseKind(String raw) {
         if (raw == null) return null;
         return switch (raw.toLowerCase(Locale.ROOT)) {
             case "industry", "行业" -> StockClassificationPort.Kind.INDUSTRY;
@@ -145,11 +145,11 @@ final class SectorMetrics {
         };
     }
 
-    static boolean isStName(String name) {
+    public static boolean isStName(String name) {
         return name != null && name.toUpperCase(Locale.ROOT).contains("ST");
     }
 
-    static String sectorSortLabel(String sortBy) {
+    public static String sectorSortLabel(String sortBy) {
         return switch (sortBy) {
             case "change" -> "最新日涨幅";
             case "valuation" -> "估值分中位";
@@ -160,11 +160,11 @@ final class SectorMetrics {
         };
     }
 
-    static String num(double v) {
+    public static String num(double v) {
         return Double.isFinite(v) ? String.format(Locale.ROOT, "%.1f", v) : "—";
     }
 
-    static String scoreText(double v) {
+    public static String scoreText(double v) {
         return v > 0 ? num(v) : "—";
     }
 }

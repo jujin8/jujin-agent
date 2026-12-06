@@ -29,11 +29,11 @@ import java.util.Map;
 public final class ReportAbility implements Ability {
 
     private final ReportStore reports;
-    private final com.jujin.agent.abilities.support.briefing.DailyBriefing briefing;
+    private final com.jujin.agent.market.service.DailyBriefing briefing;
 
     @Inject
     public ReportAbility(ReportStore reports,
-                         com.jujin.agent.abilities.support.briefing.DailyBriefing briefing) {
+                         com.jujin.agent.market.service.DailyBriefing briefing) {
         this.reports = reports;
         this.briefing = briefing;
     }

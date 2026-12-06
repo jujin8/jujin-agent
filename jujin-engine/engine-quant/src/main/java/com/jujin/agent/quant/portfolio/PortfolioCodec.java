@@ -1,6 +1,5 @@
-package com.jujin.agent.abilities.portfolio;
+package com.jujin.agent.quant.portfolio;
 
-import com.jujin.agent.assess.core.DiagnosisResult.Decision;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 
@@ -25,39 +24,39 @@ public final class PortfolioCodec {
     private PortfolioCodec() {}
 
     /** 解析快照；{@code cash} 缺失按初始现金（cloud 旧数据的兼容口径）。 */
-    public static PortfolioRepository.Snapshot decode(JsonObject obj, long version) {
+    public static PortfolioSnapshot decode(JsonObject obj, long version) {
         BigDecimal cash = obj.getString("cash") == null
             ? INITIAL_CASH : new BigDecimal(obj.getString("cash"));
-        var trades = new ArrayList<PortfolioService.Trade>();
+        var trades = new ArrayList<Trade>();
         JsonArray arr = obj.getArray("trades");
         if (arr != null) {
             for (int i = 0; i < arr.size(); i++) {
                 JsonObject t = arr.getObject(i);
-                trades.add(new PortfolioService.Trade(t.getString("date"), t.getString("code"),
-                    t.getString("name"), Decision.valueOf(t.getString("decision")),
+                trades.add(new Trade(t.getString("date"), t.getString("code"),
+                    t.getString("name"), TradeDecision.valueOf(t.getString("decision")),
                     t.getInt("position"), new BigDecimal(t.getString("price")),
                     t.getInt("shares"), new BigDecimal(t.getString("fee")), t.getString("reason")));
             }
         }
-        var holdings = new ArrayList<PortfolioService.Holding>();
+        var holdings = new ArrayList<Holding>();
         JsonArray hArr = obj.getArray("holdings");
         if (hArr != null) {
             for (int i = 0; i < hArr.size(); i++) {
                 JsonObject h = hArr.getObject(i);
-                holdings.add(new PortfolioService.Holding(h.getString("code"), h.getString("name"),
+                holdings.add(new Holding(h.getString("code"), h.getString("name"),
                     h.getInt("shares"), new BigDecimal(h.getString("costBasis"))));
             }
         }
-        return new PortfolioRepository.Snapshot(cash, trades, holdings, version);
+        return new PortfolioSnapshot(cash, trades, holdings, version);
     }
 
     /** 公共 JSON 字段（cash/trades/holdings）；文件格式再自行加版本号。 */
-    public static Map<String, Object> toMap(PortfolioRepository.Snapshot snapshot) {
+    public static Map<String, Object> toMap(PortfolioSnapshot snapshot) {
         var m = new LinkedHashMap<String, Object>();
         m.put("cash", snapshot.cash().toString());
         m.put("trades", snapshot.trades().stream().map(t -> Map.of(
             "date", t.date(), "code", t.code(), "name", t.name(),
-            "decision", t.decision().name(), "position", t.position(),
+            "decision", t.decision().name(), "position", t.positionPct(),
             "price", t.price().toString(), "shares", t.shares(),
             "fee", t.fee().toString(), "reason", t.reason() == null ? "" : t.reason())).toList());
         m.put("holdings", snapshot.holdings().stream().map(h -> Map.of(

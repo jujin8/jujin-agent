@@ -19,13 +19,13 @@ import java.util.Map;
 import java.util.Set;
 
 /** 选股筛选与批量评分查询：screen_stocks 的三种入口（条件筛选/codes/板块）。 */
-final class StockScreener {
+public final class StockScreener {
 
-    private final SelectionAbility.ScoreSource scores;
-    private final SelectionAbility.UniverseSource universe;
+    private final com.jujin.agent.quant.selection.ScoreSource scores;
+    private final com.jujin.agent.quant.selection.UniverseSource universe;
     private final StockClassificationPort classifications;
 
-    StockScreener(SelectionAbility.ScoreSource scores, SelectionAbility.UniverseSource universe,
+    public StockScreener(com.jujin.agent.quant.selection.ScoreSource scores, com.jujin.agent.quant.selection.UniverseSource universe,
                   StockClassificationPort classifications) {
         this.scores = scores;
         this.universe = universe;
@@ -143,7 +143,7 @@ final class StockScreener {
         return failed == 0 ? ToolResult.ok(text) : ToolResult.counts(text, picked.size(), failed);
     }
 
-    ToolResult screen(Market market, Map<String, Object> args) {
+    public ToolResult screen(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
             return ToolResult.failed("screen_stocks 只支持 CN 市场；当前上下文是 " + market + "。");
         }
@@ -389,7 +389,7 @@ final class StockScreener {
         return out;
     }
 
-    ToolResult sectorStocks(Market market, Map<String, Object> args) {
+    public ToolResult sectorStocks(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
             return ToolResult.failed("sector_stocks 只支持 CN 市场；当前上下文是 " + market + "。");
         }
@@ -516,7 +516,7 @@ final class StockScreener {
         return ToolResult.ok(sb.toString().trim());
     }
 
-    static StockClassificationPort.Kind parseKind(String raw) {
+    public static StockClassificationPort.Kind parseKind(String raw) {
         if (raw == null) return StockClassificationPort.Kind.INDUSTRY;
         return switch (raw.toLowerCase(Locale.ROOT)) {
             case "industry", "行业" -> StockClassificationPort.Kind.INDUSTRY;
@@ -562,7 +562,7 @@ final class StockScreener {
         return name != null && name.toUpperCase(Locale.ROOT).contains("ST");
     }
 
-    static List<String> parseCodes(Object raw) {
+    public static List<String> parseCodes(Object raw) {
         String s = ToolArgs.text(raw);
         if (s == null) return List.of();
         var out = new LinkedHashSet<String>();

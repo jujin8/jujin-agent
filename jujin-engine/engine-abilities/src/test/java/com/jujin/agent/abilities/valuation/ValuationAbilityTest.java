@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.valuation;
 
+import com.jujin.agent.abilities.valuation.SectorValuationView;
+
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;

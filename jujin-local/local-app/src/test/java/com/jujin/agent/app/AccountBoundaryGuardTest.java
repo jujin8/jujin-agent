@@ -45,7 +45,7 @@ class AccountBoundaryGuardTest {
         Path root = repoRoot();
         List<Path> targets = List.of(
             root.resolve("jujin-local/local-storage/src/main/java/com/jujin/agent/account/WatchlistStore.java"),
-            root.resolve("jujin-engine/engine-abilities/src/main/java/com/jujin/agent/abilities/portfolio/PortfolioService.java"),
+            root.resolve("jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant/portfolio/PortfolioService.java"),
             root.resolve("jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/ScheduleService.java"),
             root.resolve("jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java"));
         var leaks = new java.util.ArrayList<String>();

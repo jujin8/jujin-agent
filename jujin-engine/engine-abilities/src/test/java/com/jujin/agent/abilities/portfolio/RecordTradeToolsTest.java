@@ -3,6 +3,10 @@ package com.jujin.agent.abilities.portfolio;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.ToolRegistry;
+import com.jujin.agent.quant.portfolio.Holding;
+import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.PortfolioService;
+import com.jujin.agent.quant.portfolio.TradeSide;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import org.junit.jupiter.api.Test;
@@ -38,7 +42,7 @@ class RecordTradeToolsTest {
         var svc = new PortfolioService(home);
         var before = svc.state(ACC);
 
-        var trade = svc.recordTrade(ACC, CODE, NAME, PortfolioPort.Side.BUY, 100,
+        var trade = svc.recordTrade(ACC, CODE, NAME, TradeSide.BUY, 100,
             new BigDecimal("100.00"), Market.CN, "测试买入");
 
         assertNotNull(trade);
@@ -50,18 +54,18 @@ class RecordTradeToolsTest {
         assertEquals(0, before.cash().subtract(new BigDecimal("10000.00")).subtract(trade.fee())
             .compareTo(after.cash()), "现金 = 原现金 - 成交额 - 费用");
         assertEquals(100, after.holdings().stream()
-            .filter(h -> h.code().equals(CODE)).mapToInt(PortfolioService.Holding::shares).sum());
+            .filter(h -> h.code().equals(CODE)).mapToInt(Holding::shares).sum());
         assertEquals(1, after.trades().size());
     }
 
     @Test
     void sellAddsCashMinusFeeAndReducesFifo(@TempDir Path home) {
         var svc = new PortfolioService(home);
-        svc.recordTrade(ACC, CODE, NAME, PortfolioPort.Side.BUY, 100,
+        svc.recordTrade(ACC, CODE, NAME, TradeSide.BUY, 100,
             new BigDecimal("100.00"), Market.CN, null);
         var before = svc.state(ACC);
 
-        var sell = svc.recordTrade(ACC, CODE, NAME, PortfolioPort.Side.SELL, 40,
+        var sell = svc.recordTrade(ACC, CODE, NAME, TradeSide.SELL, 40,
             new BigDecimal("110.00"), Market.CN, "部分止盈");
 
         assertNotNull(sell);
@@ -71,7 +75,7 @@ class RecordTradeToolsTest {
         assertEquals(0, before.cash().add(new BigDecimal("4400.00")).subtract(sell.fee())
             .compareTo(after.cash()), "现金 = 原现金 + 成交额 - 费用");
         assertEquals(60, after.holdings().stream()
-            .filter(h -> h.code().equals(CODE)).mapToInt(PortfolioService.Holding::shares).sum());
+            .filter(h -> h.code().equals(CODE)).mapToInt(Holding::shares).sum());
         assertEquals(2, after.trades().size());
     }
 
@@ -81,7 +85,7 @@ class RecordTradeToolsTest {
         var before = svc.state(ACC);
 
         var e = assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
-            ACC, CODE, NAME, PortfolioPort.Side.SELL, 100, new BigDecimal("100.00"),
+            ACC, CODE, NAME, TradeSide.SELL, 100, new BigDecimal("100.00"),
             Market.CN, null));
         assertTrue(e.getMessage().contains("持仓不足"), e.getMessage());
         assertTrue(e.getMessage().contains("卖空") || e.getMessage().contains("超卖"),
@@ -99,7 +103,7 @@ class RecordTradeToolsTest {
         var before = svc.state(ACC);
 
         var e = assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
-            ACC, CODE, NAME, PortfolioPort.Side.BUY, 1_000_000, new BigDecimal("100.00"),
+            ACC, CODE, NAME, TradeSide.BUY, 1_000_000, new BigDecimal("100.00"),
             Market.CN, null));
         assertTrue(e.getMessage().contains("现金不足"), e.getMessage());
 
@@ -114,22 +118,22 @@ class RecordTradeToolsTest {
         var svc = new PortfolioService(home);
 
         assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
-            ACC, " ", NAME, PortfolioPort.Side.BUY, 100, new BigDecimal("100"), Market.CN, null));
+            ACC, " ", NAME, TradeSide.BUY, 100, new BigDecimal("100"), Market.CN, null));
         assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
             ACC, CODE, NAME, null, 100, new BigDecimal("100"), Market.CN, null));
         assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
-            ACC, CODE, NAME, PortfolioPort.Side.BUY, 0, new BigDecimal("100"), Market.CN, null));
+            ACC, CODE, NAME, TradeSide.BUY, 0, new BigDecimal("100"), Market.CN, null));
         assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
-            ACC, CODE, NAME, PortfolioPort.Side.BUY, 100, null, Market.CN, null));
+            ACC, CODE, NAME, TradeSide.BUY, 100, null, Market.CN, null));
         assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
-            ACC, CODE, NAME, PortfolioPort.Side.BUY, 100, BigDecimal.ZERO, Market.CN, null));
+            ACC, CODE, NAME, TradeSide.BUY, 100, BigDecimal.ZERO, Market.CN, null));
         assertTrue(svc.state(ACC).trades().isEmpty(), "非法参数不得落盘");
     }
 
     @Test
     void marketDefaultsToDetected(@TempDir Path home) {
         var svc = new PortfolioService(home);
-        var t = svc.recordTrade(ACC, CODE, NAME, PortfolioPort.Side.BUY, 10,
+        var t = svc.recordTrade(ACC, CODE, NAME, TradeSide.BUY, 10,
             new BigDecimal("100"), null, null);
         assertNotNull(t);
         assertEquals(1, svc.state(ACC).holdings().size());
@@ -214,7 +218,7 @@ class RecordTradeToolsTest {
         assertTrue(empty.text().contains("当前没有持仓"), empty.text());
         assertTrue(empty.text().contains("现金"), empty.text());
 
-        svc.recordTrade(ACC, CODE, NAME, PortfolioPort.Side.BUY, 100,
+        svc.recordTrade(ACC, CODE, NAME, TradeSide.BUY, 100,
             new BigDecimal("100.00"), Market.CN, null);
 
         var held = reg.invoke("list_holdings", Map.of());

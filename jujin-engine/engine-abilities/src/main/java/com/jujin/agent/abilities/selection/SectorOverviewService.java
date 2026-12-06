@@ -21,16 +21,16 @@ import java.util.Locale;
 import java.util.Map;
 
 /** sector_overview：板块排行、单板块画像与行业估值分布。 */
-final class SectorOverviewService {
+public final class SectorOverviewService {
 
     private final StockClassificationPort classifications;
     private final SectorPerfPort perf;
     private final MarketCapPort marketCaps;
-    private final SelectionAbility.ScoreSource scores;
+    private final com.jujin.agent.quant.selection.ScoreSource scores;
     private final ValuationSnapshotPort valuations;
 
-    SectorOverviewService(StockClassificationPort classifications, SectorPerfPort perf,
-                          MarketCapPort marketCaps, SelectionAbility.ScoreSource scores,
+    public SectorOverviewService(StockClassificationPort classifications, SectorPerfPort perf,
+                          MarketCapPort marketCaps, com.jujin.agent.quant.selection.ScoreSource scores,
                           ValuationSnapshotPort valuations) {
         this.classifications = classifications;
         this.perf = perf;
@@ -39,7 +39,7 @@ final class SectorOverviewService {
         this.valuations = valuations;
     }
 
-    ToolResult run(Market market, Map<String, Object> args) {
+    public ToolResult run(Market market, Map<String, Object> args) {
         if (market != Market.CN) {
             return ToolResult.failed("sector_overview 只支持 CN 市场；当前上下文是 " + market + "。");
         }

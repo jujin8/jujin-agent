@@ -25,8 +25,8 @@ import com.jujin.agent.quant.strategy.AiguPlugin;
 import com.jujin.agent.quant.strategy.GarpPlugin;
 import com.jujin.agent.quant.strategy.MomentumPlugin;
 import com.jujin.agent.quant.strategy.ValuePlugin;
-import com.jujin.agent.abilities.portfolio.PortfolioPort;
-import com.jujin.agent.abilities.portfolio.PortfolioService;
+import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.freeway.ioc.Binder;
 
 /**

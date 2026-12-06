@@ -1,8 +1,8 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.abilities.automation.AutomationAbility;
-import com.jujin.agent.abilities.portfolio.PortfolioPort;
-import com.jujin.agent.abilities.portfolio.PortfolioService;
+import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.account.WatchlistStore;
 import com.jujin.agent.scheduler.ScheduleService;

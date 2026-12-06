@@ -1,9 +1,5 @@
-package com.jujin.agent.abilities.portfolio;
+package com.jujin.agent.quant.portfolio;
 
-import com.jujin.agent.assess.core.DiagnosisResult;
-
-import java.nio.file.Path;
-import com.jujin.agent.assess.core.DiagnosisResult.Decision;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.quant.backtest.BacktestConfig;
 import com.jujin.agent.quant.backtest.FeeModel;
@@ -13,6 +9,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,7 +30,7 @@ public final class PortfolioService implements PortfolioPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioService.class);
 
-    /** 组合文件格式版本（见 {@link StoreFormat}），顶层 {@code "v": 1}。 */
+    /** 组合文件格式版本（见 {@code StoreFormat}），顶层 {@code "v": 1}。 */
     public static final int FORMAT_VERSION = 1;
 
     /** 交易成本与回测共用同一 FeeModel（费率单点来自 BacktestConfig 默认值），虚拟组合与回测口径一致。 */
@@ -49,16 +46,7 @@ public final class PortfolioService implements PortfolioPort {
     private final Map<String, List<Holding>> holdings = new LinkedHashMap<>();
     private BigDecimal cash = PortfolioCodec.INITIAL_CASH;
 
-    public record Trade(String date, String code, String name, Decision decision,
-                        int position, BigDecimal price, int shares,
-                        BigDecimal fee, String reason) {}
-
-    public record Holding(String code, String name, int shares, BigDecimal costBasis) {}
-
-    public record PortfolioState(BigDecimal cash, List<Trade> trades, List<Holding> holdings,
-                                  BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
-
-    /** 本地实现：账户目录 JSON；账户由调用方显式传入，首次 state/execute 才加载。 */
+    /** 本地实现：账户目录 JSON；账户由调用方显式传入，首次 state/apply 才加载。 */
     @Inject
     public PortfolioService(@Inject("homeDir") Path baseDir) {
         this(new FilePortfolioRepository(baseDir));
@@ -105,9 +93,9 @@ public final class PortfolioService implements PortfolioPort {
     }
 
     /**
-     * Execute a diagnosis result as a trade. 加锁：并发 execute（双标签页）会丢更新/CME。
+     * 按评级意图成交。加锁：并发成交（双标签页）会丢更新/CME。
      *
-     * <p><b>{@code position} 的口径按方向不同</b>（2026-11-04 定）：
+     * <p><b>{@code positionPct} 的口径按方向不同</b>（2026-11-04 定）：
      * <ul>
      *   <li><b>买入</b>（BUY / OVERWEIGHT）：占<b>可用现金</b>的百分比 →
      *       股数 = {@code cash × position% / price}</li>
@@ -118,13 +106,12 @@ public final class PortfolioService implements PortfolioPort {
      * 旧实现两侧都以现金为基数，导致满仓时「SELL 50%」只卖出极少股数（现金见底）。
      */
     @Override
-    public synchronized Trade execute(String accountId, DiagnosisResult result,
-                                       BigDecimal currentPrice, Market market) {
-        if (result == null || currentPrice == null) return null;
+    public synchronized Trade apply(String accountId, TradeIntent intent, Market market) {
+        if (intent == null || intent.price() == null) return null;
         for (int attempt = 0; attempt < 8; attempt++) {
             bind(accountId);
             try {
-                return executeOnce(accountId, result, currentPrice, market);
+                return applyOnce(intent, market);
             } catch (PortfolioRepository.ConflictException conflict) {
                 // 另一个副本先写了：丢掉本地快照，重载后重放这次交易。
                 loadedAccountId = null;
@@ -138,11 +125,11 @@ public final class PortfolioService implements PortfolioPort {
     /**
      * 手工记账：买/卖指定股数（虚拟组合，不接券商）。
      *
-     * <p>与 {@link #execute} 共用：绑定账户 → CAS 重试 → 费用模型 → 持仓 FIFO → save()。
+     * <p>与 {@link #apply} 共用：绑定账户 → CAS 重试 → 费用模型 → 持仓 FIFO → save()。
      * 额外校验：禁卖空/超卖、买入不得超现金；任何失败在 save() 前抛出，不落盘。
      */
     @Override
-    public synchronized Trade recordTrade(String accountId, String code, String name, Side side,
+    public synchronized Trade recordTrade(String accountId, String code, String name, TradeSide side,
                                           int shares, BigDecimal price, Market market,
                                           String reason) {
         if (code == null || code.isBlank()) {
@@ -173,14 +160,14 @@ public final class PortfolioService implements PortfolioPort {
         throw new IllegalStateException("组合并发更新冲突，请稍后重试（account=" + accountId + "）");
     }
 
-    private Trade recordTradeOnce(String accountId, String code, String name, Side side,
+    private Trade recordTradeOnce(String accountId, String code, String name, TradeSide side,
                                   int shares, BigDecimal price, Market market, String reason) {
-        Decision dec = side == Side.BUY ? Decision.BUY : Decision.SELL;
+        TradeDecision dec = side == TradeSide.BUY ? TradeDecision.BUY : TradeDecision.SELL;
         // reason 为 null 会让持久化 Map.of 抛 NPE（save 失败但内存已改）——这里统一兜底
         String why = reason == null ? "手工记账" : reason;
         BigDecimal fee = computeFee(price, shares, dec, market);
         Trade trade;
-        if (side == Side.BUY) {
+        if (side == TradeSide.BUY) {
             BigDecimal amount = price.multiply(BigDecimal.valueOf(shares));
             BigDecimal cost = amount.add(fee);
             if (cash.compareTo(cost) < 0) {
@@ -211,7 +198,7 @@ public final class PortfolioService implements PortfolioPort {
         return trade;
     }
 
-    /** FIFO 扣减持仓（execute 与手工记账共用）。 */
+    /** FIFO 扣减持仓（apply 与手工记账共用）。 */
     private void reduceFifo(String code, int shares) {
         var lots = holdings.get(code);
         if (lots == null) return;
@@ -230,25 +217,24 @@ public final class PortfolioService implements PortfolioPort {
         if (lots.isEmpty()) holdings.remove(code);
     }
 
-    private Trade executeOnce(String accountId, DiagnosisResult result,
-                              BigDecimal currentPrice, Market market) {
-        if (result == null || currentPrice == null) return null;
+    private Trade applyOnce(TradeIntent intent, Market market) {
+        TradeDecision dec = intent.decision();
+        int positionPct = intent.positionPct();
+        if (dec == null || dec == TradeDecision.HOLD || positionPct == 0) return null;
+        if (intent.code() == null || intent.code().isBlank()) return null;
 
-        int positionPct = result.position() != null ? result.position().intValue() : 0;
-        Decision dec = result.decision();
-        if (dec == Decision.HOLD || positionPct == 0) return null;
-
-        boolean isBuy = dec == Decision.BUY || dec == Decision.OVERWEIGHT;
+        BigDecimal price = intent.price();
+        boolean isBuy = dec == TradeDecision.BUY || dec == TradeDecision.OVERWEIGHT;
         int shares;
 
         if (isBuy) {
             // 买入：以可用现金为基数
             BigDecimal alloc = cash.multiply(BigDecimal.valueOf(positionPct))
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            shares = alloc.divide(currentPrice, 0, RoundingMode.HALF_UP).intValue();
+            shares = alloc.divide(price, 0, RoundingMode.HALF_UP).intValue();
         } else {
             // 卖出：以现有持仓股数为基数
-            var lots = holdings.get(result.ticker());
+            var lots = holdings.get(intent.code());
             int held = lots == null ? 0 : lots.stream().mapToInt(Holding::shares).sum();
             if (held <= 0) return null; // 无持仓卖出不成交
             shares = BigDecimal.valueOf(held).multiply(BigDecimal.valueOf(positionPct))
@@ -257,30 +243,29 @@ public final class PortfolioService implements PortfolioPort {
         }
         if (shares == 0) return null;
 
-        BigDecimal fee = computeFee(currentPrice, shares, dec, market);
+        BigDecimal fee = computeFee(price, shares, dec, market);
         Trade trade;
 
         if (isBuy) {
-            BigDecimal cost = currentPrice.multiply(BigDecimal.valueOf(shares)).add(fee);
+            BigDecimal cost = price.multiply(BigDecimal.valueOf(shares)).add(fee);
             cash = cash.subtract(cost);
-            holdings.computeIfAbsent(result.ticker(), k -> new ArrayList<>())
-                .add(new Holding(result.ticker(), result.tickerName(), shares, currentPrice));
-            trade = new Trade(result.date(), result.ticker(), result.tickerName(),
-                dec, positionPct, currentPrice, shares, fee, result.reasoning());
+            holdings.computeIfAbsent(intent.code(), k -> new ArrayList<>())
+                .add(new Holding(intent.code(), intent.name(), shares, price));
+            trade = new Trade(intent.date(), intent.code(), intent.name(),
+                dec, positionPct, price, shares, fee, intent.reason());
         } else {
-            int toSell = shares;
-            BigDecimal proceeds = currentPrice.multiply(BigDecimal.valueOf(toSell)).subtract(fee);
+            BigDecimal proceeds = price.multiply(BigDecimal.valueOf(shares)).subtract(fee);
             cash = cash.add(proceeds);
-            reduceFifo(result.ticker(), toSell);
+            reduceFifo(intent.code(), shares);
 
-            trade = new Trade(result.date(), result.ticker(), result.tickerName(),
-                dec, positionPct, currentPrice, toSell, fee, result.reasoning());
+            trade = new Trade(intent.date(), intent.code(), intent.name(),
+                dec, positionPct, price, shares, fee, intent.reason());
         }
 
         trades.add(trade);
         save();
-        LOG.info("Portfolio {}: {} {} {}股 @{} 费用={} 余额={}",
-            dec, result.ticker(), trade.shares(), currentPrice, fee, cash.setScale(0, RoundingMode.HALF_UP));
+        LOG.info("Portfolio {}: {} {}股 @{} 费用={} 余额={}",
+            dec, intent.code(), trade.shares(), price, fee, cash.setScale(0, RoundingMode.HALF_UP));
         return trade;
     }
 
@@ -310,10 +295,10 @@ public final class PortfolioService implements PortfolioPort {
 
     // ── Fees ─────────────────────────────────────────────
 
-    private BigDecimal computeFee(BigDecimal price, int shares, Decision dec, Market market) {
+    private BigDecimal computeFee(BigDecimal price, int shares, TradeDecision dec, Market market) {
         if (market == Market.US) return BigDecimal.ZERO; // most US brokers $0
         BigDecimal amount = price.multiply(BigDecimal.valueOf(shares));
-        boolean isBuy = dec != Decision.SELL && dec != Decision.UNDERWEIGHT;
+        boolean isBuy = dec != TradeDecision.SELL && dec != TradeDecision.UNDERWEIGHT;
         double fee = A_SHARE_FEES.calc(amount.doubleValue(), isBuy);
         return BigDecimal.valueOf(fee).setScale(2, RoundingMode.HALF_UP);
     }
@@ -330,7 +315,7 @@ public final class PortfolioService implements PortfolioPort {
 
     private void save() {
         try {
-            loadedVersion = repository.save(loadedAccountId, new PortfolioRepository.Snapshot(
+            loadedVersion = repository.save(loadedAccountId, new PortfolioSnapshot(
                 cash, List.copyOf(trades), flattenHoldings(), loadedVersion), loadedVersion);
         } catch (PortfolioRepository.ConflictException e) {
             throw e;

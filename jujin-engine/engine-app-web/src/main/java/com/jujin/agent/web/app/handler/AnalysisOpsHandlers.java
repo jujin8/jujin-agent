@@ -4,7 +4,9 @@ import com.jujin.agent.assess.engine.DiagnosisEngine;
 
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 
-import com.jujin.agent.abilities.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.TradeDecision;
+import com.jujin.agent.quant.portfolio.TradeIntent;
 import com.jujin.agent.storage.*;
 import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.freeway.http.HttpExchange;
@@ -171,7 +173,13 @@ public final class AnalysisOpsHandlers {
             String accountId = requestAccounts.id();
             var result = graph.diagnose(accountId, code, market, null, null);
             var price = tc.latest(StockIdentity.of(code, market));
-            var trade = pf.execute(accountId, result, price != null ? price.curPrice() : null, market);
+            TradeIntent intent = result == null ? null : new TradeIntent(
+                result.date(), result.ticker(), result.tickerName(),
+                result.decision() == null ? null : TradeDecision.valueOf(result.decision().name()),
+                result.position() == null ? 0 : result.position().intValue(),
+                price != null ? price.curPrice() : null,
+                result.reasoning());
+            var trade = pf.apply(accountId, intent, market);
             ctx.sendJson(200, new com.jujin.agent.web.dto.MarketViews.PortfolioExecute(
                 trade != null ? trade.decision().name() : "HOLD",
                 pf.state(accountId).cash().toString()));

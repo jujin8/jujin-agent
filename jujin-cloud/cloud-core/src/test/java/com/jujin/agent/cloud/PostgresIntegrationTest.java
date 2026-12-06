@@ -345,7 +345,7 @@ class PostgresIntegrationTest {
         assertEquals(0, initial.version());
         repo.save(account, initial, 0);
 
-        assertThrows(com.jujin.agent.abilities.portfolio.PortfolioRepository.ConflictException.class,
+        assertThrows(com.jujin.agent.quant.portfolio.PortfolioRepository.ConflictException.class,
             () -> repo.save(account, initial, 0),
             "旧版本快照不能覆盖新交易");
     }
