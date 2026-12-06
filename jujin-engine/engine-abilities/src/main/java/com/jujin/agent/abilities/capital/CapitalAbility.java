@@ -1,5 +1,6 @@
 package com.jujin.agent.abilities.capital;
 
+import com.jujin.agent.market.derive.ConsensusRevisionCalculator;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -12,7 +13,6 @@ import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.storage.DatedLine;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.ConsensusPort;
-import com.jujin.agent.storage.port.ConsensusRecord;
 import com.jujin.agent.storage.port.FundFlowPort;
 import com.jujin.agent.storage.port.MarginPort;
 import com.jujin.agent.storage.port.MarginRecord;
@@ -320,9 +320,11 @@ public final class CapitalAbility implements Ability {
             return ToolResult.failed("本地没有 " + code + " 的一致预期数据"
                 + (date == null ? "。" : "（截至 " + date + "）。"));
         }
-        var latest = snapshots.get(snapshots.size() - 1);
-        if (latest.records() == null || latest.records().isEmpty()) {
-            return ToolResult.failed("本地一致预期最新快照为空（" + latest.date() + "）。");
+        var analysis = ConsensusRevisionCalculator.analyze(snapshots);
+        var latest = analysis.latest();
+        if (latest == null || analysis.primary() == null) {
+            return ToolResult.failed("本地一致预期最新快照为空（"
+                + (latest == null ? "无快照" : latest.date()) + "）。");
         }
 
         var sb = new StringBuilder();
@@ -338,40 +340,21 @@ public final class CapitalAbility implements Ability {
                 .append('\n');
         }
 
-        // 用最新快照里财年最大的那条做修正对比（同一财年才有可比性）。
-        var primary = latest.records().stream()
-            .max(java.util.Comparator.comparing(r -> r.fiscalYear() == null ? "" : r.fiscalYear()))
-            .orElse(latest.records().get(0));
-        Snapshot first = null;
-        for (var s : snapshots) {
-            if (s.records() == null) continue;
-            for (var r : s.records()) {
-                if (r.fiscalYear() != null && r.fiscalYear().equals(primary.fiscalYear())) {
-                    first = s;
-                    break;
-                }
+        // 同一财年修正（主财年与基准由 ConsensusRevisionCalculator 统一选取）。
+        var revision = analysis.revision();
+        if (revision != null && revision.present()) {
+            var primary = revision.to();
+            var old = revision.from();
+            sb.append("\n同一财年修正（").append(revision.fromDate()).append(" → ")
+                .append(revision.toDate()).append("）：");
+            sb.append("EPS ").append(dbl(old.eps())).append(" → ").append(dbl(primary.eps()));
+            Double epsChange = revision.epsChangePct();
+            if (epsChange != null) {
+                sb.append("（").append(pctSigned(epsChange)).append("）");
             }
-            if (first != null) break;
-        }
-        if (first != null && !first.date().equals(latest.date())) {
-            ConsensusRecord old = null;
-            for (var r : first.records()) {
-                if (r.fiscalYear() != null && r.fiscalYear().equals(primary.fiscalYear())) {
-                    old = r;
-                    break;
-                }
-            }
-            if (old != null) {
-                sb.append("\n同一财年修正（").append(first.date()).append(" → ")
-                    .append(latest.date()).append("）：");
-                sb.append("EPS ").append(dbl(old.eps())).append(" → ").append(dbl(primary.eps()));
-                if (old.eps() != null && old.eps() != 0 && primary.eps() != null) {
-                    sb.append("（").append(pctSigned(primary.eps() / old.eps() - 1)).append("）");
-                }
-                sb.append("｜PE ").append(dbl(old.pe())).append(" → ").append(dbl(primary.pe()));
-                sb.append("｜分析师 ").append(old.analystCount()).append(" → ")
-                    .append(primary.analystCount()).append('\n');
-            }
+            sb.append("｜PE ").append(dbl(old.pe())).append(" → ").append(dbl(primary.pe()));
+            sb.append("｜分析师 ").append(old.analystCount()).append(" → ")
+                .append(primary.analystCount()).append('\n');
         } else {
             sb.append("\n本地只有该财年的一份快照，无法看 EPS/PE 修正。\n");
         }

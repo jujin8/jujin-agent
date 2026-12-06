@@ -1765,6 +1765,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `DataRefreshServiceTest` / `DataRefreshServiceKindsTest` 改为构造
   `MarketDataRefreshService`；`DataOpsAbilityTest` 的 Fake 不变。
 
+## 4.dd 一致预期修正计算下沉（2026-12-07）
+
+- 新增 `engine-market/derive/ConsensusRevisionCalculator`：主财年选择
+  （最新快照中财年字符串最大）、同财年最早快照基准、EPS 修正率；纯函数。
+- `CapitalAbility.get_consensus` 删除整段财年选择/最早快照查找逻辑，
+  只保留取数、渲染与 `ToolResult`；修正文案改用 `Revision.present()`。
+- 新增 `ConsensusRevisionCalculatorTest`（空快照/单快照/同财年修正/
+  多财年取最大/最新财年无基准/EPS 缺失）。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、
