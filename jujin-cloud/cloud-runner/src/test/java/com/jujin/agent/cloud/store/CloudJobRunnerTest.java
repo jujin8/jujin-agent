@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.store;
 
-import com.jujin.agent.abilities.diagnosis.DiagnosisRunService;
+import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.cloud.PostgresTestSupport;

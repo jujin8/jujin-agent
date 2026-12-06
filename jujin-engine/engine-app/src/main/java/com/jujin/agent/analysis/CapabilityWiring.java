@@ -122,11 +122,11 @@ final class CapabilityWiring {
             .to(c -> com.jujin.agent.runtime.job.JobStoreSubmissionPort.INLINE);
         // 诊断工具化（deep_diagnosis）—— 把 39 节点 DAG 交到 agent 手里
         // 深挖的 run 服务：提交即返回（DiagnosisAbility 的 full 档依赖它）
-        b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisRunService.class)
-            .to(com.jujin.agent.abilities.diagnosis.DiagnosisRunService.class);
+        b.bind(com.jujin.agent.assess.run.DiagnosisRunService.class)
+            .to(com.jujin.agent.assess.run.DiagnosisRunService.class);
         // LLM 历史重放的异步编排：提交即返回 runId，结果落对象存储。
-        b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisReplayRunService.class)
-            .to(com.jujin.agent.abilities.diagnosis.DiagnosisReplayRunService.class);
+        b.bind(com.jujin.agent.assess.run.DiagnosisReplayRunService.class)
+            .to(com.jujin.agent.assess.run.DiagnosisReplayRunService.class);
         b.bind(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class)
             .to(com.jujin.agent.abilities.diagnosis.DiagnosisAbility.class);
         b.bind(com.jujin.agent.abilities.portfolio.PortfolioAbility.class)
@@ -239,12 +239,12 @@ final class CapabilityWiring {
         // 画像相关 Bean **归本模块**（ProfileAbility 依赖它们；AppModule 只是使用方）。
         // 一处 owner：否则两个模块都绑会 "Multiple services match"，
         // 而只在 AppModule 绑则只装配 AnalysisModule 的场景（如管线装配测试）会缺依赖。
-        b.bind(com.jujin.agent.abilities.support.profile.UserProfileStore.class)
-            .to(com.jujin.agent.abilities.support.profile.UserProfileStore.class);
-        b.bind(com.jujin.agent.abilities.support.profile.UserProfilePort.class)
-            .to(com.jujin.agent.abilities.support.profile.UserProfileStore.class);
-        b.bind(com.jujin.agent.abilities.support.profile.ProfileFacts.class)
-            .to(com.jujin.agent.abilities.support.profile.ProfileFacts.class);
+        b.bind(com.jujin.agent.account.profile.UserProfileStore.class)
+            .to(com.jujin.agent.account.profile.UserProfileStore.class);
+        b.bind(com.jujin.agent.account.profile.UserProfilePort.class)
+            .to(com.jujin.agent.account.profile.UserProfileStore.class);
+        b.bind(com.jujin.agent.account.profile.ProfileFacts.class)
+            .to(com.jujin.agent.account.profile.ProfileFacts.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.profile.ProfileAbility.class);
         // 决策复盘：**我准不准**（与"你是谁"的画像不同主体，故独立成能力）
@@ -261,11 +261,11 @@ final class CapabilityWiring {
             .to(com.jujin.agent.abilities.memory.MemoryAbility.class);
         b.contribute(com.jujin.agent.runtime.tool.Ability.class)
             .addDeferred(com.jujin.agent.abilities.memory.MemoryAbility.class);
-        b.bind(com.jujin.agent.abilities.memory.MemoryExtractor.class)
-            .to(com.jujin.agent.abilities.memory.MemoryExtractor.class);
+        b.bind(com.jujin.agent.assess.memory.MemoryExtractor.class)
+            .to(com.jujin.agent.assess.memory.MemoryExtractor.class);
         // 语义补漏：默认关闭（agent.memory.rerank=false），实测召回+4%但精度-25%，见类注释
-        b.bind(com.jujin.agent.abilities.memory.MemoryReranker.class)
-            .to(com.jujin.agent.abilities.memory.MemoryReranker.class);
+        b.bind(com.jujin.agent.assess.memory.MemoryReranker.class)
+            .to(com.jujin.agent.assess.memory.MemoryReranker.class);
         // 数据运维：让 agent **自己把数据补齐**（先查覆盖度，再按需刷新）
         // 公开库分家（quote/reference/factor）之后，"该刷哪个、够不够用"是判断而非触发，所以进能力池而不是只留 HTTP 接口
         b.bind(com.jujin.agent.abilities.support.briefing.DailyBriefing.class)

@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.portfolio;
+package com.jujin.agent.quant.portfolio;
 
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.storage.port.SectorPerfPort;
@@ -32,21 +32,21 @@ import java.util.Set;
  * <p><b>基准</b>：全市场同行业成分，按总市值加权（缺市值时调用方回退等权）；
  * 行业收益来自 {@link SectorPerfPort.History}，与 {@code sector_trend} 同一份逐日序列。
  */
-final class PortfolioAttributionCalculator {
+public final class PortfolioAttributionCalculator {
 
-    record HoldingInput(String code, String name, int shares, double endPrice, String industry) {}
+    public record HoldingInput(String code, String name, int shares, double endPrice, String industry) {}
 
-    record HoldingRow(String code, String name, String industry, double weight,
+    public record HoldingRow(String code, String name, String industry, double weight,
                       double returnPct, double contribution,
                       double aigu, double valuation, double startValue) {}
 
-    record IndustryRow(String industry, int holdings, double pWeight, double bWeight,
+    public record IndustryRow(String industry, int holdings, double pWeight, double bWeight,
                        double pReturn, double bReturn, double allocation, double selection,
                        double contribution, double pAigu, double bAigu, double pValuation) {}
 
-    record TrendRow(String industry, Map<Integer, Double> returns, int rank, int peers) {}
+    public record TrendRow(String industry, Map<Integer, Double> returns, int rank, int peers) {}
 
-    record Result(LocalDate start, LocalDate end, int days,
+    public record Result(LocalDate start, LocalDate end, int days,
                   double startTotal, double endTotal,
                   double portfolioReturn, double benchmarkReturn, double cashWeight,
                   double investedWeight, int skipped,
@@ -55,7 +55,7 @@ final class PortfolioAttributionCalculator {
 
     private PortfolioAttributionCalculator() {}
 
-    static Result compute(List<HoldingInput> holdings, double cash,
+    public static Result compute(List<HoldingInput> holdings, double cash,
                           SectorPerfPort.History history, StockClassificationPort cls,
                           Map<String, Double> caps, boolean mcap,
                           Map<String, StockScore> scores, int[] trendWindows) {

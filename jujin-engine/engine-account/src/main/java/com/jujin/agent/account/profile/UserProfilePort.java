@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.support.profile;
+package com.jujin.agent.account.profile;
 
 import java.util.Optional;
 

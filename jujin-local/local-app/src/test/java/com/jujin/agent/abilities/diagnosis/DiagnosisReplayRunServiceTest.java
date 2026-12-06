@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.diagnosis;
 
+import com.jujin.agent.assess.run.DiagnosisReplayRunService;
+
 import com.jujin.agent.assess.core.DiagnosisResult.Decision;
 import com.jujin.agent.assess.engine.DiagnosisReplayPort;
 import com.jujin.agent.assess.engine.DiagnosisReplayService;

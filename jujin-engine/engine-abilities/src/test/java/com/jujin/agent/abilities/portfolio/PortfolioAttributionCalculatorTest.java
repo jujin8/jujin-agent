@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.portfolio;
 
+import com.jujin.agent.quant.portfolio.PortfolioAttributionCalculator;
+
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.StockClassificationPort;

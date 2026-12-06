@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.profile;
 
-import com.jujin.agent.abilities.support.profile.ProfileFacts;
+import com.jujin.agent.account.profile.ProfileFacts;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -103,9 +103,9 @@ public final class ProfileAbility implements Ability {
             @Override public String description() {
                 return "设置/更新投资画像（**部分更新**，只改给出的字段）。**会写入本地画像文件**。\n"
                     + "\n五类字段都可选，但至少给一个：\n"
-                    + "- riskTolerance：" + com.jujin.agent.abilities.support.profile.ProfileFacts.riskOptions()
-                    + "\n- horizon：" + com.jujin.agent.abilities.support.profile.ProfileFacts.horizonOptions()
-                    + "\n- style：" + com.jujin.agent.abilities.support.profile.ProfileFacts.styleOptions()
+                    + "- riskTolerance：" + com.jujin.agent.account.profile.ProfileFacts.riskOptions()
+                    + "\n- horizon：" + com.jujin.agent.account.profile.ProfileFacts.horizonOptions()
+                    + "\n- style：" + com.jujin.agent.account.profile.ProfileFacts.styleOptions()
                     + "\n- totalCapital / maxSinglePosition：单位为**万元**\n"
                     + "\n从用户原话里提取即可（例如「比较保守、投三年、二十万」→ 三个字段一次写完），"
                     + "不要逐项追问成问卷。"
@@ -128,11 +128,11 @@ public final class ProfileAbility implements Ability {
             }
 
             @Override public ToolResult invoke(Map<String, Object> args) {
-                var risk = com.jujin.agent.abilities.support.profile.ProfileFacts
+                var risk = com.jujin.agent.account.profile.ProfileFacts
                     .parseRisk(str(args.get("riskTolerance")));
-                var horizon = com.jujin.agent.abilities.support.profile.ProfileFacts
+                var horizon = com.jujin.agent.account.profile.ProfileFacts
                     .parseHorizon(str(args.get("horizon")));
-                var style = com.jujin.agent.abilities.support.profile.ProfileFacts
+                var style = com.jujin.agent.account.profile.ProfileFacts
                     .parseStyle(str(args.get("style")));
                 var total = money(args.get("totalCapital"));
                 var single = money(args.get("maxSinglePosition"));
@@ -140,15 +140,15 @@ public final class ProfileAbility implements Ability {
                 // 给了值却解析不出来 → 明确报错并给可选清单，**不静默丢弃**
                 if (str(args.get("riskTolerance")) != null && risk == null) {
                     return ToolResult.failed("风险承受无法识别：" + args.get("riskTolerance")
-                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.riskOptions());
+                        + "。可选：" + com.jujin.agent.account.profile.ProfileFacts.riskOptions());
                 }
                 if (str(args.get("horizon")) != null && horizon == null) {
                     return ToolResult.failed("投资期限无法识别：" + args.get("horizon")
-                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.horizonOptions());
+                        + "。可选：" + com.jujin.agent.account.profile.ProfileFacts.horizonOptions());
                 }
                 if (str(args.get("style")) != null && style == null) {
                     return ToolResult.failed("风格无法识别：" + args.get("style")
-                        + "。可选：" + com.jujin.agent.abilities.support.profile.ProfileFacts.styleOptions());
+                        + "。可选：" + com.jujin.agent.account.profile.ProfileFacts.styleOptions());
                 }
                 if (moneyInvalid(args.get("totalCapital")) || moneyInvalid(args.get("maxSinglePosition"))) {
                     return ToolResult.failed("资金必须为正数（单位：万元）。");
@@ -158,7 +158,7 @@ public final class ProfileAbility implements Ability {
                         + "totalCapital / maxSinglePosition）。");
                 }
 
-                var merged = facts.apply(ctx.accountId(), new com.jujin.agent.abilities.support.profile.InvestorProfile(
+                var merged = facts.apply(ctx.accountId(), new com.jujin.agent.account.profile.InvestorProfile(
                     ctx.accountId(), risk, horizon, style, total, single, null, null));
                 return ToolResult.ok("画像已更新：\n" + facts.describe(merged));
             }

@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.memory;
+package com.jujin.agent.assess.memory;
 
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
@@ -182,7 +182,7 @@ public final class MemoryExtractor {
     }
 
     /** 正文里恰好一个 6 位代码时返回它；多个标的故意不归 symbol（避免张冠李戴）。 */
-    static String singleCode(String text) {
+    public static String singleCode(String text) {
         if (text == null) return "";
         var m = CODE.matcher(text);
         if (!m.find()) return "";
@@ -191,7 +191,7 @@ public final class MemoryExtractor {
     }
 
     /** 有没有"长期信号词"。 */
-    static boolean hasCue(String text) {
+    public static boolean hasCue(String text) {
         if (text == null) return false;
         for (String cue : CUE_WORDS) {
             if (text.contains(cue)) return true;
@@ -205,7 +205,7 @@ public final class MemoryExtractor {
      * <p>提示词已经说了不要这些，但模型偶尔会把"今天茅台涨了 2%"写成"用户关注茅台"。
      * 这里不做语义理解，只挡两类最明显的：纯行情描述、以及问句。
      */
-    static boolean looksDurable(String text) {
+    public static boolean looksDurable(String text) {
         if (text == null || text.isBlank()) return false;
         if (text.length() < 4) return false;
         if (text.endsWith("?") || text.endsWith("？")) return false;

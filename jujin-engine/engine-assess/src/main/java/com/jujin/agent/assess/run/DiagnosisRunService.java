@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.diagnosis;
+package com.jujin.agent.assess.run;
 
 import com.jujin.agent.assess.core.DiagnosisEvent;
 import com.jujin.agent.assess.core.DiagnosisResult;
@@ -251,11 +251,11 @@ public final class DiagnosisRunService {
         if (found.isEmpty()) return "没有这个 run（" + id.value() + "）—— 可能已被清理，或 runId 抄错。";
         var h = found.get();
         if (!h.terminal()) {
-            return DiagnosisAbility.describe(h)
+            return RunDescription.describe(h)
                 + "\nrun 还没有结束，不能取完整结果；先用 get_task_status 查看进度。";
         }
         if (h.status() != RunStatus.SUCCEEDED) {
-            return DiagnosisAbility.describe(h)
+            return RunDescription.describe(h)
                 + "\n只有成功结束的 run 才有完整正文；取消/失败/中断的结果不应被当作结论。";
         }
 

@@ -6,7 +6,7 @@ import com.jujin.agent.abilities.portfolio.PortfolioPort;
 import com.jujin.agent.abilities.portfolio.PortfolioService;
 import com.jujin.agent.storage.memory.AgentMemoryPort;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
-import com.jujin.agent.abilities.support.profile.UserProfilePort;
+import com.jujin.agent.account.profile.UserProfilePort;
 import com.jujin.agent.session.SessionStorePort;
 import com.jujin.agent.scheduler.ScheduleStorePort;
 import com.jujin.agent.scheduler.SchedulerJobPort;

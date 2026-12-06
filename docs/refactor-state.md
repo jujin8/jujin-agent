@@ -1643,6 +1643,27 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - `engine-assess` LLM/资产分析师分离；
 - `cloud-core` 包级整理。
 
+## 4.cw 业务服务从 abilities 下沉（2026-12-06）
+
+- 诊断 run/结果服务移到 `engine-assess/assess/run`：
+  `DiagnosisRunService`、`DiagnosisReplayRunService`、`DiagnosisSummary`、
+  `DiagnosisFullReport`；`DiagnosisAbility` 只保留工具面。
+- 记忆业务服务移到 `engine-assess/assess/memory`：
+  `MemoryExtractor`、`MemoryReranker`、`EntityLinker`。
+- 组合归因计算移到 `engine-quant/quant/portfolio/PortfolioAttributionCalculator`。
+- 用户画像模型与存储移到 `engine-account/account/profile`。
+- 新增 `RunDescription`，诊断 run 状态文案不再由 abilities 提供；
+  `DiagnosisAbility.describe` 保留为兼容委托。
+- 依赖调整：engine-assess 增加 engine-memory，engine-account 增加 engine-config。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m33s）。
+
+仍留在 abilities 的偏业务类（下一步再拆）：
+- `SectorAggregator` / `SectorMetrics` / `SectorOverviewService` / `SectorTrendService`
+  / `StockScreener`；
+- `PortfolioService` / `PortfolioCodec` / `PortfolioRepository`；
+- `DailyBriefing`、`DataRefreshService`、`Event*Research`、`LedgerImport`、
+  `TaskLifecycleService`、`AigSignalStudy`。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

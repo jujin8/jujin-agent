@@ -1,6 +1,6 @@
 package com.jujin.agent.web.local.handler;
 
-import com.jujin.agent.abilities.diagnosis.DiagnosisReplayRunService;
+import com.jujin.agent.assess.run.DiagnosisReplayRunService;
 import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.runtime.run.RunHandle;
 import com.jujin.agent.runtime.run.RunId;

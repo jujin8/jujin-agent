@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.support.profile;
+package com.jujin.agent.account.profile;
 
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.config.StoreFormat;

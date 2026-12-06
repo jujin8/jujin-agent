@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.backtest;
 
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
-import com.jujin.agent.abilities.diagnosis.DiagnosisRunService;
+import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.quant.backtest.BacktestJobService;
 import com.jujin.agent.runtime.run.RunHandle;

@@ -1,5 +1,11 @@
 package com.jujin.agent.abilities.memory;
 
+import com.jujin.agent.assess.memory.MemoryExtractor;
+
+import com.jujin.agent.assess.memory.MemoryReranker;
+
+import com.jujin.agent.assess.memory.EntityLinker;
+
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolStatus;

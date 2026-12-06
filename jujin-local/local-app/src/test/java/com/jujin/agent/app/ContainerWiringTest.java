@@ -112,7 +112,7 @@ class ContainerWiringTest {
             assertNotNull(app.get(com.jujin.agent.harness.loop.TurnExecution.class));
             // 长期记忆的两半：存储（storage）与抽取器（abilities 调模型）
             assertNotNull(app.get(com.jujin.agent.storage.memory.AgentMemoryStore.class));
-            assertNotNull(app.get(com.jujin.agent.abilities.memory.MemoryExtractor.class));
+            assertNotNull(app.get(com.jujin.agent.assess.memory.MemoryExtractor.class));
             assertEquals(123, com.jujin.agent.assess.analyst.AnalystBudgetConfig.seconds(),
                 "启动钩子必须从容器 SymbolSource 初始化分析师预算");
             assertEquals(5, com.jujin.agent.assess.llm.LlmClientDefault.globalConcurrencyPermits(),

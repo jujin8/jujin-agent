@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.memory;
+package com.jujin.agent.assess.memory;
 
 import com.jujin.agent.market.client.TickerResolver;
 import com.jujin.agent.market.port.StockCatalogPort;
@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  * {@link TickerResolver} 的种子表（10 只常见票）。**不在这里触发目录下载** ——
  * 一次记忆检索不该卡在一次网络抓取上；目录被别处加载后，下次检索会自动重建。
  */
-final class EntityLinker {
+public final class EntityLinker {
 
     /** 目录里出现多次的提法不补；这张表只挡"种子表恰好唯一"的通用词。 */
     private static final Set<String> GENERIC = Set.of(
@@ -59,7 +59,7 @@ final class EntityLinker {
     private static final Pattern CODE = Pattern.compile("(?<!\\d)\\d{6}(?!\\d)");
 
     /** 一只股票（只保留链接需要的两个字段）。 */
-    record Stock(String code, String name) { }
+    public record Stock(String code, String name) { }
 
     private final List<Stock> stocks;
     private final Map<String, String> codeToName;
@@ -72,12 +72,12 @@ final class EntityLinker {
     }
 
     /** 测试/离线用：直接给一份目录。 */
-    static EntityLinker of(List<Stock> stocks) {
+    public static EntityLinker of(List<Stock> stocks) {
         return new EntityLinker(stocks == null ? List.of() : stocks);
     }
 
     /** 装配用：优先全量目录，目录未加载时退回种子表。 */
-    static EntityLinker from(StockCatalogPort index) {
+    public static EntityLinker from(StockCatalogPort index) {
         var stocks = new ArrayList<Stock>();
         if (index != null && index.size() > 0) {
             try {
@@ -103,7 +103,7 @@ final class EntityLinker {
     }
 
     /** 目录规模（装配层据此判断"目录后来加载了，该重建了"）。 */
-    int universeSize() {
+    public int universeSize() {
         return stocks.size();
     }
 
@@ -113,7 +113,7 @@ final class EntityLinker {
      * <p>只**追加**，不改写原查询 —— 原查询里的词仍参与打分，补进去的代码/名称
      * 只是多给检索一次对上的机会。没有可补的就原样返回。
      */
-    String expand(String query) {
+    public String expand(String query) {
         if (query == null || query.isBlank() || stocks.isEmpty()) return query;
 
         var codes = new LinkedHashSet<String>();

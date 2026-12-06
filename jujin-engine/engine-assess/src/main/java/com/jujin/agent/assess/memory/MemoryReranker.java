@@ -1,4 +1,4 @@
-package com.jujin.agent.abilities.memory;
+package com.jujin.agent.assess.memory;
 
 import com.jujin.agent.assess.llm.LlmClient;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
@@ -106,7 +106,7 @@ public final class MemoryReranker {
     }
 
     /** 测试用：直接指定开关。 */
-    MemoryReranker(LlmClient llm, boolean enabled, boolean testOnly) {
+    public MemoryReranker(LlmClient llm, boolean enabled, boolean testOnly) {
         this(llm, enabled);
     }
 

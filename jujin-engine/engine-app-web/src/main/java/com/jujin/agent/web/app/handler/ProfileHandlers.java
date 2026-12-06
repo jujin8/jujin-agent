@@ -1,6 +1,6 @@
 package com.jujin.agent.web.app.handler;
 
-import com.jujin.agent.abilities.support.profile.*;
+import com.jujin.agent.account.profile.*;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -97,7 +97,7 @@ public final class ProfileHandlers {
             }
             try {
                 store.save(profile, store.loadVersioned(userId).version());
-            } catch (com.jujin.agent.abilities.support.profile.UserProfilePort.ConflictException e) {
+            } catch (com.jujin.agent.account.profile.UserProfilePort.ConflictException e) {
                 throw new com.jujin.agent.web.support.ApiException(409,
                     "画像已被其他请求修改，请刷新后重试");
             }

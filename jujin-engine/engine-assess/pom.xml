@@ -8,6 +8,7 @@
     <name>jujin-engine :: Assess</name>
     <properties><maven.compiler.release>25</maven.compiler.release></properties>
     <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-memory</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-model</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-runtime</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-config</artifactId><version>${project.version}</version></dependency>

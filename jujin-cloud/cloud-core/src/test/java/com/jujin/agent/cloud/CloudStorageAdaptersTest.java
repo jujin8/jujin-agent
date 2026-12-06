@@ -31,7 +31,7 @@ import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.harness.loop.TurnQueue;
 import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.runtime.identity.RequestContext;
-import com.jujin.agent.abilities.support.profile.InvestorProfile;
+import com.jujin.agent.account.profile.InvestorProfile;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.store.NodeDetailStore;

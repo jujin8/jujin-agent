@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud;
 
-import com.jujin.agent.abilities.diagnosis.DiagnosisRunService;
+import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.app.AgentConfigLoader;
 import com.jujin.agent.cloud.store.CloudDatabase;

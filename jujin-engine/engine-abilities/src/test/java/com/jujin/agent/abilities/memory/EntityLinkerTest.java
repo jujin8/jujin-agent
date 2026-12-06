@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.memory;
 
+import com.jujin.agent.assess.memory.EntityLinker;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

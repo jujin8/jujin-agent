@@ -1,12 +1,12 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.account.AccountDirectoryPort;
-import com.jujin.agent.abilities.support.profile.InvestorProfile;
-import com.jujin.agent.abilities.support.profile.UserProfilePort;
+import com.jujin.agent.account.profile.InvestorProfile;
+import com.jujin.agent.account.profile.UserProfilePort;
 import com.jujin.agent.harness.prompt.ChatContext;
 import com.jujin.agent.harness.prompt.ChatContextSource;
 import com.jujin.agent.harness.memory.TurnMemoryHook;
-import com.jujin.agent.abilities.memory.MemoryExtractor;
+import com.jujin.agent.assess.memory.MemoryExtractor;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.storage.memory.AgentMemoryPort;
 import org.slf4j.Logger;

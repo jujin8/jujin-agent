@@ -2,6 +2,8 @@ package com.jujin.agent.abilities.memory;
 
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.assess.memory.EntityLinker;
+import com.jujin.agent.assess.memory.MemoryReranker;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;

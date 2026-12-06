@@ -1,8 +1,8 @@
 package com.jujin.agent.abilities.profile;
 
-import com.jujin.agent.abilities.support.profile.InvestorProfile;
-import com.jujin.agent.abilities.support.profile.ProfileFacts;
-import com.jujin.agent.abilities.support.profile.UserProfileStore;
+import com.jujin.agent.account.profile.InvestorProfile;
+import com.jujin.agent.account.profile.ProfileFacts;
+import com.jujin.agent.account.profile.UserProfileStore;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolStatus;

@@ -10,7 +10,7 @@ import com.jujin.agent.quant.backtest.TimingGate;
 import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.quant.factor.SingleStockEventStudy;
 import com.jujin.agent.abilities.support.ToolArgs;
-import com.jujin.agent.abilities.diagnosis.DiagnosisRunService;
+import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.abilities.diagnosis.DiagnosisAbility;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.agent.runtime.run.RunId;

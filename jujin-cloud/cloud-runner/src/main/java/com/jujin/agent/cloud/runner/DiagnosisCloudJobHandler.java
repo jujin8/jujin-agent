@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.runner;
 
-import com.jujin.agent.abilities.diagnosis.DiagnosisRunService;
+import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.runtime.run.RunJobDispatch;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;

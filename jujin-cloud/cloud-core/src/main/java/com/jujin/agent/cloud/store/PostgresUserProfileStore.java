@@ -1,8 +1,8 @@
 package com.jujin.agent.cloud.store;
 
-import com.jujin.agent.abilities.support.profile.InvestorProfile;
-import com.jujin.agent.abilities.support.profile.UserProfilePort;
-import com.jujin.agent.abilities.support.profile.UserProfileStore;
+import com.jujin.agent.account.profile.InvestorProfile;
+import com.jujin.agent.account.profile.UserProfilePort;
+import com.jujin.agent.account.profile.UserProfileStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;

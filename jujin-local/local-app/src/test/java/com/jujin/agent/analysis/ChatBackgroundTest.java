@@ -1,9 +1,9 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.account.AccountStore;
-import com.jujin.agent.abilities.memory.MemoryExtractor;
-import com.jujin.agent.abilities.support.profile.InvestorProfile;
-import com.jujin.agent.abilities.support.profile.UserProfileStore;
+import com.jujin.agent.assess.memory.MemoryExtractor;
+import com.jujin.agent.account.profile.InvestorProfile;
+import com.jujin.agent.account.profile.UserProfileStore;
 import com.jujin.agent.harness.prompt.ChatPrompt;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
 import org.junit.jupiter.api.Test;

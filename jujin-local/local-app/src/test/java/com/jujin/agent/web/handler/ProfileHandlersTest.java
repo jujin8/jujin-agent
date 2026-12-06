@@ -3,7 +3,7 @@ package com.jujin.agent.web.handler;
 import com.jujin.agent.web.app.handler.*;
 import com.jujin.agent.web.local.handler.*;
 
-import com.jujin.agent.abilities.support.profile.UserProfileStore;
+import com.jujin.agent.account.profile.UserProfileStore;
 import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
