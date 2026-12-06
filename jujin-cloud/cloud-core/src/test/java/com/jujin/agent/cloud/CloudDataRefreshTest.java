@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud;
 
 import com.jujin.agent.market.client.HttpGateway;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.market.service.RouteProfile;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;

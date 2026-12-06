@@ -31,7 +31,7 @@ import static com.jujin.agent.web.support.ApiSupport.intParam;
 import static com.jujin.agent.web.support.ApiSupport.pathVar;
 import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.market.service.DataFeed;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 
 /**
  * System-level routes — status, DAG, diagnostics metadata, SSE event stream, scheduler.

@@ -22,7 +22,7 @@ import com.jujin.agent.quant.contract.StrategyPlugin;
 import com.jujin.agent.runtime.command.CommandBus;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.loop.AgentLoop;
-import com.jujin.agent.storage.evidence.EvidenceLedger;
+import com.jujin.agent.runtime.evidence.EvidenceLedger;
 import com.jujin.agent.storage.port.DecisionHistoryPort;
 import org.junit.jupiter.api.Test;
 

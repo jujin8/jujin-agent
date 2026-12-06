@@ -1,7 +1,7 @@
 package com.jujin.agent.market.collect;
 
 import com.jujin.agent.market.client.ValuationClient;
-import com.jujin.agent.market.client.ValuationWritePort;
+import com.jujin.agent.market.port.ValuationWritePort;
 import com.jujin.agent.storage.port.ValuationPort;
 
 import com.jujin.agent.market.index.StockInfoIndex;

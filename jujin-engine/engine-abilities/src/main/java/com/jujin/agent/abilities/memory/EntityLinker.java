@@ -1,7 +1,7 @@
 package com.jujin.agent.abilities.memory;
 
 import com.jujin.agent.market.client.TickerResolver;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.storage.StockIdentity;
 
 import com.jujin.agent.storage.DataUtils;

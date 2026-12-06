@@ -7,7 +7,7 @@ import com.jujin.agent.runtime.core.AgentCitationRegistry;
 import com.jujin.agent.runtime.core.ModelUsage;
 import com.jujin.agent.runtime.loop.AgentLoop;
 import com.jujin.agent.runtime.tool.AbilityContext;
-import com.jujin.agent.storage.evidence.EvidenceLedger;
+import com.jujin.agent.runtime.evidence.EvidenceLedger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

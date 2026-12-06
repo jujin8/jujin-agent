@@ -1,7 +1,7 @@
 package com.jujin.agent.market.collect;
 
 import com.jujin.agent.market.client.SignalDataClient;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.storage.port.ConsensusPort;
 import com.jujin.agent.storage.port.ConsensusRecord;
 import com.jujin.agent.storage.port.ConsensusWritePort;

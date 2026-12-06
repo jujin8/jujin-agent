@@ -17,7 +17,6 @@ import com.jujin.agent.market.client.CninfoClient;
 
 import com.jujin.agent.market.service.FundamentalsRefreshService;
 
-import com.jujin.agent.market.service.SectorRSService;
 
 import com.jujin.agent.market.derive.SectorDerivedService;
 
@@ -162,7 +161,7 @@ final class MarketWiring {
         b.bind(ConsensusCollector.class).to(ConsensusCollector.class);
         b.bind(MarginCache.class).to(MarginCache.class);
         b.bind(com.jujin.agent.storage.port.MarginPort.class).to(c -> c.get(MarginCache.class));
-        b.bind(com.jujin.agent.market.client.MarginWritePort.class)
+        b.bind(com.jujin.agent.market.port.MarginWritePort.class)
             .to(c -> c.get(MarginCache.class));
         b.bind(DataBackfillReadPorts.class).to(c -> new DataBackfillReadPorts(
             c.get(NewsCache.class), c.get(FinDataStore.class), c.get(FundFlowCache.class),
@@ -174,7 +173,7 @@ final class MarketWiring {
         b.bind(AdjFactorRebuildService.class).to(AdjFactorRebuildService.class);
         b.bind(ValuationCache.class).to(ValuationCache.class);
         b.bind(com.jujin.agent.storage.port.ValuationPort.class).to(c -> c.get(ValuationCache.class));
-        b.bind(com.jujin.agent.market.client.ValuationWritePort.class)
+        b.bind(com.jujin.agent.market.port.ValuationWritePort.class)
             .to(c -> c.get(ValuationCache.class));
         b.bind(ValuationClient.class).to(ValuationClient.class);
         b.bind(ValuationCollector.class).to(ValuationCollector.class);
@@ -184,10 +183,12 @@ final class MarketWiring {
         b.bind(SectorCollector.class).to(SectorCollector.class);
         b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
         b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
-        b.bind(SectorRSService.class).to(SectorRSService.class);
-        b.bind(com.jujin.agent.market.service.SectorRSPort.class).to(SectorRSService.class);
+        b.bind(com.jujin.agent.market.service.SectorRS.class)
+            .to(com.jujin.agent.market.service.SectorRS.class);
+        b.bind(com.jujin.agent.market.port.SectorRSPort.class)
+            .to(com.jujin.agent.market.service.SectorRS.class);
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
-        b.bind(com.jujin.agent.market.service.FundamentalsRefreshPort.class)
+        b.bind(com.jujin.agent.market.port.FundamentalsRefreshPort.class)
             .to(FundamentalsRefreshService.class);
         b.bind(PrecomputedFactorStore.class).to(PrecomputedFactorStore.class);
         b.bind(com.jujin.agent.storage.port.FactorStorePort.class)

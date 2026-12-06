@@ -65,11 +65,11 @@ final class CapabilityWiring {
             .to(com.jujin.agent.content.evidence.WebFetchSource.class);
         b.bind(com.jujin.agent.content.evidence.LocalCorpusSource.class)
             .to(com.jujin.agent.content.evidence.LocalCorpusSource.class);
-        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+        b.contribute(com.jujin.agent.runtime.evidence.EvidenceSource.class)
             .addDeferred(com.jujin.agent.content.evidence.WebSearchSource.class);
-        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+        b.contribute(com.jujin.agent.runtime.evidence.EvidenceSource.class)
             .addDeferred(com.jujin.agent.content.evidence.WebFetchSource.class);
-        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+        b.contribute(com.jujin.agent.runtime.evidence.EvidenceSource.class)
             .addDeferred(com.jujin.agent.content.evidence.LocalCorpusSource.class);
         // 本地结构化数据（行情/财务/新闻）与历史记忆
         b.bind(com.jujin.agent.market.evidence.MarketDataSource.class)
@@ -78,14 +78,14 @@ final class CapabilityWiring {
             .to(com.jujin.agent.assess.evidence.MemorySource.class);
         b.bind(com.jujin.agent.market.evidence.NewsSource.class)
             .to(com.jujin.agent.market.evidence.NewsSource.class);
-        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+        b.contribute(com.jujin.agent.runtime.evidence.EvidenceSource.class)
             .addDeferred(com.jujin.agent.market.evidence.MarketDataSource.class);
-        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+        b.contribute(com.jujin.agent.runtime.evidence.EvidenceSource.class)
             .addDeferred(com.jujin.agent.assess.evidence.MemorySource.class);
-        b.contribute(com.jujin.agent.storage.evidence.EvidenceSource.class)
+        b.contribute(com.jujin.agent.runtime.evidence.EvidenceSource.class)
             .addDeferred(com.jujin.agent.market.evidence.NewsSource.class);
-        b.bind(com.jujin.agent.storage.evidence.EvidenceGateway.class)
-            .to(com.jujin.agent.storage.evidence.EvidenceGateway.class);
+        b.bind(com.jujin.agent.runtime.evidence.EvidenceGateway.class)
+            .to(com.jujin.agent.runtime.evidence.EvidenceGateway.class);
         b.bind(com.jujin.agent.content.docs.DocumentStore.class)
             .to(com.jujin.agent.content.docs.DocumentStore.class);
         b.bind(com.jujin.agent.content.docs.DocSearchStore.class)

@@ -4,7 +4,7 @@ import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.market.service.DataFeed;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.market.client.CninfoClient;
@@ -15,10 +15,10 @@ import com.jujin.agent.market.client.EastMoneyRateLimiter;
 import com.jujin.agent.market.client.TencentQuoteClient;
 import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.market.port.QuoteFetchPort;
-import com.jujin.agent.market.gateway.MarketDataGateway;
-import com.jujin.agent.market.service.FundamentalsRefreshPort;
+import com.jujin.agent.market.port.MarketDataGateway;
+import com.jujin.agent.market.port.FundamentalsRefreshPort;
 import com.jujin.agent.market.service.DataRefreshPort;
-import com.jujin.agent.market.service.SectorRSPort;
+import com.jujin.agent.market.port.SectorRSPort;
 import com.jujin.agent.storage.port.StockClassificationPort;
 import com.jujin.agent.storage.port.StockProfilePort;
 import com.jujin.agent.storage.port.SectorPerfPort;
@@ -83,7 +83,8 @@ public final class CloudMarketModule implements ModuleEx {
             .to(c -> new com.jujin.agent.market.client.ValuationClient(c.get(HttpGateway.class)));
         b.bind(com.jujin.agent.market.port.MarketCollectionPort.class)
             .to(CloudMarketCollection.class);
-        b.bind(SectorRSPort.class).to(CloudSectorRS.class);
+        b.bind(SectorRSPort.class)
+            .to(com.jujin.agent.market.service.SectorRS.class);
         b.bind(com.jujin.agent.market.derive.SectorAccelerationService.class)
             .to(com.jujin.agent.market.derive.SectorAccelerationService.class);
         b.bind(com.jujin.agent.market.client.SignalDataClient.class)

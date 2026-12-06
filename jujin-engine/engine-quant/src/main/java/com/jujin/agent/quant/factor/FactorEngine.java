@@ -2,7 +2,7 @@ package com.jujin.agent.quant.factor;
 
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.market.service.FundamentalsRefreshPort;
+import com.jujin.agent.market.port.FundamentalsRefreshPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import org.slf4j.Logger;

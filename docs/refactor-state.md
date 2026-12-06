@@ -1556,6 +1556,31 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   1 分钟轮询是可用上限。真逐笔需要新增行情源/推送链路，暂不实现。
 - 本次已完成 P1/P2；P3 保持评估结论，不阻塞内容/诊断。
 
+## 4.cu 边界与命名收口第一批（2026-12-06）
+
+- 证据契约从 `engine-ports` 移到 `engine-runtime`：
+  - `EvidenceAwareAbility` / `EvidenceGateway` / `EvidenceLedger` / `EvidenceSource`；
+  - `engine-ports` 不再依赖 `engine-runtime`，纯端口层只保留 model/config 依赖；
+  - `check-packages` 的端口守卫改为只禁止实现包，允许 `market.model` / `market.port` 契约。
+- 市场端口统一到 `engine-ports/market/port`：
+  - `LatestQuotePort`、`QuoteFetchPort`、`MarketCollectionPort`、`EventBackfillPort`；
+  - `StockCatalogPort`、`SectorRSPort`、`FundamentalsRefreshPort`；
+  - `MarginWritePort`、`ValuationWritePort`、`MarketDataGateway`。
+- `MarginRecord` / `ValuationRecord` 成为唯一记录模型：
+  - 删除 `MarginClient.MarginData` / `ValuationClient.Valuation`；
+  - 写入端口不再反向依赖 source client 的嵌套 DTO。
+- `TencentFqKLineClient` 从 local-market 移到 engine-market，为 P3 漂移重推复用。
+- `SectorRS` 统一到 engine-market：
+  - 删除 local `SectorRSService` 与 cloud `CloudSectorRS`；
+  - local/cloud 均绑定 `SectorPerfPort + StockClassificationPort + KlineReadPort` 的通用实现。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m33s）。
+
+后续仍保留：
+- 源路由层：local `DataFeed` 与 cloud 直接 client 两套策略尚未统一；
+- local 仍有 `SinaAdjFactorClient`、`EastMoneyDividendClient` 等纯源客户端；
+- `com.jujin.agent.web.handler` / `storage.*` 仍有跨模块 split package；
+- `engine-assess` / `engine-abilities` / `cloud-core` 的包级拆分尚未开始。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

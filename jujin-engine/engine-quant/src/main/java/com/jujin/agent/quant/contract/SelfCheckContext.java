@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.contract;
 
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.quant.factor.FactorEngine;
 
 import java.time.LocalDate;

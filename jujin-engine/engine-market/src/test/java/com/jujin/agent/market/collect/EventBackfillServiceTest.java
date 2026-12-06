@@ -3,7 +3,7 @@ package com.jujin.agent.market.collect;
 import com.jujin.agent.market.client.CninfoClient;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.market.client.StubHttpGateway;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.market.port.EventBackfillPort;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.StockInfo;

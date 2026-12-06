@@ -20,6 +20,7 @@ import com.jujin.agent.storage.Market;
 
 
 import com.jujin.agent.market.port.LatestQuotePort;
+import com.jujin.agent.market.port.MarketDataGateway;
 
 import com.jujin.agent.market.service.DataFeed;
 

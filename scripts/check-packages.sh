@@ -148,7 +148,7 @@ check_face() { # $1=目录  $2=标签  $3=禁止的正则
 }
 
 check_face "jujin-engine/engine-ports/src/main/java" "engine.ports" \
-    'import com\.jujin\.agent\.(storage\.db|market\.|content\.)'
+    'import com\.jujin\.agent\.(storage\.db|market\.(adapter|client|collect|derive|service|store|wiring|gateway)\.|content\.)'
 check_face "jujin-engine/engine-model/src/main/java" "engine.model" \
     'import com\.jujin\.agent\.(storage\.db|market\.|content\.)'
 check_face "jujin-engine/engine-market/src/main/java/com/jujin/agent/market/spi" "market.spi" \

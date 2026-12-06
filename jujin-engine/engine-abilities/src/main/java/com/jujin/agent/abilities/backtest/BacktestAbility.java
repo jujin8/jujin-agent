@@ -27,7 +27,7 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.TradingCalendar;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.KlineReadPort;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;

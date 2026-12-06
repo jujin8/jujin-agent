@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import com.jujin.agent.storage.port.MarginRecord;
 
 /**
  * 融资融券明细 — 东方财富 datacenter（个股维度，日级）。
@@ -47,7 +48,7 @@ public final class MarginClient {
     public MarginClient(HttpGateway http) { this.http = http; }
 
     /** 近 {@code days} 个自然日的两融明细，按日期升序（老→新）。 */
-    public List<MarginData> fetch(String code, int days) throws IOException, InterruptedException {
+    public List<MarginRecord> fetch(String code, int days) throws IOException, InterruptedException {
         int size = Math.min(Math.max(days, 1), MAX_PAGE_SIZE);
         String url = URL + "?reportName=RPTA_WEB_RZRQ_GGMX&columns=ALL"
             + "&filter=(scode%3D%22" + code + "%22)"
@@ -60,16 +61,16 @@ public final class MarginClient {
     }
 
     /** 取上一次采集之后的新数据（增量）— 日期严格大于 {@code after}。 */
-    public List<MarginData> fetchSince(String code, LocalDate after)
+    public List<MarginRecord> fetchSince(String code, LocalDate after)
             throws IOException, InterruptedException {
         var all = fetch(code, 60);
-        var out = new ArrayList<MarginData>();
+        var out = new ArrayList<MarginRecord>();
         for (var m : all) if (m.date().isAfter(after)) out.add(m);
         return out;
     }
 
-    private List<MarginData> parse(String body, int days) {
-        var out = new ArrayList<MarginData>();
+    private List<MarginRecord> parse(String body, int days) {
+        var out = new ArrayList<MarginRecord>();
         try {
             JsonObject root = JsonUtils.parseObject(body);
             if (root == null) return out;
@@ -83,18 +84,18 @@ public final class MarginClient {
                 String ds = o.getString("DATE");
                 if (ds == null || ds.isBlank()) continue;
                 LocalDate date = LocalDate.parse(ds.substring(0, 10));
-                out.add(new MarginData(
+                out.add(new MarginRecord(
                     date,
-                    o.getString("SECNAME"),
                     yi(o.getBigDecimal("RZYE")),        // 融资余额
                     yi(o.getBigDecimal("RZMRE")),       // 融资买入额
-                    yi(o.getBigDecimal("RZCHE")),       // 融资偿还额
                     yi(o.getBigDecimal("RZJME")),       // 当日融资净买入
                     yi(o.getBigDecimal("RZJME3D")),     // 3 日
                     yi(o.getBigDecimal("RZJME5D")),     // 5 日
                     yi(o.getBigDecimal("RZJME10D")),    // 10 日
                     o.getBigDecimal("RZYEZB"),          // 融资余额占流通市值 %
                     yi(o.getBigDecimal("RQYE")),        // 融券余量金额
+                    o.getString("SECNAME"),             // 名称
+                    yi(o.getBigDecimal("RZCHE")),       // 融资偿还额
                     o.getBigDecimal("RQYL"),            // 融券余量（股）
                     yi(o.getBigDecimal("RQMCL"))));     // 融券卖出额
             }
@@ -110,27 +111,8 @@ public final class MarginClient {
             : yuan.divide(BigDecimal.valueOf(100_000_000), 4, RoundingMode.HALF_UP);
     }
 
-    /**
-     * 一条两融明细 — 金额单位统一为<b>亿元</b>（{@code ratioPct} 为百分比原值）。
-     */
-    public record MarginData(
-        LocalDate date,
-        String name,
-        BigDecimal financeBal,      // 融资余额(亿)
-        BigDecimal financeBuy,      // 当日融资买入额(亿)
-        BigDecimal financeRepay,    // 当日融资偿还额(亿)
-        BigDecimal financeNetBuy,   // 当日融资净买入(亿)
-        BigDecimal financeNetBuy3D, // 3日融资净买入(亿)
-        BigDecimal financeNetBuy5D, // 5日融资净买入(亿)
-        BigDecimal financeNetBuy10D,// 10日融资净买入(亿)
-        BigDecimal ratioPct,        // 融资余额/流通市值(%)
-        BigDecimal secBal,          // 融券余量金额(亿)
-        BigDecimal secQty,          // 融券余量(股)
-        BigDecimal secSell          // 当日融券卖出额(亿)
-    ) {}
-
     /** LLM 消费的结构化文本（与 FundFlowClient.format 同风格）。 */
-    public static String format(String code, List<MarginData> rows) {
+    public static String format(String code, List<MarginRecord> rows) {
         if (rows == null || rows.isEmpty()) return "";
         var latest = rows.get(rows.size() - 1);
         var sb = new StringBuilder();

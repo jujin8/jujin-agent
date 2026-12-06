@@ -1,6 +1,6 @@
 package com.jujin.agent.market.wiring;
 
-import com.jujin.agent.market.gateway.MarketDataGateway;
+import com.jujin.agent.market.port.MarketDataGateway;
 
 import com.jujin.agent.market.gateway.MarketDataGatewayImpl;
 
@@ -141,7 +141,7 @@ final class StorageWiring {
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(WatchlistPort.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
-        b.bind(com.jujin.agent.market.index.StockCatalogPort.class)
+        b.bind(com.jujin.agent.market.port.StockCatalogPort.class)
             .to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         // 行业/概念反向索引：选股工具按板块筛选的读取端口

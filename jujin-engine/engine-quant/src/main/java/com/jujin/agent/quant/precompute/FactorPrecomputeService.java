@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.precompute;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

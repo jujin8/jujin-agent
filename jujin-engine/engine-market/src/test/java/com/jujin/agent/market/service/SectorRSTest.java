@@ -1,4 +1,4 @@
-package com.jujin.agent.cloud;
+package com.jujin.agent.market.service;
 
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
@@ -20,14 +20,14 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class CloudSectorRSTest {
+class SectorRSTest {
 
     private static final LocalDate BASE = LocalDate.of(2026, 11, 1);
     private static final List<LocalDate> DATES = dates(20);
 
     @Test
     void acceleratingIndustryScoresAboveNeutral() {
-        var service = new CloudSectorRS(new FakePerf(), new FakeClassification(),
+        var service = new SectorRS(new FakePerf(), new FakeClassification(),
             new FlatBenchmark());
         double hot = service.getStockRSAccel("600519", DATES.getLast());
         assertTrue(hot > 50 && hot <= 100, "强势行业应 >50，实际 " + hot);
@@ -37,7 +37,7 @@ class CloudSectorRSTest {
 
     @Test
     void missingHistoryReturnsNeutral() {
-        var service = new CloudSectorRS(new EmptyPerf(),
+        var service = new SectorRS(new EmptyPerf(),
             new FakeClassification(), new FlatBenchmark());
         assertEquals(50.0, service.getStockRSAccel("600519", DATES.getLast()), 1e-9);
     }

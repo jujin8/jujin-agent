@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import com.jujin.agent.storage.port.ValuationRecord;
 
 /**
  * 东财估值历史（日频 PE/PB/PS/PCF + 市值）— {@code RPT_VALUEANALYSIS_DET}。
@@ -49,7 +50,7 @@ public final class ValuationClient {
      *
      * @param code A 股代码（不带 sh/sz 前缀）
      */
-    public List<Valuation> fetch(String code, int days)
+    public List<ValuationRecord> fetch(String code, int days)
             throws IOException, InterruptedException {
         int size = Math.min(Math.max(days, 1), PAGE_SIZE);
         String url = URL + "?reportName=RPT_VALUEANALYSIS_DET&columns=ALL"
@@ -63,10 +64,10 @@ public final class ValuationClient {
     }
 
     /** 增量：只取 {@code after} 之后的新数据。 */
-    public List<Valuation> fetchSince(String code, LocalDate after)
+    public List<ValuationRecord> fetchSince(String code, LocalDate after)
             throws IOException, InterruptedException {
         var all = fetch(code, 30);
-        var out = new ArrayList<Valuation>();
+        var out = new ArrayList<ValuationRecord>();
         for (var v : all) if (v.date().isAfter(after)) out.add(v);
         return out;
     }
@@ -78,8 +79,8 @@ public final class ValuationClient {
      * （{@code PE_PCTL}）的样本永远不够、覆盖率永远上不去。该接口的 pageSize 实测可放到
      * {@value #PAGE_SIZE_DEEP}，一次就能覆盖一只票的全部历史；这里仍按页循环兜底。
      */
-    public List<Valuation> fetchDeep(String code) throws IOException, InterruptedException {
-        var out = new ArrayList<Valuation>();
+    public List<ValuationRecord> fetchDeep(String code) throws IOException, InterruptedException {
+        var out = new ArrayList<ValuationRecord>();
         int page = 1;
         while (page <= 10) {
             var batch = fetchPage(code, page, PAGE_SIZE_DEEP);
@@ -88,12 +89,12 @@ public final class ValuationClient {
             if (batch.size() < PAGE_SIZE_DEEP) break;
             page++;
         }
-        out.sort(java.util.Comparator.comparing(Valuation::date));
+        out.sort(java.util.Comparator.comparing(ValuationRecord::date));
         return out;
     }
 
     /** 取一页（{@code pageNumber} 从 1 起），接口倒序返回。 */
-    private List<Valuation> fetchPage(String code, int pageNumber, int size)
+    private List<ValuationRecord> fetchPage(String code, int pageNumber, int size)
             throws IOException, InterruptedException {
         String url = URL + "?reportName=RPT_VALUEANALYSIS_DET&columns=ALL"
             + "&filter=(SECURITY_CODE%3D%22" + code + "%22)"
@@ -104,8 +105,8 @@ public final class ValuationClient {
         return parse(EastMoneyHttp.bodyOrThrow(resp, "valuation"), Integer.MAX_VALUE);
     }
 
-    private List<Valuation> parse(String body, int days) {
-        var out = new ArrayList<Valuation>();
+    private List<ValuationRecord> parse(String body, int days) {
+        var out = new ArrayList<ValuationRecord>();
         try {
             JsonObject root = JsonUtils.parseObject(body);
             if (root == null) return out;
@@ -118,7 +119,7 @@ public final class ValuationClient {
                 if (o == null) continue;
                 String ds = o.getString("TRADE_DATE");
                 if (ds == null || ds.isBlank()) continue;
-                out.add(new Valuation(
+                out.add(new ValuationRecord(
                     LocalDate.parse(ds.substring(0, 10)),
                     o.getBigDecimal("PE_TTM"),
                     o.getBigDecimal("PB_MRQ"),
@@ -133,9 +134,5 @@ public final class ValuationClient {
         return out;
     }
 
-    /**
-     * 一日估值快照 — 金额单位元（市值），比率为倍。
-     */
-    public record Valuation(LocalDate date, BigDecimal peTtm, BigDecimal pbMrq,
-                            BigDecimal psTtm, BigDecimal pcfOcfTtm, BigDecimal totalMcap) {}
+
 }

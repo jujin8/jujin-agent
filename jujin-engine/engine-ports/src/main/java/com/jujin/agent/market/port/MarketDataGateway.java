@@ -1,4 +1,4 @@
-package com.jujin.agent.market.gateway;
+package com.jujin.agent.market.port;
 
 import com.jujin.agent.market.model.GlobalQuote;
 

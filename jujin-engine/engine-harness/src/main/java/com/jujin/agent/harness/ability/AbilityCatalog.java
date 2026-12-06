@@ -3,8 +3,8 @@ package com.jujin.agent.harness.ability;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.ToolRegistry;
-import com.jujin.agent.storage.evidence.EvidenceAwareAbility;
-import com.jujin.agent.storage.evidence.EvidenceLedger;
+import com.jujin.agent.runtime.evidence.EvidenceAwareAbility;
+import com.jujin.agent.runtime.evidence.EvidenceLedger;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;

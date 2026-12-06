@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.precompute;
 
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.quant.contract.UniverseFilter;
 import com.jujin.agent.quant.factor.Factor;
 import com.jujin.agent.quant.factor.FactorEngine;

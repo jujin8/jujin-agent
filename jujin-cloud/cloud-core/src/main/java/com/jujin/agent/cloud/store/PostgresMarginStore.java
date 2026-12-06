@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.market.client.MarginClient;
-import com.jujin.agent.market.client.MarginWritePort;
+import com.jujin.agent.market.port.MarginWritePort;
 import com.jujin.agent.storage.port.MarginPort;
 import com.jujin.agent.storage.port.MarginRecord;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -24,7 +24,7 @@ public final class PostgresMarginStore extends ReferenceReadSupport
     }
 
     @Override
-    public void append(String code, List<MarginClient.MarginData> rows) {
+    public void append(String code, List<MarginRecord> rows) {
         if (rows == null || rows.isEmpty()) return;
         String text = MarginClient.format(code, rows);
         long ingestId = ensureLiveIngest(ReferencePayloadImporter.MARGIN, "live:margin");

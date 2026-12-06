@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.market.client.ValuationClient;
-import com.jujin.agent.market.client.ValuationWritePort;
+import com.jujin.agent.market.port.ValuationWritePort;
 import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.agent.storage.port.ValuationPort;
 import com.jujin.agent.storage.port.ValuationRecord;
@@ -34,7 +34,7 @@ public final class PostgresValuationStore extends ReferenceReadSupport
     }
 
     @Override
-    public void append(String code, List<ValuationClient.Valuation> rows) {
+    public void append(String code, List<ValuationRecord> rows) {
         if (rows == null || rows.isEmpty()) return;
         long ingestId = ensureLiveIngest(ReferencePayloadImporter.VALUATION, "live:valuation");
         db.transaction(() -> {

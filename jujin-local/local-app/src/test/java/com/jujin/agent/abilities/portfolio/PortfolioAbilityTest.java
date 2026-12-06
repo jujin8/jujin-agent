@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.portfolio;
 
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 
 import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.assess.core.DiagnosisResult;
@@ -30,7 +30,7 @@ class PortfolioAbilityTest {
         Constructor<PortfolioAbility> c = PortfolioAbility.class.getConstructor(
             com.jujin.agent.abilities.portfolio.PortfolioPort.class,
             com.jujin.agent.market.port.LatestQuotePort.class,
-            com.jujin.agent.market.index.StockCatalogPort.class,
+            com.jujin.agent.market.port.StockCatalogPort.class,
             com.jujin.agent.storage.port.KlineReadPort.class,
             DiagnosisPort.class);
         return c.newInstance(null, null, null, null, port);

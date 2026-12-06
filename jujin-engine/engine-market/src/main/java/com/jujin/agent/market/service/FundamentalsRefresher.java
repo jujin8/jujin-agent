@@ -1,7 +1,7 @@
 package com.jujin.agent.market.service;
 
 import com.jujin.agent.market.client.FundamentalsClient;
-import com.jujin.agent.market.service.FundamentalsRefreshPort;
+import com.jujin.agent.market.port.FundamentalsRefreshPort;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.port.FundamentalStorePort;

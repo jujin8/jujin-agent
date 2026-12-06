@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.score;
 
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.quant.contract.UniverseFilter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

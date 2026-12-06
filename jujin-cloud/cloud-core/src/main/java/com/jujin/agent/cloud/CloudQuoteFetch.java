@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud;
 
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.market.model.GlobalQuote;
 import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.market.port.QuoteFetchPort;

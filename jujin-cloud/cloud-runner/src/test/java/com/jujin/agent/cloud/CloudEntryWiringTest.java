@@ -97,7 +97,7 @@ class CloudEntryWiringTest {
             assertNotNull(app.get(com.jujin.agent.market.port.MarketCollectionPort.class));
             // 选股/板块/估值读端口不能回落到空实现。
             assertNotNull(app.get(com.jujin.agent.storage.port.SectorPerfPort.class));
-            assertNotNull(app.get(com.jujin.agent.market.service.SectorRSPort.class));
+            assertNotNull(app.get(com.jujin.agent.market.port.SectorRSPort.class));
             assertNotNull(app.get(com.jujin.agent.storage.port.MarketCapPort.class));
             assertNotNull(app.get(com.jujin.agent.storage.port.ValuationSnapshotPort.class));
             assertNotNull(app.get(com.jujin.agent.storage.port.DataQualityPort.class));

@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.port.FactorStorePort;
 import com.jujin.agent.quant.factor.FactorEngine;

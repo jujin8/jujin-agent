@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import com.jujin.agent.market.model.GlobalQuote;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.market.gateway.MarketDataGateway;
+import com.jujin.agent.market.port.MarketDataGateway;
 import com.jujin.agent.storage.StockIdentity;
 
 /**

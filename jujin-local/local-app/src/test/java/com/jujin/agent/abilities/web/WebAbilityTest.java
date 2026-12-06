@@ -48,7 +48,7 @@ class WebAbilityTest {
     }
 
     private static void register(ToolRegistry reg, WebAbility ability,
-                                 com.jujin.agent.storage.evidence.EvidenceLedger ledger) {
+                                 com.jujin.agent.runtime.evidence.EvidenceLedger ledger) {
         reg.registerAll(ability.toolsFor(
             com.jujin.agent.runtime.tool.AbilityContext.local("CN"), ledger));
     }
@@ -252,7 +252,7 @@ class WebAbilityTest {
             });
         var docs = LocalContentStores.documents(homeDir);
         var reg = new ToolRegistry();
-        var ledger = new com.jujin.agent.storage.evidence.EvidenceLedger();
+        var ledger = new com.jujin.agent.runtime.evidence.EvidenceLedger();
         register(reg, new WebAbility(ws,
             com.jujin.agent.content.fetch.FetchChannel.localOnly(new WebFetcher()),
             new DocSearchStore(docs),
@@ -270,7 +270,7 @@ class WebAbilityTest {
     @Test
     void webSearchFallsBackToFinanceNewsBeforeBing(@TempDir Path homeDir) {
         var docs = LocalContentStores.documents(homeDir);
-        var news = new com.jujin.agent.storage.evidence.EvidenceSource() {
+        var news = new com.jujin.agent.runtime.evidence.EvidenceSource() {
             @Override public String id() { return "news:finance"; }
             @Override public com.jujin.agent.storage.evidence.SourceKind kind() {
                 return com.jujin.agent.storage.evidence.SourceKind.WEB;
@@ -294,7 +294,7 @@ class WebAbilityTest {
                         java.time.Instant.now(), null, "东方财富", false, null)));
             }
         };
-        var gw = new com.jujin.agent.storage.evidence.EvidenceGateway(List.of(
+        var gw = new com.jujin.agent.runtime.evidence.EvidenceGateway(List.of(
             new com.jujin.agent.content.evidence.WebSearchSource(
                 new com.jujin.agent.content.search.WebSearch("", "", "https://api.deepseek.com")),
             new com.jujin.agent.content.evidence.WebFetchSource(

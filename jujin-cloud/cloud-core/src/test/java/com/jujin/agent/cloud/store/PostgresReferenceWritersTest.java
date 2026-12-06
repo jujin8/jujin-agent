@@ -54,18 +54,18 @@ class PostgresReferenceWritersTest {
     void valuationMarginFundFlowConsensusAndSectorWriteThenRead() {
         var d = LocalDate.parse("2026-11-03");
         var valuation = new PostgresValuationStore(db, versions);
-        valuation.append("600519", List.of(new ValuationClient.Valuation(d,
+        valuation.append("600519", List.of(new com.jujin.agent.storage.port.ValuationRecord(d,
             new BigDecimal("20"), new BigDecimal("3"), new BigDecimal("4"),
             new BigDecimal("5"), new BigDecimal("100"))));
         assertEquals(1, valuation.query("600519", d).size());
         assertEquals(20, valuation.query("600519", d).getFirst().peTtm().intValue());
 
         var margin = new PostgresMarginStore(db, versions);
-        margin.append("600519", List.of(new MarginClient.MarginData(d, "贵州茅台",
+        margin.append("600519", List.of(new com.jujin.agent.storage.port.MarginRecord(d,
             new BigDecimal("10"), new BigDecimal("1"), new BigDecimal("0.5"),
-            new BigDecimal("0.5"), new BigDecimal("0.2"), new BigDecimal("0.3"),
-            new BigDecimal("0.4"), new BigDecimal("1.1"), new BigDecimal("2"),
-            null, null)));
+            new BigDecimal("0.2"), new BigDecimal("0.3"), new BigDecimal("0.4"),
+            new BigDecimal("1.1"), new BigDecimal("2"), "贵州茅台",
+            new BigDecimal("0.5"), null, null)));
         assertEquals(1, margin.query("600519", d).size());
         assertFalse(margin.queryText("600519", d).isEmpty());
 

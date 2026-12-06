@@ -31,7 +31,7 @@ import com.jujin.agent.storage.port.ValuationRecord;
  * {@code asOf} 截断（分位因子只能看历史，不能看未来）。
  */
 public final class ValuationCache implements com.jujin.agent.storage.port.ValuationPort,
-    com.jujin.agent.market.client.ValuationWritePort {
+    com.jujin.agent.market.port.ValuationWritePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(ValuationCache.class);
 
@@ -44,7 +44,7 @@ public final class ValuationCache implements com.jujin.agent.storage.port.Valuat
     }
 
     /** 写入一批日估值（同日重复写=覆盖语义由读取侧去重）。 */
-    public void append(String code, List<ValuationClient.Valuation> rows) {
+    public void append(String code, List<ValuationRecord> rows) {
         if (rows == null || rows.isEmpty()) return;
         var sb = new StringBuilder();
         for (var r : rows) {

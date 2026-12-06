@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.strategy;
 
-import com.jujin.agent.market.index.StockCatalogPort;
+import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.UniverseFilter;
 import com.jujin.agent.quant.factor.AiguAction;

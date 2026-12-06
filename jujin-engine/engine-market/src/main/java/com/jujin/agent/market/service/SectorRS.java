@@ -1,6 +1,6 @@
-package com.jujin.agent.cloud;
+package com.jujin.agent.market.service;
 
-import com.jujin.agent.market.service.SectorRSPort;
+import com.jujin.agent.market.port.SectorRSPort;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.KlineReadPort;
@@ -19,11 +19,11 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Cloud 板块 RS 加速度：用每日全市场快照聚合成行业日收益，再对比 000905。
  *
- * <p>与 local 的 {@code SectorRSService} 同一口径：RS = 行业日收益 − 基准日收益，
+ * <p>通用口径：RS = 行业日收益 − 基准日收益，
  * 加速度 = 近 10 日平均 RS − 前序平均 RS，映射到 0–100（50 为中性）。
- * 数据全部来自 active PostgreSQL，不依赖本地板块快照文件。
+ * 数据来自宿主提供的 {@link SectorPerfPort}，local/cloud 各自绑定存储实现。
  */
-public final class CloudSectorRS implements SectorRSPort {
+public final class SectorRS implements SectorRSPort {
 
     private static final String BENCHMARK = "000905";
     private static final int MAX_HISTORY_DAYS = 70;
@@ -38,7 +38,7 @@ public final class CloudSectorRS implements SectorRSPort {
         new ConcurrentHashMap<>();
 
     @Inject
-    public CloudSectorRS(SectorPerfPort perf, StockClassificationPort classification,
+    public SectorRS(SectorPerfPort perf, StockClassificationPort classification,
                          KlineReadPort klines) {
         this.perf = perf;
         this.classification = classification;

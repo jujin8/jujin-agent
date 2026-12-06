@@ -285,12 +285,12 @@ public final class AgentCloudModule implements ModuleEx {
         binder.bind(PostgresValuationStore.class).to(PostgresValuationStore.class);
         binder.bind(com.jujin.agent.storage.port.ValuationPort.class)
             .id("postgres").to(c -> c.get(PostgresValuationStore.class)).primary();
-        binder.bind(com.jujin.agent.market.client.ValuationWritePort.class)
+        binder.bind(com.jujin.agent.market.port.ValuationWritePort.class)
             .id("postgres").to(c -> c.get(PostgresValuationStore.class)).primary();
         binder.bind(PostgresMarginStore.class).to(PostgresMarginStore.class);
         binder.bind(com.jujin.agent.storage.port.MarginPort.class)
             .id("postgres").to(c -> c.get(PostgresMarginStore.class)).primary();
-        binder.bind(com.jujin.agent.market.client.MarginWritePort.class)
+        binder.bind(com.jujin.agent.market.port.MarginWritePort.class)
             .id("postgres").to(c -> c.get(PostgresMarginStore.class)).primary();
         binder.bind(PostgresFundFlowStore.class).to(PostgresFundFlowStore.class);
         binder.bind(com.jujin.agent.storage.port.FundFlowPort.class)

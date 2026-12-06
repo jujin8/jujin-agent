@@ -70,7 +70,7 @@ class AgentDiagnosisTest {
 
     private AgentDiagnosis agent(FakeAnalyst a) {
         // 只测咨询与映射：collector/manager 不参与，可传 null
-        return new AgentDiagnosis(null, null, null, new com.jujin.agent.storage.evidence.EvidenceGateway(List.of()), List.of(a));
+        return new AgentDiagnosis(null, null, null, new com.jujin.agent.runtime.evidence.EvidenceGateway(List.of()), List.of(a));
     }
 
     private FlowContext ctx() {
@@ -165,11 +165,11 @@ class AgentDiagnosisTest {
     @Test
     void extraToolsFromTheDeliveryLayerAreRegistered() {
         var manager = new ResearchManager(null, null, null, null, null, null);
-        var agent = new AgentDiagnosis(null, manager, null, new com.jujin.agent.storage.evidence.EvidenceGateway(List.of()), List.of(new FakeAnalyst()));
+        var agent = new AgentDiagnosis(null, manager, null, new com.jujin.agent.runtime.evidence.EvidenceGateway(List.of()), List.of(new FakeAnalyst()));
         var ledger = new AgentDiagnosis.Ledger();
 
         var reg = agent.registryFor(ctx(), "600519", Market.CN, ledger,
-            new com.jujin.agent.storage.evidence.EvidenceLedger(),
+            new com.jujin.agent.runtime.evidence.EvidenceLedger(),
             (r, ev) -> r.register(com.jujin.agent.assess.core.ToolSpecs.tool("web_search",
                 "probe", com.jujin.agent.runtime.core.Sensitivity.NETWORK,
                 Map.of("query", Map.of("type", "string")), List.of("query"),
@@ -184,7 +184,7 @@ class AgentDiagnosisTest {
     /** `get_market_data`：结构化取数走网关，输出带 [E#]，默认取当前标的。 */
     @Test
     void marketDataToolReadsThroughTheGateway() {
-        var marketSource = new com.jujin.agent.storage.evidence.EvidenceSource() {
+        var marketSource = new com.jujin.agent.runtime.evidence.EvidenceSource() {
             @Override public String id() { return "market:data"; }
             @Override public com.jujin.agent.storage.evidence.SourceKind kind() {
                 return com.jujin.agent.storage.evidence.SourceKind.LOCAL;
@@ -212,10 +212,10 @@ class AgentDiagnosisTest {
         };
         var manager = new ResearchManager(null, null, null, null, null, null);
         var agent = new AgentDiagnosis(null, manager, null,
-            new com.jujin.agent.storage.evidence.EvidenceGateway(List.of(marketSource)),
+            new com.jujin.agent.runtime.evidence.EvidenceGateway(List.of(marketSource)),
             List.of(new FakeAnalyst()));
         var ledger = new AgentDiagnosis.Ledger();
-        var evLedger = new com.jujin.agent.storage.evidence.EvidenceLedger();
+        var evLedger = new com.jujin.agent.runtime.evidence.EvidenceLedger();
         var reg = agent.registryFor(ctx(), "600519", Market.CN, ledger, evLedger, null);
 
         String out = reg.invoke("get_market_data", Map.of("topic", "KLINE_DAILY")).text();

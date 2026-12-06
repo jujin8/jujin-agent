@@ -36,7 +36,7 @@ import com.jujin.agent.storage.port.MarginRecord;
  * <pre> "financeNetBuy5D":-3.44,"ratioPct":1.065,"secBal":2.61,"text":"..."}</pre>
  */
 public final class MarginCache implements com.jujin.agent.storage.port.MarginPort,
-    com.jujin.agent.market.client.MarginWritePort {
+    com.jujin.agent.market.port.MarginWritePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarginCache.class);
 
@@ -49,7 +49,7 @@ public final class MarginCache implements com.jujin.agent.storage.port.MarginPor
     }
 
     /** 写入一日的一批股票明细（同日重复写=覆盖语义由读取侧去重保证，采集侧按增量采）。 */
-    public void append(String code, List<MarginClient.MarginData> rows) {
+    public void append(String code, List<MarginRecord> rows) {
         if (rows == null || rows.isEmpty()) return;
         var sb = new StringBuilder();
         String text = MarginClient.format(code, rows);

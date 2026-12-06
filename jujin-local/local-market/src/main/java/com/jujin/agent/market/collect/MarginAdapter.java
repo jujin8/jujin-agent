@@ -1,7 +1,7 @@
 package com.jujin.agent.market.collect;
 
 import com.jujin.agent.market.client.MarginClient;
-import com.jujin.agent.market.client.MarginWritePort;
+import com.jujin.agent.market.port.MarginWritePort;
 import com.jujin.agent.storage.port.MarginPort;
 
 import com.jujin.agent.storage.Market;

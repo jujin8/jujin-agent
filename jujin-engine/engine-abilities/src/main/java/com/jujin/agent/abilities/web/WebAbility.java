@@ -10,8 +10,8 @@ import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.storage.evidence.Evidence;
-import com.jujin.agent.storage.evidence.EvidenceGateway;
-import com.jujin.agent.storage.evidence.EvidenceLedger;
+import com.jujin.agent.runtime.evidence.EvidenceGateway;
+import com.jujin.agent.runtime.evidence.EvidenceLedger;
 import com.jujin.agent.storage.evidence.EvidenceQuery;
 import com.jujin.agent.storage.evidence.EvidenceResult;
 import com.jujin.agent.storage.evidence.EvidenceScope;
@@ -38,7 +38,7 @@ import java.util.Map;
  * 是四件事，回给模型的话必须不同 —— 否则它会把"抓不到"当成"这事没发生"。
  */
 public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
-        com.jujin.agent.storage.evidence.EvidenceAwareAbility {
+        com.jujin.agent.runtime.evidence.EvidenceAwareAbility {
 
     /** 三个证据源的 id（与 {@code content.evidence} 里的实现一致）。 */
     static final String SRC_SEARCH = "web:search";

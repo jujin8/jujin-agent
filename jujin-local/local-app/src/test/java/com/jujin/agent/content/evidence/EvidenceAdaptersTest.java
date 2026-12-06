@@ -9,7 +9,7 @@ import com.jujin.agent.content.search.SearchQuery;
 import com.jujin.agent.content.search.SearchResult;
 import com.jujin.agent.content.search.WebSearch;
 import com.jujin.agent.storage.evidence.EvidenceScope;
-import com.jujin.agent.storage.evidence.EvidenceSource;
+import com.jujin.agent.runtime.evidence.EvidenceSource;
 import com.jujin.agent.storage.evidence.EvidenceStatus;
 import com.jujin.agent.storage.evidence.SourceKind;
 import org.junit.jupiter.api.Test;

@@ -5,6 +5,7 @@ import com.jujin.agent.storage.AtomicFile;
 import com.jujin.agent.storage.DataUtils;
 
 import com.jujin.agent.market.client.IndexCatalog;
+import com.jujin.agent.market.port.StockCatalogPort;
 
 import com.jujin.agent.storage.StoreFormat;
 

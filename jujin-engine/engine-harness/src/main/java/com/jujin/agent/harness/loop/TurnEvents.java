@@ -79,7 +79,7 @@ final class TurnEvents {
 
     /** 证据账本事件（跨轮 E# 连续：即使本轮失败，已分配的编号也不能复用）。 */
     static void recordEvidence(TurnRunner.Context ctx,
-                               com.jujin.agent.storage.evidence.EvidenceLedger ledger) {
+                               com.jujin.agent.runtime.evidence.EvidenceLedger ledger) {
         if (ctx == null || ledger.entries().isEmpty()) return;
         var entries = new java.util.ArrayList<Map<String, Object>>();
         for (var e : ledger.entries()) {
