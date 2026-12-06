@@ -1,6 +1,6 @@
 package com.jujin.agent.app.tools;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.db.PublicDatabases;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;

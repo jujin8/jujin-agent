@@ -1,6 +1,6 @@
 package com.jujin.agent.market.derive;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 
 import com.jujin.agent.market.client.DefaultHttpGateway;
 
@@ -37,7 +37,7 @@ class AdjFactorValidatorTest {
 
     private AdjFactorValidator newValidator() {
         Path root = StoragePaths.home();
-        Assumptions.assumeTrue(Files.exists(root.resolve(com.jujin.agent.storage.StoragePaths.DB_QUOTE)),
+        Assumptions.assumeTrue(Files.exists(root.resolve(com.jujin.agent.config.StoragePaths.DB_QUOTE)),
             "本地 quote.db 不存在（未初始化），跳过");
         HttpGateway http = new com.jujin.agent.market.client.DefaultHttpGateway(3, 200L);
         var store = new AdjFactorStore(root);

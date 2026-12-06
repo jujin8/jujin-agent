@@ -3,7 +3,7 @@ package com.jujin.agent.storage.memory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.nio.file.Files;

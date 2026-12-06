@@ -5,7 +5,7 @@ import com.jujin.agent.storage.port.Decision;
 import com.jujin.agent.storage.model.KlinePeriod;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.quant.contract.StrategyPlugin;

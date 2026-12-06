@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.store;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

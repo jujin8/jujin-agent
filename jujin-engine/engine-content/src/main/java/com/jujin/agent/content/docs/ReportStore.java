@@ -1,7 +1,7 @@
 package com.jujin.agent.content.docs;
 
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.db.AccountDatabasePort;
+import com.jujin.agent.config.StoragePaths;
+import com.jujin.agent.storage.port.AccountDatabasePort;
 import com.jujin.agent.storage.object.ObjectStoragePort;
 import com.jujin.agent.content.docs.DocumentStore.Kind;
 import com.jujin.freeway.db.Row;

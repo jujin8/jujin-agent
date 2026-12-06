@@ -1,6 +1,6 @@
 package com.jujin.agent.market.adapter;
 
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 import com.jujin.agent.market.derive.AdjFactorBuilder;
 import com.jujin.agent.market.client.EastMoneyDividendClient;
 import com.jujin.agent.market.client.SinaAdjFactorClient;

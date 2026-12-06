@@ -1,7 +1,7 @@
 package com.jujin.agent.storage.db;
 
 import com.jujin.agent.storage.DataReadException;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

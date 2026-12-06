@@ -4,9 +4,9 @@ import com.jujin.agent.storage.db.JsonlCacheWriter;
 import com.jujin.agent.storage.db.FundFlowCache;
 import com.jujin.agent.storage.db.PayloadStore;
 
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 import com.jujin.agent.market.client.MarginClient;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;

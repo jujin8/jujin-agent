@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.store;
 
-import com.jujin.agent.storage.db.FactorCompactCodec;
+import com.jujin.agent.storage.contract.FactorCompactCodec;
 import com.jujin.agent.storage.port.FactorCaliber;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

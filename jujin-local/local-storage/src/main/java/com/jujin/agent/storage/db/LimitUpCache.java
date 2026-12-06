@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.db;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -91,14 +91,14 @@ public final class LimitUpCache {
             for (var e : sortedHeat.entrySet()) {
                 if (!first) sb.append(',');
                 first = false;
-                sb.append("[\"").append(com.jujin.agent.storage.DataUtils.escapeJson(e.getKey())).append("\",").append(e.getValue()).append("]");
+                sb.append("[\"").append(com.jujin.agent.config.DataUtils.escapeJson(e.getKey())).append("\",").append(e.getValue()).append("]");
             }
             sb.append("],\"topThemes\":[");
             first = true;
             for (String theme : snap.topThemes()) {
                 if (!first) sb.append(',');
                 first = false;
-                sb.append('"').append(com.jujin.agent.storage.DataUtils.escapeJson(theme)).append('"');
+                sb.append('"').append(com.jujin.agent.config.DataUtils.escapeJson(theme)).append('"');
             }
             sb.append("]}\n");
             return sb.toString();

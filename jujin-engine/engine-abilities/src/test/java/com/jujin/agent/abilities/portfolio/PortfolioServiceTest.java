@@ -174,7 +174,7 @@ class PortfolioServiceTest {
     @Test
     void corruptFile_shouldNotSilentlyResetToInitialCash(@TempDir Path homeDir) throws Exception {
         // 账户分区后持仓落在 store/accounts/<local>/portfolio.json
-        Path file = homeDir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(
+        Path file = homeDir.resolve(com.jujin.agent.config.StoragePaths.accountPath(
             com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
         Files.createDirectories(file.getParent());
         Files.writeString(file, "{ 这不是合法 JSON");
@@ -266,12 +266,12 @@ class PortfolioServiceTest {
         var svc = new PortfolioService(homeDir);
         svc.execute("local", diag(Decision.BUY, 50), new BigDecimal("100.00"), Market.CN);
 
-        Path localFile = homeDir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(
+        Path localFile = homeDir.resolve(com.jujin.agent.config.StoragePaths.accountPath(
             com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
         assertEquals(localFile, svc.dataFile("local"), "初始应绑定 local");
 
         svc.state("family");
-        Path familyFile = homeDir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(
+        Path familyFile = homeDir.resolve(com.jujin.agent.config.StoragePaths.accountPath(
             "family", "portfolio.json"));
         assertEquals(familyFile, svc.dataFile("family"), "显式账户应切到自己的文件");
         assertEquals(localFile, svc.dataFile("local"), "local 的文件路径不随 family 操作改变");

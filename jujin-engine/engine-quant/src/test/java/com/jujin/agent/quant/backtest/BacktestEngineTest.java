@@ -269,7 +269,7 @@ class BacktestEngineTest {
             double price = 10.0;
             double benchPrice = 5000.0;
             for (var d = START; !d.isAfter(END); d = d.plusDays(1)) {
-                if (!com.jujin.agent.storage.TradingCalendar.isTradingDay(d, Market.CN)) continue;
+                if (!com.jujin.agent.config.TradingCalendar.isTradingDay(d, Market.CN)) continue;
                 // 价格小幅随机游走
                 price = price * (1 + (rng.nextDouble() - 0.48) * 0.02);
                 stockPrices.put(d, Math.round(price * 100.0) / 100.0);
@@ -282,7 +282,7 @@ class BacktestEngineTest {
             var benchPrices = new HashMap<LocalDate, Double>();
             double bp = 5000.0;
             for (var d = START; !d.isAfter(END); d = d.plusDays(1)) {
-                if (!com.jujin.agent.storage.TradingCalendar.isTradingDay(d, Market.CN)) continue;
+                if (!com.jujin.agent.config.TradingCalendar.isTradingDay(d, Market.CN)) continue;
                 bp = bp * (1 + (rng.nextDouble() - 0.48) * 0.015);
                 benchPrices.put(d, Math.round(bp * 100.0) / 100.0);
             }

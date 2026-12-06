@@ -16,6 +16,7 @@
     <description>行情域：数据源 SPI 与适配器、直连客户端、采集与衍生计算、缓存与服务（原名 data；会话/存储/指标/文档已各自独立成模块）</description>
 
     <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-config</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-market</artifactId><version>${project.version}</version></dependency>
         <dependency>
             <groupId>com.jujin8.freeway</groupId>

@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.maintenance;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.db.PayloadStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

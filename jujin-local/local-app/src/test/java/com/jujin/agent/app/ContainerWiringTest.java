@@ -58,7 +58,7 @@ class ContainerWiringTest {
      */
     private static com.jujin.agent.runtime.run.RunId seedLeftoverRun() throws Exception {
         var home = java.nio.file.Path.of(System.getenv().getOrDefault("JJ_HOME", "target/test-home"));
-        var dir = home.resolve(com.jujin.agent.storage.StoragePaths.RUNTIME_RUNS);
+        var dir = home.resolve(com.jujin.agent.config.StoragePaths.RUNTIME_RUNS);
         java.nio.file.Files.createDirectories(dir);
         var id = com.jujin.agent.runtime.run.RunId.of("r-leftover-" + Long.toString(
             System.nanoTime() % 1_000_000, 36));

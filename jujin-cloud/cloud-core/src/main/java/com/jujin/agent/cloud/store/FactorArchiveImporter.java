@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud.store;
 
-import com.jujin.agent.storage.db.FactorArchiveManifest;
-import com.jujin.agent.storage.db.FactorCompactCodec;
+import com.jujin.agent.storage.contract.FactorArchiveManifest;
+import com.jujin.agent.storage.contract.FactorCompactCodec;
 import com.jujin.freeway.db.Database;
 
 import java.io.InputStream;

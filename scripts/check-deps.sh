@@ -15,13 +15,14 @@
 set -u
 fail=0
 
-MODULES="runtime effects session storage indicators content ledger market account quant judgment assess abilities harness server app cloud cli"
+MODULES="runtime effects session storage config indicators content ledger market account quant judgment assess abilities harness server app cloud cli"
 
 module_dir() {
     case "$1" in
         runtime) echo "jujin-engine/engine-runtime" ;;
         effects) echo "jujin-engine/engine-effects" ;;
         session) echo "jujin-engine/engine-session" ;;
+        config) echo "jujin-engine/engine-config" ;;
         indicators) echo "jujin-engine/engine-indicators" ;;
         account) echo "jujin-engine/engine-account" ;;
         content) echo "jujin-engine/engine-content" ;;
@@ -47,7 +48,7 @@ declared() { # $1=pom  $2=0(compile) | 1(test)
     local pom="$1" want="$2"
     WANT_TEST="$want" perl -0777 -ne '
         my %engine_alias = (
-            model => "storage", ports => "storage", config => "storage",
+            model => "storage", ports => "storage", config => "config",
             runtime => "runtime", session => "session", effects => "effects",
             indicators => "indicators", account => "account", ledger => "ledger", content => "content", judgment => "judgment", quant => "quant", harness => "harness", market => "market", assess => "assess", memory => "storage", abilities => "abilities", web => "server", app => "server", command => "server", scheduler => "server", watch => "server", testkit => "testkit"
         );

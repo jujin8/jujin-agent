@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.db;
 
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoreFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

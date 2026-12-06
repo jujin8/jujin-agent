@@ -1,11 +1,13 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.storage.port.WriteGate;
 
 
 
-import com.jujin.agent.storage.StoragePaths;
 
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoragePaths;
+
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.agent.storage.model.FinIndicator;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;

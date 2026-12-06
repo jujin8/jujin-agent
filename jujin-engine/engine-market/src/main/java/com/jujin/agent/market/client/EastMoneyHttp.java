@@ -1,6 +1,6 @@
 package com.jujin.agent.market.client;
 
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 
 import java.io.IOException;
 import java.net.URI;

@@ -379,7 +379,7 @@ public final class TechPrecomputeService {
         var days = new ArrayList<LocalDate>();
         LocalDate d = from;
         while (!d.isAfter(to)) {
-            if (com.jujin.agent.storage.TradingCalendar.isTradingDay(d, Market.CN)) {
+            if (com.jujin.agent.config.TradingCalendar.isTradingDay(d, Market.CN)) {
                 days.add(d);
             }
             d = d.plusDays(1);

@@ -1,5 +1,11 @@
 package com.jujin.agent.storage;
 
+import com.jujin.agent.config.StoragePaths;
+
+import com.jujin.agent.config.StorageLayout;
+
+import com.jujin.agent.config.DataRootProbe;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

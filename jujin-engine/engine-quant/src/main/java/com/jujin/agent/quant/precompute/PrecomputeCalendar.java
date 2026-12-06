@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.precompute;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.config.TradingCalendar;
 
 import java.time.LocalDate;
 import java.util.ArrayList;

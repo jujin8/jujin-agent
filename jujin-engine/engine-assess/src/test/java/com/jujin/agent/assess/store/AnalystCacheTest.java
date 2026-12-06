@@ -1,7 +1,7 @@
 package com.jujin.agent.assess.store;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;

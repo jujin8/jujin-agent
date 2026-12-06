@@ -57,7 +57,7 @@ public final class ScoringSignalProviderFactory {
                                         com.jujin.agent.quant.contract.StrategyParams.TradeParams trade) {
         return new ScoringSignalProvider(plugin, stockInfoIndex, klineStore,
             finDataStore, sectorHeatService, precomputedStore, marketStore, factorEngine, trade)
-            .withAppDir(com.jujin.agent.storage.StoragePaths.home())
+            .withAppDir(com.jujin.agent.config.StoragePaths.home())
             .withCacheMaxDays(cacheMaxDays)
             .withOverrides(overrides)
             .withScoreRefreshInterval(plugin.scoreRefreshInterval());

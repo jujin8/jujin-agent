@@ -62,14 +62,14 @@ public final class SharedAppModule implements ModuleEx {
 
         // 账户级密钥/设置是 local/cloud 共用的凭据基础设施；全局 config.json
         // 写入和 setup 向导属于 local shell，见 LocalAppModule。
-        binder.bind(com.jujin.agent.storage.db.AccountSecretsStore.class)
-            .to(com.jujin.agent.storage.db.AccountSecretsStore.class);
+        binder.bind(com.jujin.agent.account.store.AccountSecretsStore.class)
+            .to(com.jujin.agent.account.store.AccountSecretsStore.class);
         binder.bind(com.jujin.agent.storage.secret.AccountSecretRepository.class)
-            .to(com.jujin.agent.storage.db.AccountSecretsStore.class);
-        binder.bind(com.jujin.agent.storage.db.AccountSettingsStore.class)
-            .to(com.jujin.agent.storage.db.AccountSettingsStore.class);
+            .to(com.jujin.agent.account.store.AccountSecretsStore.class);
+        binder.bind(com.jujin.agent.account.store.AccountSettingsStore.class)
+            .to(com.jujin.agent.account.store.AccountSettingsStore.class);
         binder.bind(com.jujin.agent.storage.setting.AccountSettingRepository.class)
-            .to(com.jujin.agent.storage.db.AccountSettingsStore.class);
+            .to(com.jujin.agent.account.store.AccountSettingsStore.class);
         binder.bind(com.jujin.agent.app.settings.AccountSecretResolver.class)
             .to(com.jujin.agent.app.settings.AccountSecretResolver.class);
         // 两个端口指向同一个实例：账户密钥只有一份真相

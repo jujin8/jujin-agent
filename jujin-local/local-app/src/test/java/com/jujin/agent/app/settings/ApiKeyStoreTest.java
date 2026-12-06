@@ -3,8 +3,8 @@ package com.jujin.agent.app.settings;
 import com.jujin.agent.local.settings.ApiKeyStore;
 
 import com.jujin.agent.storage.db.AccountDatabases;
-import com.jujin.agent.storage.db.AccountSecretsStore;
-import com.jujin.agent.storage.db.AccountSettingsStore;
+import com.jujin.agent.account.store.AccountSecretsStore;
+import com.jujin.agent.account.store.AccountSettingsStore;
 import com.jujin.agent.storage.secret.AccountSecretKeys;
 import com.jujin.agent.storage.setting.AccountSettingKeys;
 import com.jujin.freeway.commons.json.JsonUtils;

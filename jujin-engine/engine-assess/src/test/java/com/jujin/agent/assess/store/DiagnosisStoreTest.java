@@ -3,7 +3,7 @@ package com.jujin.agent.assess.store;
 import com.jujin.agent.assess.core.DiagnosisResult;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoreFormat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

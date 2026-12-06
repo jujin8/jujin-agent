@@ -2,7 +2,7 @@ package com.jujin.agent.account;
 
 import com.jujin.agent.storage.Market;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 
 import com.jujin.agent.storage.AccountContext;
 

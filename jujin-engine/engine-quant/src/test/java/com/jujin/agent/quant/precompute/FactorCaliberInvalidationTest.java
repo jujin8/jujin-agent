@@ -24,7 +24,7 @@ class FactorCaliberInvalidationTest {
         // quote 侧已确认万元（否则会先撞上"成交额单位未确认"）；factor 侧仍是过期口径。
         var stale = new CaliberPort() {
             @Override public String caliber(String dbName, String key) {
-                return com.jujin.agent.storage.StoragePaths.DB_QUOTE.equals(dbName)
+                return com.jujin.agent.config.StoragePaths.DB_QUOTE.equals(dbName)
                     ? com.jujin.agent.storage.port.QuoteUnits.WAN
                     : FactorCaliber.STALE_AMOUNT_WAN;
             }

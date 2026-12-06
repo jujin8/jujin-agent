@@ -2,7 +2,7 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.market.wiring.DataModule;
 import com.jujin.agent.session.SessionModule;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.market.spi.SourceAdapter;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowDriver;

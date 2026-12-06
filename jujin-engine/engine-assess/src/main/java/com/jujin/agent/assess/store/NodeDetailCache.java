@@ -2,8 +2,8 @@ package com.jujin.agent.assess.store;
 
 import com.jujin.agent.assess.core.NodeLabels;
 import com.jujin.agent.assess.core.NodeOutput;
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoragePaths;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;

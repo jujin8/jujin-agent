@@ -16,6 +16,7 @@
     <description>Shared server assembly: analysis wiring, HTTP handlers, scheduler, watch, settings and setup services.</description>
 
     <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-config</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-app</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-app-web</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-web</artifactId><version>${project.version}</version></dependency>

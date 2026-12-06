@@ -1,8 +1,8 @@
 package com.jujin.agent.storage.db;
 
 import com.jujin.agent.storage.KLineBar;
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.config.StoragePaths;
+import com.jujin.agent.config.TradingCalendar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.StockIdentity;

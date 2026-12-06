@@ -41,8 +41,8 @@ import com.jujin.agent.market.collect.MarginCollector;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.index.StockInfoEnricher;
 import com.jujin.agent.market.index.StockInfoIndex;
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoragePaths;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.market.collect.ValuationCollector;
 import com.jujin.agent.storage.model.KlinePeriod;
@@ -915,7 +915,7 @@ public final class DataBackfillService {
         progress.updatedAt = Instant.now().toString();
         try {
             Files.createDirectories(progressFile.getParent());
-            com.jujin.agent.storage.AtomicFile.writeString(progressFile, JsonUtils.toJson(progress.toJson()));
+            com.jujin.agent.config.AtomicFile.writeString(progressFile, JsonUtils.toJson(progress.toJson()));
         } catch (IOException e) {
             LOG.warn("Failed to save backfill progress: {}", e.getMessage());
         }

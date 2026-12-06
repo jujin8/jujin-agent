@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.factor;
 
 import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;

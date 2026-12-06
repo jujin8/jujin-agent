@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.store;
 
-import com.jujin.agent.storage.db.AccountDatabasePort;
+import com.jujin.agent.storage.port.AccountDatabasePort;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.migration.MigrationRunner;
 

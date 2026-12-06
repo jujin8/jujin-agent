@@ -214,7 +214,7 @@ class AgentMemoryStoreTest {
         Path f = store.file(ACC);
         Files.createDirectories(f.getParent());
         var root = com.jujin.freeway.commons.json.JsonUtils.object();
-        com.jujin.agent.storage.StoreFormat.putVersion(root, AgentMemoryStore.FORMAT_VERSION);
+        com.jujin.agent.config.StoreFormat.putVersion(root, AgentMemoryStore.FORMAT_VERSION);
         var arr = root.newArray("entries");
         for (int i = 0; i < texts.length; i++) {
             var o = arr.addObject();

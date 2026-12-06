@@ -1,8 +1,8 @@
 package com.jujin.agent.storage.memory;
 
-import com.jujin.agent.storage.AtomicFile;
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.AtomicFile;
+import com.jujin.agent.config.StoragePaths;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

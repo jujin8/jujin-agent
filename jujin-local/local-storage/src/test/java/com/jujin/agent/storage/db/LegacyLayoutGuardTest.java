@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.db;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

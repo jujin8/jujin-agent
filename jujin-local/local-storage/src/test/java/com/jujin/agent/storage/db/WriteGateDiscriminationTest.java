@@ -1,6 +1,8 @@
 package com.jujin.agent.storage.db;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.storage.port.WriteGate;
+
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;

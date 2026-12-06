@@ -4,7 +4,7 @@ import com.jujin.agent.market.index.StockInfoEnricher;
 
 import com.jujin.agent.market.index.StockInfoIndex;
 
-import com.jujin.agent.storage.Freshness;
+import com.jujin.agent.config.Freshness;
 
 import com.jujin.agent.market.client.TopicNormalizer;
 

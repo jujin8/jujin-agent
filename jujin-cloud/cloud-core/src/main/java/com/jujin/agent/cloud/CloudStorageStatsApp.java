@@ -4,7 +4,7 @@ import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.CloudStorageStats;
 import com.jujin.agent.cloud.store.CloudObjectStorage;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.ioc.symbol.SymbolSource;

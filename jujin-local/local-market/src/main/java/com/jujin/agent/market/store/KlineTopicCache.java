@@ -1,7 +1,7 @@
 package com.jujin.agent.market.store;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.config.TradingCalendar;
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.model.DataCategory;

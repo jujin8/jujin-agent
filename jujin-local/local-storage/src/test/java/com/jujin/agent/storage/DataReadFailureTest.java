@@ -1,5 +1,7 @@
 package com.jujin.agent.storage;
 
+import com.jujin.agent.config.StoragePaths;
+
 import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.agent.storage.db.PublicDatabases;
 import com.jujin.agent.storage.db.QuoteBars;

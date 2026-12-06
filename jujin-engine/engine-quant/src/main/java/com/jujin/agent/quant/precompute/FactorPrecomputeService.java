@@ -21,7 +21,7 @@ import com.jujin.agent.storage.port.FactorWriteSessionPort;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.FactorRow;
 import com.jujin.agent.storage.port.KlineReadPort;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.port.CaliberPort;
 import com.jujin.agent.storage.port.FactorCaliber;
 import com.jujin.agent.storage.port.QuoteUnits;

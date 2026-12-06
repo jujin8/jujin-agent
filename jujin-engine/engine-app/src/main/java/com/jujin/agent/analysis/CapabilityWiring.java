@@ -297,10 +297,10 @@ final class CapabilityWiring {
             .to(com.jujin.agent.scheduler.ScheduleService.class);
         b.bind(com.jujin.agent.abilities.automation.AutomationAbility.Schedules.class)
             .to(com.jujin.agent.scheduler.ScheduleService.class);
-        b.bind(com.jujin.agent.storage.db.PlaybookStore.class)
-            .to(com.jujin.agent.storage.db.PlaybookStore.class);
+        b.bind(com.jujin.agent.ledger.store.PlaybookStore.class)
+            .to(com.jujin.agent.ledger.store.PlaybookStore.class);
         b.bind(com.jujin.agent.storage.port.PlaybookPort.class)
-            .to(c -> c.get(com.jujin.agent.storage.db.PlaybookStore.class));
+            .to(c -> c.get(com.jujin.agent.ledger.store.PlaybookStore.class));
         b.bind(com.jujin.agent.judgment.PlaybookGenerator.class)
             .to(com.jujin.agent.judgment.PlaybookGenerator.class);
         b.bind(com.jujin.agent.abilities.support.ledger.LedgerImport.class)

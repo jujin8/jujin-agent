@@ -1,7 +1,7 @@
 package com.jujin.agent.storage.db;
 
 import com.jujin.agent.storage.DataReadException;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -192,7 +192,7 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
     // 统一走 DataUtils.escapeJson（旧手写版漏转 \t\b\f\控制符；NewsCache/ConsensusCache/
     // AnnouncementsCache 已收敛，本处补齐）。
     private static String escape(String s) {
-        return com.jujin.agent.storage.DataUtils.escapeJson(s);
+        return com.jujin.agent.config.DataUtils.escapeJson(s);
     }
 
     // ── Convenience formatter for LLM/API consumption ──────────

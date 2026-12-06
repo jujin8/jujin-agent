@@ -2,8 +2,8 @@ package com.jujin.agent.account;
 
 import com.jujin.agent.account.Alert;
 
-import com.jujin.agent.storage.AtomicFile;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.AtomicFile;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

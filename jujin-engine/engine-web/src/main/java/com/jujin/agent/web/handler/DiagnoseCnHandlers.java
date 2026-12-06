@@ -22,7 +22,7 @@ import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.agent.web.support.ApiSupport;
 import com.jujin.freeway.http.HttpExchange;

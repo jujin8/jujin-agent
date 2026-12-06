@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 
-import static com.jujin.agent.storage.DataUtils.*;
+import static com.jujin.agent.config.DataUtils.*;
 
 /**
  * Fetches HK stock quotes — Tencent primary (78 fields), Sina fallback (25 fields).

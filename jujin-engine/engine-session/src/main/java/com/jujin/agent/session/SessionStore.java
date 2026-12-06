@@ -1,6 +1,6 @@
 package com.jujin.agent.session;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.runtime.core.AgentCitation;
 import com.jujin.agent.runtime.core.AgentCitationRegistry;
 import com.jujin.agent.runtime.event.EventProtocol;

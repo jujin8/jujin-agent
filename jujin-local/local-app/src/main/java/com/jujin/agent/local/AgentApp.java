@@ -5,7 +5,7 @@ import com.jujin.agent.app.AgentConfigLoader;
 import com.jujin.agent.app.BootstrapConfig;
 import com.jujin.agent.app.BuildFreshness;
 import com.jujin.agent.market.wiring.DataModule;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
@@ -86,8 +86,8 @@ public final class AgentApp {
         //   真实文件系统才能定（JJ_DATA 显式指定 / $APP/data / 首次初始化），
         //   这不是静态初始化能做的事。
         // ═══════════════════════════════════════════════════════════
-        var probe = com.jujin.agent.storage.DataRootProbe.resolve(
-            com.jujin.agent.storage.EnvCascade::resolve,
+        var probe = com.jujin.agent.config.DataRootProbe.resolve(
+            com.jujin.agent.config.EnvCascade::resolve,
             Path.of(System.getProperty("user.home")),
             StoragePaths.app());
         for (var p : probe.problems()) {
@@ -101,7 +101,7 @@ public final class AgentApp {
         StoragePaths.install(probe.layout());
         LOG.info("[layout] {}", probe.layout().describe());
         try {
-            if (com.jujin.agent.storage.DataRootProbe.initialize(probe.layout().data())) {
+            if (com.jujin.agent.config.DataRootProbe.initialize(probe.layout().data())) {
                 LOG.info("[layout] 公开数据根已初始化: {}", probe.layout().data());
             }
         } catch (IOException e) {
@@ -113,7 +113,7 @@ public final class AgentApp {
         // 旧 5 库布局守卫必须**在容器创建之前**：freeway 主库（reference）会被容器立刻按
         // freeway.db.url 建出来；那会在旧数据根里留下一个空 reference.db，掩盖旧布局。
         try {
-            com.jujin.agent.storage.db.LegacyLayoutGuard.requireNoLegacyLayout(StoragePaths.data());
+            com.jujin.agent.config.LegacyLayoutGuard.requireNoLegacyLayout(StoragePaths.data());
         } catch (IllegalStateException e) {
             LOG.error("数据根布局不兼容，启动中止: {}", e.getMessage());
             System.exit(2);
@@ -139,12 +139,12 @@ public final class AgentApp {
         //   —— 那之后再迁移，"目标已存在"会把真正的大件数据全挡在旧位置
         //   （2026-11-06 真实事故：4.6G 公开数据在迁移后被判定为"目标已存在"而留在旧根）
         // ═══════════════════════════════════════════════════════════
-        com.jujin.agent.storage.StoragePaths.ensureRoots();
+        com.jujin.agent.config.StoragePaths.ensureRoots();
         try {
             com.jujin.agent.storage.db.LayoutMigration.run(
-                com.jujin.agent.storage.StoragePaths.home(),
-                com.jujin.agent.storage.StoragePaths.data(),
-                com.jujin.agent.storage.StoragePaths.app(),
+                com.jujin.agent.config.StoragePaths.home(),
+                com.jujin.agent.config.StoragePaths.data(),
+                com.jujin.agent.config.StoragePaths.app(),
                 "0.1.12");
         } catch (RuntimeException e) {
             LOG.warn("目录布局迁移跳过: {}", e.getMessage());

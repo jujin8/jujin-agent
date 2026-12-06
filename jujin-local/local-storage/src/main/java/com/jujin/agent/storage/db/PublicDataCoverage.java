@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.db;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.port.DataCoveragePort;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;

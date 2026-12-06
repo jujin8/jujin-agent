@@ -1,8 +1,8 @@
 package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
-import com.jujin.agent.storage.db.FactorArchiveManifest;
-import com.jujin.agent.storage.db.FactorCompactCodec;
+import com.jujin.agent.storage.contract.FactorArchiveManifest;
+import com.jujin.agent.storage.contract.FactorCompactCodec;
 import com.jujin.agent.storage.port.FactorCaliber;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.db.Row;

@@ -238,9 +238,9 @@ class AttributionStoreTest {
         new AttributionStore(resolver);   // 构造即建表
         var db = resolver.forAccount(AttributionStore.DEFAULT_ACCOUNT);
         assertEquals(AttributionStore.SCHEMA_VERSION,
-            com.jujin.agent.storage.StoreFormat.dbVersion(db, "schema:node_attribution"));
+            com.jujin.agent.config.StoreFormat.dbVersion(db, "schema:node_attribution"));
         assertEquals(AttributionStore.SCHEMA_VERSION,
-            com.jujin.agent.storage.StoreFormat.dbVersion(db, "schema:decision_ledger"));
+            com.jujin.agent.config.StoreFormat.dbVersion(db, "schema:decision_ledger"));
 
         // 重开（新解析器）仍可用：IF NOT EXISTS 幂等
         var store2 = new AttributionStore(accounts(dir));

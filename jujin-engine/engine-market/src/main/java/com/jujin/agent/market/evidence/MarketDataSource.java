@@ -1,7 +1,7 @@
 package com.jujin.agent.market.evidence;
 
 import com.jujin.agent.market.spi.DataSpec;
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 import com.jujin.agent.market.store.TopicDataResolver;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;

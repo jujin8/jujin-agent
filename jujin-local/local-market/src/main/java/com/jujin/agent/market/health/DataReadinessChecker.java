@@ -8,7 +8,7 @@ import com.jujin.agent.storage.port.FundamentalPort;
 
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.index.StockInfoIndex;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

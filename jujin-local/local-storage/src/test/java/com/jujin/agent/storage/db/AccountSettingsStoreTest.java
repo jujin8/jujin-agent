@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.account.store.AccountSettingsStore;
+
 import com.jujin.agent.storage.setting.AccountSettingKeys;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

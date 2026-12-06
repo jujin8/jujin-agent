@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.db;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.port.FactorRow;
 import com.jujin.agent.storage.port.TechRow;
 import com.jujin.freeway.db.Database;

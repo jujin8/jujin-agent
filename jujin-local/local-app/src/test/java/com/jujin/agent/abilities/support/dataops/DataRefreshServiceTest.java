@@ -602,7 +602,7 @@ class DataRefreshServiceTest {
     /** 最新交易日：KlineStore 会丢弃周末/假日 bar，测试不能用 LocalDate.now() 直接造数据（周末会红）。 */
     private static LocalDate lastTradingDay() {
         var d = LocalDate.now();
-        while (!com.jujin.agent.storage.TradingCalendar.isTradingDay(d, Market.CN)) {
+        while (!com.jujin.agent.config.TradingCalendar.isTradingDay(d, Market.CN)) {
             d = d.minusDays(1);
         }
         return d;

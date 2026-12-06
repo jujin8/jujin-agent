@@ -2,8 +2,8 @@ package com.jujin.agent.storage.db;
 
 import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.agent.runtime.job.JobStore.Job;
-import com.jujin.agent.storage.AtomicFile;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.AtomicFile;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;

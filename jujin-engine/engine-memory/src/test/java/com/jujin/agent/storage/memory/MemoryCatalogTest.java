@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.memory;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;

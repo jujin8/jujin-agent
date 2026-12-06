@@ -1,6 +1,6 @@
 package com.jujin.agent.market.wiring;
 
-import com.jujin.agent.storage.EnvCascade;
+import com.jujin.agent.config.EnvCascade;
 
 import com.jujin.agent.market.source.MarketDataFeed;
 

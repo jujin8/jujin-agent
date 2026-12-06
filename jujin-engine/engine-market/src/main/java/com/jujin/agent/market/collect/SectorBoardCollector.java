@@ -2,7 +2,7 @@ package com.jujin.agent.market.collect;
 
 import com.jujin.agent.market.client.EastMoneyRateLimiter;
 import com.jujin.agent.market.client.SignalDataClient;
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 import com.jujin.agent.storage.model.SectorEntry;
 import com.jujin.agent.storage.port.SectorWritePort;
 import com.jujin.freeway.commons.json.JsonArray;

@@ -1,11 +1,11 @@
 package com.jujin.agent.storage.maintenance;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.db.FactorArchive;
-import com.jujin.agent.storage.db.FactorArchiveManifest;
+import com.jujin.agent.storage.contract.FactorArchiveManifest;
 import com.jujin.agent.storage.db.FactorStoreAccess;
 import com.jujin.agent.storage.db.PublicDatabases;
-import com.jujin.agent.storage.db.WriteGate;
+import com.jujin.agent.storage.port.WriteGate;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSource;

@@ -1,6 +1,6 @@
 package com.jujin.agent.market.adapter;
 
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 import com.jujin.agent.market.client.HkKLineClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.DataCategory;

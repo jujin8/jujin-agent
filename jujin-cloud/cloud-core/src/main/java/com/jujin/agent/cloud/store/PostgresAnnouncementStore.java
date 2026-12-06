@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.store;
 
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 import com.jujin.agent.storage.model.Announcement;
 import com.jujin.agent.storage.port.AnnouncementPort;
 import com.jujin.agent.storage.port.AnnouncementWritePort;

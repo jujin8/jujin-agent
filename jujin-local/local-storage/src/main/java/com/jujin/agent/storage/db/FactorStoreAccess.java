@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.storage.port.WriteGate;
+
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
 

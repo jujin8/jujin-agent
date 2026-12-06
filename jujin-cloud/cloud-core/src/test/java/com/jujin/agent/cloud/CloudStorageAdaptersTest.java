@@ -37,7 +37,7 @@ import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.store.NodeDetailStore;
 import com.jujin.agent.content.docs.InboxStore;
 import com.jujin.agent.scheduler.ScheduleStore;
-import com.jujin.agent.storage.db.PlaybookStore;
+import com.jujin.agent.ledger.store.PlaybookStore;
 import com.jujin.agent.storage.model.PlaybookEntry;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.storage.Market;

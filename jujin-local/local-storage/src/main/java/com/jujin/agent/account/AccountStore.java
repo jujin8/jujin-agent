@@ -1,10 +1,10 @@
 package com.jujin.agent.account;
 
-import com.jujin.agent.storage.AtomicFile;
+import com.jujin.agent.config.AtomicFile;
 
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoreFormat;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 
 import com.jujin.agent.storage.Market;
 

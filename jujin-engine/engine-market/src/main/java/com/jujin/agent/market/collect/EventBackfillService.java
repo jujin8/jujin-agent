@@ -5,7 +5,7 @@ import com.jujin.agent.market.port.EventBackfillPort;
 import com.jujin.agent.market.client.CninfoClient;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.storage.AtomicFile;
+import com.jujin.agent.config.AtomicFile;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.AnnouncementWritePort;
 import com.jujin.agent.storage.port.NewsWritePort;

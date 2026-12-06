@@ -5,8 +5,8 @@ import com.jujin.agent.assess.core.DiagnosisResult;
 
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoragePaths;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;

@@ -24,7 +24,7 @@ import static com.jujin.agent.web.support.ApiSupport.queryParam;
 import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.service.QuoteService;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.account.WatchlistPort;
 
 /**
@@ -96,8 +96,8 @@ public final class MarketDataHandlers {
                 var all = new java.util.LinkedHashSet<>(col.watchlist(accountId));
                 try {
                     var names = java.nio.file.Files.readAllLines(
-                        com.jujin.agent.storage.StoragePaths.dataPath(
-                            com.jujin.agent.storage.StoragePaths.MARKET_STOCKS));
+                        com.jujin.agent.config.StoragePaths.dataPath(
+                            com.jujin.agent.config.StoragePaths.MARKET_STOCKS));
                     for (String line : names) {
                         if (line.isBlank()) continue;
                         int i = line.indexOf("\"code\"");

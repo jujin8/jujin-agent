@@ -6,7 +6,7 @@ import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.factor.TechPrecomputeService;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.model.SectorDay;
 import com.jujin.agent.storage.port.CaliberPort;
@@ -81,7 +81,7 @@ class FactorSyncCaliberTest {
         }
 
         private static boolean isQuote(String dbName) {
-            return com.jujin.agent.storage.StoragePaths.DB_QUOTE.equals(dbName);
+            return com.jujin.agent.config.StoragePaths.DB_QUOTE.equals(dbName);
         }
     }
 

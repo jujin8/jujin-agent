@@ -1,7 +1,7 @@
 package com.jujin.agent.market.collect;
 
 import com.jujin.agent.runtime.job.JobStore;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.db.FileJobStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;

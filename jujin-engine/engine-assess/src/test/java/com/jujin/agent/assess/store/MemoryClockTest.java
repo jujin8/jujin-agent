@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.store;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -58,14 +58,14 @@ class MemoryClockTest {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("600519_value.json"), ENTRY);
 
-        var defaultClock = new DiagnosisMemory(home.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50);   // 便捷构造 = 系统时钟
+        var defaultClock = new DiagnosisMemory(home.resolve(com.jujin.agent.config.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50);   // 便捷构造 = 系统时钟
         assertTrue(defaultClock.getPastContextForPrompt("600519", "value").isEmpty(),
             "系统时钟下这条 2026-01-12 过期的记忆不该再出现（否则说明 expiresAt 没被读）");
     }
 
     /** 用给定时钟读一次上下文，返回"是否被过滤掉（空）"。 */
     private static boolean stillVisible(Path home, Clock clock) {
-        var mem = new DiagnosisMemory(home.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50, clock);
+        var mem = new DiagnosisMemory(home.resolve(com.jujin.agent.config.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50, clock);
         return mem.getPastContextForPrompt("600519", "value").isEmpty();
     }
 
@@ -78,9 +78,9 @@ class MemoryClockTest {
 
         var a = new AtomicReference<String>();
         var b = new AtomicReference<String>();
-        a.set(new DiagnosisMemory(home.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50, at("2026-01-08T00:00:00Z"))
+        a.set(new DiagnosisMemory(home.resolve(com.jujin.agent.config.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50, at("2026-01-08T00:00:00Z"))
             .getEntry("600519", "value").expiresAt());
-        b.set(new DiagnosisMemory(home.resolve(com.jujin.agent.storage.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50, at("2026-02-08T00:00:00Z"))
+        b.set(new DiagnosisMemory(home.resolve(com.jujin.agent.config.StoragePaths.STORE_DIAGNOSIS_MEMORY), 50, at("2026-02-08T00:00:00Z"))
             .getEntry("600519", "value").expiresAt());
         assertEquals(a.get(), b.get(), "过期日是写入时定下的，不随读取时刻变化");
     }

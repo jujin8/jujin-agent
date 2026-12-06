@@ -19,7 +19,7 @@ import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.config.TradingCalendar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -121,7 +121,7 @@ public class ScoringSignalProvider implements SignalProvider {
      */
     private String dataFingerprint() {
         String sector = sectorHeatService == null ? "" : sectorHeatService.sectorSignature();
-        return dataFingerprint(com.jujin.agent.storage.StoragePaths.data(), sector);
+        return dataFingerprint(com.jujin.agent.config.StoragePaths.data(), sector);
     }
 
     /** 指纹计算本体（测试可见：dataDir 由调用方给，避免依赖全局 StoragePaths）。 */
@@ -141,9 +141,9 @@ public class ScoringSignalProvider implements SignalProvider {
 
     /** 计入指纹的公开库（顺序固定，保证同数据同指纹）。 */
     private static final java.util.List<String> DATA_DBS = java.util.List.of(
-        com.jujin.agent.storage.StoragePaths.DB_QUOTE,       // bars + adj_factor + 指数行
-        com.jujin.agent.storage.StoragePaths.DB_FACTOR,      // 预计算因子/技术指标
-        com.jujin.agent.storage.StoragePaths.DB_REFERENCE);  // 财报 + 新闻/公告 + 估值/两融/…（四库布局）
+        com.jujin.agent.config.StoragePaths.DB_QUOTE,       // bars + adj_factor + 指数行
+        com.jujin.agent.config.StoragePaths.DB_FACTOR,      // 预计算因子/技术指标
+        com.jujin.agent.config.StoragePaths.DB_REFERENCE);  // 财报 + 新闻/公告 + 估值/两融/…（四库布局）
 
     /** 单文件修改时间（毫秒），不存在返回 0。 */
     private static long fileMtime(java.nio.file.Path file) {

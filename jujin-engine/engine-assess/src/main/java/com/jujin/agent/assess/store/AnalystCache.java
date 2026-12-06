@@ -1,8 +1,8 @@
 package com.jujin.agent.assess.store;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoragePaths;
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoragePaths;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -109,7 +109,7 @@ public final class AnalystCache {
             obj.put("confidence", confidence);
             // 写进正文只为人读：键由文件名承担，这里让"这条缓存是哪个模型产出的"可查
             if (model != null && !model.isBlank()) obj.put("model", model);
-            com.jujin.agent.storage.AtomicFile.writeString(
+            com.jujin.agent.config.AtomicFile.writeString(
                 d.resolve(fileName(market, code, date, role, style, model)), JsonUtils.toJson(obj));
         } catch (IOException e) {
             LOG.warn("AnalystCache save failed {} {} {}: {}", code, role, date, e.getMessage());

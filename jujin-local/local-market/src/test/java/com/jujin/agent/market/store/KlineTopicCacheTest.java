@@ -1,7 +1,7 @@
 package com.jujin.agent.market.store;
 
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.config.TradingCalendar;
 import com.jujin.agent.storage.db.AdjFactorStore;
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.model.DataItem;
@@ -78,7 +78,7 @@ class KlineTopicCacheTest {
         // **必须用最近交易日**：`KlineStore.sanitize` 会丢掉周末/假日行，
         // 所以周六跑这个用例时写 `LocalDate.now()` 根本落不了盘 ——
         // 曾经因此周末必红的"日期相关"假失败。
-        var lastTrading = com.jujin.agent.storage.TradingCalendar
+        var lastTrading = com.jujin.agent.config.TradingCalendar
             .adjustToLastTradingDay(LocalDate.now(), Market.CN);
         store.upsert(List.of(bar(lastTrading.toString())), CODE, Market.CN);
         items = cache.load(session, DataTopic.KLINE_DAILY);

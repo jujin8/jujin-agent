@@ -1,6 +1,6 @@
 package com.jujin.agent.content.docs;
 
-import com.jujin.agent.storage.db.AccountDatabasePort;
+import com.jujin.agent.storage.port.AccountDatabasePort;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

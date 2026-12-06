@@ -1,6 +1,6 @@
 package com.jujin.agent.ledger;
 
-import com.jujin.agent.storage.db.PlaybookStore;
+import com.jujin.agent.ledger.store.PlaybookStore;
 import com.jujin.agent.storage.model.PlaybookEntry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

@@ -5,7 +5,7 @@ import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.contract.StrategyParams.TradeParams;
 import com.jujin.agent.quant.contract.StrategyParams.TimingPolicy;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.config.TradingCalendar;
 import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyDef;

@@ -1,7 +1,9 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.config.LegacyLayoutGuard;
 
-import com.jujin.agent.storage.StoragePaths;
+
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.port.FactorCaliber;
 import com.jujin.agent.storage.port.QuoteUnits;
 import com.jujin.freeway.db.Database;
@@ -164,7 +166,7 @@ public final class PublicDatabases implements AutoCloseable, com.jujin.agent.sto
         // DDL 唯一来源是 StoreFormat.DDL_META；迁移脚本只写键值，不重复建表
         // （公开库表清单禁止在 Java 里出现第二处建表，app_meta 属于基础设施而非业务表，
         //  所以不写进 db/schema，而由这里在跑迁移前统一确保存在）。
-        com.jujin.agent.storage.StoreFormat.ensureMetaTable(db);
+        com.jujin.agent.config.StoreFormat.ensureMetaTable(db);
         // **独立账本**：freeway 主库的迁移器用 `_migrations` + 路径 `db/migration/`，
         // 而我们的公开库脚本在 `db/schema/<db>/`。共用一张表会互相校验：
         // freeway 看到 V200 却在自己的路径下找不到文件 → 启动直接失败（实测踩过）。

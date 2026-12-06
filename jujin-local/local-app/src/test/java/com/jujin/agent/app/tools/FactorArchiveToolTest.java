@@ -1,8 +1,8 @@
 package com.jujin.agent.app.tools;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.db.FactorArchive;
-import com.jujin.agent.storage.db.FactorArchiveManifest;
+import com.jujin.agent.storage.contract.FactorArchiveManifest;
 import com.jujin.agent.storage.db.PublicDatabases;
 import com.jujin.agent.storage.port.FactorRow;
 import com.jujin.agent.storage.port.TechRow;

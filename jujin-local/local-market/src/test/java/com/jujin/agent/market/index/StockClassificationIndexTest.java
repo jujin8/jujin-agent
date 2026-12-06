@@ -1,6 +1,6 @@
 package com.jujin.agent.market.index;
 
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.agent.storage.port.StockClassificationPort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

@@ -16,6 +16,7 @@
     <description>Local deployment shell: bootstrap, local account filter, frontend packaging and distribution.</description>
 
     <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-config</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-web</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-app</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-server</artifactId><version>${project.version}</version></dependency>

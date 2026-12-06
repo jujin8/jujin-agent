@@ -3,7 +3,7 @@ package com.jujin.agent.storage.db;
 import com.jujin.agent.storage.model.DividendRecord;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 

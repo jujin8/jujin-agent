@@ -86,7 +86,7 @@ public final class DataCoverage {
     static int tradingDaysBehind(LocalDate last, LocalDate today) {
         if (last == null || !last.isBefore(today)) return 0;
         // 左闭右闭 [last+1, today] —— 与 TradingCalendar 的区间计数同一口径
-        return com.jujin.agent.storage.TradingCalendar
+        return com.jujin.agent.config.TradingCalendar
             .tradingDaysBetween(last.plusDays(1), today);
     }
 }

@@ -1,5 +1,9 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.storage.contract.FactorCompactCodec;
+
+import com.jujin.agent.storage.port.WriteGate;
+
 
 
 
@@ -9,9 +13,9 @@ import com.jujin.agent.storage.port.MarketContextRow;
 import com.jujin.agent.storage.port.MetaRow;
 
 import com.jujin.agent.storage.DataReadException;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -864,7 +868,7 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     // 统一走 DataUtils.escapeJson（旧手写版漏转 \t\b\f\0x00-0x1F → 含控制符的 key 会写出非法 JSON）。
     // 序列化格式本身不变（%.6f/%.4f 精度 + 字段顺序），只补全转义，读写兼容。
     private static String jsonEscape(String s) {
-        return com.jujin.agent.storage.DataUtils.escapeJson(s);
+        return com.jujin.agent.config.DataUtils.escapeJson(s);
     }
 
     // ═══════════════════════════════════════════════════════════════

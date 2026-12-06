@@ -1,6 +1,6 @@
 package com.jujin.agent.market.store;
 
-import com.jujin.agent.storage.Freshness;
+import com.jujin.agent.config.Freshness;
 
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;

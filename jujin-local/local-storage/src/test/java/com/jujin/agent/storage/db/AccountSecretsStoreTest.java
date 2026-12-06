@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.account.store.AccountSecretsStore;
+
 import com.jujin.agent.storage.secret.AccountSecretKeys;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

@@ -21,7 +21,7 @@ class SessionPurgeTest {
         store.setVisible(ACC, "gone", false);
         store.saveQueue(ACC, "gone", new SessionStore.SavedQueue(List.of(
             new SessionStore.QueuedItem("排队", false, 1)), false));
-        Path sessionDir = dir.resolve(com.jujin.agent.storage.StoragePaths.accountPath(ACC, "sessions"))
+        Path sessionDir = dir.resolve(com.jujin.agent.config.StoragePaths.accountPath(ACC, "sessions"))
             .resolve("gone");
         assertTrue(Files.isDirectory(sessionDir));
 

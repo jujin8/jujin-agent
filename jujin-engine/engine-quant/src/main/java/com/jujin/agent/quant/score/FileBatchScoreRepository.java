@@ -2,8 +2,8 @@ package com.jujin.agent.quant.score;
 
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StockScoreJson;
-import com.jujin.agent.storage.AtomicFile;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.AtomicFile;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 

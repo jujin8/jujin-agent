@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.core;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -134,7 +134,7 @@ public final class ModelVersion {
                 o.put("lastSeen", e.lastSeen());
                 root.put(k, o);
             });
-            com.jujin.agent.storage.AtomicFile.writeString(file(), JsonUtils.toJson(root));
+            com.jujin.agent.config.AtomicFile.writeString(file(), JsonUtils.toJson(root));
         } catch (Exception e) {
             LOG.debug("model-version 写入失败：{}", e.getMessage());
         }

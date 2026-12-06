@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.config.TradingCalendar;
+
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.model.KlinePeriod;
@@ -47,7 +49,7 @@ class KlineStoreTest {
         while (list.size() < count) {
             // 交易日序列（质量闸拒绝周末 bar 与 CN 显式假日 bar）
             if (d.getDayOfWeek().getValue() < 6
-                    && !com.jujin.agent.storage.TradingCalendar.isExplicitHoliday(d, Market.CN))
+                    && !com.jujin.agent.config.TradingCalendar.isExplicitHoliday(d, Market.CN))
                 list.add(bar(d.toString(), 10 + list.size()));
             d = d.plusDays(1);
         }
@@ -116,7 +118,7 @@ class KlineStoreTest {
                         var day = LocalDate.of(2024, 2 + tt * 3, 1);
                         for (int i = 0; i < perThread; i++) {
                             while (day.getDayOfWeek().getValue() >= 6
-                                    || com.jujin.agent.storage.TradingCalendar.isExplicitHoliday(day, Market.CN))
+                                    || com.jujin.agent.config.TradingCalendar.isExplicitHoliday(day, Market.CN))
                                 day = day.plusDays(1);
                             store.upsert(List.of(bar(day.toString(), base + i)), CODE, Market.CN);
                             day = day.plusDays(1);

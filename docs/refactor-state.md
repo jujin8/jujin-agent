@@ -1584,6 +1584,15 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `HotStocksClient`、`ChannelPolicies` 已从 local-market 移到 engine-market；
   local 只保留 `EastMoneyKLineAmountClient` / `KLineAmountSource` 两个本地量能补充客户端。
 - 第二批全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m34s）。
+- P1-7 阶段 1 代码骨架已落：
+  - `engine-model` 新增 `AssetClass` / `Venue` / `InstrumentId` / `Instrument` /
+    `InstrumentKind` / `InstrumentStatus` / `TradingSession` / `BarPeriod` /
+    `AdjustmentType` / `RollRule` / `RollSpec` / `PriceType` / `BarSpec` /
+    `Bar` / `InstrumentQuote` / `CurvePoint` / `MacroPoint`；
+  - `engine-ports` 新增 `InstrumentCatalogPort` / `PriceSeriesPort` /
+    `InstrumentQuotePort` / `TradingCalendarPort` / `CurvePort` / `MacroSeriesPort`；
+  - 仅骨架与单元测试，不接存储、数据源或现有股票路径；
+  - `InstrumentIdTest` / `BarSpecTest` 覆盖 canonical、合约校验和 seriesKey。
 
 - P0-4 实施：源路由命名与边界收口到 `engine-market/source`：
   - `DataFeed` → `MarketDataFeed`；
@@ -1595,10 +1604,28 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `MarketDataRefreshPort`，cloud 通过 `CloudDataRefresh` 实现同一契约。宿主差异
   只剩 adapter 注册/健康路由与写入实现，属于合理边界。
 
+- P1-6 storage.db split package 已处理：
+  - engine-ports 的 `storage.db` 端口/数据类拆到 `storage.port`、`storage.contract`；
+  - engine-config `LegacyLayoutGuard` → `com.jujin.agent.config`；
+  - engine-account 两个 store → `account.store`；
+  - engine-ledger `PlaybookStore` → `ledger.store`；
+  - `com.jujin.agent.storage.db` 现在只由 local-storage 定义，不再跨模块；
+  - `FactorArchiveManifest` / `FactorCompactCodec` 放 `storage.contract`，避免 db ↔ maintenance 包环。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m43s）。
+- P1-7 骨架落代码：instrument/series 模型与端口已新增，未接存储/数据源（见 4.cu 上文）。
+
+- P1-6 根 `com.jujin.agent.storage` split package 已处理：
+  - engine-config 的 `AtomicFile` / `DataUtils` / `StoragePaths` / `StorageLayout` /
+    `TradingCalendar` / `EnvCascade` / `Freshness` / `StoreFormat` 等移到
+    `com.jujin.agent.config`；
+  - `com.jujin.agent.storage` 根包现在只由 engine-model 定义；
+  - `check-deps` 为 config 增加独立模块映射，并补齐 ledger/local-market/local-web/local-app
+    的直接 config 依赖。
+- P1-6 完成：`storage.db`、`storage` 根包、`web.handler` 三处主要 split package 均已收口。
+- 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m36s）。
+
 后续仍保留：
-- `com.jujin.agent.storage.*` 仍跨 model/ports/config/host 多个模块；
-- `engine-assess` / `engine-abilities` / `cloud-core` 的包级拆分尚未开始；
-- 阶段 0 的 `instrument/series` 包骨架尚未落代码。
+- `engine-assess` / `engine-abilities` / `cloud-core` 的包级拆分尚未开始。
 
 ## 5. 归档
 

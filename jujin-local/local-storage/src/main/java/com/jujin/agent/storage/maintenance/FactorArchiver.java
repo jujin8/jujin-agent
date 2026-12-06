@@ -1,9 +1,9 @@
 package com.jujin.agent.storage.maintenance;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.db.FactorArchive;
-import com.jujin.agent.storage.db.FactorArchiveManifest;
-import com.jujin.agent.storage.db.FactorCompactCodec;
+import com.jujin.agent.storage.contract.FactorArchiveManifest;
+import com.jujin.agent.storage.contract.FactorCompactCodec;
 import com.jujin.agent.storage.db.FactorKeyCatalog;
 import com.jujin.agent.storage.db.PublicDatabases;
 import com.jujin.agent.storage.port.FactorCaliber;

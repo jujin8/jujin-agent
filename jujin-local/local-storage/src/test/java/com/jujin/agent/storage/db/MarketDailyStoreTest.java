@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.db;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 
 import com.jujin.agent.storage.port.SnapshotRow;
 import com.jujin.freeway.db.Database;
@@ -87,9 +87,9 @@ class MarketDailyStoreTest {
     void upsertAndReadChunk(@TempDir Path tempDir) throws Exception {
         Files.createDirectories(tempDir.resolve("db1").resolve("store"));
         var db = Database.create(PoolConfig.defaults(
-            com.jujin.agent.storage.StoragePaths.sqliteUrl(
+            com.jujin.agent.config.StoragePaths.sqliteUrl(
                 tempDir.resolve("db1").resolve("store").resolve("market.db")),
-            com.jujin.agent.storage.StoragePaths.SQLITE_USER, ""));
+            com.jujin.agent.config.StoragePaths.SQLITE_USER, ""));
         PublicDatabases.migrate(db, StoragePaths.DB_QUOTE);
         // 价格真身在 bars（2026-11-06 起）；daily_universe 只存标记
         var bars = new QuoteBars(db);
@@ -133,9 +133,9 @@ class MarketDailyStoreTest {
     void marketContextRoundTrip(@TempDir Path tempDir) throws Exception {
         Files.createDirectories(tempDir.resolve("db2").resolve("store"));
         var db = Database.create(PoolConfig.defaults(
-            com.jujin.agent.storage.StoragePaths.sqliteUrl(
+            com.jujin.agent.config.StoragePaths.sqliteUrl(
                 tempDir.resolve("db2").resolve("store").resolve("market.db")),
-            com.jujin.agent.storage.StoragePaths.SQLITE_USER, ""));
+            com.jujin.agent.config.StoragePaths.SQLITE_USER, ""));
         PublicDatabases.migrate(db, StoragePaths.DB_QUOTE);
         var store = new MarketDailyStore(db);
         var ctx = new MarketContextRow(

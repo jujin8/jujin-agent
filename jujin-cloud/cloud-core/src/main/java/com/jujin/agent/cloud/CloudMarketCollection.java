@@ -96,7 +96,7 @@ public final class CloudMarketCollection implements MarketCollectionPort {
     }
 
     @Override public int sectors() {
-        var day = com.jujin.agent.storage.TradingCalendar.adjustToLastTradingDay(
+        var day = com.jujin.agent.config.TradingCalendar.adjustToLastTradingDay(
             LocalDate.now(), com.jujin.agent.storage.Market.CN);
         int collected = 0;
         if (sectorCollector != null) {

@@ -51,7 +51,7 @@ class FactorEngineGoldenTest {
 
     private static Database db(Path file) {
         return Database.create(PoolConfig.defaults(
-            com.jujin.agent.storage.StoragePaths.sqliteUrl(file), "sqlite", ""));
+            com.jujin.agent.config.StoragePaths.sqliteUrl(file), "sqlite", ""));
     }
 
     /** 与生产同构的装配，只是库落在临时目录。 */
@@ -63,7 +63,7 @@ class FactorEngineGoldenTest {
         var kline = new KlineStore(adj, bars);
         var fundDb = db(dir.resolve("fundamental.db"));
         // 财报表由公开库迁移器建（与生产同一份 DDL），否则基本面因子全缺
-        PublicDatabases.migrate(fundDb, com.jujin.agent.storage.StoragePaths.DB_FUNDAMENTAL);
+        PublicDatabases.migrate(fundDb, com.jujin.agent.config.StoragePaths.DB_FUNDAMENTAL);
         var pb = new PublicDatabases(null, dir);
         var store = new PayloadStore(pb);
         var engine = new FactorEngine(kline, fundStore = new FinDataStore(fundDb), null, adj,

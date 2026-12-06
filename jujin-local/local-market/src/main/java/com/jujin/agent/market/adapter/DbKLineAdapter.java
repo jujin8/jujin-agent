@@ -1,6 +1,6 @@
 package com.jujin.agent.market.adapter;
 
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.db.KlineStore;
 import com.jujin.agent.storage.port.KlineReadPort;

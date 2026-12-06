@@ -4,7 +4,7 @@ import com.jujin.agent.market.client.TickerResolver;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.storage.StockIdentity;
 
-import com.jujin.agent.storage.DataUtils;
+import com.jujin.agent.config.DataUtils;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

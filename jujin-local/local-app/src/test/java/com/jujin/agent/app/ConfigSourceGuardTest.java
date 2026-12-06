@@ -37,9 +37,9 @@ class ConfigSourceGuardTest {
     /** 声明的启动期/低层例外（仓库相对路径）。 */
     private static final Set<String> ALLOWED = Set.of(
         // 低层级联本身：sysprop → env → FREEWAY_env
-        "jujin-engine/engine-config/src/main/java/com/jujin/agent/storage/EnvCascade.java",
+        "jujin-engine/engine-config/src/main/java/com/jujin/agent/config/EnvCascade.java",
         // 三根解析（容器尚未存在）
-        "jujin-engine/engine-config/src/main/java/com/jujin/agent/storage/StoragePaths.java",
+        "jujin-engine/engine-config/src/main/java/com/jujin/agent/config/StoragePaths.java",
         // OS 平台目录（LOCALAPPDATA / XDG_DATA_HOME / user.home）
         "jujin-local/local-storage/src/main/java/com/jujin/agent/storage/db/LayoutMigration.java",
         // 旧版目录探测（user.home 下的 .freeway-agent）

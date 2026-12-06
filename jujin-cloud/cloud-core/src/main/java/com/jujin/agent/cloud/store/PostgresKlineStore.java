@@ -2,7 +2,7 @@ package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.config.TradingCalendar;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.FactorPoint;
 import com.jujin.agent.storage.port.KlineMaintenancePort;

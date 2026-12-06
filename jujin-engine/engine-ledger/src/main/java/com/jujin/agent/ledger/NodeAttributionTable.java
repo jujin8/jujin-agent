@@ -1,6 +1,6 @@
 package com.jujin.agent.ledger;
 
-import com.jujin.agent.storage.db.WriteGate;
+import com.jujin.agent.storage.port.WriteGate;
 import com.jujin.agent.storage.port.NodeRun;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

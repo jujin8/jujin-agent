@@ -2,7 +2,7 @@ package com.jujin.agent.ledger;
 
 import com.jujin.agent.ledger.LedgerModels.*;
 
-import com.jujin.agent.storage.db.AccountDatabasePort;
+import com.jujin.agent.storage.port.AccountDatabasePort;
 import com.jujin.agent.storage.port.Decision;
 import com.jujin.agent.storage.port.DecisionHistoryPort;
 import com.jujin.agent.storage.port.NodeRun;
@@ -51,7 +51,7 @@ public final class AttributionStore implements AttributionStorePort {
 
     private static final Logger LOG = LoggerFactory.getLogger(AttributionStore.class);
 
-    /** 表结构版本（见 {@link com.jujin.agent.storage.StoreFormat}）。 */
+    /** 表结构版本（见 {@link com.jujin.agent.config.StoreFormat}）。 */
     public static final int SCHEMA_VERSION = 1;
 
     /** 单账户部署下的默认账户 id（与 `Accounts` 的 local 一致）。 */

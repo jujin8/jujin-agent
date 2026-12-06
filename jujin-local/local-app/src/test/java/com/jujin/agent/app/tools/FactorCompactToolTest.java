@@ -1,7 +1,7 @@
 package com.jujin.agent.app.tools;
 
 import com.jujin.agent.quant.factor.Factor;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.db.FactorKeyCatalog;
 import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.agent.storage.db.PublicDatabases;

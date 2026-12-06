@@ -30,7 +30,7 @@ public final class CloudDatabase implements AutoCloseable {
     private static final SymbolSpec<Duration> TIMEOUT =
         SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_TIMEOUT, Duration.class,
             Duration.ofSeconds(30),
-            v -> com.jujin.agent.storage.DurationParser.parse(
+            v -> com.jujin.agent.config.DurationParser.parse(
                 v, com.jujin.agent.cloud.CloudPostgresConfig.POOL_TIMEOUT));
 
     private final Database db;

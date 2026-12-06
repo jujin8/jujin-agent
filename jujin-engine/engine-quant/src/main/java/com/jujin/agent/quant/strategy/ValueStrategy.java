@@ -16,7 +16,7 @@ import com.jujin.agent.quant.contract.StrategyParams;
 import com.jujin.agent.quant.contract.TradingStrategy;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.port.SectorRSPort;
-import com.jujin.agent.storage.TradingCalendar;
+import com.jujin.agent.config.TradingCalendar;
 
 public final class ValueStrategy implements TradingStrategy {
 

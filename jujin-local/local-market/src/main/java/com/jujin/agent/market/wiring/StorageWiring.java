@@ -17,7 +17,7 @@ import com.jujin.agent.account.WatchlistStore;
 
 import com.jujin.agent.account.AccountStore;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 
 import com.jujin.agent.storage.db.AdjFactorStore;
 import com.jujin.agent.storage.db.FinDataStore;
@@ -136,7 +136,7 @@ final class StorageWiring {
             .to(c -> c.get(com.jujin.agent.storage.object.FileObjectStorage.class));
         // 账户元数据先注册；WatchlistStore 已改为显式 accountId，不再注入 AccountStore
         b.bind(AccountStore.class).to(AccountStore.class);
-        b.bind(com.jujin.agent.storage.db.AccountDatabasePort.class)
+        b.bind(com.jujin.agent.storage.port.AccountDatabasePort.class)
             .to(c -> c.get(com.jujin.agent.storage.db.AccountDatabases.class));
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(WatchlistPort.class).to(WatchlistStore.class);

@@ -1,7 +1,7 @@
 package com.jujin.agent.content.docs;
 
 import com.jujin.agent.storage.AccountContext;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.object.ObjectStoragePort;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

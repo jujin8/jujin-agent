@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.config.StoragePaths;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -67,7 +69,7 @@ class ReadPathGuardsTest {
     void dailyStoreWithoutBarsStoreFailsLoud(@TempDir Path dir) {
         var db = dbs(dir);
         db.bootstrapAll();
-        var legacyOnly = new MarketDailyStore(db.db(com.jujin.agent.storage.StoragePaths.DB_QUOTE));
+        var legacyOnly = new MarketDailyStore(db.db(com.jujin.agent.config.StoragePaths.DB_QUOTE));
         var ex = assertThrows(IllegalStateException.class,
             () -> legacyOnly.getDailyChunk(LocalDate.of(2025, 1, 2)));
         assertTrue(ex.getMessage().contains("QuoteBars"), ex.getMessage());
@@ -79,7 +81,7 @@ class ReadPathGuardsTest {
         var db = dbs(dir);
         db.bootstrapAll();
         var bars = new QuoteBars(db);
-        var store = new MarketDailyStore(db.db(com.jujin.agent.storage.StoragePaths.DB_QUOTE), bars);
+        var store = new MarketDailyStore(db.db(com.jujin.agent.config.StoragePaths.DB_QUOTE), bars);
         var d = LocalDate.of(2025, 1, 2);
         bars.upsert(List.of(new KlineStore.Bar(d, new java.math.BigDecimal("10"),
             new java.math.BigDecimal("11"), new java.math.BigDecimal("9"),

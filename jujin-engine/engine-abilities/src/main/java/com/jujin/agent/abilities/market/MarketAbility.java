@@ -859,9 +859,9 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             return ToolResult.failed("date 必须是 YYYY-MM-DD。");
         }
 
-        boolean trading = com.jujin.agent.storage.TradingCalendar.isTradingDay(date, m);
-        var prev = com.jujin.agent.storage.TradingCalendar.adjustToLastTradingDay(date.minusDays(1), m);
-        var next = com.jujin.agent.storage.TradingCalendar.adjustToNextTradingDay(date.plusDays(1), m);
+        boolean trading = com.jujin.agent.config.TradingCalendar.isTradingDay(date, m);
+        var prev = com.jujin.agent.config.TradingCalendar.adjustToLastTradingDay(date.minusDays(1), m);
+        var next = com.jujin.agent.config.TradingCalendar.adjustToNextTradingDay(date.plusDays(1), m);
 
         var sb = new StringBuilder();
         sb.append("市场状态 · ").append(m).append(" · ").append(date)

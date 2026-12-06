@@ -1,8 +1,8 @@
 package com.jujin.agent.assess.store;
 
-import com.jujin.agent.storage.AtomicFile;
+import com.jujin.agent.config.AtomicFile;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

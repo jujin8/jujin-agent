@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.db;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.model.FinIndicator;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
@@ -42,8 +42,8 @@ class PublicStoreIdempotencyTest {
     private static Database sqlite(Path file) throws Exception {
         Files.createDirectories(file.getParent());
         return Database.create(PoolConfig.defaults(
-            com.jujin.agent.storage.StoragePaths.sqliteUrl(file),
-            com.jujin.agent.storage.StoragePaths.SQLITE_USER, ""));
+            com.jujin.agent.config.StoragePaths.sqliteUrl(file),
+            com.jujin.agent.config.StoragePaths.SQLITE_USER, ""));
     }
 
     private static int count(Database db, String table) {

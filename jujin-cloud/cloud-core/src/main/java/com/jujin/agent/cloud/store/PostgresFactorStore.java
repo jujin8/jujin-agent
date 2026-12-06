@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.store;
 
-import com.jujin.agent.storage.db.FactorCompactCodec;
+import com.jujin.agent.storage.contract.FactorCompactCodec;
 import com.jujin.agent.storage.port.FactorMaintenancePort;
 import com.jujin.agent.storage.port.FactorRow;
 import com.jujin.agent.storage.port.FactorStorePort;

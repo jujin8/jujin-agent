@@ -330,7 +330,7 @@ class ApiSchemaConformanceTest {
 
     @Test
     void memoryDetailMatchesActualResponse(@TempDir Path home) throws Exception {
-        var dir = home.resolve(com.jujin.agent.storage.StoragePaths.accountDiagnosisMemory("acc-a"));
+        var dir = home.resolve(com.jujin.agent.config.StoragePaths.accountDiagnosisMemory("acc-a"));
         java.nio.file.Files.createDirectories(dir);
         java.nio.file.Files.writeString(dir.resolve("600519_value.json"), """
             {"v":1,"ticker":"600519","investStyle":"value","market":"CN",

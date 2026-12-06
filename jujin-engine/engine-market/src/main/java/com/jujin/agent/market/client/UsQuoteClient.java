@@ -22,7 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 
-import static com.jujin.agent.storage.DataUtils.*;
+import static com.jujin.agent.config.DataUtils.*;
 
 /**
  * Fetches US stock quotes — Sina Finance primary, Tencent fallback.

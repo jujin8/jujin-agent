@@ -1,6 +1,6 @@
 package com.jujin.agent.scheduler;
 
-import com.jujin.agent.storage.EnvCascade;
+import com.jujin.agent.config.EnvCascade;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 
 import java.util.LinkedHashMap;

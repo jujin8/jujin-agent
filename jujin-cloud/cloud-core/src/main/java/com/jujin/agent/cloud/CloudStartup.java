@@ -22,8 +22,8 @@ final class CloudStartup {
         // 四库布局与 local 共用同一公开数据根。旧 5 库数据根必须在容器创建前拒绝：
         // freeway 主库会按 freeway.db.url 立即建出空 reference.db，掩盖旧布局。
         try {
-            com.jujin.agent.storage.db.LegacyLayoutGuard.requireNoLegacyLayout(
-                com.jujin.agent.storage.StoragePaths.data());
+            com.jujin.agent.config.LegacyLayoutGuard.requireNoLegacyLayout(
+                com.jujin.agent.config.StoragePaths.data());
         } catch (IllegalStateException e) {
             org.slf4j.LoggerFactory.getLogger(CloudStartup.class)
                 .error("数据根布局不兼容，cloud 启动中止: {}", e.getMessage());

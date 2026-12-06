@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.store;
 
-import com.jujin.agent.storage.StoreFormat;
+import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
@@ -151,7 +151,7 @@ final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
             m.put("importance", entry.importance());
             if (entry.expiresAt() != null) m.put("expiresAt", entry.expiresAt());
             if (entry.caliber() != null && !entry.caliber().isBlank()) m.put("caliber", entry.caliber());
-            com.jujin.agent.storage.AtomicFile.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
+            com.jujin.agent.config.AtomicFile.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
                 JsonUtils.toJson(m));
         } catch (IOException e) {
             LOG.warn("Failed to save memory for {}", entry.ticker(), e);
@@ -204,7 +204,7 @@ final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
                     if (obj != null && (obj.getString("investStyle") == null || obj.getString("investStyle").isBlank())) {
                         obj.put("investStyle", "value");
                         String newName = name + "_value.json";
-                        com.jujin.agent.storage.AtomicFile.writeString(baseDir.resolve(newName), JsonUtils.toJson(obj));
+                        com.jujin.agent.config.AtomicFile.writeString(baseDir.resolve(newName), JsonUtils.toJson(obj));
                         Files.delete(f);
                         LOG.info("Migrated legacy memory file: {} → {}", name + ".json", newName);
                     }
@@ -229,7 +229,7 @@ final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
             var copy = new LinkedHashMap<String, Object>();
             StoreFormat.putVersion(copy, DiagnosisMemory.MEMORY_FORMAT_VERSION);
             copy.putAll(reflections);
-            com.jujin.agent.storage.AtomicFile.writeString(lastReflectionsFile(), JsonUtils.toJson(copy));
+            com.jujin.agent.config.AtomicFile.writeString(lastReflectionsFile(), JsonUtils.toJson(copy));
         } catch (IOException e) {
             LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
         }

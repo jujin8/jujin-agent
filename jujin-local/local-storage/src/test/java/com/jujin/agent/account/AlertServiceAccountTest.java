@@ -2,7 +2,7 @@ package com.jujin.agent.account;
 
 import com.jujin.agent.account.Alert;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

@@ -1,6 +1,6 @@
 package com.jujin.agent.storage.maintenance;
 
-import com.jujin.agent.storage.StoragePaths;
+import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.db.FactorArchive;
 import com.jujin.agent.storage.db.PrecomputedFactorStore;
 import com.jujin.agent.storage.db.PublicDatabases;

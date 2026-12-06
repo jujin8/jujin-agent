@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.db;
 
+import com.jujin.agent.storage.contract.FactorCompactCodec;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;

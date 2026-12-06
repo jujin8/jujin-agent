@@ -127,7 +127,7 @@ public final class SiteRegistry {
         user.forEach((id, spec) -> sitesNode.put(id, toJson(spec)));
         web.put("sites", sitesNode);
         try {
-            com.jujin.agent.storage.AtomicFile.writeString(file, JsonUtils.toJson(root));
+            com.jujin.agent.config.AtomicFile.writeString(file, JsonUtils.toJson(root));
         } catch (java.io.IOException e) {
             throw new IllegalStateException("写入 config.json 失败：" + e.getMessage(), e);
         }
