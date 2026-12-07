@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.memory;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.storage.memory.AgentMemoryPort;
 import com.jujin.agent.storage.memory.MemoryEntryScope;

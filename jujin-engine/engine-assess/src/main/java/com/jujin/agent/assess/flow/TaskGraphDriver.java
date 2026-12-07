@@ -3,7 +3,7 @@ package com.jujin.agent.assess.flow;
 import com.jujin.agent.runtime.identity.LlmAccountContext;
 
 import com.jujin.agent.assess.core.KEY;
-import com.jujin.agent.assess.core.LlmUsageTracker;
+import com.jujin.agent.llm.LlmUsageTracker;
 
 import com.jujin.freeway.flow.ConditionDesc;
 import com.jujin.freeway.flow.ExprEvaluator;

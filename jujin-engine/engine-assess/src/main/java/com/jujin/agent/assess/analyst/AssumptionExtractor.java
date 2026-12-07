@@ -4,7 +4,7 @@ import com.jujin.agent.assess.render.AnalystPrompts;
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.runtime.prompt.PromptSection;
 import com.jujin.agent.runtime.prompt.PromptSections;
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.assess.contract.AssumptionsInput;
 import com.jujin.agent.assess.contract.AssumptionsOutput;
 import com.jujin.freeway.commons.json.JsonObject;

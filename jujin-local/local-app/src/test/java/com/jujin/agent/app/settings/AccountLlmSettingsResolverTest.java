@@ -1,7 +1,7 @@
 package com.jujin.agent.app.settings;
 
-import com.jujin.agent.assess.llm.LlmEndpoint;
-import com.jujin.agent.assess.llm.LlmTier;
+import com.jujin.agent.llm.LlmEndpoint;
+import com.jujin.agent.llm.LlmTier;
 import com.jujin.agent.storage.db.AccountDatabases;
 import com.jujin.agent.account.store.AccountSettingsStore;
 import com.jujin.agent.storage.setting.AccountSettingKeys;

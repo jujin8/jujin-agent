@@ -10,7 +10,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模块数 | 18（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / assess / abilities / harness / server / app / cloud / cli`） |
+| 模块数 | 19（`runtime / effects / storage / indicators / session / content / ledger / account / market / quant / judgment / llm / assess / abilities / harness / server / app / cloud / cli`） |
 | 测试 | `mvn -o -DskipFrontend=true verify` BUILD SUCCESS（数量见构建输出；3 skipped）；覆盖构建护栏 + 上下文压缩离线评测 + 启动守卫 |
 | 架构断言 | `scripts/check-retired.sh`（退场符号 + 模块依赖方向）、`scripts/check-deps.sh`（pom 声明 ↔ 实际引用）、`scripts/check-packages.sh`（quant 包依赖 DAG + 端口化债务**零容忍**）、`scripts/check-cycles.sh`（包级互相 import）、`scripts/check-unused-deps.sh`（外部依赖声明了却不用）、`check-packages` ⑦（长活的唯一落点：`full(` 只许在 RunService、abilities 不得裸建线程）、`check-packages` ⑨（提示词装配的唯一落点：`PromptRules` 与 `SystemPrompts` 调用都只许在 `assess/render`，且 render 里装配点 ≥8）、`check-packages` ⑩（图机 `flow` 不得 import 任何节点实现；装配器不得逐个认识分析师）、`check-packages` ⑪（提示词**正文**只许在 `assess/render`，节点包里一个 text block 都不许有）、`check-packages` ⑫（业务日期只来自注入的 `Clock`，`judgment` 与 `assess/store` 不得直接 `LocalDate.now()`）、
 `scripts/check-format.py`（行尾空白/EOF）、`scripts/check-pom-versions.py`（模块 pom 无字面版本）、`scripts/check-docs.py`（README/AGENTS 受控数字与代码一致）——都绑在 `verify`；**各自的误报边界见下文「五道守卫」** |
@@ -1640,7 +1640,8 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 
 `P2` 进展：
 - `engine-abilities` 业务服务下沉：已于 2026-12-07 收口（4.cw–4.dd）；
-- 仍剩：`engine-assess` LLM/资产分析师分离、`cloud-core` 包级整理。
+- `engine-llm` / `engine-assess` 分离：已于 2026-12-07 收口（4.df）；
+- 仍剩：`cloud-core` 包级整理。
 
 ## 4.cw 业务服务从 abilities 下沉（2026-12-06）
 
@@ -1788,6 +1789,27 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 本轮六项收口：`ValuationStats`、`SectorEventRanker`、`PortfolioValuation`、
   `SectorBaselines`/`SectorRanking`、`MarketDataRefreshService`、
   `ConsensusRevisionCalculator`。
+
+## 4.df LLM 与资产分析师分离（2026-12-07）
+
+- 新增 `jujin-engine/engine-llm`（包 `com.jujin.agent.llm`），承接模型层：
+  `LlmClient`/`LlmClientDefault`/`LlmClientRouter`/`LlmHttpTransport`/
+  `LlmRequestBuilder`/`LlmResponseParser`/`LlmRetryPolicy`/`LlmHealth`/
+  `LlmHealthProbe`/`LlmCredentialSource`/`LlmSettingsSource`/`LlmEndpoint`/
+  `LlmTier`/`LlmRawMessage`/`LlmTurnResult`/`LlmApiException`/`LlmRefusalException`/
+  `SetupLlmTester`、`LlmUsageTracker`、`ModelVersion`、`LlmAgentModel`、
+  `LlmDigestWriter`。
+- `engine-assess` 只保留资产分析域：投研编排、analyst/debate/manager/node/render/
+  store/profile/contract/flow/assembly/engine/run/memory；新增对 `engine-llm` 依赖。
+- 依赖调整：`engine-app` / `engine-abilities` / `engine-web` / `engine-app-web` /
+  `local-app` 声明 `engine-llm`；`engine-harness` 与 `cloud-api` 的 test 依赖
+  由 `engine-assess` 改为 `engine-llm`，不再为 LLM 类型拖入整个评估模块。
+- 守卫更新：`check-deps` 登记 `llm` 模块；`check-packages` ⑬ 的并发等待扫描路径
+  改到 `engine-llm`；`deps-packages.txt` 登记 `com.jujin.agent.llm.`。
+- 测试随迁：`assess/llm` 18 个测试，加上 `LlmUsageTracker`、`ModelVersion`、
+  `LlmAgentModel`、`LlmAgentModelContinuation`、`LiveContinuationSmoke`、
+  `StreamingTurn`，共 24 个测试文件移入 `engine-llm`。
+- 全量验证：`mvn -Pcoverage verify` BUILD SUCCESS（5m21s，含前端）。
 
 ## 5. 归档
 

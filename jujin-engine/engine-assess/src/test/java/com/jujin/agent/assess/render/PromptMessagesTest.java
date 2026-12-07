@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.render;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;

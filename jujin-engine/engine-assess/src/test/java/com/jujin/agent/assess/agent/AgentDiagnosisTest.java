@@ -3,7 +3,7 @@ package com.jujin.agent.assess.agent;
 import com.jujin.agent.assess.analyst.AnalystBase;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.assess.manager.ResearchManager;
 import com.jujin.agent.assess.agent.AgentDiagnosis;
 import com.jujin.agent.storage.Market;

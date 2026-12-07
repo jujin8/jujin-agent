@@ -84,10 +84,10 @@ final class RuntimeWiring {
             @Override public void start(Container c) {
                 var cfg = c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class);
                 com.jujin.agent.assess.analyst.AnalystBudgetConfig.configure(cfg);
-                com.jujin.agent.assess.llm.LlmClientDefault.configureGlobalConcurrency(cfg);
+                com.jujin.agent.llm.LlmClientDefault.configureGlobalConcurrency(cfg);
                 LOG.info("[config] analyst budget={}s, llm concurrency={}",
                     com.jujin.agent.assess.analyst.AnalystBudgetConfig.seconds(),
-                    com.jujin.agent.assess.llm.LlmClientDefault.globalConcurrencyPermits());
+                    com.jujin.agent.llm.LlmClientDefault.globalConcurrencyPermits());
             }
         });
         b.contribute(RuntimeHook.class).add("analysis.graph.warmup", new RuntimeHook() {

@@ -16,7 +16,7 @@ import com.jujin.agent.assess.render.DiagnosisPrompts;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 
 import com.jujin.agent.assess.contract.PmInput;
 import com.jujin.agent.assess.contract.PmDecisionNormalizer;

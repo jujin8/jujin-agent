@@ -75,12 +75,12 @@ public final class SharedAppModule implements ModuleEx {
         // 两个端口指向同一个实例：账户密钥只有一份真相
         binder.bind(com.jujin.agent.storage.secret.AccountSecretLookup.class)
             .to(c -> c.get(com.jujin.agent.app.settings.AccountSecretResolver.class));
-        binder.bind(com.jujin.agent.assess.llm.LlmCredentialSource.class)
+        binder.bind(com.jujin.agent.llm.LlmCredentialSource.class)
             .to(c -> c.get(com.jujin.agent.app.settings.AccountSecretResolver.class));
         // 账户生效的模型/网关：LLM 路由、诊断指纹、抓取复用判定共用同一实例
         binder.bind(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class)
             .to(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class);
-        binder.bind(com.jujin.agent.assess.llm.LlmSettingsSource.class)
+        binder.bind(com.jujin.agent.llm.LlmSettingsSource.class)
             .to(c -> c.get(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class));
         binder.bind(com.jujin.agent.assess.core.LlmModelKeySource.class)
             .to(c -> c.get(com.jujin.agent.app.settings.AccountLlmSettingsResolver.class));

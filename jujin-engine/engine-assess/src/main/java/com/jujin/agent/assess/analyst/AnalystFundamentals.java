@@ -7,7 +7,7 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.SearchRouter;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.FundamentalPort;
 import com.jujin.agent.storage.model.DataItem;

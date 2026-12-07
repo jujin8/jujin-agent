@@ -49,6 +49,7 @@ jujin-engine-judgment com.jujin.agent.judgment
 jujin-engine-quant com.jujin.agent.quant.
 jujin-engine-harness com.jujin.agent.harness.
 jujin-engine-market com.jujin.agent.market.
+jujin-engine-llm com.jujin.agent.llm.
 jujin-engine-assess com.jujin.agent.assess.
 jujin-engine-memory com.jujin.agent.storage.memory
 jujin-engine-abilities com.jujin.agent.abilities.

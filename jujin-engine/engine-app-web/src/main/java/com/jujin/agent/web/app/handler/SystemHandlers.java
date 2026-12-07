@@ -2,7 +2,7 @@ package com.jujin.agent.web.app.handler;
 
 import com.jujin.agent.assess.assembly.PipelineAssembly;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
@@ -213,8 +213,8 @@ public final class SystemHandlers {
 
     /** Health check — GET /api/analysis/health */
     public static final class Health implements RouteHandler {
-        private final com.jujin.agent.assess.llm.LlmHealthProbe probe;
-        public Health(@Inject com.jujin.agent.assess.llm.LlmHealthProbe probe) {
+        private final com.jujin.agent.llm.LlmHealthProbe probe;
+        public Health(@Inject com.jujin.agent.llm.LlmHealthProbe probe) {
             this.probe = probe;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
@@ -224,7 +224,7 @@ public final class SystemHandlers {
                 .map(com.jujin.agent.runtime.identity.RequestAccount::accountId)
                 .orElse(null);
             var health = probe.check(account);
-            boolean configured = health.status() != com.jujin.agent.assess.llm.LlmHealth.Status.MISSING_KEY;
+            boolean configured = health.status() != com.jujin.agent.llm.LlmHealth.Status.MISSING_KEY;
             ctx.sendJson(200, new com.jujin.agent.web.dto.MonitorViews.AnalysisHealth(
                 configured ? "ready" : "disabled",
                 configured ? "configured" : "missing",

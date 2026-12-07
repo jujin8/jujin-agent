@@ -8,7 +8,7 @@ import com.jujin.agent.assess.core.MarketLabels;
 import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.PromptRules;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;

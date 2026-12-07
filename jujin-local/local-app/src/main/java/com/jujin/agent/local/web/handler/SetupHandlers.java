@@ -2,11 +2,11 @@ package com.jujin.agent.web.local.handler;
 
 import com.jujin.agent.app.setup.SetupStatusService;
 import com.jujin.agent.app.setup.SetupVerificationCache;
-import com.jujin.agent.assess.llm.LlmCredentialSource;
-import com.jujin.agent.assess.llm.LlmEndpoint;
-import com.jujin.agent.assess.llm.LlmSettingsSource;
-import com.jujin.agent.assess.llm.LlmTier;
-import com.jujin.agent.assess.llm.SetupLlmTester;
+import com.jujin.agent.llm.LlmCredentialSource;
+import com.jujin.agent.llm.LlmEndpoint;
+import com.jujin.agent.llm.LlmSettingsSource;
+import com.jujin.agent.llm.LlmTier;
+import com.jujin.agent.llm.SetupLlmTester;
 import com.jujin.agent.runtime.config.LocalProfile;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.local.web.dto.SetupViews;

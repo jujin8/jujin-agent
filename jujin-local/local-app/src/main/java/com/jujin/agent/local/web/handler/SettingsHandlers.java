@@ -1,7 +1,7 @@
 package com.jujin.agent.web.local.handler;
 
 import com.jujin.agent.local.settings.ApiKeyStore;
-import com.jujin.agent.assess.llm.LlmHealthProbe;
+import com.jujin.agent.llm.LlmHealthProbe;
 import com.jujin.agent.local.web.dto.SettingsViews;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;

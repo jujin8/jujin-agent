@@ -74,6 +74,7 @@
         <module>engine-quant</module>
         <module>engine-harness</module>
         <module>engine-market</module>
+        <module>engine-llm</module>
         <module>engine-assess</module>
         <module>engine-memory</module>
         <module>engine-abilities</module>

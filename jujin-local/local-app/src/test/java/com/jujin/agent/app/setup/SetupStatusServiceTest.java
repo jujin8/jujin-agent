@@ -1,12 +1,12 @@
 package com.jujin.agent.app.setup;
 
-import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.llm.LlmCredentialSource;
-import com.jujin.agent.assess.llm.LlmEndpoint;
-import com.jujin.agent.assess.llm.LlmHealth;
-import com.jujin.agent.assess.llm.LlmHealthProbe;
-import com.jujin.agent.assess.llm.LlmSettingsSource;
-import com.jujin.agent.assess.llm.LlmTier;
+import com.jujin.agent.llm.LlmClient;
+import com.jujin.agent.llm.LlmCredentialSource;
+import com.jujin.agent.llm.LlmEndpoint;
+import com.jujin.agent.llm.LlmHealth;
+import com.jujin.agent.llm.LlmHealthProbe;
+import com.jujin.agent.llm.LlmSettingsSource;
+import com.jujin.agent.llm.LlmTier;
 import com.jujin.agent.storage.port.DataCoveragePort;
 import com.jujin.agent.storage.secret.AccountSecretRepository;
 import org.junit.jupiter.api.Test;

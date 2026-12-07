@@ -2,7 +2,7 @@ package com.jujin.agent.web;
 
 import com.jujin.agent.local.web.HttpModule;
 
-import com.jujin.agent.assess.llm.LlmCredentialSource;
+import com.jujin.agent.llm.LlmCredentialSource;
 import com.jujin.freeway.ioc.Freeway;
 
 /**

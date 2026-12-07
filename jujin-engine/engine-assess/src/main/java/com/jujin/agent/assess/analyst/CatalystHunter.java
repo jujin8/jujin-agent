@@ -5,7 +5,7 @@ import com.jujin.agent.runtime.prompt.PromptSection;
 import com.jujin.agent.runtime.prompt.PromptSections;
 import com.jujin.agent.assess.render.ContextBlocks;
 import com.jujin.agent.assess.core.KEY;
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.assess.contract.CatalystInput;
 import com.jujin.agent.assess.contract.CatalystOutput;
 import com.jujin.agent.market.client.NewsClient;

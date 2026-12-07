@@ -380,16 +380,16 @@ fi
 # 反向验证过：把任一处换回无上限写法，脚本立刻红。
 unbounded_wait=$(grep -rn --include='*.java' \
     -E '(GLOBAL_CONCURRENCY|globalConcurrency\(\)|sem)\.(acquire|acquireUninterruptibly)\(\)' \
-    jujin-engine/engine-assess/src/main 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
+    jujin-engine/engine-llm/src/main 2>/dev/null | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$unbounded_wait" ]; then
     echo "❌ LLM 并发槽位不得无上限等待 —— 等不到要抛错，不能静默挂住:"
     echo "$unbounded_wait" | sed 's/^/   /'
     fail=1
 fi
 # 扫不到东西 = 断言失效：这两个"有上限"的写法本来就必须在
-# 槽位实现已从 LlmClientDefault 移到 LlmHttpTransport，按包扫描才不会被下一次搬动骗过
+# 槽位实现位于 engine-llm（LlmHttpTransport），按包扫描才不会被下一次搬动骗过
 bounded_wait=$(grep -r --include='*.java' -c 'tryAcquire(' \
-    jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/llm 2>/dev/null \
+    jujin-engine/engine-llm/src/main/java/com/jujin/agent/llm 2>/dev/null \
     | awk -F: '{ s += $2 } END { print s + 0 }')
 budgeted_call=$(grep -c 'future.get(owner.budgetSeconds()' \
     jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/analyst/AnalystRuntime.java 2>/dev/null || true)

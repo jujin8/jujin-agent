@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.manager;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.effects.ApprovalPolicy;

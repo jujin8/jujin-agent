@@ -15,7 +15,7 @@
 set -u
 fail=0
 
-MODULES="runtime effects session storage config indicators content ledger market account quant judgment assess abilities harness server app cloud cli"
+MODULES="runtime effects session storage config indicators content ledger market account quant judgment llm assess abilities harness server app cloud cli"
 
 module_dir() {
     case "$1" in
@@ -29,6 +29,7 @@ module_dir() {
         ledger) echo "jujin-engine/engine-ledger" ;;
         judgment) echo "jujin-engine/engine-judgment" ;;
         quant) echo "jujin-engine/engine-quant" ;;
+        llm) echo "jujin-engine/engine-llm" ;;
         assess) echo "jujin-engine/engine-assess" ;;
         abilities) echo "jujin-engine/engine-abilities" ;;
         harness) echo "jujin-engine/engine-harness" ;;
@@ -50,7 +51,7 @@ declared() { # $1=pom  $2=0(compile) | 1(test)
         my %engine_alias = (
             model => "storage", ports => "storage", config => "config",
             runtime => "runtime", session => "session", effects => "effects",
-            indicators => "indicators", account => "account", ledger => "ledger", content => "content", judgment => "judgment", quant => "quant", harness => "harness", market => "market", assess => "assess", memory => "storage", abilities => "abilities", web => "server", app => "server", command => "server", scheduler => "server", watch => "server", testkit => "testkit"
+            indicators => "indicators", account => "account", ledger => "ledger", content => "content", judgment => "judgment", quant => "quant", harness => "harness", market => "market", llm => "llm", assess => "assess", memory => "storage", abilities => "abilities", web => "server", app => "server", command => "server", scheduler => "server", watch => "server", testkit => "testkit"
         );
         while (/<dependency>(.*?)<\/dependency>/gs) {
             my $d = $1;

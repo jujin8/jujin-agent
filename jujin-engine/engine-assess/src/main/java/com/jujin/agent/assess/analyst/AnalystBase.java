@@ -9,7 +9,7 @@ import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.assess.store.AnalystCache;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.runtime.prompt.PromptMarkdown;
 import com.jujin.agent.runtime.prompt.PromptSection;
 import com.jujin.agent.runtime.prompt.PromptSections;

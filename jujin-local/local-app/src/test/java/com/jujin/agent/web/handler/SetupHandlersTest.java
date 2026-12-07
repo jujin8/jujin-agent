@@ -9,13 +9,13 @@ import com.jujin.agent.app.setup.BackfillStatusSource;
 import com.jujin.agent.app.setup.SetupStatusService;
 import com.jujin.agent.app.setup.SetupVerificationCache;
 import com.jujin.agent.app.setup.StockIndexSize;
-import com.jujin.agent.assess.llm.LlmCredentialSource;
-import com.jujin.agent.assess.llm.LlmEndpoint;
-import com.jujin.agent.assess.llm.LlmHealth;
-import com.jujin.agent.assess.llm.LlmHealthProbe;
-import com.jujin.agent.assess.llm.LlmSettingsSource;
-import com.jujin.agent.assess.llm.LlmTier;
-import com.jujin.agent.assess.llm.SetupLlmTester;
+import com.jujin.agent.llm.LlmCredentialSource;
+import com.jujin.agent.llm.LlmEndpoint;
+import com.jujin.agent.llm.LlmHealth;
+import com.jujin.agent.llm.LlmHealthProbe;
+import com.jujin.agent.llm.LlmSettingsSource;
+import com.jujin.agent.llm.LlmTier;
+import com.jujin.agent.llm.SetupLlmTester;
 import com.jujin.agent.storage.port.DataCoveragePort;
 import com.jujin.agent.storage.secret.AccountSecretRepository;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -87,10 +87,10 @@ class SetupHandlersTest {
         LlmSettingsSource settings = (account, tier) ->
             new LlmEndpoint("https://api.deepseek.com/v1", null,
                 tier == LlmTier.FAST ? "deepseek-v4-flash" : "deepseek-v4-pro");
-        LlmHealthProbe probe = new LlmHealthProbe((com.jujin.agent.assess.llm.LlmClient)
+        LlmHealthProbe probe = new LlmHealthProbe((com.jujin.agent.llm.LlmClient)
             Proxy.newProxyInstance(
-                com.jujin.agent.assess.llm.LlmClient.class.getClassLoader(),
-                new Class<?>[]{com.jujin.agent.assess.llm.LlmClient.class},
+                com.jujin.agent.llm.LlmClient.class.getClassLoader(),
+                new Class<?>[]{com.jujin.agent.llm.LlmClient.class},
                 (p, m, a) -> switch (m.getName()) {
                     case "health" -> new LlmHealth(LlmHealth.Status.READY, 200, 1, "ok");
                     case "modelId" -> "m";

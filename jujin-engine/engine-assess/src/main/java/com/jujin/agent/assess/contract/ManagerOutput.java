@@ -1,7 +1,7 @@
 package com.jujin.agent.assess.contract;
 
 import com.jujin.agent.assess.core.KEY;
-import com.jujin.agent.assess.llm.LlmClientDefault;
+import com.jujin.agent.llm.LlmClientDefault;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;

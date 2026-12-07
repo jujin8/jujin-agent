@@ -1,10 +1,10 @@
 package com.jujin.agent.abilities.system;
 
-import com.jujin.agent.assess.llm.LlmCredentialSource;
-import com.jujin.agent.assess.llm.LlmHealth;
-import com.jujin.agent.assess.llm.LlmHealthProbe;
-import com.jujin.agent.assess.llm.LlmSettingsSource;
-import com.jujin.agent.assess.llm.LlmTier;
+import com.jujin.agent.llm.LlmCredentialSource;
+import com.jujin.agent.llm.LlmHealth;
+import com.jujin.agent.llm.LlmHealthProbe;
+import com.jujin.agent.llm.LlmSettingsSource;
+import com.jujin.agent.llm.LlmTier;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;

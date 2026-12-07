@@ -13,7 +13,7 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.StreamFieldPreview;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 
 import com.jujin.agent.market.client.FundFlowClient;
 import com.jujin.agent.storage.Market;
@@ -223,14 +223,14 @@ public final class ResearchManager {
     /** 已校验/已扣预算后的实际追问；线程安全：每次调用只碰本线程的 ThreadLocal。 */
     private String askDirect(FlowContext ctx, String role, String question) {
         var analyst = analysts.get(role);
-        com.jujin.agent.assess.core.LlmUsageTracker.enterRole("ask:" + role);
+        com.jujin.agent.llm.LlmUsageTracker.enterRole("ask:" + role);
         try {
             String answer = analyst.ask(ctx, question);
             LOG.info("[followup {}] Q: {} → A: {}", role,
                 Texts.first(question, 60), Texts.first(answer, 60));
             return answer;
         } finally {
-            com.jujin.agent.assess.core.LlmUsageTracker.exitRole();
+            com.jujin.agent.llm.LlmUsageTracker.exitRole();
         }
     }
 
@@ -408,7 +408,7 @@ public final class ResearchManager {
             var registry = toolsFor(ctx, code, input.market(), session);
             // 工具循环交回 AgentLoop：审批、事件、错误分类、单轮工具数上限都在那一边，
             // 这里只负责"给它模型、给它工具、给它一句话"。
-            var model = new com.jujin.agent.assess.runtime.LlmAgentModel(
+            var model = new com.jujin.agent.llm.LlmAgentModel(
                 deepLlm, ManagerPrompt.manager(input.market()), deltaSink(ctx));
             var loop = new com.jujin.agent.runtime.loop.AgentLoop(
                 MAX_TURNS, MAX_TOOL_CALLS_PER_TURN, progressSink(ctx), TOOL_APPROVAL);

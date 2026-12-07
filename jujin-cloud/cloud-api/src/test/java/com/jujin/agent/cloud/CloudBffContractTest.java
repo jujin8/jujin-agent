@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud;
 
-import com.jujin.agent.assess.llm.LlmCredentialSource;
+import com.jujin.agent.llm.LlmCredentialSource;
 import com.jujin.agent.cloud.api.CloudInternalApiModule;
 import com.jujin.agent.web.WebSupportModule;
 import com.jujin.freeway.http.route.Route;

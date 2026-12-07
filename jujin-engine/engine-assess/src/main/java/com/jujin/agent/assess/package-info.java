@@ -20,7 +20,6 @@
  *       （{@code AnalystPrompts}/{@code DebatePrompts}/{@code ManagerPrompt}/{@code DiagnosisPrompts}、
  *       {@code SystemPrompts}、{@code ContextBlocks}）—— 只负责"怎么说"，不判断"要不要说"。
  *       节点包（analyst/debate/manager/node）里不得出现提示词正文或装配调用</td></tr>
- *   <tr><td>{@code assess.llm}</td><td>LLM 客户端端口与默认实现</td></tr>
  *   <tr><td>{@code assess.store}</td><td>诊断历史、记忆、检查点、节点缓存</td></tr>
  *   <tr><td>{@code assess.profile}</td><td>PM 档案：风格 + 判断史 + 校准效果</td></tr>
  * </table>
@@ -43,7 +42,7 @@
  * 所以：子系统叫 assess，动作叫 diagnosis，角色叫 analyst。
  *
  * <h2>依赖方向</h2>
- * <p>{@code assembly → flow/node/engine → core}；{@code contract/render/llm/store/debate/manager/profile/runtime}
+ * <p>{@code assembly → flow/node/engine → core}；{@code contract/render/store/debate/manager/profile}
  * 只向下依赖 core，彼此不互引（由 {@code scripts/check-cycles.sh} 在 {@code mvn verify} 时断言）。
  *
  * <p><b>{@code flow} 是不认识节点的</b>：它只处理"图里的 {@code @name} → 执行体"这件事，
@@ -52,6 +51,9 @@
  *
  * <p><b>{@code assembly} 也不认识具体分析师</b>：分析师来自容器的 {@code List<Analyst>}，
  * 其余任务来自 {@code List<TaskProvider>}。加一个分析师只动接线，不动装配器。
+ *
+ * <p>LLM 客户端/传输/健康/用量/模型版本在独立模块 {@code engine-llm}（{@code com.jujin.agent.llm}），
+ * 本模块只做投研编排、分析师、辩论、渲染与诊断存储。
  *
  * <p><b>纪律</b>：本模块不直连 {@code data.db}（一律走 {@code data.port}，
  * 由 {@code check-packages.sh} 阻断）；不依赖 {@code harness} / {@code web}。

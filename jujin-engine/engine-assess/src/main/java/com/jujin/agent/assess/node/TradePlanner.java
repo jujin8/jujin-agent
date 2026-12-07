@@ -9,7 +9,7 @@ import com.jujin.agent.assess.node.LlmNodeRunner;
 import com.jujin.agent.assess.render.DiagnosisPrompts;
 import com.jujin.agent.assess.render.TraderPrompt;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 
 import com.jujin.agent.assess.contract.TraderInput;
 import com.jujin.agent.assess.contract.TraderOutput;

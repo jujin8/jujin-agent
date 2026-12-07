@@ -48,7 +48,7 @@ class ContainerWiringTest {
     void cleanup() {
         SYS_PROPS.forEach(System::clearProperty);
         com.jujin.agent.assess.analyst.AnalystBudgetConfig.reset();
-        com.jujin.agent.assess.llm.LlmClientDefault.configureGlobalConcurrency(null);
+        com.jujin.agent.llm.LlmClientDefault.configureGlobalConcurrency(null);
     }
 
     /**
@@ -115,7 +115,7 @@ class ContainerWiringTest {
             assertNotNull(app.get(com.jujin.agent.assess.memory.MemoryExtractor.class));
             assertEquals(123, com.jujin.agent.assess.analyst.AnalystBudgetConfig.seconds(),
                 "启动钩子必须从容器 SymbolSource 初始化分析师预算");
-            assertEquals(5, com.jujin.agent.assess.llm.LlmClientDefault.globalConcurrencyPermits(),
+            assertEquals(5, com.jujin.agent.llm.LlmClientDefault.globalConcurrencyPermits(),
                 "启动钩子必须从容器 SymbolSource 初始化 LLM 并发槽位");
 
             // 2) 真的在服务：列表接口能答（这也是 2026-11-10 出过事的那条路由）

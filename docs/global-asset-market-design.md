@@ -380,6 +380,7 @@ engine-market/
 
 ```text
 engine-market    标的、行情、参考数据、通用分析
+engine-llm       模型客户端、传输、健康、用量、协议适配
 engine-assess    投研编排、分析师、报告
 local/cloud      存储、调度、entitlement、宿主回退
 ```

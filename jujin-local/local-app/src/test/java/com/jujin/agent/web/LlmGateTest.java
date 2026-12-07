@@ -24,7 +24,7 @@ class LlmGateTest {
         var module = new HttpModule();
         java.util.List<com.jujin.freeway.http.route.Route> routes;
         try (var c = com.jujin.freeway.ioc.Freeway.create(binder -> {
-            binder.bind(com.jujin.agent.assess.llm.LlmCredentialSource.class)
+            binder.bind(com.jujin.agent.llm.LlmCredentialSource.class)
                 .to(x -> account -> null);
             module.bind(binder);
         })) {

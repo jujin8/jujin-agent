@@ -31,9 +31,9 @@ import com.jujin.agent.assess.assembly.AnalyseGraph;
 
 import com.jujin.agent.assess.node.CompletenessGate;
 
-import com.jujin.agent.assess.llm.LlmClientDefault;
+import com.jujin.agent.llm.LlmClientDefault;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 
 import com.jujin.agent.assess.analyst.*;
 import com.jujin.agent.assess.debate.*;
@@ -113,26 +113,26 @@ final class AnalystWiring {
         b.bind(LlmClientDefault.ThinkingLlmClient.class)
             .to(LlmClientDefault.ThinkingLlmClient.class);
         b.bind(LlmClient.class).id("fast").to(c ->
-            new com.jujin.agent.assess.llm.LlmClientRouter(
-                com.jujin.agent.assess.llm.LlmTier.FAST,
+            new com.jujin.agent.llm.LlmClientRouter(
+                com.jujin.agent.llm.LlmTier.FAST,
                 c.get(LlmClientDefault.FastLlmClient.class),
-                c.get(com.jujin.agent.assess.llm.LlmSettingsSource.class))).primary();
+                c.get(com.jujin.agent.llm.LlmSettingsSource.class))).primary();
         b.bind(LlmClient.class).id("deep").to(c ->
-            new com.jujin.agent.assess.llm.LlmClientRouter(
-                com.jujin.agent.assess.llm.LlmTier.DEEP,
+            new com.jujin.agent.llm.LlmClientRouter(
+                com.jujin.agent.llm.LlmTier.DEEP,
                 c.get(LlmClientDefault.DeepLlmClient.class),
-                c.get(com.jujin.agent.assess.llm.LlmSettingsSource.class)));
+                c.get(com.jujin.agent.llm.LlmSettingsSource.class)));
         b.bind(LlmClient.class).id("thinking").to(c ->
-            new com.jujin.agent.assess.llm.LlmClientRouter(
-                com.jujin.agent.assess.llm.LlmTier.THINKING,
+            new com.jujin.agent.llm.LlmClientRouter(
+                com.jujin.agent.llm.LlmTier.THINKING,
                 c.get(LlmClientDefault.ThinkingLlmClient.class),
-                c.get(com.jujin.agent.assess.llm.LlmSettingsSource.class)));
+                c.get(com.jujin.agent.llm.LlmSettingsSource.class)));
 
         // ── LLM health check (aggregated at /health) ─────────
         // 就绪态每次探测从容器级联现算（含运行时补 key，无需重启；旧实现 bind 期快照）
         b.bind(com.jujin.freeway.http.filter.HealthCheck.class).to(c ->
             new AnalysisHealthCheck(c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class))).primary();
-        b.bind(com.jujin.agent.assess.llm.LlmHealthProbe.class).to(
-            com.jujin.agent.assess.llm.LlmHealthProbe.class);
+        b.bind(com.jujin.agent.llm.LlmHealthProbe.class).to(
+            com.jujin.agent.llm.LlmHealthProbe.class);
     }
 }

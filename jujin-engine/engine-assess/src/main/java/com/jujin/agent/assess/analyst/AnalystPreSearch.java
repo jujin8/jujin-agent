@@ -3,7 +3,7 @@ package com.jujin.agent.assess.analyst;
 import com.jujin.agent.assess.store.DiagnosisMemory;
 import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.core.InvestStyle;
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.assess.core.SearchRouter;
 import com.jujin.agent.runtime.prompt.PromptSection;

@@ -2,10 +2,10 @@ package com.jujin.agent.app.settings;
 
 import com.jujin.agent.assess.core.LlmModelKeySource;
 import com.jujin.agent.assess.core.LlmModelKeys;
-import com.jujin.agent.assess.llm.LlmClientDefault;
-import com.jujin.agent.assess.llm.LlmEndpoint;
-import com.jujin.agent.assess.llm.LlmSettingsSource;
-import com.jujin.agent.assess.llm.LlmTier;
+import com.jujin.agent.llm.LlmClientDefault;
+import com.jujin.agent.llm.LlmEndpoint;
+import com.jujin.agent.llm.LlmSettingsSource;
+import com.jujin.agent.llm.LlmTier;
 import com.jujin.agent.storage.setting.AccountSettingKeys;
 import com.jujin.agent.storage.setting.AccountSettingRepository;
 import com.jujin.agent.storage.setting.LlmGatewayLookup;

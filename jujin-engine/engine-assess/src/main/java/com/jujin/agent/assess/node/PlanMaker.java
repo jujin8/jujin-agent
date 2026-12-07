@@ -9,7 +9,7 @@ import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.render.DiagnosisPrompts;
 import com.jujin.agent.assess.render.PlanPrompt;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 
 import com.jujin.agent.assess.contract.PlanInput;
 import com.jujin.agent.assess.contract.PlanOutput;

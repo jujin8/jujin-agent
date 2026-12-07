@@ -25,8 +25,8 @@ public final class LocalAppModule implements ModuleEx {
             .to(com.jujin.agent.app.setup.DataBackfillSetupSource.class);
         binder.bind(com.jujin.agent.app.setup.StockIndexSize.class)
             .to(com.jujin.agent.app.setup.StockInfoIndexSize.class);
-        binder.bind(com.jujin.agent.assess.llm.SetupLlmTester.class)
-            .to(com.jujin.agent.assess.llm.SetupLlmTester.class);
+        binder.bind(com.jujin.agent.llm.SetupLlmTester.class)
+            .to(com.jujin.agent.llm.SetupLlmTester.class);
         binder.bind(com.jujin.agent.app.setup.SetupStatusService.class)
             .to(com.jujin.agent.app.setup.SetupStatusService.class);
 

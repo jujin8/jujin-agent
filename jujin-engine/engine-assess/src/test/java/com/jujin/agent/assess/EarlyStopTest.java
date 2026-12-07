@@ -139,7 +139,7 @@ class EarlyStopTest {
     @Test
     void degradedPathNeverCallsTheLlm() {
         var calls = new java.util.concurrent.atomic.AtomicInteger();
-        com.jujin.agent.assess.llm.LlmClient countingClient = new com.jujin.agent.assess.llm.LlmClient() {
+        com.jujin.agent.llm.LlmClient countingClient = new com.jujin.agent.llm.LlmClient() {
             @Override public com.jujin.freeway.commons.json.JsonObject chatStructured(
                     String system, String user) {
                 calls.incrementAndGet();

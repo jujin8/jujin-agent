@@ -1,6 +1,6 @@
 package com.jujin.agent.web;
 
-import com.jujin.agent.assess.llm.LlmCredentialSource;
+import com.jujin.agent.llm.LlmCredentialSource;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.freeway.http.HttpExchange;

@@ -1,6 +1,6 @@
 package com.jujin.agent.app.settings;
 
-import com.jujin.agent.assess.llm.LlmCredentialSource;
+import com.jujin.agent.llm.LlmCredentialSource;
 import com.jujin.agent.storage.secret.AccountSecretRepository;
 import com.jujin.agent.storage.secret.AccountSecretKeys;
 import com.jujin.agent.storage.secret.AccountSecretLookup;

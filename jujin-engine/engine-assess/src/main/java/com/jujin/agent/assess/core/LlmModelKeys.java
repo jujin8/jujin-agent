@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.core;
 
+import com.jujin.agent.llm.ModelVersion;
+
 /**
  * 诊断缓存指纹里的模型键拼接 —— 全局基线与账户生效键共用，避免两处漂移。
  */

@@ -1,7 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
-import com.jujin.agent.assess.core.ModelVersion;
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.ModelVersion;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

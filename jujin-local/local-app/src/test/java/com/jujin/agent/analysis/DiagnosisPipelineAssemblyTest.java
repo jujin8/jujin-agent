@@ -73,9 +73,9 @@ class DiagnosisPipelineAssemblyTest {
                 binder -> {
                     binder.bind(com.jujin.agent.storage.secret.AccountSecretLookup.class)
                         .to(x -> (account, key) -> null);
-                    binder.bind(com.jujin.agent.assess.llm.LlmCredentialSource.class)
+                    binder.bind(com.jujin.agent.llm.LlmCredentialSource.class)
                         .to(x -> account -> null);
-                    binder.bind(com.jujin.agent.assess.llm.LlmSettingsSource.class)
+                    binder.bind(com.jujin.agent.llm.LlmSettingsSource.class)
                         .to(x -> (account, tier) -> null);
                     binder.bind(com.jujin.agent.assess.core.LlmModelKeySource.class)
                         .to(x -> account -> null);

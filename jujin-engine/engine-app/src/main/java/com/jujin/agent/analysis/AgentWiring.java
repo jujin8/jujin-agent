@@ -26,9 +26,9 @@ final class AgentWiring {
             .to(com.jujin.agent.assess.profile.PmProfile.class);
         // 跨轮摘要：用快档模型；失败返回 null → TurnRunner 保留旧摘要并降级为丢旧
         b.bind(com.jujin.agent.runtime.context.DigestSupport.class)
-            .to(com.jujin.agent.assess.runtime.LlmDigestWriter.class);
+            .to(com.jujin.agent.llm.LlmDigestWriter.class);
         b.bind(com.jujin.agent.harness.loop.TurnExecution.class).to(c -> {
-            var llm = c.get(com.jujin.agent.assess.llm.LlmClient.class);
+            var llm = c.get(com.jujin.agent.llm.LlmClient.class);
             // 系统提示与上下文预算共用一处定义：改提示长度会改变可用预算。
             // 注意这里给的是**静态正文**：每轮的日期/画像/记忆由 ChatContextSource 追加
             // （TurnExecution 是单例，构造期拿到的日期跑过午夜就是错的）。
@@ -59,7 +59,7 @@ final class AgentWiring {
             var billing = com.jujin.agent.runtime.billing.AgentBilling.fromJson(
                 billingJson, priceVersion);
             var model = llm == null ? null
-                : new com.jujin.agent.assess.runtime.LlmAgentModel(llm, sysPrompt)
+                : new com.jujin.agent.llm.LlmAgentModel(llm, sysPrompt)
                     .withAutoContinue(autoContinue);
 
             var background = new com.jujin.agent.analysis.ChatBackground(

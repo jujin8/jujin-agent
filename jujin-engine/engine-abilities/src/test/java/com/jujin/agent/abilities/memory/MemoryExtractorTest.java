@@ -2,7 +2,7 @@ package com.jujin.agent.abilities.memory;
 
 import com.jujin.agent.assess.memory.MemoryExtractor;
 
-import com.jujin.agent.assess.llm.LlmClient;
+import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
 import com.jujin.freeway.commons.json.JsonObject;

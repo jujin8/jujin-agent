@@ -2,10 +2,10 @@ package com.jujin.agent.assess.analyst;
 
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.runtime.identity.LlmAccountContext;
-import com.jujin.agent.assess.core.ModelVersion;
+import com.jujin.agent.llm.ModelVersion;
 import com.jujin.agent.assess.core.NodeOutput;
-import com.jujin.agent.assess.llm.LlmClient;
-import com.jujin.agent.assess.llm.LlmRefusalException;
+import com.jujin.agent.llm.LlmClient;
+import com.jujin.agent.llm.LlmRefusalException;
 import com.jujin.agent.assess.render.AnalystPrompts;
 import com.jujin.agent.assess.store.AnalystCache;
 import com.jujin.agent.storage.Market;
