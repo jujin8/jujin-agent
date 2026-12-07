@@ -1,5 +1,8 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.adapter.auth.CloudJwtVerifier;
+
+
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;

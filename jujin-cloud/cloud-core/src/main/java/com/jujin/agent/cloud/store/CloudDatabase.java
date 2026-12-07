@@ -1,5 +1,8 @@
 package com.jujin.agent.cloud.store;
 
+import com.jujin.agent.cloud.config.CloudPostgresConfig;
+
+
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.db.migration.MigrationRunner;
@@ -18,20 +21,20 @@ import java.time.Duration;
 public final class CloudDatabase implements AutoCloseable {
 
     private static final SymbolSpec<String> URL =
-        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.URL, String.class, "");
+        SymbolSpec.of(com.jujin.agent.cloud.config.CloudPostgresConfig.URL, String.class, "");
     private static final SymbolSpec<String> USER =
-        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.USERNAME, String.class, "postgres");
+        SymbolSpec.of(com.jujin.agent.cloud.config.CloudPostgresConfig.USERNAME, String.class, "postgres");
     private static final SymbolSpec<String> PASSWORD =
-        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.PASSWORD, String.class, "");
+        SymbolSpec.of(com.jujin.agent.cloud.config.CloudPostgresConfig.PASSWORD, String.class, "");
     private static final SymbolSpec<Integer> MAX =
-        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_MAX, Integer.class, 20);
+        SymbolSpec.of(com.jujin.agent.cloud.config.CloudPostgresConfig.POOL_MAX, Integer.class, 20);
     private static final SymbolSpec<Integer> MIN =
-        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_MIN, Integer.class, 2);
+        SymbolSpec.of(com.jujin.agent.cloud.config.CloudPostgresConfig.POOL_MIN, Integer.class, 2);
     private static final SymbolSpec<Duration> TIMEOUT =
-        SymbolSpec.of(com.jujin.agent.cloud.CloudPostgresConfig.POOL_TIMEOUT, Duration.class,
+        SymbolSpec.of(com.jujin.agent.cloud.config.CloudPostgresConfig.POOL_TIMEOUT, Duration.class,
             Duration.ofSeconds(30),
             v -> com.jujin.agent.config.DurationParser.parse(
-                v, com.jujin.agent.cloud.CloudPostgresConfig.POOL_TIMEOUT));
+                v, com.jujin.agent.cloud.config.CloudPostgresConfig.POOL_TIMEOUT));
 
     private final Database db;
 

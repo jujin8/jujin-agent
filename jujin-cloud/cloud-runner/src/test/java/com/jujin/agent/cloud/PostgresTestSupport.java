@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.config.CloudPostgresConfig;
+
 import java.io.InputStream;
 import java.util.Properties;
 

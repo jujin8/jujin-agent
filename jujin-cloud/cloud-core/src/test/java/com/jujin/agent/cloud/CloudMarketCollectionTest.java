@@ -1,5 +1,9 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.adapter.market.CloudDataRefresh;
+import com.jujin.agent.cloud.adapter.market.CloudMarketCollection;
+
+
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresMarginStore;

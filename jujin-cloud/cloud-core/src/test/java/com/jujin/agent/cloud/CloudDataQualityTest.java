@@ -1,5 +1,9 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.adapter.data.CloudDataQuality;
+import com.jujin.agent.cloud.adapter.data.CloudEventCoverage;
+
+
 import com.jujin.agent.cloud.store.AdjFactorPointCache;
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;

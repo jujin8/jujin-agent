@@ -1,16 +1,18 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.config.CloudPostgresConfig;
+
 /**
  * cloud API/Worker 共享的启动前配置步骤。
  *
  * <p>环境变量桥接、profile 设置和公开数据根守卫必须发生在容器创建之前；
  * 把这些步骤收在一处，避免 API 与 Worker 两个入口各自漂移。
  */
-final class CloudStartup {
+public final class CloudStartup {
 
     private CloudStartup() {}
 
-    static void prepare() {
+    public static void prepare() {
         System.setProperty("agent.profile", "cloud");
         bridgeEnv("JJ_CLOUD_JWT_SECRET", "agent.cloud.jwt-secret");
         bridgeEnv("JJ_CLOUD_JWT_AUDIENCE", "agent.cloud.jwt-audience");

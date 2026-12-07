@@ -1,5 +1,19 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.adapter.cache.CloudAnnouncementTopicCache;
+import com.jujin.agent.cloud.adapter.cache.CloudFundFlowTopicCache;
+import com.jujin.agent.cloud.adapter.cache.CloudFundamentalsTopicCache;
+import com.jujin.agent.cloud.adapter.cache.CloudIndustryTopicCache;
+import com.jujin.agent.cloud.adapter.cache.CloudKlineTopicCache;
+import com.jujin.agent.cloud.adapter.cache.CloudMarginTopicCache;
+import com.jujin.agent.cloud.adapter.cache.CloudNewsTopicCache;
+import com.jujin.agent.cloud.adapter.market.CloudLatestQuote;
+import com.jujin.agent.cloud.adapter.market.CloudMarketDataGateway;
+import com.jujin.agent.cloud.adapter.market.CloudQuoteFetch;
+import com.jujin.agent.cloud.adapter.market.CloudStockCatalog;
+import com.jujin.agent.cloud.adapter.market.CloudStockClassification;
+
+
 import com.jujin.agent.cloud.store.AdjFactorPointCache;
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;

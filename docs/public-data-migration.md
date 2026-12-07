@@ -82,7 +82,7 @@ PostgresFundFlowStore / PostgresConsensusStore / PostgresSectorStore
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.ReferenceSqliteImportApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.ReferenceSqliteImportApp \
   -Dexec.args="--source /path/reference.db --data-version 2026-12-01-import-1"
 ```
 
@@ -106,7 +106,7 @@ QuoteSqliteImporter
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.QuoteSqliteImportApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.QuoteSqliteImportApp \
   -Dexec.args="--source /path/quote.db --data-version 2026-12-02-import-1"
 ```
 
@@ -136,7 +136,7 @@ FactorSqliteImporter
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.FactorSqliteImportApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.FactorSqliteImportApp \
   -Dexec.args="--source /path/factor.db --data-version 2026-12-02-import-1"
 ```
 
@@ -213,7 +213,7 @@ CloudDataRetentionApp
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.CloudDataRetentionApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudDataRetentionApp \
   -Dexec.args="--keep-versions 1 --dry-run"
 ```
 
@@ -230,7 +230,7 @@ FactorArchiveImportApp
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.FactorArchiveImportApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.FactorArchiveImportApp \
   -Dexec.args="--archive-dir /data/factor-archive --data-version 2026-12-02-archive-1"
 ```
 
@@ -264,7 +264,7 @@ CloudBarPartitionMigratorApp
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.CloudBarPartitionMigratorApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudBarPartitionMigratorApp \
   -Dexec.args="--dry-run"
 ```
 
@@ -272,7 +272,7 @@ mvn -pl jujin-agent-cloud exec:java \
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.CloudBarPartitionMigratorApp
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudBarPartitionMigratorApp
 ```
 
 流程：
@@ -292,7 +292,7 @@ default 年数据
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.CloudDataRetentionApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudDataRetentionApp \
   -Dexec.args="--keep-versions 1 --keep reference.news=3 --dry-run"
 ```
 
@@ -308,7 +308,7 @@ PublicDataMaintenancePort
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.CloudStorageStatsApp
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudStorageStatsApp
 ```
 
 每日 `ScheduledTasks.cleanup` 通过 `PublicDataMaintenancePort` 执行：
@@ -330,7 +330,7 @@ local → no-op；cloud → `CloudDataRetention`。
 ## 股票名录与分类导入
 
 ```bash
-java -cp <cloud-classpath> com.jujin.agent.cloud.StockJsonlImportApp \
+java -cp <cloud-classpath> com.jujin.agent.cloud.imports.StockJsonlImportApp \
   --stocks ~/.jujin-agent/market/stocks.jsonl \
   --stock-info ~/.jujin-agent/market/stock_info.jsonl
 ```
@@ -399,7 +399,7 @@ Cloud 行情刷新走 `CloudDataRefresh`：
 行情刷新会自动重建派生表；如需不刷新行情、单独重建指定区间：
 
 ```bash
-java -cp <cloud-classpath> com.jujin.agent.cloud.CloudDerivedRebuildApp \
+java -cp <cloud-classpath> com.jujin.agent.cloud.imports.CloudDerivedRebuildApp \
   --from 2026-11-01 --to 2026-12-04
 ```
 
@@ -414,7 +414,7 @@ cloud_market_context
 
 ```bash
 mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.CloudDataAuditApp
+  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudDataAuditApp
 ```
 
 只读输出每个 dataset 的 active ingest、dataVersion 和 ingest 状态分布。

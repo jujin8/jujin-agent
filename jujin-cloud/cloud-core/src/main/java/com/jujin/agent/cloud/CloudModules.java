@@ -1,5 +1,8 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.module.AgentCloudModule;
+import com.jujin.agent.cloud.module.CloudMarketModule;
+
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.session.SessionModule;
 import com.jujin.agent.web.WebSupportModule;

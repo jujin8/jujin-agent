@@ -1625,7 +1625,10 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m36s）。
 
 后续仍保留：
-- `engine-assess` / `engine-abilities` / `cloud-core` 的包级拆分尚未开始。
+- `engine-assess` / `engine-abilities` 的包级整理已由业务服务下沉与 LLM 拆分覆盖
+  （4.cw–4.df）：abilities 按域分包、assess 只留资产分析域，`core` 作为值/契约包
+  不再继续拆分；
+- `cloud-core` 的包级整理已于 2026-12-07 收口（见 4.dh）。
 
 ## 4.cv L0 规则共享（2026-12-06）
 
@@ -1827,6 +1830,27 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 测试：`DiagnosisAbilityHistoryTest` 6 项（评级/降级、质量折算、跨股票+风格过滤、
   空历史、未装配、非法 limit）。
 - 全量验证：`mvn -Pcoverage verify` BUILD SUCCESS（5m40s，含前端）。
+
+## 4.dh cloud-core 包级整理（2026-12-07）
+
+- 根包只保留组合/启动入口：`CloudModules`、`CloudStartup`。
+- 新增 `cloud.module`：`AgentCloudModule`、`CloudMarketModule`；
+  `cloud.config`：`CloudPostgresConfig`。
+- `cloud.adapter.market`：名录/分类、报价、行情网关、采集、刷新、派生刷新；
+  `cloud.adapter.data`：覆盖度/质量/事件覆盖；
+  `cloud.adapter.auth`：账户目录、鉴权过滤器、JWT；
+  `cloud.adapter.archive`：会话/对象归档；
+  `cloud.adapter.cache`：7 个 topic cache。
+- 12 个 CLI 导入/运维 `*App` 移到 `cloud.imports`；文档中的
+  `-Dexec.mainClass` / `java -cp` 全限定名同步更新。
+- `CloudStartup` 改为 public（`imports` 包需要调用 `prepare()`）；其余内部端口
+  （如 `CloudDerivedDataRefresherPort`）保持包内可见。
+- 测试随包走：`CloudDataRefreshTest` → `adapter.market`，
+  `CloudObjectArchiverTest` / `CloudSessionArchiverTest` → `adapter.archive`
+  （它们要访问包内方法）。
+- 文档口径：4.cu 里“engine-assess / abilities 包级拆分尚未开始”的旧陈述已改为
+  “由 4.cw–4.df 覆盖，只剩 cloud-core”。
+- 全量验证：`mvn -Pcoverage verify` BUILD SUCCESS（6m01s，含前端）。
 
 ## 5. 归档
 

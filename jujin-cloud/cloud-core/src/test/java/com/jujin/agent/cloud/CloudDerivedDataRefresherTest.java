@@ -1,5 +1,9 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.adapter.market.CloudDerivedDataRefresher;
+import com.jujin.agent.cloud.adapter.market.CloudStockCatalog;
+
+
 import com.jujin.agent.cloud.store.AdjFactorPointCache;
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
