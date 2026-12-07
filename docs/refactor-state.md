@@ -1638,10 +1638,9 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
 - 新增 `L0RuleTest`：规则数量、名称唯一性、分组和关键名称。
 - 全量验证：`mvn -Pcoverage -DskipFrontend=true verify` BUILD SUCCESS（5m28s）。
 
-`P2` 仍剩：
-- `engine-abilities` 业务服务下沉；
-- `engine-assess` LLM/资产分析师分离；
-- `cloud-core` 包级整理。
+`P2` 进展：
+- `engine-abilities` 业务服务下沉：已于 2026-12-07 收口（4.cw–4.dd）；
+- 仍剩：`engine-assess` LLM/资产分析师分离、`cloud-core` 包级整理。
 
 ## 4.cw 业务服务从 abilities 下沉（2026-12-06）
 
@@ -1773,6 +1772,22 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   只保留取数、渲染与 `ToolResult`；修正文案改用 `Revision.present()`。
 - 新增 `ConsensusRevisionCalculatorTest`（空快照/单快照/同财年修正/
   多财年取最大/最新财年无基准/EPS 缺失）。
+
+## 4.de 全量构建收尾（2026-12-07）
+
+- 修复 `local-app/pom.xml` 的前端模块路径：项目拆分后前端在仓库根
+  `jujin-agent-frontend/`，pom 仍指向 `../jujin-agent-frontend`（实际落到
+  `jujin-local/` 下）。5 处统一改为 `../../jujin-agent-frontend`。
+- 全量构建改为包含前端：`mvn -Pcoverage verify` **BUILD SUCCESS（5m20s）**；
+  前端 `npm install` → 样式检查 → vitest（7 个文件 / 60 项）→ Vite 构建均通过。
+- abilities 业务服务下沉的最终边界：
+  - 领域计算在 `engine-quant`（估值统计/板块基线/板块排行/组合估值）、
+    `engine-market`（事件排行/数据刷新编排/一致预期修正）、
+    `engine-assess`（诊断 run/记忆）、`engine-account`（画像）；
+  - abilities 只剩工具适配/渲染：参数解析、取数、文案与 `ToolResult`。
+- 本轮六项收口：`ValuationStats`、`SectorEventRanker`、`PortfolioValuation`、
+  `SectorBaselines`/`SectorRanking`、`MarketDataRefreshService`、
+  `ConsensusRevisionCalculator`。
 
 ## 5. 归档
 
