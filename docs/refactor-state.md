@@ -1811,6 +1811,23 @@ agent 提议这条线**本轮不做**（触发条件见「评估：站点配方�
   `StreamingTurn`，共 24 个测试文件移入 `engine-llm`。
 - 全量验证：`mvn -Pcoverage verify` BUILD SUCCESS（5m21s，含前端）。
 
+## 4.dg 诊断历史工具（2026-12-07）
+
+- 新增 `get_diagnosis_history`（`abilities/diagnosis/DiagnosisAbility`）：
+  只读已保存的诊断评级，不再为“上次怎么看/为什么降级”重跑 `deep_diagnosis`。
+- 参数：`code`（可选，空=最近全部）、`style`、`limit`（默认 5，最大 20）、
+  `days`（不给 code 时默认 30 天，最大 3650）。
+- 输出：日期、代码/名称、评级、置信度/校准/样本、仓位、风格、质量等级、
+  降级原因、理由摘要；历史为空明确说明，不当作失败。
+- 质量等级：降级优先；有分析师报告时按覆盖率折算（与 `DecisionQuality` 同口径）；
+  跨股票索引行没有报告明细时显示 `—`。
+- `DiagnosisStore.parseEntry` 补出 `degraded` / `degradedReason`，历史行与云端 payload 通用。
+- `ActionRules` 增加“诊断历史结果”证据声明；工具数 69→70，
+  `ModuleAssemblyShapeTest` 与 `PrefixStabilityTest` 黄金清单同步更新。
+- 测试：`DiagnosisAbilityHistoryTest` 6 项（评级/降级、质量折算、跨股票+风格过滤、
+  空历史、未装配、非法 limit）。
+- 全量验证：`mvn -Pcoverage verify` BUILD SUCCESS（5m40s，含前端）。
+
 ## 5. 归档
 
 - 历史轮次与阶段日志（R66 及更早、S1–S6、M1/M2、A/B/C/D 阶段、账户/云改造、

@@ -1,6 +1,7 @@
 package com.jujin.agent.abilities.diagnosis;
 
 import com.jujin.agent.assess.run.DiagnosisRunService;
+import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.assess.run.DiagnosisSummary;
 
 import com.jujin.agent.assess.assembly.AnalyseGraph;
@@ -15,7 +16,9 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import com.jujin.agent.ledger.AttributionStorePort;
 
@@ -62,23 +65,35 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
      */
     private final DiagnosisRunService runs;
 
+    /** 诊断历史的只读端口；为 null 时历史工具明确报未装配，不影响诊断本身。 */
+    private final DiagnosisStorePort history;
+
     @Inject
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
                             com.jujin.agent.ledger.AttributionStorePort attribution,
-                            DiagnosisRunService runs) {
+                            DiagnosisRunService runs,
+                            DiagnosisStorePort history) {
         this.graph = port;
         this.attribution = attribution;
         this.runs = runs;
+        this.history = history;
+    }
+
+    /** 无历史存储（测试/离线）：get_diagnosis_history 明确报未装配。 */
+    public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
+                            com.jujin.agent.ledger.AttributionStorePort attribution,
+                            DiagnosisRunService runs) {
+        this(port, attribution, runs, null);
     }
 
     /** 无 run 服务（测试/离线）：full 退回同步，并在输出里明说。 */
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
                             com.jujin.agent.ledger.AttributionStorePort attribution) {
-        this(port, attribution, null);
+        this(port, attribution, null, null);
     }
 
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port) {
-        this(port, null, null);
+        this(port, null, null, null);
     }
 
     // ── Ability（能力层）────────────────────────────────────
@@ -91,6 +106,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
         var base = new java.util.ArrayList<Tool>();
         base.add(deepDiagnosis(com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx), com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx), ctx.events()));
         base.add(diagnosisTiming(ctx));
+        base.add(diagnosisHistory(ctx));
         return java.util.List.copyOf(base);
     }
 
@@ -282,6 +298,199 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                 // 进度失败绝不影响诊断本身
             }
         };
+    }
+
+    // ── get_diagnosis_history ───────────────────────────────
+
+    /**
+     * **读取已保存的诊断评级** —— 历史是事实，不是新判断。
+     *
+     * <p>它解决的是"上次怎么看/最近评级变了吗/为什么降级"这类问题：重跑
+     * {@code deep_diagnosis} 要分钟级 + LLM 成本，而答案早就在本地历史里。
+     */
+    Tool diagnosisHistory(com.jujin.agent.runtime.tool.AbilityContext actx) {
+        return new Tool() {
+            @Override public String name() { return "get_diagnosis_history"; }
+            @Override public String description() {
+                return "读取已保存的诊断评级（**不重跑诊断**）：日期、BUY/OVERWEIGHT/HOLD/"
+                    + "UNDERWEIGHT/SELL、置信度/校准、仓位、风格、报告质量与降级原因。"
+                    + "\n\n**这是历史结论，不是当前建议**：要最新判断用 deep_diagnosis，"
+                    + "复盘准不准用 get_track_record。";
+            }
+            @Override public String whenToUse() {
+                return "用户问「上次诊断怎么看/最近评级/为什么降级/之前的结论是什么」时；"
+                    + "不要为了这个重跑 deep_diagnosis";
+            }
+            @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
+                return com.jujin.agent.runtime.core.Sensitivity.READ;
+            }
+            @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
+                return com.jujin.agent.runtime.core.ToolFreshness.DAILY;
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "code", Map.of("type", "string",
+                        "description", "6 位 A 股代码（可选；不给则看最近全部股票）"),
+                    "style", Map.of("type", "string",
+                        "description", "投资风格（可选，如 value/momentum）"),
+                    "limit", Map.of("type", "integer",
+                        "description", "最多返回几条（默认 5，最大 20）"),
+                    "days", Map.of("type", "integer",
+                        "description", "不给 code 时回看最近多少天（默认 30，最大 3650）")));
+            }
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                return historyResult(actx, args);
+            }
+        };
+    }
+
+    private ToolResult historyResult(com.jujin.agent.runtime.tool.AbilityContext actx,
+                                     Map<String, Object> args) {
+        if (history == null) {
+            return ToolResult.failed("诊断历史未装配（部署问题）：DiagnosisStorePort 未注入。");
+        }
+        String code = text(args.get("code"));
+        String style = text(args.get("style"));
+        int limit = intArg(args, "limit", 5);
+        if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
+        if (limit > 20) limit = 20;
+
+        List<Map<String, Object>> rows;
+        String scope;
+        if (code != null) {
+            rows = history.loadRecent(actx.accountId(), code, Market.detect(code), style, limit);
+            scope = code;
+        } else {
+            int days = intArg(args, "days", 30);
+            if (days < 1) return ToolResult.failed("days 必须 >= 1。");
+            if (days > 3650) days = 3650;
+            var to = LocalDate.now();
+            rows = history.queryRange(actx.accountId(), to.minusDays(days), to, limit);
+            if (style != null) {
+                String want = style.toLowerCase(Locale.ROOT);
+                rows = rows.stream()
+                    .filter(r -> want.equalsIgnoreCase(str(r.get("investStyle"))))
+                    .toList();
+            }
+            scope = "最近 " + days + " 天";
+        }
+        if (rows == null || rows.isEmpty()) {
+            return ToolResult.ok(code == null
+                ? "最近 " + intArg(args, "days", 30) + " 天没有诊断历史。"
+                    + "要新结论用 deep_diagnosis；历史为空不代表「没有风险」。"
+                : "没有 " + code + " 的诊断历史。要新结论用 deep_diagnosis；"
+                    + "从未诊断过时，历史为空不代表「没有风险」。");
+        }
+
+        var sb = new StringBuilder("诊断历史（账户 ").append(actx.accountName())
+            .append("｜").append(scope).append("｜最近 ").append(rows.size()).append(" 条）\n");
+        for (var row : rows) {
+            String rowCode = str(row.get("code"));
+            String rowName = str(row.get("name"));
+            sb.append("- ").append(str(row.get("date")) == null ? "?" : str(row.get("date")))
+                .append(' ').append(rowCode == null ? "?" : rowCode);
+            if (rowName != null && !rowName.isBlank() && !rowName.equals(rowCode)) {
+                sb.append(' ').append(rowName);
+            }
+            sb.append(' ').append(str(row.get("decision")) == null
+                ? "UNKNOWN" : str(row.get("decision")));
+
+            Integer confidence = asInt(row.get("confidence"));
+            Integer calibrated = asInt(row.get("calibratedConfidence"));
+            Integer samples = asInt(row.get("calibrationSamples"));
+            if (confidence != null) {
+                sb.append("｜置信 ").append(confidence).append('%');
+                if (calibrated != null && !calibrated.equals(confidence)) {
+                    sb.append("（校准 ").append(calibrated).append('%');
+                    if (samples != null && samples > 0) sb.append("，样本 ").append(samples);
+                    sb.append("）");
+                }
+            }
+            Integer position = asInt(row.get("position"));
+            if (position != null) sb.append("｜仓位 ").append(position).append('%');
+            String rowStyle = str(row.get("investStyle"));
+            if (rowStyle != null && !rowStyle.isBlank()) sb.append("｜风格 ").append(rowStyle);
+            sb.append("｜质量 ").append(qualityOf(row));
+            String degradedReason = str(row.get("degradedReason"));
+            if (degradedReason != null && !degradedReason.isBlank()) {
+                sb.append("｜降级：").append(shorten(degradedReason, 80));
+            }
+            sb.append('\n');
+            String reasoning = str(row.get("reasoning"));
+            if (reasoning != null && !reasoning.isBlank()) {
+                sb.append("  理由：").append(shorten(reasoning, 120)).append('\n');
+            }
+        }
+        sb.append("\n历史是当时结论，不是当前建议；要最新判断用 deep_diagnosis，"
+            + "复盘准不准用 get_track_record。");
+        return ToolResult.ok(sb.toString());
+    }
+
+    /** 历史条目的质量等级：降级优先；有分析师报告时按覆盖率折算（与 DecisionQuality 同口径）。 */
+    private static String qualityOf(Map<String, Object> row) {
+        Object degraded = row.get("degraded");
+        if (Boolean.TRUE.equals(degraded)
+            || "true".equalsIgnoreCase(String.valueOf(degraded))) {
+            return "DEGRADED";
+        }
+        Object reports = row.get("analystReports");
+        if (reports == null) return "—";
+        try {
+            var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(String.valueOf(reports));
+            int coverage = 0;
+            for (int i = 0; i < arr.size(); i++) {
+                var o = arr.getObject(i);
+                if (o == null) continue;
+                Integer c = o.getInt("confidence");
+                String summary = o.getString("summary");
+                if (c != null && c > 0 && summary != null && !summary.isBlank()) coverage++;
+            }
+            int expected = com.jujin.agent.assess.core.DecisionQuality.EXPECTED_ANALYSTS;
+            if (coverage == 0) return "FAILED";
+            return coverage >= expected ? "OK" : "PARTIAL(" + coverage + "/" + expected + ")";
+        } catch (RuntimeException e) {
+            return "—";
+        }
+    }
+
+    private static String text(Object raw) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).strip();
+        return s.isEmpty() ? null : s;
+    }
+
+    private static String str(Object raw) {
+        return raw == null ? null : String.valueOf(raw);
+    }
+
+    private static int intArg(Map<String, Object> args, String key, int def) {
+        Object raw = args.get(key);
+        if (raw instanceof Number n) return n.intValue();
+        if (raw instanceof String s && !s.isBlank()) {
+            try {
+                return Integer.parseInt(s.strip());
+            } catch (NumberFormatException ignored) {
+                // 落回默认值：工具不应因一个坏参数 500
+            }
+        }
+        return def;
+    }
+
+    private static Integer asInt(Object raw) {
+        if (raw instanceof Number n) return n.intValue();
+        if (raw instanceof String s && !s.isBlank()) {
+            try {
+                return Integer.parseInt(s.strip());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static String shorten(String s, int max) {
+        String oneLine = s.replace('\n', ' ').replace('\r', ' ').strip();
+        return oneLine.length() <= max ? oneLine : oneLine.substring(0, max) + "…";
     }
 
     private static List<String> parseCodes(Object raw) {

@@ -413,6 +413,12 @@ public final class DiagnosisStore implements DiagnosisStorePort {
         m.put("reasoning", obj.getString("reasoning"));
         m.put("investStyle", obj.getString("investStyle"));
         m.put("timestamp", obj.getString("timestamp"));
+        Object degraded = obj.get("degraded");
+        if (degraded != null) m.put("degraded", degraded);
+        String degradedReason = obj.getString("degradedReason");
+        if (degradedReason != null && !degradedReason.isBlank()) {
+            m.put("degradedReason", degradedReason);
+        }
         // Preserve fingerprint for cache-hit detection (findCached)
         String fp = obj.getString("_fingerprint");
         if (fp != null) {

@@ -108,7 +108,7 @@ class ModuleAssemblyShapeTest {
             var catalog = c.get(com.jujin.agent.harness.ability.AbilityCatalog.class);
             var specs = catalog.registryFor(
                 com.jujin.agent.runtime.tool.AbilityContext.local("CN")).specs();
-            assertEquals(69, specs.size(), "工具数变了 —— 检查归并/注册是否漏项");
+            assertEquals(70, specs.size(), "工具数变了 —— 检查归并/注册是否漏项");
             var names = specs.stream().map(com.jujin.agent.runtime.core.ToolSpec::name).toList();
             assertTrue(names.containsAll(java.util.List.of(
                 "stock_event_research", "sector_event_research", "aigu_signal_study",

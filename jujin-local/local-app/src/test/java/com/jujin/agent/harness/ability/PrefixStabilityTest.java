@@ -105,7 +105,7 @@ class PrefixStabilityTest {
             "list_strategies", "run_backtest", "get_task_status",
             "get_task_result", "cancel_task", "aigu_signal_study",
             // diagnosis
-            "deep_diagnosis", "get_diagnosis_timing",
+            "deep_diagnosis", "get_diagnosis_timing", "get_diagnosis_history",
             // document
             "read_document",
             // market
