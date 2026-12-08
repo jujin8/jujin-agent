@@ -4,7 +4,7 @@ import com.jujin.agent.quant.portfolio.PortfolioRepository;
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.engine.testkit.contract.PortfolioRepositoryContract;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
+import com.jujin.agent.cloud.store.account.PostgresPortfolioRepository;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.ioc.symbol.SymbolSource;

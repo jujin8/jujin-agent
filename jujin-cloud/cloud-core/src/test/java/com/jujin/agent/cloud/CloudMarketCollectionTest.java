@@ -4,10 +4,10 @@ import com.jujin.agent.cloud.adapter.market.CloudDataRefresh;
 import com.jujin.agent.cloud.adapter.market.CloudMarketCollection;
 
 
-import com.jujin.agent.cloud.store.CloudDataVersionStore;
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresMarginStore;
-import com.jujin.agent.cloud.store.PostgresValuationStore;
+import com.jujin.agent.cloud.store.market.PostgresMarginStore;
+import com.jujin.agent.cloud.store.market.PostgresValuationStore;
 import com.jujin.agent.market.client.HttpGateway;
 import com.jujin.agent.market.client.MarginClient;
 import com.jujin.agent.market.client.ValuationClient;

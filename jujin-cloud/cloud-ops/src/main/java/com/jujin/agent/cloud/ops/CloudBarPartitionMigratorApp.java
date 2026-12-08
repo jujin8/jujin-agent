@@ -3,7 +3,7 @@ package com.jujin.agent.cloud.ops;
 import com.jujin.agent.cloud.CloudStartup;
 
 
-import com.jujin.agent.cloud.store.CloudBarPartitionMigrator;
+import com.jujin.agent.cloud.store.market.CloudBarPartitionMigrator;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;

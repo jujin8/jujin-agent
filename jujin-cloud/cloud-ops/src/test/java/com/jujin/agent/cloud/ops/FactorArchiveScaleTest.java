@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud.ops;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.CloudDataVersionStore;
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.storage.contract.FactorArchiveManifest;

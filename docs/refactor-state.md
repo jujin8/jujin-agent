@@ -134,9 +134,10 @@ artifactId  runtime
 > WebUI 保持 local-only；BFF 只对外提供 API/SSE/Meta 契约。若未来出现独立域名的
 > 浏览器客户端，再单独评估 BFF CORS allowlist 与 token 策略。
 
-1. 仍有精确 package 跨模块共享；其中 market/storage/account 需要明确层规则。
-   `cloud-core/store` 已拆出 object/session/job/scheduler 子包，剩余 market/account/
-   diagnosis 等域可继续拆。
+1. 仍有精确 package 跨模块共享；其中 engine 内部 account/app/ledger/market-client/
+   quant-contract/scheduler 与 cloud 入口类需要明确层规则。
+   `cloud-core/store` 已收敛为根目录仅 `CloudDatabase`，业务实现拆入
+   object/session/job/scheduler/market/account/diagnosis 子包。
 2. 覆盖率与测试继续收紧：local-http/local-adapters/engine-session/engine-http-handlers。
 3. cloud site config 只提供内置站点；除非外部客户端明确需要用户自定义站点，否则不补。
 4. 文档索引中的历史文档已大部分归档；新增运行手册必须用当前 `-pl <path>` 并纳入守卫。

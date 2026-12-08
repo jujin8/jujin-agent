@@ -7,12 +7,12 @@ import com.jujin.agent.cloud.adapter.market.CloudStockClassification;
 import com.jujin.agent.cloud.CloudStartup;
 
 
-import com.jujin.agent.cloud.store.AdjFactorPointCache;
-import com.jujin.agent.cloud.store.CloudDataVersionStore;
+import com.jujin.agent.cloud.store.market.AdjFactorPointCache;
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresKlineStore;
-import com.jujin.agent.cloud.store.PostgresMarketSnapshotStore;
-import com.jujin.agent.cloud.store.PostgresSectorStore;
+import com.jujin.agent.cloud.store.market.PostgresKlineStore;
+import com.jujin.agent.cloud.store.market.PostgresMarketSnapshotStore;
+import com.jujin.agent.cloud.store.market.PostgresSectorStore;
 import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.precompute.MarketContextRebuilder;
 import com.jujin.freeway.commons.coercion.CoercerDefault;

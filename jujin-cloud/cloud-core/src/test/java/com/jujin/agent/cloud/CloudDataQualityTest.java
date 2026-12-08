@@ -1,18 +1,18 @@
 package com.jujin.agent.cloud;
 
-import com.jujin.agent.cloud.store.CloudDatasets;
+import com.jujin.agent.cloud.store.market.CloudDatasets;
 
 import com.jujin.agent.cloud.adapter.data.CloudDataQuality;
 import com.jujin.agent.cloud.adapter.data.CloudEventCoverage;
 
 
-import com.jujin.agent.cloud.store.AdjFactorPointCache;
-import com.jujin.agent.cloud.store.CloudDataVersionStore;
+import com.jujin.agent.cloud.store.market.AdjFactorPointCache;
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresAdjFactorWriter;
-import com.jujin.agent.cloud.store.PostgresAnnouncementStore;
-import com.jujin.agent.cloud.store.PostgresKlineWriter;
-import com.jujin.agent.cloud.store.PostgresNewsStore;
+import com.jujin.agent.cloud.store.market.PostgresAdjFactorWriter;
+import com.jujin.agent.cloud.store.market.PostgresAnnouncementStore;
+import com.jujin.agent.cloud.store.market.PostgresKlineWriter;
+import com.jujin.agent.cloud.store.market.PostgresNewsStore;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.Announcement;
 import com.jujin.agent.storage.model.KlinePeriod;

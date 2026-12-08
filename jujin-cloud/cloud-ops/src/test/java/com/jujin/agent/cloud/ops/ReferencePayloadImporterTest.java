@@ -1,15 +1,15 @@
 package com.jujin.agent.cloud.ops;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.CloudDataVersionStore;
-import com.jujin.agent.cloud.store.CloudDatasets;
-import com.jujin.agent.cloud.store.PostgresNewsStore;
-import com.jujin.agent.cloud.store.PostgresAnnouncementStore;
-import com.jujin.agent.cloud.store.PostgresValuationStore;
-import com.jujin.agent.cloud.store.PostgresMarginStore;
-import com.jujin.agent.cloud.store.PostgresFundFlowStore;
-import com.jujin.agent.cloud.store.PostgresConsensusStore;
-import com.jujin.agent.cloud.store.PostgresSectorStore;
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
+import com.jujin.agent.cloud.store.market.CloudDatasets;
+import com.jujin.agent.cloud.store.market.PostgresNewsStore;
+import com.jujin.agent.cloud.store.market.PostgresAnnouncementStore;
+import com.jujin.agent.cloud.store.market.PostgresValuationStore;
+import com.jujin.agent.cloud.store.market.PostgresMarginStore;
+import com.jujin.agent.cloud.store.market.PostgresFundFlowStore;
+import com.jujin.agent.cloud.store.market.PostgresConsensusStore;
+import com.jujin.agent.cloud.store.market.PostgresSectorStore;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.freeway.commons.coercion.CoercerDefault;

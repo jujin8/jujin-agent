@@ -1,11 +1,11 @@
 package com.jujin.agent.cloud;
 
-import com.jujin.agent.cloud.store.CloudDatasets;
+import com.jujin.agent.cloud.store.market.CloudDatasets;
 
 import com.jujin.agent.cloud.adapter.market.CloudStockCatalog;
 
 
-import com.jujin.agent.cloud.store.CloudDataVersionStore;
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;

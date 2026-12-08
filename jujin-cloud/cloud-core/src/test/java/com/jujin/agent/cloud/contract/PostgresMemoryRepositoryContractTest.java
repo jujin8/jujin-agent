@@ -3,7 +3,7 @@ package com.jujin.agent.cloud.contract;
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.engine.testkit.contract.MemoryRepositoryContract;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresMemoryRepository;
+import com.jujin.agent.cloud.store.account.PostgresMemoryRepository;
 import com.jujin.agent.storage.memory.AgentMemoryRepository;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;

@@ -1,9 +1,9 @@
 package com.jujin.agent.cloud.ops;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.CloudDataVersionStore;
-import com.jujin.agent.cloud.store.CloudDatasets;
-import com.jujin.agent.cloud.store.PostgresFundamentalStore;
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
+import com.jujin.agent.cloud.store.market.CloudDatasets;
+import com.jujin.agent.cloud.store.market.PostgresFundamentalStore;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.freeway.commons.coercion.CoercerDefault;

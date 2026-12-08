@@ -2,11 +2,11 @@ package com.jujin.agent.cloud.store.object;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
 
-import com.jujin.agent.cloud.store.PostgresFactorStore;
+import com.jujin.agent.cloud.store.market.PostgresFactorStore;
 
-import com.jujin.agent.cloud.store.CloudDatasets;
+import com.jujin.agent.cloud.store.market.CloudDatasets;
 
-import com.jujin.agent.cloud.store.CloudDataVersionStore;
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
 
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;

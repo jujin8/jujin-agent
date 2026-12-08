@@ -1,5 +1,11 @@
 package com.jujin.agent.cloud.store;
 
+import com.jujin.agent.cloud.store.market.PostgresKlineWriter;
+
+import com.jujin.agent.cloud.store.market.CloudDatasets;
+
+import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
+
 import com.jujin.agent.cloud.store.job.PostgresRunJobQueue;
 
 import com.jujin.agent.cloud.store.job.PostgresRunStore;

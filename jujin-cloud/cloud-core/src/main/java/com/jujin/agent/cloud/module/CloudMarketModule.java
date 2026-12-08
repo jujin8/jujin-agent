@@ -123,9 +123,9 @@ public final class CloudMarketModule implements ModuleEx {
         b.bind(SectorPerfPort.class)
             .to(c -> c.get(com.jujin.agent.market.service.SectorPerformanceService.class));
         b.bind(MarketCapPort.class).to(c -> (MarketCapPort) date ->
-            c.get(com.jujin.agent.cloud.store.PostgresValuationStore.class).marketCaps(date));
+            c.get(com.jujin.agent.cloud.store.market.PostgresValuationStore.class).marketCaps(date));
         b.bind(ValuationSnapshotPort.class).to(c -> (ValuationSnapshotPort) date ->
-            c.get(com.jujin.agent.cloud.store.PostgresValuationStore.class).snapshot(date));
+            c.get(com.jujin.agent.cloud.store.market.PostgresValuationStore.class).snapshot(date));
         b.bind(EventCoveragePort.class).to(CloudEventCoverage.class);
         b.bind(DataCoveragePort.class).to(CloudDataCoverage.class);
         b.bind(DataQualityPort.class).to(CloudDataQuality.class);

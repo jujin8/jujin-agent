@@ -1,11 +1,11 @@
 package com.jujin.agent.cloud;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresAccountDatabases;
+import com.jujin.agent.cloud.store.account.PostgresAccountDatabases;
 import com.jujin.agent.cloud.store.scheduler.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.job.PostgresRunStore;
 import com.jujin.agent.cloud.store.job.PostgresJobStore;
-import com.jujin.agent.cloud.store.PostgresWatchlistStore;
+import com.jujin.agent.cloud.store.account.PostgresWatchlistStore;
 import com.jujin.agent.cloud.store.session.PostgresSessionStore;
 import com.jujin.agent.cloud.store.session.PostgresTurnLeaseStore;
 import com.jujin.agent.cloud.store.session.PostgresApprovalGrantStore;
@@ -20,8 +20,8 @@ import com.jujin.agent.ledger.AttributionStore;
 import com.jujin.agent.scheduler.ScheduleStore;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
-import com.jujin.agent.cloud.store.PostgresMemoryRepository;
-import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
+import com.jujin.agent.cloud.store.account.PostgresMemoryRepository;
+import com.jujin.agent.cloud.store.account.PostgresPortfolioRepository;
 import com.jujin.agent.storage.port.Decision;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
