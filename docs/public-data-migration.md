@@ -81,8 +81,8 @@ PostgresFundFlowStore / PostgresConsensusStore / PostgresSectorStore
 全量导入命令：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.ReferenceSqliteImportApp \
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.ReferenceSqliteImportApp \
   -Dexec.args="--source /path/reference.db --data-version 2026-12-01-import-1"
 ```
 
@@ -105,8 +105,8 @@ QuoteSqliteImporter
 命令：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.QuoteSqliteImportApp \
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.QuoteSqliteImportApp \
   -Dexec.args="--source /path/quote.db --data-version 2026-12-02-import-1"
 ```
 
@@ -135,8 +135,8 @@ FactorSqliteImporter
 命令：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.FactorSqliteImportApp \
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.FactorSqliteImportApp \
   -Dexec.args="--source /path/factor.db --data-version 2026-12-02-import-1"
 ```
 
@@ -212,8 +212,8 @@ CloudDataRetentionApp
 执行：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudDataRetentionApp \
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.CloudDataRetentionApp \
   -Dexec.args="--keep-versions 1 --dry-run"
 ```
 
@@ -229,8 +229,8 @@ FactorArchiveImportApp
 执行：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.FactorArchiveImportApp \
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.FactorArchiveImportApp \
   -Dexec.args="--archive-dir /data/factor-archive --data-version 2026-12-02-archive-1"
 ```
 
@@ -263,16 +263,16 @@ CloudBarPartitionMigratorApp
 命令：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudBarPartitionMigratorApp \
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.CloudBarPartitionMigratorApp \
   -Dexec.args="--dry-run"
 ```
 
 确认后执行全部年份：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudBarPartitionMigratorApp
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.CloudBarPartitionMigratorApp
 ```
 
 流程：
@@ -291,8 +291,8 @@ default 年数据
 `CloudDataRetention` 支持 per-dataset 覆盖：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudDataRetentionApp \
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.CloudDataRetentionApp \
   -Dexec.args="--keep-versions 1 --keep reference.news=3 --dry-run"
 ```
 
@@ -307,8 +307,8 @@ PublicDataMaintenancePort
 查看：
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudStorageStatsApp
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.CloudStorageStatsApp
 ```
 
 每日 `ScheduledTasks.cleanup` 通过 `PublicDataMaintenancePort` 执行：
@@ -330,7 +330,7 @@ local → no-op；cloud → `CloudDataRetention`。
 ## 股票名录与分类导入
 
 ```bash
-java -cp <cloud-classpath> com.jujin.agent.cloud.imports.StockJsonlImportApp \
+java -cp <cloud-classpath> com.jujin.agent.cloud.ops.StockJsonlImportApp \
   --stocks ~/.jujin-agent/market/stocks.jsonl \
   --stock-info ~/.jujin-agent/market/stock_info.jsonl
 ```
@@ -399,7 +399,7 @@ Cloud 行情刷新走 `CloudDataRefresh`：
 行情刷新会自动重建派生表；如需不刷新行情、单独重建指定区间：
 
 ```bash
-java -cp <cloud-classpath> com.jujin.agent.cloud.imports.CloudDerivedRebuildApp \
+java -cp <cloud-classpath> com.jujin.agent.cloud.ops.CloudDerivedRebuildApp \
   --from 2026-11-01 --to 2026-12-04
 ```
 
@@ -413,8 +413,8 @@ cloud_market_context
 ## 数据集审计
 
 ```bash
-mvn -pl jujin-agent-cloud exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.imports.CloudDataAuditApp
+mvn -pl jujin-cloud/cloud-ops exec:java \
+  -Dexec.mainClass=com.jujin.agent.cloud.ops.CloudDataAuditApp
 ```
 
 只读输出每个 dataset 的 active ingest、dataVersion 和 ingest 状态分布。
@@ -426,7 +426,7 @@ active 指针不能再指向不存在的 ingest。
 ## 禁止事项
 
 - 业务事务中同时写 SQLite 和 PG；
-- 多个 Cloud API 副本各写自己的 SQLite；
+- 多个 Cloud HTTP 副本各写自己的 SQLite；
 - 在 LIVE SQLite 上直接导入而不做一致性快照；
 - 未校验 active version 就覆盖 reader 正在读的数据。
 

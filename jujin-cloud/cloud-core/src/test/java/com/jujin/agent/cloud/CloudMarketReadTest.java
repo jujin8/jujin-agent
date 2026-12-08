@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.store.CloudDatasets;
+
 import com.jujin.agent.cloud.adapter.cache.CloudAnnouncementTopicCache;
 import com.jujin.agent.cloud.adapter.cache.CloudFundFlowTopicCache;
 import com.jujin.agent.cloud.adapter.cache.CloudFundamentalsTopicCache;
@@ -25,8 +27,6 @@ import com.jujin.agent.cloud.store.PostgresKlineWriter;
 import com.jujin.agent.cloud.store.PostgresMarginStore;
 import com.jujin.agent.cloud.store.PostgresNewsStore;
 import com.jujin.agent.cloud.store.PostgresValuationStore;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
-import com.jujin.agent.cloud.store.ReferencePayloadImporter;
 import com.jujin.agent.market.source.MarketDataFeed;
 import com.jujin.agent.market.spi.DataSpec;
 import com.jujin.agent.market.store.TopicCache;
@@ -184,7 +184,7 @@ class CloudMarketReadTest {
 
     @Test
     void catalogIgnoresIndexOnlyCodes() {
-        long ingest = versions.begin(QuoteSqliteImporter.BARS, "test:index", null);
+        long ingest = versions.begin(CloudDatasets.BARS, "test:index", null);
         db.db().execute("INSERT INTO cloud_bars(code,market,period,is_index,d,o,h,l,c,v,amt,"
                 + "ingest_id) VALUES (?, 'CN', 'D', 1, ?, 10, 11, 9, 10, 100, 1000, ?)",
             "000300", D4, ingest);
@@ -192,7 +192,7 @@ class CloudMarketReadTest {
                 + "ingest_id) VALUES (?, 'CN', 'D', 0, ?, 10, 11, 9, 10, 100, 1000, ?)",
             CODE, D4, ingest);
         versions.loaded(ingest, 2, D4.toString(), D4.toString());
-        versions.promote(QuoteSqliteImporter.BARS, ingest, "v1");
+        versions.promote(CloudDatasets.BARS, ingest, "v1");
 
         var catalog = new CloudStockCatalog(db, versions);
         assertEquals(1, catalog.size());
@@ -223,15 +223,15 @@ class CloudMarketReadTest {
             1000.0, 500.0, fin);
         versions.promote("reference.fin_data", fin, "fin-v1");
 
-        payload(ReferencePayloadImporter.NEWS, "cloud_news",
+        payload(CloudDatasets.NEWS, "cloud_news",
             "{\"date\":\"2026-12-04\",\"title\":\"股价创新高\",\"text\":\"白酒板块走强\"}");
-        payload(ReferencePayloadImporter.ANNOUNCEMENTS, "cloud_announcements",
+        payload(CloudDatasets.ANNOUNCEMENTS, "cloud_announcements",
             "{\"date\":\"2026-12-03\",\"title\":\"股东大会决议\",\"type\":\"股东大会\",\"pdf\":\"\"}");
-        payload(ReferencePayloadImporter.MARGIN, "cloud_margin",
+        payload(CloudDatasets.MARGIN, "cloud_margin",
             "{\"date\":\"2026-12-04\",\"text\":\"融资余额 47.7 亿元，净买入 -0.47 亿元\"}");
-        payload(ReferencePayloadImporter.FUNDFLOW, "cloud_fundflow",
+        payload(CloudDatasets.FUNDFLOW, "cloud_fundflow",
             "{\"date\":\"2026-12-04\",\"content\":\"主力净流入 1.2 亿元\"}");
-        payload(ReferencePayloadImporter.VALUATION, "cloud_valuation",
+        payload(CloudDatasets.VALUATION, "cloud_valuation",
             "{\"date\":\"2026-12-04\",\"peTtm\":25.5,\"pbMrq\":8.1,\"psTtm\":10.2,"
                 + "\"pcfOcfTtm\":20.0,\"totalMcap\":210000000000}");
     }

@@ -41,6 +41,6 @@ public final class PostgresAdjFactorWriter implements AdjFactorWritePort {
     }
 
     private long ensureLiveIngest() {
-        return versions.ensureLiveIngest(QuoteSqliteImporter.ADJ_FACTOR, "live:adj-factor").ingestId();
+        return versions.ensureLiveIngest(CloudDatasets.ADJ_FACTOR, "live:adj-factor").ingestId();
     }
 }

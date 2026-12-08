@@ -26,13 +26,13 @@ jujin-bff :8081
     │ 身份、账户、钱包、支付
     │ BFF_AGENT_URL 固定指向 Agent
     ▼
-jujin-agent Cloud API :8082
+jujin-agent Cloud HTTP :8082
     │ 内部 JWT、SSE、执行、LLM、计价、账单
     ▼
 LLM / 行情 / 公告 / 资金流 Provider
 
-jujin-agent Cloud Worker
-    │ 无 BFF internal API；durable 诊断/回测/批量评分/预计算/回填队列 / 用户定时任务
+jujin-agent Cloud Runner
+    │ 无 BFF internal API；durable diagnosis.full / 用户定时任务（当前 runner 只注册 diagnosis）
     ▼
 PostgreSQL / 共享对象存储
 ```
@@ -47,9 +47,9 @@ PostgreSQL / 共享对象存储
   双副本 LB 冒烟步骤见 [`deploy/multi-replica/README.md`](../deploy/multi-replica/README.md)；
 - **默认不加载 Fleet / RegistrationModule**。只有出现动态扩缩容、跨机自动发现、
   注册中心治理等真实需求时，才增加 `freeway-ext` 与对应适配器，并单独评审；
-- **Cloud API 只承载 BFF internal API**；durable 诊断队列和用户定时任务
-  跑 `CloudRunnerApp`，Worker 不接收 BFF 流量；可用
-  `agent.cloud.run-worker.enabled=false` 暂时停掉 runner 消费；
+- **Cloud HTTP 只承载 BFF internal API**；durable 诊断队列和用户定时任务
+  跑 `CloudRunnerApp`，Runner 不接收 BFF 流量；可用
+  `agent.cloud.runner.enabled=false` 暂时停掉 runner 消费；
 - 多 Agent 时，基础设施 scheduler 默认自动选主：所有副本共用一个 PostgreSQL
   `cloud_scheduler_lease`，只有 leader 启动任务；任务级 `cloud_scheduler_job_lock`
   防止 leader 切换窗口重复执行。`AGENT_SCHEDULER_ENABLED=false` 仅用于让某副本
@@ -112,7 +112,7 @@ mvn clean package -DskipTests
 # 2. 部署 jar（推荐用 `bin/jujin-agent.sh build`；手动方式如下）
 cp jujin-local/local-app/target/jujin-agent.jar ~/.jujin-agent/bin/
 # TUI 客户端是另一个 jar；app jar 里没有 TuiMain
-cp jujin-local/local-cli/target/jujin-agent-cli-*.jar ~/.jujin-agent/bin/jujin-agent-cli.jar
+cp jujin-local/local-cli/target/jujin-local-cli-*.jar ~/.jujin-agent/bin/jujin-local-cli.jar
 
 # 3. 准备目录（首次）—— 公开数据根默认在 jar 所在的 bin/data，可稍后由服务初始化
 mkdir -p ~/.jujin-agent/{store,runtime,outputs,logs}
@@ -144,7 +144,7 @@ scripts/build-local-dist.sh --with-runtime # 额外 jlink 出 runtime/（JDK 25�
 
 ```text
 local_dist/
-├── bin/    # jujin-agent.jar、jujin-agent-cli.jar、启停/TUI 脚本
+├── bin/    # jujin-agent.jar、jujin-local-cli.jar、启停/TUI 脚本
 └── data/   # 公开数据根（行情/财报/因子/事件/快照）
 ```
 
@@ -224,7 +224,7 @@ bin/jujin-agent.sh log        # 实时日志 (stdout.log)
 ```
 ~/.jujin-agent/
 ├── bin/jujin-agent.jar      # 服务端 uber-jar
-├── bin/jujin-agent-cli.jar  # TUI 客户端 shaded jar
+├── bin/jujin-local-cli.jar  # TUI 客户端 shaded jar
 ├── bin/data/            # 公开数据根 — quote / reference / factor 三库（源码/uber-jar 部署的默认位置，JJ_DATA 可覆盖）
 ├── config.json          # 机器配置（可选，嵌套 JSON）
 ├── accounts/            # 账户私有 — 自选/画像/组合/记忆/会话/账本（不可丢）

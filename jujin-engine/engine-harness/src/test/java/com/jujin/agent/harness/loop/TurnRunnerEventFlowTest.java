@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
@@ -31,7 +32,7 @@ class TurnRunnerEventFlowTest {
     /** 一轮里发工具开始/增量/工具结束：流应自洽（工具成对、增量在轮内）。 */
     @Test
     void toolAndDeltaEventsPairUpWithinTheTurn(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
 
         var r = turns.run(ACC, "s1", ctx -> {
@@ -51,7 +52,7 @@ class TurnRunnerEventFlowTest {
     /** 没有工具、只有正文：同样自洽。 */
     @Test
     void plainTurnIsConsistent(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         runner(store).run(ACC, "s2", ctx -> {
             ctx.events().accept("model_delta", Map.of("text", "答"));
             return "done";
@@ -64,7 +65,7 @@ class TurnRunnerEventFlowTest {
     /** 一轮抛异常：仍然不得留下"开了没关"的工具或轮外的增量。 */
     @Test
     void failedTurnIsStillConsistent(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
 
         turns.run(ACC, "s3", ctx -> {
@@ -84,7 +85,7 @@ class TurnRunnerEventFlowTest {
     /** 多轮连续：每轮独立记账，不因上一轮欠账误报。 */
     @Test
     void consecutiveTurnsAreScopedIndependently(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
 
         for (int i = 0; i < 3; i++) {
@@ -103,7 +104,7 @@ class TurnRunnerEventFlowTest {
     /** 反例：手工往流里塞一个"开了没关"的工具，规整器必须抓到。 */
     @Test
     void intentionallyBrokenStreamIsCaught(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         runner(store).run(ACC, "s5", ctx -> {
             ctx.events().accept("tool_started",
                 Map.of("toolCallId", "never-finished", "turn", 1));
@@ -119,7 +120,7 @@ class TurnRunnerEventFlowTest {
     /** 事件类型名/分组对得上：生命周期不可过滤、进度归 PROGRESS。 */
     @Test
     void groupsAreBoundToTypesNotToCallSites(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         runner(store).run(ACC, "s6", ctx -> {
             ctx.events().accept("diagnosis_node", Map.of("progress", 10));
             return "ok";

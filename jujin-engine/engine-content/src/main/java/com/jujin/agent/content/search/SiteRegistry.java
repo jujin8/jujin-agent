@@ -1,14 +1,7 @@
 package com.jujin.agent.content.search;
 
-import com.jujin.freeway.commons.json.JsonArray;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,27 +26,24 @@ import java.util.Optional;
  */
 public final class SiteRegistry {
 
-    private static final Logger LOG = LoggerFactory.getLogger(SiteRegistry.class);
-    static final String CONFIG_FILE = "config.json";
-
     /** 来源：内置样例（只读） / 用户配置（可改）。 */
     public enum Source { BUILTIN, USER }
 
     /** 条目 = 配方 + 来源（界面要显示"这条能不能改"）。 */
     public record Entry(SiteSpec spec, Source source) {}
 
-    private final Path homeDir;
+    private final SiteRepository repository;
     private volatile Map<String, SiteSpec> sites;
 
     @Inject
-    public SiteRegistry(@Inject("homeDir") Path homeDir) {
-        this.homeDir = homeDir;
-        this.sites = load(homeDir);
+    public SiteRegistry(SiteRepository repository) {
+        this.repository = repository;
+        this.sites = merge(repository.loadUserSites());
     }
 
-    /** 测试用：直接给一份表。 */
+    /** 测试用：直接给一份只读表。 */
     public SiteRegistry(Map<String, SiteSpec> sites) {
-        this.homeDir = null;
+        this.repository = null;
         this.sites = Map.copyOf(sites);
     }
 
@@ -101,7 +91,7 @@ public final class SiteRegistry {
     }
 
     private void requireWritable() {
-        if (homeDir == null) throw new IllegalStateException("该实例不可持久化（测试用构造器）");
+        if (repository == null) throw new IllegalStateException("该实例不可持久化（测试用构造器）");
     }
 
     /** 当前用户条目（= 合并表减去内置的）。 */
@@ -112,88 +102,14 @@ public final class SiteRegistry {
         return user;
     }
 
-    /**
-     * 整段替换 {@code websearch.sites} 后落盘并重载。
-     *
-     * <p>只动这一节，其余配置（LLM key、端口、调度参数）原样保留 ——
-     * 所以必须先读成功再写；读失败就拒绝写，见 {@link #readForWrite}。
-     */
     private void persist(Map<String, SiteSpec> user) {
-        Path file = homeDir.resolve(CONFIG_FILE);
-        JsonObject root = readForWrite(file);
-        JsonObject web = root.getObject("websearch");
-        if (web == null) { web = JsonUtils.object(); root.put("websearch", web); }
-        var sitesNode = JsonUtils.object();
-        user.forEach((id, spec) -> sitesNode.put(id, toJson(spec)));
-        web.put("sites", sitesNode);
-        try {
-            com.jujin.agent.config.AtomicFile.writeString(file, JsonUtils.toJson(root));
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("写入 config.json 失败：" + e.getMessage(), e);
-        }
-        this.sites = load(homeDir);
+        repository.saveUserSites(user);
+        this.sites = merge(repository.loadUserSites());
     }
 
-    /**
-     * 读现有配置用于改写。
-     *
-     * <p><b>读失败就拒绝写</b>：把一个解析不了的文件覆盖掉，等于替用户删掉整份配置
-     * （LLM key、端口、调度参数全在里面）。宁可在界面上报错让人去看那个文件。
-     */
-    private static JsonObject readForWrite(Path file) {
-        if (!Files.isRegularFile(file)) return JsonUtils.object();
-        try {
-            JsonObject root = JsonUtils.parseObject(Files.readString(file));
-            return root == null ? JsonUtils.object() : root;
-        } catch (Exception e) {
-            throw new IllegalStateException("config.json 无法解析（" + e.getMessage()
-                + "），为免覆盖你的配置，本次不写入。请先修好 " + file);
-        }
-    }
-
-    private static JsonObject toJson(SiteSpec spec) {
-        var o = JsonUtils.object();
-        o.put("title", spec.title());
-        o.put("url", spec.urlTemplate());
-        var arr = JsonUtils.array();
-        spec.params().forEach(arr::add);
-        o.put("params", arr);
-        return o;
-    }
-
-    private static Map<String, SiteSpec> load(Path homeDir) {
+    private static Map<String, SiteSpec> merge(Map<String, SiteSpec> userSites) {
         var merged = new LinkedHashMap<>(Sites.defaults());
-        Path file = homeDir == null ? null : homeDir.resolve(CONFIG_FILE);
-        if (file == null || !Files.isRegularFile(file)) return Map.copyOf(merged);
-        try {
-            JsonObject root = JsonUtils.parseObject(Files.readString(file));
-            JsonObject web = root.getObject("websearch");
-            JsonObject sites = web == null ? null : web.getObject("sites");
-            if (sites == null) return Map.copyOf(merged);
-            for (String id : sites.keySet()) {
-                JsonObject o = sites.getObject(id);
-                if (o == null) continue;
-                String url = o.getString("url");
-                if (url == null || !url.startsWith("http")) {
-                    LOG.warn("[sites] 忽略 {}：url 缺失或不是 http(s)", id);
-                    continue;
-                }
-                var params = new LinkedHashSet<String>();
-                JsonArray arr = o.getArray("params");
-                if (arr != null) {
-                    for (int i = 0; i < arr.size(); i++) params.add(arr.getString(i));
-                }
-                try {
-                    merged.put(id, new SiteSpec(id, o.getString("title") == null ? id : o.getString("title"),
-                        url, params));
-                } catch (IllegalArgumentException e) {
-                    // 单条写坏不能拖垮整张表 —— 但要留下痕迹，否则"我配了却不生效"无从查起
-                    LOG.warn("[sites] 忽略 {}：{}", id, e.getMessage());
-                }
-            }
-        } catch (Exception e) {
-            LOG.warn("[sites] 读取 {} 失败，使用内置样例：{}", file, e.toString());
-        }
+        if (userSites != null) merged.putAll(userSites);
         return Map.copyOf(merged);
     }
 

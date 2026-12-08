@@ -25,7 +25,7 @@ public final class PostgresFundFlowStore extends ReferenceReadSupport
     @Override
     public void append(String code, String content, LocalDate date) {
         if (content == null || content.isBlank()) return;
-        long ingestId = ensureLiveIngest(ReferencePayloadImporter.FUNDFLOW, "live:fundflow");
+        long ingestId = ensureLiveIngest(CloudDatasets.FUNDFLOW, "live:fundflow");
         var payload = JsonUtils.toJson(Map.of("date", date.toString(), "content", content));
         db.execute("INSERT INTO cloud_fundflow(code, as_of, payload, ingest_id) "
                 + "VALUES (?, ?, ?, ?) ON CONFLICT (code, as_of, ingest_id) "
@@ -34,7 +34,7 @@ public final class PostgresFundFlowStore extends ReferenceReadSupport
 
     @Override
     public List<DatedLine> queryAll(String code) {
-        var id = active(ReferencePayloadImporter.FUNDFLOW);
+        var id = active(CloudDatasets.FUNDFLOW);
         if (id.isEmpty()) return List.of();
         var out = new ArrayList<DatedLine>();
         for (Row row : db.query("SELECT payload FROM cloud_fundflow WHERE code = ? "

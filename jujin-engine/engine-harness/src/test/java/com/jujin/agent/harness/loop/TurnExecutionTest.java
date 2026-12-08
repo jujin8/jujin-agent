@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.session.SessionStore;
@@ -217,7 +218,7 @@ class TurnExecutionTest {
 
     @Test
     void runsThroughTurnRunnerAndEndsIdle(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
         var calls = new AtomicInteger();
         var cat = new AbilityCatalog(List.of(
@@ -240,7 +241,7 @@ class TurnExecutionTest {
     /** 被拦时 TurnRunner 应把会话置为 AWAITING_USER —— 否则下一轮答复接不上。 */
     @Test
     void approvalBlockLeavesSessionAwaiting(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
         var calls = new AtomicInteger();
         var cat = new AbilityCatalog(List.of(

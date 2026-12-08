@@ -1,7 +1,7 @@
 # jujin-agent TUI 使用说明
 
 > 当前版本：`0.1.12`。入口是 `bin/tui.sh`（Linux/macOS）/ `bin/tui.bat`（Windows），
-> 实际启动的是 `jujin-agent-cli` 的终端 TUI。
+> 实际启动的是 `jujin-local-cli` 的终端 TUI。
 
 TUI 通过 HTTP 连接 agent，订阅同一条会话事件流；Web、TUI 和定时任务共用后端状态。
 
@@ -20,9 +20,9 @@ bin/tui.sh --help
 
 `--base` 是**服务根地址**，不要带 `/api`；客户端会自己拼 `/api/...`。
 
-Unix 启动器使用 `jujin-agent-cli` 的 shaded jar（不是 app jar —— app 刻意不依赖 CLI）。
-部署版优先读 `<私有根>/bin/jujin-agent-cli.jar`，开发态回落到
-`jujin-local/local-cli/target/jujin-agent-cli-*.jar`；缺失时执行
+Unix 启动器使用 `jujin-local-cli` 的 shaded jar（不是 app jar —— app 刻意不依赖 CLI）。
+部署版优先读 `<私有根>/bin/jujin-local-cli.jar`，开发态回落到
+`jujin-local/local-cli/target/jujin-local-cli-*.jar`；缺失时执行
 `bin/jujin-agent.sh build` 重新构建并部署。
 
 也可以通过环境变量指定 API 地址（包含 `/api`）：

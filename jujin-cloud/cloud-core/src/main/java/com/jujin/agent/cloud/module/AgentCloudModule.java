@@ -37,30 +37,31 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
-import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
-import com.jujin.agent.cloud.store.PostgresAsyncRunningStore;
-import com.jujin.agent.cloud.store.PostgresAsyncSlotStore;
+import com.jujin.agent.cloud.store.session.PostgresApprovalGrantStore;
+import com.jujin.agent.cloud.store.session.PostgresAsyncRunningStore;
+import com.jujin.agent.cloud.store.session.PostgresAsyncSlotStore;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
-import com.jujin.agent.cloud.store.PostgresSessionStore;
-import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
-import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
-import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
+import com.jujin.agent.cloud.store.session.PostgresSessionStore;
+import com.jujin.agent.cloud.store.session.PostgresSteerMailboxBackend;
+import com.jujin.agent.cloud.store.session.PostgresTurnLeaseStore;
+import com.jujin.agent.cloud.store.session.PostgresTurnQueueBackend;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
-import com.jujin.agent.cloud.store.PostgresScheduleStore;
-import com.jujin.agent.cloud.store.PostgresSchedulerJobs;
-import com.jujin.agent.cloud.store.PostgresSchedulerLease;
-import com.jujin.agent.cloud.store.PostgresRunJobQueue;
-import com.jujin.agent.cloud.store.PostgresRunJobSubmission;
-import com.jujin.agent.cloud.store.PostgresRunStore;
-import com.jujin.agent.cloud.store.ObjectBatchScoreRepository;
-import com.jujin.agent.cloud.store.ObjectBacktestResultRepository;
+import com.jujin.agent.cloud.store.scheduler.PostgresScheduleStore;
+import com.jujin.agent.cloud.store.PostgresSectorHistory;
+import com.jujin.agent.cloud.store.scheduler.PostgresSchedulerJobs;
+import com.jujin.agent.cloud.store.scheduler.PostgresSchedulerLease;
+import com.jujin.agent.cloud.store.job.PostgresRunJobQueue;
+import com.jujin.agent.cloud.store.job.PostgresRunJobSubmission;
+import com.jujin.agent.cloud.store.job.PostgresRunStore;
+import com.jujin.agent.cloud.store.object.ObjectBatchScoreRepository;
+import com.jujin.agent.cloud.store.object.ObjectBacktestResultRepository;
+import com.jujin.agent.cloud.store.object.ObjectEventBackfillStateStore;
+import com.jujin.agent.cloud.store.object.ObjectRecommendationStore;
 import com.jujin.agent.cloud.store.PostgresCaliberStore;
 import com.jujin.agent.cloud.store.PostgresFactorStore;
 import com.jujin.agent.cloud.store.PostgresMarketSnapshotStore;
 import com.jujin.agent.cloud.store.PostgresFundamentalStore;
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
-import com.jujin.agent.cloud.store.ReferenceFinDataImporter;
-import com.jujin.agent.cloud.store.ReferencePayloadImporter;
 import com.jujin.agent.cloud.store.PostgresNewsStore;
 import com.jujin.agent.cloud.store.PostgresAnnouncementStore;
 import com.jujin.agent.cloud.store.PostgresValuationStore;
@@ -69,24 +70,22 @@ import com.jujin.agent.cloud.store.PostgresFundFlowStore;
 import com.jujin.agent.cloud.store.PostgresConsensusStore;
 import com.jujin.agent.cloud.store.PostgresSectorStore;
 import com.jujin.agent.cloud.store.PostgresKlineStore;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
 import com.jujin.agent.cloud.store.CloudFactorCatalog;
 import com.jujin.agent.cloud.store.CloudDataRetention;
-import com.jujin.agent.cloud.store.FactorArchiveImporter;
 import com.jujin.agent.cloud.store.PostgresKlineWriter;
 import com.jujin.agent.cloud.store.AdjFactorPointCache;
 import com.jujin.agent.cloud.store.PostgresAdjFactorStore;
 import com.jujin.agent.cloud.store.PostgresAdjFactorWriter;
 import com.jujin.agent.cloud.store.CloudBarPartitionManager;
-import com.jujin.agent.cloud.store.CloudStorageStats;
+import com.jujin.agent.cloud.store.object.CloudStorageStats;
 import com.jujin.agent.cloud.store.CloudBarPartitionMigrator;
-import com.jujin.agent.cloud.store.CloudObjectStorage;
-import com.jujin.agent.cloud.store.FactorSqliteImporter;
-import com.jujin.agent.cloud.store.PostgresJobStore;
-import com.jujin.agent.cloud.store.PostgresJobStoreSubmission;
+import com.jujin.agent.cloud.store.object.CloudObjectStorage;
+import com.jujin.agent.cloud.store.job.PostgresJobStore;
+import com.jujin.agent.cloud.store.job.PostgresJobStoreSubmission;
 import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.app.SharedAppModule;
+import com.jujin.agent.runtime.config.HostProfile;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.ModuleEx;
@@ -98,7 +97,7 @@ import com.jujin.freeway.ioc.RuntimeHook;
  * <ul>
  *   <li>身份入口：{@link CloudAuthFilter}（内部 JWT → RequestContext）；</li>
  *   <li>账户目录：{@link CloudAccountDirectory}（只认 JWT 里的账户，不读本地文件）；</li>
- *   <li>内部路由：由 {@code cloud/api/CloudInternalApiModule} 独立注册 {@code /internal/v1/*}；
+ *   <li>内部路由：由 {@code cloud/http/CloudInternalHttpModule} 独立注册 {@code /internal/v1/*}；
  *       复用的 handler 仍走同一套应用服务，但不再把 local 的 {@code /api/**} 带进 cloud。</li>
  * </ul>
  *
@@ -117,13 +116,14 @@ public final class AgentCloudModule implements ModuleEx {
         this(true);
     }
 
-    /** Worker 不接收 BFF 请求，因此不注册 CloudAuthFilter，也不要求 JWT secret。 */
+    /** Runner 不接收 BFF 请求，因此不注册 CloudAuthFilter，也不要求 JWT secret。 */
     public AgentCloudModule(boolean withBffAuth) {
         this.withBffAuth = withBffAuth;
     }
 
     @Override
     public void bind(Binder binder) {
+        binder.bind(HostProfile.class).to(c -> HostProfile.cloud());
         binder.bind(AccountDirectoryPort.class).id("postgres")
             .to(PostgresAccountDirectory.class).primary();
         binder.bind(AccountDatabasePort.class).id("postgres")
@@ -161,11 +161,15 @@ public final class AgentCloudModule implements ModuleEx {
         binder.bind(com.jujin.agent.effects.ApprovalGrants.class)
             .to(c -> new com.jujin.agent.effects.ApprovalGrants(
                 c.get(ApprovalGrantStore.class))).primary();
+        binder.bind(com.jujin.agent.quant.portfolio.PortfolioRepository.class).id("postgres")
+            .to(c -> new PostgresPortfolioRepository(c.get(CloudDatabase.class))).primary();
         binder.bind(PortfolioPort.class).id("postgres")
-            .to(c -> new PortfolioService(new PostgresPortfolioRepository(c.get(CloudDatabase.class))))
+            .to(c -> c.get(PortfolioService.class))
             .primary();
+        binder.bind(com.jujin.agent.storage.memory.AgentMemoryRepository.class).id("postgres")
+            .to(c -> new PostgresMemoryRepository(c.get(CloudDatabase.class))).primary();
         binder.bind(AgentMemoryPort.class).id("postgres")
-            .to(c -> new AgentMemoryStore(new PostgresMemoryRepository(c.get(CloudDatabase.class))))
+            .to(c -> c.get(AgentMemoryStore.class))
             .primary();
         binder.bind(PostgresSessionStore.class).to(PostgresSessionStore.class);
         binder.bind(SessionStorePort.class).id("postgres")
@@ -210,16 +214,25 @@ public final class AgentCloudModule implements ModuleEx {
             .to(com.jujin.agent.account.AlertService.class);
         binder.bind(com.jujin.agent.account.AlertStorePort.class).id("postgres")
             .to(com.jujin.agent.cloud.store.PostgresAlertStore.class).primary();
-        binder.bind(com.jujin.agent.cloud.store.PostgresObjectStorage.class)
-            .to(com.jujin.agent.cloud.store.PostgresObjectStorage.class);
-        binder.bind(com.jujin.agent.cloud.store.CloudObjectStorage.class)
-            .to(com.jujin.agent.cloud.store.CloudObjectStorage.class);
+        binder.bind(com.jujin.agent.cloud.store.object.PostgresObjectStorage.class)
+            .to(com.jujin.agent.cloud.store.object.PostgresObjectStorage.class);
+        binder.bind(com.jujin.agent.cloud.store.object.CloudObjectStorage.class)
+            .to(com.jujin.agent.cloud.store.object.CloudObjectStorage.class);
         binder.bind(com.jujin.agent.storage.object.ObjectStoragePort.class).id("cloud")
-            .to(c -> c.get(com.jujin.agent.cloud.store.CloudObjectStorage.class)).primary();
+            .to(c -> c.get(com.jujin.agent.cloud.store.object.CloudObjectStorage.class)).primary();
         // 批量评分结果跨 API/Worker 共享；local 的文件实现仍是默认绑定。
         binder.bind(ObjectBatchScoreRepository.class).to(ObjectBatchScoreRepository.class);
         binder.bind(com.jujin.agent.quant.score.BatchScoreRepository.class)
             .id("object").to(c -> c.get(ObjectBatchScoreRepository.class)).primary();
+        binder.bind(ObjectRecommendationStore.class).to(ObjectRecommendationStore.class);
+        binder.bind(com.jujin.agent.quant.score.RecommendationStore.class)
+            .id("object").to(c -> c.get(ObjectRecommendationStore.class)).primary();
+        binder.bind(PostgresSectorHistory.class).to(PostgresSectorHistory.class);
+        binder.bind(com.jujin.agent.quant.factor.SectorHistoryPort.class)
+            .id("postgres").to(c -> c.get(PostgresSectorHistory.class)).primary();
+        binder.bind(ObjectEventBackfillStateStore.class).to(ObjectEventBackfillStateStore.class);
+        binder.bind(com.jujin.agent.market.collect.EventBackfillStateStore.class)
+            .id("object").to(c -> c.get(ObjectEventBackfillStateStore.class)).primary();
         binder.bind(ObjectBacktestResultRepository.class).to(ObjectBacktestResultRepository.class);
         binder.bind(com.jujin.agent.quant.backtest.BacktestResultRepository.class)
             .id("object").to(c -> c.get(ObjectBacktestResultRepository.class)).primary();
@@ -248,17 +261,13 @@ public final class AgentCloudModule implements ModuleEx {
         binder.bind(CloudDataVersionStore.class).to(CloudDataVersionStore.class);
         binder.bind(CloudFactorCatalog.class).to(CloudFactorCatalog.class);
         binder.bind(CloudDataRetention.class).to(CloudDataRetention.class);
-        binder.bind(FactorArchiveImporter.class).to(FactorArchiveImporter.class);
         binder.bind(CloudStorageStats.class).to(CloudStorageStats.class);
         binder.bind(CloudBarPartitionMigrator.class).to(CloudBarPartitionMigrator.class);
-        binder.bind(FactorSqliteImporter.class).to(FactorSqliteImporter.class);
         binder.bind(PostgresFundamentalStore.class).to(PostgresFundamentalStore.class);
         binder.bind(com.jujin.agent.storage.port.FundamentalPort.class)
             .id("postgres").to(c -> c.get(PostgresFundamentalStore.class)).primary();
         binder.bind(com.jujin.agent.storage.port.FundamentalStorePort.class)
             .id("postgres").to(c -> c.get(PostgresFundamentalStore.class)).primary();
-        binder.bind(ReferenceFinDataImporter.class).to(ReferenceFinDataImporter.class);
-        binder.bind(ReferencePayloadImporter.class).to(ReferencePayloadImporter.class);
         // Phase 2：K 线/复权因子读 active ingest；quote 写入仍待 writer 阶段。
         binder.bind(PostgresKlineStore.class).to(PostgresKlineStore.class);
         binder.bind(com.jujin.agent.storage.port.KlineReadPort.class)
@@ -268,7 +277,6 @@ public final class AgentCloudModule implements ModuleEx {
         binder.bind(PostgresKlineWriter.class).to(PostgresKlineWriter.class);
         binder.bind(com.jujin.agent.storage.port.KlineWritePort.class)
             .id("postgres").to(c -> c.get(PostgresKlineWriter.class)).primary();
-        binder.bind(QuoteSqliteImporter.class).to(QuoteSqliteImporter.class);
         binder.bind(CloudBarPartitionManager.class).to(CloudBarPartitionManager.class);
         binder.bind(AdjFactorPointCache.class).to(AdjFactorPointCache.class);
         binder.bind(PostgresAdjFactorStore.class).to(PostgresAdjFactorStore.class);

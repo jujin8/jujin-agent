@@ -2,7 +2,7 @@ package com.jujin.agent.cloud.contract;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresRunStore;
+import com.jujin.agent.cloud.store.job.PostgresRunStore;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;

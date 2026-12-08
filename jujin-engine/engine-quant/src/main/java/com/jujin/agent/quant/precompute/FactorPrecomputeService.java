@@ -243,7 +243,7 @@ public final class FactorPrecomputeService {
         return job;
     }
 
-    /** Cloud Worker 执行 precompute job；mode = all|incremental。 */
+    /** durable runner 执行 precompute job；mode = all|incremental（当前 cloud runner 尚未注册该 handler）。 */
     public void executeQueued(String jobId, String mode, LocalDate from, LocalDate to) {
         tracker.useNextJobId(jobId);
         var session = factorWriteSessions.begin("precompute-" + jobId);

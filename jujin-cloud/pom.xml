@@ -23,7 +23,8 @@
 
     <modules>
         <module>cloud-core</module>
-        <module>cloud-api</module>
+        <module>cloud-ops</module>
+        <module>cloud-http</module>
         <module>cloud-runner</module>
     </modules>
 

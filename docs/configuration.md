@@ -298,7 +298,7 @@ com.jujin.agent.quant.backtest.level = FINE
 
 **格式**:`-Dfreeway.log.format=simple`(或 env `FREEWAY_LOG_FORMAT=simple`)→ 用 JUL 默认 SimpleFormatter 取代 Freeway 自带格式;其它值忽略并告警。
 
-### 6. TUI(仅 `jujin-agent-cli`)
+### 6. TUI(仅 `jujin-local-cli`)
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
@@ -426,7 +426,7 @@ jujin-agent 建立在 Freeway 之上，**容器 `SymbolSource` 是运行时配�
 | `storage/StoragePaths`、`storage/db/LayoutMigration`、`market/wiring/StorageWiring` | `user.home` / OS 平台目录 | 三个数据根与旧版目录探测必须早于容器 |
 | `scheduler/SchedulerEnvAliases` | `EnvCascade` | 把 `AGENT_SCHEDULER_*` 别名接进配置链(只做映射) |
 
-`jujin-agent-cli` 是独立可执行程序(TUI),不参与 Agent 容器的配置链,守卫单独排除。
+`jujin-local-cli` 是独立可执行程序(TUI),不参与 Agent 容器的配置链,守卫单独排除。
 
 静态全局资源(分析师 LLM 预算 `LLM_ANALYST_TIMEOUT_SECONDS`、LLM 并发槽位
 `LLM_MAX_CONCURRENCY`)由启动钩子 `analysis.runtime-config` 从 `SymbolSource` 初始化,

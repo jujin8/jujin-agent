@@ -4,7 +4,7 @@ import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.app.AgentConfigLoader;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresRunJobQueue;
+import com.jujin.agent.cloud.store.job.PostgresRunJobQueue;
 import com.jujin.agent.cloud.runner.CloudJobRunner;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.job.JobStore;
@@ -80,7 +80,7 @@ class CloudEntryWiringTest {
         int port = freePort();
         System.setProperty("freeway.http.server.port", String.valueOf(port));
         System.setProperty("freeway.data.warmup.skip", "true");
-        // Worker 不接收 BFF 请求：不提供 JWT secret 也必须能启动。
+        // Runner 不接收 BFF 请求：不提供 JWT secret 也必须能启动。
         System.setProperty("agent.profile", "cloud");
         // 该测试只验证路由面，不启动真实 durable 消费循环。
         System.setProperty("agent.cloud.run-worker.enabled", "false");

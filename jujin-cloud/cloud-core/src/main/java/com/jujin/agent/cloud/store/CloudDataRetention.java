@@ -28,17 +28,17 @@ public final class CloudDataRetention implements com.jujin.agent.runtime.mainten
 
     private static final List<Binding> BINDINGS = List.of(
         new Binding("reference.fin_data", "cloud_fin_data"),
-        new Binding(ReferencePayloadImporter.NEWS, "cloud_news"),
-        new Binding(ReferencePayloadImporter.ANNOUNCEMENTS, "cloud_announcements"),
-        new Binding(ReferencePayloadImporter.VALUATION, "cloud_valuation"),
-        new Binding(ReferencePayloadImporter.MARGIN, "cloud_margin"),
-        new Binding(ReferencePayloadImporter.FUNDFLOW, "cloud_fundflow"),
-        new Binding(ReferencePayloadImporter.CONSENSUS, "cloud_consensus"),
-        new Binding(ReferencePayloadImporter.SECTOR_SNAPSHOT, "cloud_sector_snapshot"),
-        new Binding(ReferencePayloadImporter.SECTOR_HEAT, "cloud_sector_heat"),
-        new Binding(QuoteSqliteImporter.BARS, "cloud_bars"),
-        new Binding(QuoteSqliteImporter.ADJ_FACTOR, "cloud_adj_factor"),
-        new Binding(QuoteSqliteImporter.DAILY_UNIVERSE, "cloud_daily_universe"),
+        new Binding(CloudDatasets.NEWS, "cloud_news"),
+        new Binding(CloudDatasets.ANNOUNCEMENTS, "cloud_announcements"),
+        new Binding(CloudDatasets.VALUATION, "cloud_valuation"),
+        new Binding(CloudDatasets.MARGIN, "cloud_margin"),
+        new Binding(CloudDatasets.FUNDFLOW, "cloud_fundflow"),
+        new Binding(CloudDatasets.CONSENSUS, "cloud_consensus"),
+        new Binding(CloudDatasets.SECTOR_SNAPSHOT, "cloud_sector_snapshot"),
+        new Binding(CloudDatasets.SECTOR_HEAT, "cloud_sector_heat"),
+        new Binding(CloudDatasets.BARS, "cloud_bars"),
+        new Binding(CloudDatasets.ADJ_FACTOR, "cloud_adj_factor"),
+        new Binding(CloudDatasets.DAILY_UNIVERSE, "cloud_daily_universe"),
         new Binding(PostgresFactorStore.FACTOR_DATASET, "cloud_factor_v2"),
         new Binding(PostgresFactorStore.TECH_DATASET, "cloud_tech_v2")
     );

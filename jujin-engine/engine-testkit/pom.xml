@@ -15,13 +15,11 @@
     <dependencies>
         <dependency>
             <groupId>com.jujin8.freeway</groupId>
-            <artifactId>jujin-engine-model</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.jujin8.freeway</groupId>
             <artifactId>jujin-engine-ports</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-memory</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>compile</scope></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-quant</artifactId><version>${project.version}</version></dependency>
     </dependencies>
 </project>

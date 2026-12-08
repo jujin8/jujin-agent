@@ -1,7 +1,57 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-11-19 | jujin-agent v0.1.12
+> 最后更新: 2026-12-07 | jujin-agent v0.1.12
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
+
+## 职责边界清理与契约重建（2026-12-07）
+
+- 清理 48 个源码空目录；Phase 0/旧架构/历史审计文档迁入 `docs/archive/`，
+  当前 README、AGENTS、engine/local/cloud README 与运行手册改为实际路径；
+- contracts 拆为 local-app / cloud-internal / external-app 三份：
+  Cloud 105 条 `/internal/v1/*` route 与 BFF 16 条 external operation 均由真实
+  Route/BffRoutes 校验，`check-contracts.py` 绑入 verify；
+- 内部依赖守卫重写为 `scripts/check-deps.py`：动态发现 33 个叶子模块，按精确 FQN
+  校验直接依赖、main/test scope 与死依赖；
+- artifactId 统一为 `jujin-engine-*` / `jujin-local-*` / `jujin-cloud-*` / `jujin-bff`；
+- 删除 `engine-object`，`FileObjectStorage` 迁入 local-storage；`BuildFreshness`
+  迁入 local-app；CloudStartup 不再执行 local SQLite 布局守卫；
+- 12 个离线导入 CLI 与 importer 实现完整拆入 `cloud-ops`；
+  cloud-core/cloud-http/cloud-runner 不再带 SQLite driver；
+- Cloud Runner 兼容旧 `agent.cloud.run-worker.enabled`，文档明确当前只注册
+  `diagnosis.full`；
+- engine 的部署分支改为注入 `HostProfile`，local `LocalHostProfile` 移出 engine；
+- local HTTP/API 边界整体归位 local-http（HttpModule/filter/setup/settings/OpenAPI），
+  local-app 只保留启动、组合与发行；
+- BFF 拆为 http/json/security/model/port/auth/wallet/billing/storage 包；
+  抽出 BffProxy，保留 virtual-thread HTTP executor；
+- 新增 `jujin-local-adapters`，domain-specific 文件实现迁出 engine；
+  assess/content/quant/market/memory/site 的 store/checkpoint 均改由 local primary
+  绑定，engine-composition 仅保留 in-memory/空默认；
+- `engine-testkit` 被 local/cloud 的 memory/portfolio repository contract 复用；
+- `SessionStore` 拆出 `SessionRepository`：engine 保留事件流/三态/queue 领域语义，
+  `FileSessionRepository` 迁入 local-adapters；engine 直接 host-path 注入清零；
+- engine HTTP 包名对齐：`com.jujin.agent.web.* -> com.jujin.agent.http.*`，
+  handlers 收口为 `com.jujin.agent.http.handlers`；
+- 28 个 local HTTP route/handler 集成测试从 local-app 迁入 local-http 并启用；
+- cloud 新增 `ObjectRecommendationStore`、`PostgresSectorHistory`、
+  `ObjectEventBackfillStateStore`，对应端口不再落 in-memory/空默认；
+- local-http 与 BFF 新增公开 `GET /meta` HostProfile 发现端点；local 路由 161/152、
+  external-app 17 operations，OpenAPI 快照与契约已同步；
+- WebUI 新增 `bff-generated.ts`、HostProfile helper 和 `check:bff-api-types`，
+  external-app contract 漂移进入 build 检查；
+- cloud-core 发布 PostgresTestSupport test-jar，删除 cloud-ops/cloud-runner 重复实现。
+- `cloud-ops` 纳入覆盖率棘轮（55% 门槛）；
+- engine-http-handlers 增加独立行情/评分 DTO 映射单测；
+- cloud-core/store 拆出 object/session/job/scheduler 子包；
+- BFF external contract 增补 `GET /bff/v1/sessions/{id}/events` SSE；
+- WebUI 接入 HostProfile 动态 apiBase、登录页、Bearer/401 refresh、capability 路由过滤
+  与 cloud fetch-stream SSE；前端 67 tests / build 通过。
+- BFF 抽出 `BffHttpRouter`，`BffApplication` 521 → 257 行；
+  产品确认一用户一账户，不做多账户切换；
+- engine-assess / engine-http-support 持久化测试改用 @TempDir + StorageLayout，
+  消除测试写真实 home 的隔离问题。
+
+---
 
 ## 前端响应类型改由 OpenAPI 生成（2026-11-19）
 

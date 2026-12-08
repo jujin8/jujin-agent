@@ -261,8 +261,8 @@ jujin-agent-session/.../SessionStore.java         线性事件流、Meta、sessi
 jujin-agent-session/.../SessionStorePort.java     需要新增 readOnly/branch 能力
 jujin-agent-harness/.../TurnRunner.java           输入/队列写入口
 jujin-agent-harness/.../TurnFactory.java          run/steer/continue 写入口
-jujin-agent-app/.../web/handler/ChatHandlers.java
-jujin-agent-app/.../web/handler/ChatStreamHandlers.java
-jujin-agent-app/.../web/handler/SessionHandlers.java
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/ChatHandlers.java
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/ChatStreamHandlers.java
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/SessionLifecycleHandlers.java
 jujin-bff/.../chat/ChatProxyHandler.java
 ```

@@ -26,7 +26,7 @@ public final class PostgresConsensusStore extends ReferenceReadSupport
     @Override
     public void append(String code, LocalDate fetchDate, List<ConsensusRecord> records) {
         if (records == null || records.isEmpty()) return;
-        long ingestId = ensureLiveIngest(ReferencePayloadImporter.CONSENSUS, "live:consensus");
+        long ingestId = ensureLiveIngest(CloudDatasets.CONSENSUS, "live:consensus");
         db.transaction(() -> {
             for (ConsensusRecord r : records) {
                 var m = new LinkedHashMap<String, Object>();
@@ -46,7 +46,7 @@ public final class PostgresConsensusStore extends ReferenceReadSupport
 
     @Override
     public List<Snapshot> querySnapshots(String code, LocalDate asOf) {
-        var id = active(ReferencePayloadImporter.CONSENSUS);
+        var id = active(CloudDatasets.CONSENSUS);
         if (id.isEmpty()) return List.of();
         var byDate = new LinkedHashMap<LocalDate, LinkedHashMap<String, ConsensusRecord>>();
         for (Row row : db.query("SELECT payload FROM cloud_consensus WHERE code = ? "

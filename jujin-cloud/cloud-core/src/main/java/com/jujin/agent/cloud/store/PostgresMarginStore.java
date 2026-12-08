@@ -27,7 +27,7 @@ public final class PostgresMarginStore extends ReferenceReadSupport
     public void append(String code, List<MarginRecord> rows) {
         if (rows == null || rows.isEmpty()) return;
         String text = MarginClient.format(code, rows);
-        long ingestId = ensureLiveIngest(ReferencePayloadImporter.MARGIN, "live:margin");
+        long ingestId = ensureLiveIngest(CloudDatasets.MARGIN, "live:margin");
         db.transaction(() -> {
             for (var r : rows) {
                 var m = new LinkedHashMap<String, Object>();
@@ -51,7 +51,7 @@ public final class PostgresMarginStore extends ReferenceReadSupport
 
     @Override
     public List<String> queryText(String code, LocalDate asOf) {
-        var id = active(ReferencePayloadImporter.MARGIN);
+        var id = active(CloudDatasets.MARGIN);
         if (id.isEmpty()) return List.of();
         var out = new ArrayList<String>();
         for (Row row : db.query("SELECT payload FROM cloud_margin WHERE code = ? "
@@ -70,7 +70,7 @@ public final class PostgresMarginStore extends ReferenceReadSupport
 
     @Override
     public List<MarginRecord> query(String code, LocalDate asOf) {
-        var id = active(ReferencePayloadImporter.MARGIN);
+        var id = active(CloudDatasets.MARGIN);
         if (id.isEmpty()) return List.of();
         var out = new ArrayList<MarginRecord>();
         for (Row row : db.query("SELECT payload FROM cloud_margin WHERE code = ? "

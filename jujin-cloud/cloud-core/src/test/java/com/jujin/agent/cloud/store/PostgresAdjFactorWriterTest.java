@@ -35,7 +35,7 @@ class PostgresAdjFactorWriterTest {
     void tearDown() {
         if (db != null) {
             db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?",
-                QuoteSqliteImporter.ADJ_FACTOR);
+                CloudDatasets.ADJ_FACTOR);
             db.db().execute("DELETE FROM cloud_data_ingest WHERE source = 'live:adj-factor'");
             db.db().execute("DELETE FROM cloud_adj_factor");
             db.close();

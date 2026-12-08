@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.ability.AbilityCatalog;
@@ -44,7 +45,7 @@ class ApprovalExpiryTest {
 
     @Test
     void awaitingSinceIsDerivedFromTheLastTurnState(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         assertTrue(store.awaitingSinceMs(ACC, SID) < 0, "没有 turn_state 时不在等待");
 
         awaitUser(store, 1_000);
@@ -60,7 +61,7 @@ class ApprovalExpiryTest {
     /** 等太久 → 新一轮开始时推一条 approval_expired（不自动取消）。 */
     @Test
     void staleApprovalIsAnnouncedOnTheNextTurn(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var f = factory(store, new TurnQueue());
         awaitUser(store, System.currentTimeMillis() - 20 * 60_000);   // 20 分钟前
 
@@ -77,7 +78,7 @@ class ApprovalExpiryTest {
     /** 刚等一会儿不算过期 —— 用户正在看卡片，这时候提示是打扰。 */
     @Test
     void freshApprovalIsNotAnnounced(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var f = factory(store, new TurnQueue());
         awaitUser(store, System.currentTimeMillis() - 5_000);          // 5 秒前
 
@@ -90,7 +91,7 @@ class ApprovalExpiryTest {
     /** 没有待确认的会话不该冒出这个事件。 */
     @Test
     void noApprovalNoAnnouncement(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var f = factory(store, new TurnQueue());
 
         f.runInteractive(AccountContext.local(), SID, "你好", false);

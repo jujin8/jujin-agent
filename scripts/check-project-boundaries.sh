@@ -36,7 +36,7 @@ scan_compile_poms() { # dir regex message (ignore test-scope dependencies)
 }
 
 # engine: no host implementation imports, no production main, no host project deps
-scan_imports "$ROOT/jujin-engine" 'import com\.jujin\.agent\.(cloud|local|server|bff)(\.|;)' 'engine imports host implementation'
+scan_imports "$ROOT/jujin-engine" 'import com\.jujin\.agent\.(cloud|local|server|bff|web\.local)(\.|;)' 'engine imports host implementation'
 while IFS= read -r hit; do report "engine owns production main(): $hit"; done < <(
   find "$ROOT/jujin-engine" -path '*/src/main/*' -name '*.java' -type f -print0 2>/dev/null \
     | xargs -0 -r grep -In 'public static void main' 2>/dev/null || true
@@ -48,17 +48,17 @@ scan_imports "$ROOT/jujin-local" 'import com\.jujin\.agent\.(cloud|server)(\.|;)
 scan_poms "$ROOT/jujin-local" '<artifactId>jujin-(cloud|bff)</artifactId>' 'local declares cloud dependency'
 
 # cloud: no local/server/web/lifecycle implementation
-scan_imports "$ROOT/jujin-cloud" 'import com\.jujin\.agent\.(local|server)(\.|;)' 'cloud imports local/server'
-scan_poms "$ROOT/jujin-cloud" '<artifactId>jujin-(local|bff)</artifactId>|<artifactId>jujin-agent-server</artifactId>' 'cloud declares local/server dependency'
+scan_imports "$ROOT/jujin-cloud" 'import com\.jujin\.agent\.(local|server|web\.local)(\.|;)' 'cloud imports local/server'
+scan_poms "$ROOT/jujin-cloud" '<artifactId>jujin-(local|bff)</artifactId>|<artifactId>jujin-local-http</artifactId>' 'cloud declares local/server dependency'
 
-# Cloud deployable entrypoints are siblings: core never imports api/runner,
-# api never imports runner, runner never imports api (main source only).
-scan_imports "$ROOT/jujin-cloud/cloud-core/src/main/java" 'import com\.jujin\.agent\.cloud\.(api|runner)(\.|;)' 'cloud-core imports api/runner'
-scan_imports "$ROOT/jujin-cloud/cloud-api/src/main/java" 'import com\.jujin\.agent\.cloud\.runner(\.|;)' 'cloud-api imports runner'
-scan_imports "$ROOT/jujin-cloud/cloud-runner/src/main/java" 'import com\.jujin\.agent\.cloud\.api(\.|;)' 'cloud-runner imports api'
-scan_compile_poms "$ROOT/jujin-cloud/cloud-core" '<artifactId>jujin-agent-cloud-(api|runner)</artifactId>' 'cloud-core declares api/runner dependency'
-scan_compile_poms "$ROOT/jujin-cloud/cloud-api" '<artifactId>jujin-agent-cloud-runner</artifactId>' 'cloud-api declares runner dependency'
-scan_compile_poms "$ROOT/jujin-cloud/cloud-runner" '<artifactId>jujin-agent-cloud-api</artifactId>' 'cloud-runner declares api dependency'
+# Cloud deployable entrypoints are siblings: core never imports http/runner,
+# cloud-http never imports runner, cloud-runner never imports cloud-http (main source only).
+scan_imports "$ROOT/jujin-cloud/cloud-core/src/main/java" 'import com\.jujin\.agent\.cloud\.(http|runner)(\.|;)' 'cloud-core imports cloud-http/runner'
+scan_imports "$ROOT/jujin-cloud/cloud-http/src/main/java" 'import com\.jujin\.agent\.cloud\.runner(\.|;)' 'cloud-http imports runner'
+scan_imports "$ROOT/jujin-cloud/cloud-runner/src/main/java" 'import com\.jujin\.agent\.cloud\.http(\.|;)' 'cloud-runner imports cloud-http'
+scan_compile_poms "$ROOT/jujin-cloud/cloud-core" '<artifactId>jujin-cloud-(http|runner)</artifactId>' 'cloud-core declares cloud-http/runner dependency'
+scan_compile_poms "$ROOT/jujin-cloud/cloud-http" '<artifactId>jujin-cloud-runner</artifactId>' 'cloud-http declares runner dependency'
+scan_compile_poms "$ROOT/jujin-cloud/cloud-runner" '<artifactId>jujin-cloud-http</artifactId>' 'cloud-runner declares cloud-http dependency'
 
 # BFF: contracts/HTTP only, no engine/cloud/local/server Java or Maven implementation deps
 scan_imports "$ROOT/jujin-bff" 'import com\.jujin\.(agent|cloud|local|server)(\.|;)' 'bff imports implementation project'

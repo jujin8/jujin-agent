@@ -238,7 +238,7 @@ BFF `70bb271` 删除两个 `Internal` 基类，改 `InternalKeyGuard` + `BffRequ
 
 **背景**：批量清理时用脚本替换方法名，几次把**方法声明**也替换成了
 `private static String DataUtils.nvs(...)`、`private static int TradingCalendar...`
-之类的非法签名；还有一次 `mvn -pl jujin-agent-app test` 用了本地仓库里的旧
+之类的非法签名；还有一次 `mvn -pl jujin-local/local-app test` 用了本地仓库里的旧
 jar，`LegacyApiRetiredTest` 看到旧构造器而失败，但全 reactor 编译后其实是新代码。
 另外测试数在过程中从 1993 → 1989 变化，文档里的数字如果提前手改就会再次漂移。
 

@@ -23,7 +23,7 @@ public final class PostgresAdjFactorStore implements AdjFactorPort {
 
     @Override
     public List<FactorPoint> points(String code) {
-        var active = versions.active(QuoteSqliteImporter.ADJ_FACTOR);
+        var active = versions.active(CloudDatasets.ADJ_FACTOR);
         if (active.isEmpty()) return List.of();
         return db.query("SELECT d, factor FROM cloud_adj_factor WHERE code = ? AND market = 'CN' "
                 + "AND ingest_id = ? ORDER BY d", code, active.get().ingestId())

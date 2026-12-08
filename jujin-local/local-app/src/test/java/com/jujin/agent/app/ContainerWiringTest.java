@@ -94,7 +94,7 @@ class ContainerWiringTest {
                 new com.jujin.agent.market.wiring.DataModule(),
                 new com.jujin.agent.session.SessionModule(),
                 new com.jujin.agent.analysis.AnalysisModule(),
-                new com.jujin.agent.local.web.HttpModule(),
+                new com.jujin.agent.local.http.HttpModule(),
                 new com.jujin.freeway.flow.FlowModule(),
                 new com.jujin.freeway.http.HttpModule())
             .config(AgentConfigLoader.load(ContainerWiringTest.class.getClassLoader()))
@@ -179,7 +179,7 @@ class ContainerWiringTest {
      *   <li><b>{@code @Inject} + {@code @Symbol} 混用 → 直接失败</b>：容器必崩，没有第二次机会；</li>
      *   <li><b>jar 比源码旧 → 只告警</b>：{@code mvn verify} 的顺序是 {@code test → package}，
      *       测试跑在打包之前 —— 在测试里把它判红，**每一次正常开发都会被自己拦住**。
-     *       真正的闸门在启动时（{@link com.jujin.agent.app.BuildFreshness#enforce}）：
+     *       真正的闸门在启动时（{@link com.jujin.agent.local.BuildFreshness#enforce}）：
      *       跑旧包直接起不来。这里是提前提醒，不是拦截。</li>
      * </ul>
      */
@@ -189,11 +189,11 @@ class ContainerWiringTest {
         var injectSymbol = injectSymbolMisuse(root);
         // 必须**指定具体产物**：测试 JVM 自己的 code source 是 target/classes，
         // 拿它去查永远"不是 jar"，等于没查（第一版就是这个问题）
-        var appJar = root.resolve("jujin-agent-app/target/jujin-agent.jar");
+        var appJar = root.resolve("jujin-local-app/target/jujin-agent.jar");
         var hasJar = java.nio.file.Files.isRegularFile(appJar);
         var freshness = hasJar
-            ? com.jujin.agent.app.BuildFreshness.check(appJar)
-            : new com.jujin.agent.app.BuildFreshness.Result(false, null, java.util.List.of());
+            ? com.jujin.agent.local.BuildFreshness.check(appJar)
+            : new com.jujin.agent.local.BuildFreshness.Result(false, null, java.util.List.of());
 
         // 报告块：即使全绿也打出来，让人知道这次扫了什么
         var report = new StringBuilder("\n=== 装配静态检查 ===\n");
@@ -274,7 +274,7 @@ class ContainerWiringTest {
         // 造一个"仓库"：jar 比源码旧 1 分钟
         var app = java.nio.file.Files.createDirectories(
             dir.resolve("jujin-local/local-app/src/main/java/com/jujin/agent"));
-        var jar = dir.resolve("jujin-agent-app/target/jujin-agent.jar");
+        var jar = dir.resolve("jujin-local-app/target/jujin-agent.jar");
         java.nio.file.Files.createDirectories(jar.getParent());
         java.nio.file.Files.writeString(jar, "fake");
         var src = java.nio.file.Files.writeString(app.resolve("Foo.java"), "class Foo {}");
@@ -283,7 +283,7 @@ class ContainerWiringTest {
         java.nio.file.Files.setLastModifiedTime(src,
             java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
 
-        var r = BuildFreshness.check(jar);
+        var r = com.jujin.agent.local.BuildFreshness.check(jar);
         assertTrue(r.checked(), "在源码树里的 jar 应当被检查");
         assertFalse(r.fresh(), "jar 比源码旧却没报");
         assertTrue(r.newer().stream().anyMatch(p -> p.toString().endsWith("Foo.java")),
@@ -291,13 +291,13 @@ class ContainerWiringTest {
 
         // 默认 error：直接抛，**起不来**
         var t = assertThrows(IllegalStateException.class,
-            () -> BuildFreshness.enforce("error", m -> { }, jar));
+            () -> com.jujin.agent.local.BuildFreshness.enforce("error", m -> { }, jar));
         assertTrue(t.getMessage().contains("比源码旧"), t.getMessage());
         assertTrue(t.getMessage().contains("package"), "要告诉用户重新打包: " + t.getMessage());
 
         // warn：放行但要说
         var warned = new java.util.ArrayList<String>();
-        assertDoesNotThrow(() -> BuildFreshness.enforce("warn", warned::add, jar));
+        assertDoesNotThrow(() -> com.jujin.agent.local.BuildFreshness.enforce("warn", warned::add, jar));
         assertEquals(1, warned.size());
     }
 
@@ -307,17 +307,17 @@ class ContainerWiringTest {
             throws Exception {
         var app = java.nio.file.Files.createDirectories(
             dir.resolve("jujin-local/local-app/src/main/java/com/jujin/agent"));
-        var jar = dir.resolve("jujin-agent-app/target/jujin-agent.jar");
+        var jar = dir.resolve("jujin-local-app/target/jujin-agent.jar");
         java.nio.file.Files.createDirectories(jar.getParent());
         java.nio.file.Files.writeString(jar, "fake");
         var src = java.nio.file.Files.writeString(app.resolve("Foo.java"), "class Foo {}");
         java.nio.file.Files.setLastModifiedTime(src,
             java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 60_000));
 
-        var r = BuildFreshness.check(jar);
+        var r = com.jujin.agent.local.BuildFreshness.check(jar);
         assertTrue(r.checked());
         assertTrue(r.fresh(), "源码没动过，不该报旧: " + r.newer());
-        assertDoesNotThrow(() -> BuildFreshness.enforce("error", m -> { }, jar));
+        assertDoesNotThrow(() -> com.jujin.agent.local.BuildFreshness.enforce("error", m -> { }, jar));
     }
 
     /** 部署产物（旁边没有源码树）不检查 —— 生产环境不该被这条拦住。 */
@@ -326,7 +326,7 @@ class ContainerWiringTest {
             throws Exception {
         var jar = dir.resolve("jujin-agent.jar");
         java.nio.file.Files.writeString(jar, "fake");
-        var r = BuildFreshness.check(jar);
+        var r = com.jujin.agent.local.BuildFreshness.check(jar);
         assertFalse(r.checked(), "没有源码树就不该检查");
         assertTrue(r.fresh());
     }

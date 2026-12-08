@@ -20,7 +20,7 @@ mvn -Pcoverage -DskipFrontend=true verify
 python3 scripts/check-coverage.py
 
 # 前端：样式守卫 + Vitest + vue-tsc + vite build
-cd jujin-agent-frontend && npm run build
+cd jujin-webui && npm run build
 
 # 格式门：行尾空白 / EOF 换行 / Java 制表符
 python3 scripts/check-format.py
@@ -36,7 +36,7 @@ python3 scripts/check-pom-versions.py
 | `jujin-local/local-market` | 20% |
 | `jujin-engine/engine-abilities` | 45% |
 | `jujin-engine/engine-account` | 45% |
-| `jujin-engine/engine-app` | 12% |
+| `jujin-engine/engine-composition` | 12% |
 | `jujin-engine/engine-assess` | 50% |
 | `jujin-engine/engine-content` | 40% |
 | `jujin-engine/engine-harness` | 80% |
@@ -46,7 +46,7 @@ python3 scripts/check-pom-versions.py
 | `jujin-engine/engine-market` | 55% |
 | `jujin-engine/engine-memory` | 85% |
 | `jujin-engine/engine-quant` | 48% |
-| `jujin-engine/engine-web` | 64% |
+| `jujin-engine/engine-http-support` | 64% |
 | `jujin-cloud/cloud-core` | 64% |
 
 engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数据库集成测试留在
@@ -67,7 +67,7 @@ mvn -pl jujin-local/local-app -am package -DskipTests -DskipFrontend=true
 bash scripts/smoke-agent.sh
 
 # 2) cloud Agent：需要本机 PostgreSQL；检查 JWT 保护的 scheduler leader/recentRuns
-mvn -pl jujin-cloud/cloud-api -am install -DskipTests -DskipFrontend=true
+mvn -pl jujin-cloud/cloud-http -am install -DskipTests -DskipFrontend=true
 bash scripts/smoke-cloud.sh
 
 # 3) Nginx 生产配置：临时证书 + stub BFF；检查 301/health/internal 404/SSE no-buffer

@@ -35,9 +35,9 @@ class PostgresReferenceWritersTest {
     void tearDown() {
         if (db != null) {
             for (String dataset : new String[]{
-                ReferencePayloadImporter.VALUATION, ReferencePayloadImporter.MARGIN,
-                ReferencePayloadImporter.FUNDFLOW, ReferencePayloadImporter.CONSENSUS,
-                ReferencePayloadImporter.SECTOR_SNAPSHOT}) {
+                CloudDatasets.VALUATION, CloudDatasets.MARGIN,
+                CloudDatasets.FUNDFLOW, CloudDatasets.CONSENSUS,
+                CloudDatasets.SECTOR_SNAPSHOT}) {
                 db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?", dataset);
             }
             db.db().execute("DELETE FROM cloud_data_ingest WHERE source LIKE 'live:%'");

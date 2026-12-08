@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.runner;
 
-import com.jujin.agent.cloud.store.PostgresRunJobQueue;
+import com.jujin.agent.cloud.store.job.PostgresRunJobQueue;
 import com.jujin.agent.runtime.run.RunJobDispatch;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -13,12 +13,12 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Cloud Worker 的 durable run 消费循环。
+ * Cloud Runner 的 durable run 消费循环。
  *
  * <p>按 {@link CloudJobHandler#kind()} 分发当前已注册的能力（cloud 只有 diagnosis）。领取、心跳、完成/重试由 Postgres 队列负责；领域执行
- * 只走各能力唯一的 service 方法，local inline 与 cloud worker 共享业务实现。
+ * 只走各能力唯一的 service 方法，local inline 与 cloud runner 共享业务实现。
  *
- * <p>Worker 不提供 HTTP/BFF 入口。API 只负责入队；这样 BFF 的 SSE 请求进程不会被
+ * <p>Runner 不提供 HTTP/BFF 入口。API 只负责入队；这样 BFF 的 SSE 请求进程不会被
  * 分钟级诊断/回测占用。
  */
 public final class CloudJobRunner implements AutoCloseable {

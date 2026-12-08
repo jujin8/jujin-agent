@@ -1,23 +1,50 @@
 #!/usr/bin/env python3
-"""Contract guard: contracts are valid JSON and internal spec mirrors route snapshot."""
-import json
+"""Contract guard: validate all three contract surfaces against their real owners."""
+from __future__ import annotations
+
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from contract_routes import ROOT, bff_routes, cloud_routes, load_json, spec_operations
 
-def load(rel):
-    return json.loads((ROOT / rel).read_text(encoding="utf-8"))
+failures: list[str] = []
 
-internal = load("contracts/agent-internal.openapi.json")
-external = load("contracts/external-app.openapi.json")
-snapshot = load("docs/openapi.json")
 
-assert internal.get("openapi") == "3.1.0", "agent-internal.openapi.json must be 3.1.0"
-assert external.get("openapi") == "3.1.0", "external-app.openapi.json must be 3.1.0"
-assert internal.get("paths"), "agent internal contract has no paths"
-assert external.get("paths"), "external app contract has no paths"
-assert internal == snapshot, (
-    "contracts/agent-internal.openapi.json 与 docs/openapi.json 不一致；"
-    "更新路由后请同步 contracts，再 review diff"
+def check_spec(name: str, expected_ops: set[tuple[str, str]]) -> dict:
+    path = ROOT / "contracts" / name
+    spec = load_json(path)
+    if spec.get("openapi") != "3.1.0":
+        failures.append(f"{name}: openapi 必须为 3.1.0")
+    operations = spec_operations(spec)
+    missing = expected_ops - operations
+    extra = operations - expected_ops
+    if missing:
+        failures.append(f"{name}: 契约缺少操作 " + ", ".join(f"{m} {p}" for m, p in sorted(missing)))
+    if extra:
+        failures.append(f"{name}: 契约多于代码 " + ", ".join(f"{m} {p}" for m, p in sorted(extra)))
+    return spec
+
+
+local = load_json(ROOT / "contracts/local-app.openapi.json")
+docs = load_json(ROOT / "docs/openapi.json")
+if local != docs:
+    failures.append("contracts/local-app.openapi.json 与 docs/openapi.json 不一致；先更新 local OpenAPI 快照")
+
+cloud_expected = cloud_routes()
+cloud = check_spec("cloud-internal.openapi.json", cloud_expected)
+bff_expected = bff_routes()
+bff = check_spec("external-app.openapi.json", bff_expected)
+
+if failures:
+    print("❌ contracts guard failed")
+    for failure in failures:
+        print("   " + failure)
+    print("   Cloud 契约更新：python3 scripts/gen-cloud-contract.py")
+    sys.exit(1)
+
+print(
+    "✅ contracts guard passed: "
+    f"local={len(local.get('paths', {}))} paths, "
+    f"cloud-internal={len(cloud_expected)} operations, "
+    f"external-app={len(bff_expected)} operations"
 )
-print("✅ contracts guard passed: internal/external OpenAPI 3.1.0 valid and internal mirrors route snapshot")

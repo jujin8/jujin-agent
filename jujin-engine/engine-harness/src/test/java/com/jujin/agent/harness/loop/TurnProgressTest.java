@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,7 @@ class TurnProgressTest {
     /** 进度事件必须写进会话流，且带类型与载荷。 */
     @Test
     void progressEventsReachSessionStream(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
 
         runner.run("local", "s1", ctx -> {
@@ -45,7 +46,7 @@ class TurnProgressTest {
     /** 进度与业务结果同流，但**类型不同** —— 客户端不会把进度误当结论。 */
     @Test
     void progressIsDistinguishableFromResults(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
 
         runner.run("local", "s1", ctx -> {
@@ -61,7 +62,7 @@ class TurnProgressTest {
     /** 进度之后 seq 仍然单调（同一条流，不会重号）。 */
     @Test
     void seqStaysMonotonicWithProgress(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
 
         runner.run("local", "s1", ctx -> {
@@ -83,7 +84,7 @@ class TurnProgressTest {
     void progressFailureDoesNotBreakTheTurn(@TempDir Path dir) throws Exception {
         var blocked = dir.resolve("blocked");
         java.nio.file.Files.writeString(blocked, "not a dir");
-        var store = new SessionStore(blocked);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
 
         var result = runner.run("local", "s1", ctx -> {

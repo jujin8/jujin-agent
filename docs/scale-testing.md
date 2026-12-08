@@ -7,7 +7,7 @@
 ```bash
 mvn -o -Dmaven.repo.local=/tmp/jujin-m2-current \
   -DskipFrontend=true \
-  -pl jujin-agent-cloud -am \
+  -pl jujin-cloud/cloud-core -am \
   -Dtest=QuoteSqliteImportScaleTest \
   -Djujin.scale.test.rows=1000000 \
   -Dsurefire.failIfNoSpecifiedTests=false \
@@ -49,7 +49,7 @@ SCALE quote import: rows=5000 elapsedMs=437 rowsPerSec=11441.6
 ```bash
 mvn -o -Dmaven.repo.local=/tmp/jujin-m2-current \
   -DskipFrontend=true \
-  -pl jujin-agent-cloud -am \
+  -pl jujin-cloud/cloud-core -am \
   -Dtest=FactorArchiveScaleTest \
   -Djujin.scale.factor.rows=1000000 \
   -Dsurefire.failIfNoSpecifiedTests=false \

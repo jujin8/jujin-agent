@@ -75,7 +75,7 @@ check "defaultProfile"        "已改名 defaultStyle()，与新类型名一致"
 # 根因是引擎留了"不带 accountId"的便捷重载，默认落重放账户，而 HTTP 实时路径恰好调它们。
 # 重载已删除（编译器守住了），这里再补一条静态断言：**app 侧不得出现重放账户**。
 replay_leaks=$(grep -rn --include='*.java' 'REPLAY_ACCOUNT\|"_replay"' \
-    jujin-local/local-web/src/main jujin-local/local-app/src/main jujin-engine/engine-abilities/src/main 2>/dev/null \
+    jujin-local/local-http/src/main jujin-local/local-app/src/main jujin-engine/engine-abilities/src/main 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$replay_leaks" ]; then
     echo "❌ 实时路径不得使用重放账户（_replay）：归因/账本会写错账户"
@@ -246,7 +246,7 @@ done
 # 写业务步骤，换个入口（CLI/独立 worker）就得把这段抄一遍。
 # 反向验证过：塞一句 DataCollector 进去，脚本立刻红。
 sched_leaks=$(grep -nE 'DataCollector|SectorCollector|MarginCollector|ValuationCollector|ConsensusCollector|BatchScoringService|FactorPrecomputeService|PayloadStore' \
-    jujin-local/local-web/src/main/java/com/jujin/agent/scheduler/ScheduledTasks.java 2>/dev/null \
+    jujin-local/local-http/src/main/java/com/jujin/agent/scheduler/ScheduledTasks.java 2>/dev/null \
     | grep -vE ':[0-9]+: *(\*|//)' || true)
 if [ -n "$sched_leaks" ]; then
     echo "❌ 调度器里出现了具体的域服务（任务定义应放在所属域，见 MarketCollectionTasks / PrecomputeTasks / RetentionSweep）:"
@@ -288,14 +288,14 @@ fi
 # Handler 只能经 RequestAccounts 从 RequestContext 取账户；存储/服务必须显式收 accountId。
 # Java 侧还有 AccountBoundaryGuardTest / AccountKeyGuardTest，这里再加一道源码 grep：
 # 两条断言都便宜，且能在“没跑测试”的 verify 阶段先拦住。
-handler_accounts=$(grep -rn --include='*.java' -E '\baccounts\s*\.\s*current(Id)?\s*\('     jujin-local/local-web/src/main/java/com/jujin/agent/web/handler 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
+handler_accounts=$(grep -rn --include='*.java' -E '\baccounts\s*\.\s*current(Id)?\s*\('     jujin-local/local-http/src/main/java/com/jujin/agent/local/http/handler 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
 if [ -n "$handler_accounts" ]; then
     echo "❌ Handler 又出现隐式当前账户（必须用 RequestAccounts 从 RequestContext 取）:"
     echo "$handler_accounts" | sed 's/^/   /'
     fail=1
 fi
 
-account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-local/local-storage/src/main/java/com/jujin/agent/account/WatchlistStore.java     jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant/portfolio/PortfolioService.java     jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
+account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-local/local-storage/src/main/java/com/jujin/agent/account/WatchlistStore.java     jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant/portfolio/PortfolioService.java     jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
 if [ -n "$account_store_leaks" ]; then
     echo "❌ 账户存储/服务又依赖当前账户（应显式接收 accountId）:"
     echo "$account_store_leaks" | sed 's/^/   /'

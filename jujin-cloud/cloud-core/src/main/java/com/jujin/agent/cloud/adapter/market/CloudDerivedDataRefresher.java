@@ -1,9 +1,10 @@
 package com.jujin.agent.cloud.adapter.market;
 
+import com.jujin.agent.cloud.store.CloudDatasets;
+
 
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
 import com.jujin.agent.quant.precompute.MarketContextRebuilder;
 import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -113,9 +114,9 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
      * tradeable = 非 ST 且当日有成交量。新代码没有历史时默认 is_st=0、liquid=1。
      */
     private void ensureDailyUniverse(LocalDate from, LocalDate to) {
-        var bars = versions.active(QuoteSqliteImporter.BARS);
+        var bars = versions.active(CloudDatasets.BARS);
         if (bars.isEmpty()) return;
-        long universe = versions.ensureLiveIngest(QuoteSqliteImporter.DAILY_UNIVERSE,
+        long universe = versions.ensureLiveIngest(CloudDatasets.DAILY_UNIVERSE,
             "live:universe").ingestId();
         // 逐日插入：INSERT ... SELECT 看不到同一条语句刚插入的 universe 行，
         // 连续缺失多个交易日时 is_st/liquid 无法逐日继承。
@@ -145,8 +146,8 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
     }
 
     private void rebuildSnapshot(LocalDate from, LocalDate to) {
-        var bars = versions.active(QuoteSqliteImporter.BARS);
-        var universe = versions.active(QuoteSqliteImporter.DAILY_UNIVERSE);
+        var bars = versions.active(CloudDatasets.BARS);
+        var universe = versions.active(CloudDatasets.DAILY_UNIVERSE);
         if (bars.isEmpty() || universe.isEmpty()) return;
         database.db().transaction(() -> {
             database.db().execute("DELETE FROM cloud_snapshot WHERE as_of BETWEEN ? AND ?",

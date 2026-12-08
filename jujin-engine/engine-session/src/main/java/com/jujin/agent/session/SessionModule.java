@@ -18,7 +18,9 @@ public final class SessionModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        // 会话事件流 + 三态（exists / visible / live）—— 按账户分区落盘
+        // 默认可嵌入实现；local/cloud 用 primary 覆盖为 durable repository。
+        b.bind(SessionRepository.class).to(InMemorySessionRepository.class);
+        // 会话事件流 + 三态（exists / visible / live）
         b.bind(SessionStore.class).to(SessionStore.class);
         b.bind(SessionStorePort.class).to(SessionStore.class);
     }

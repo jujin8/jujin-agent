@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.runtime.core.AgentMessage;
@@ -45,7 +46,7 @@ class ConversationDigestTest {
     /** 超预算且够一次摘要：生成摘要事件，历史里用摘要代替被丢的那段。 */
     @Test
     void summarizesInsteadOfDropping(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         talk(store, 6, 1000);                       // ≈ 12k 字符
         var seen = new ArrayList<String>();
 
@@ -67,7 +68,7 @@ class ConversationDigestTest {
     /** 第二次超预算：拿**旧摘要**去合并，而不是重摘全文。 */
     @Test
     void digestRollsForward(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         talk(store, 6, 1000);
         var prevSeen = new ArrayList<String>();
         DigestSupport first = (prev, dropped) -> { prevSeen.add(String.valueOf(prev)); return "第一版摘要"; };
@@ -88,7 +89,7 @@ class ConversationDigestTest {
     /** 摘要失败：**保留旧摘要**（不能静默丢），并记一条 degraded 事件。 */
     @Test
     void failedDigestKeepsTheOldOneAndDegrades(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         talk(store, 6, 1000);
         TurnRunner.conversationHistory(recorder(store), 4_000,
             (prev, dropped) -> "旧版摘要：600519 现价 1444.99", 1_000);
@@ -107,7 +108,7 @@ class ConversationDigestTest {
     /** 摘要抛异常也不许把这一轮搞死。 */
     @Test
     void digestExceptionFallsBack(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         talk(store, 6, 1000);
 
         var history = assertDoesNotThrow(() -> TurnRunner.conversationHistory(
@@ -118,7 +119,7 @@ class ConversationDigestTest {
     /** 滞后带：新增不够多就先原样发，不为几百字再调一次模型。 */
     @Test
     void hysteresisSkipsTinyIncrements(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         talk(store, 6, 300);                         // ≈ 3.6k
         var calls = new ArrayList<String>();
         DigestSupport digests = (prev, dropped) -> { calls.add("x"); return "摘要"; };
@@ -132,7 +133,7 @@ class ConversationDigestTest {
     /** 没接摘要口时退回原来的"丢旧"。 */
     @Test
     void withoutDigestItJustDrops(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         talk(store, 6, 1000);
 
         var history = TurnRunner.conversationHistory(recorder(store), 2_000, null, 0);

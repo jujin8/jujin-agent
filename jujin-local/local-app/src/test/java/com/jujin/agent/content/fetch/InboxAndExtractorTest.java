@@ -1,5 +1,7 @@
 package com.jujin.agent.content.docs;
 
+import com.jujin.agent.local.storage.content.LocalContentStores;
+
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.config.StoragePaths;

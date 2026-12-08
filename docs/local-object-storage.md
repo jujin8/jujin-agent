@@ -11,7 +11,7 @@ local 版由 local storage 模块创建 `FileObjectStorage`，不需要 cloud �
 
 要求：
 
-- 所有 Cloud API / Worker 副本挂载**同一路径**；
+- 所有 Cloud HTTP / Worker 副本挂载**同一路径**；
 - 卷必须是持久化、可备份的；
 - 推荐 NFSv4 / EFS / CephFS / 云盘等多副本共享文件系统；
 - 不可以使用 emptyDir、容器临时盘或每副本独立本地盘；
@@ -72,7 +72,7 @@ java -cp ... com.jujin.agent.storage.object.ObjectStorageAuditApp   --root /mnt/
 或使用：
 
 ```bash
-mvn -pl jujin-agent-storage exec:java \
+mvn -pl jujin-local/local-storage exec:java \
   -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageAuditApp \
   -Dexec.args="--root /mnt/jujin/objects"
 ```
@@ -130,7 +130,7 @@ objectOrphanMetadata
 查看回收站：
 
 ```bash
-mvn -pl jujin-agent-storage exec:java \
+mvn -pl jujin-local/local-storage exec:java \
   -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageRestoreApp \
   -Dexec.args="--root /mnt/jujin/objects --list"
 ```
@@ -146,7 +146,7 @@ ObjectStorageRestoreApp --root /mnt/jujin/objects   --restore "reports|agent-202
 回收站清理：
 
 ```bash
-mvn -pl jujin-agent-storage exec:java \
+mvn -pl jujin-local/local-storage exec:java \
   -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageTrashApp \
   -Dexec.args="--root /mnt/jujin/objects --older-than-days 30"
 ```
@@ -179,7 +179,7 @@ bucket 总容量软上限：
 阈值检查：
 
 ```bash
-mvn -pl jujin-agent-storage exec:java \
+mvn -pl jujin-local/local-storage exec:java \
   -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageCapacityApp \
   -Dexec.args="--root /mnt/jujin/objects --max-bucket-bytes 10737418240   --bucket-limit accounts=5368709120   --warn-percent 80 --critical-percent 95"
 ```

@@ -36,7 +36,7 @@ class PostgresKlineWriterTest {
     void tearDown() {
         if (db != null) {
             db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?",
-                QuoteSqliteImporter.BARS);
+                CloudDatasets.BARS);
             db.db().execute("DELETE FROM cloud_data_ingest WHERE source = 'live:kline'");
             db.db().execute("DELETE FROM cloud_bars");
             db.close();

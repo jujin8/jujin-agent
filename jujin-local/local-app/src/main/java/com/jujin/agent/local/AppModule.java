@@ -2,8 +2,9 @@ package com.jujin.agent.local;
 
 import com.jujin.agent.account.AccountDirectoryPort;
 import com.jujin.agent.app.SharedAppModule;
+import com.jujin.agent.runtime.config.HostProfile;
 import com.jujin.agent.account.AccountStore;
-import com.jujin.agent.local.web.LocalAccountContextFilter;
+import com.jujin.agent.local.http.LocalAccountContextFilter;
 import com.jujin.freeway.http.filter.HttpFilter;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.ModuleEx;
@@ -27,6 +28,7 @@ public final class AppModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
+        binder.bind(HostProfile.class).to(c -> HostProfile.local());
         binder.bind(AccountDirectoryPort.class).to(AccountStore.class);
         binder.contribute(HttpFilter.class).addDeferred(LocalAccountContextFilter.class);
         adapters.bind(binder);

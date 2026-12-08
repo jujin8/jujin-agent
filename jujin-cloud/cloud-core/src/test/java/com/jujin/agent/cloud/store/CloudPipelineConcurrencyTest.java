@@ -1,5 +1,9 @@
 package com.jujin.agent.cloud.store;
 
+import com.jujin.agent.cloud.store.job.PostgresRunJobQueue;
+
+import com.jujin.agent.cloud.store.job.PostgresRunStore;
+
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.runtime.run.RunJobDispatch;
 import com.jujin.agent.runtime.run.RunStore;
@@ -24,7 +28,7 @@ import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 模拟两个 Cloud Worker 同时进入关键管线。 */
+/** 模拟两个 Cloud Runner 实例同时进入关键管线。 */
 class CloudPipelineConcurrencyTest {
 
     private static final String CODE = "IT-CONCURRENT";
@@ -39,16 +43,16 @@ class CloudPipelineConcurrencyTest {
             SymbolProvider.systemProperties()));
         versions = new CloudDataVersionStore(db);
         db.db().execute("DELETE FROM cloud_bars WHERE code = ?", CODE);
-        db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?", QuoteSqliteImporter.BARS);
-        db.db().execute("DELETE FROM cloud_data_ingest WHERE dataset = ?", QuoteSqliteImporter.BARS);
+        db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?", CloudDatasets.BARS);
+        db.db().execute("DELETE FROM cloud_data_ingest WHERE dataset = ?", CloudDatasets.BARS);
     }
 
     @AfterEach
     void tearDown() {
         if (db != null) {
             db.db().execute("DELETE FROM cloud_bars WHERE code = ?", CODE);
-            db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?", QuoteSqliteImporter.BARS);
-            db.db().execute("DELETE FROM cloud_data_ingest WHERE dataset = ?", QuoteSqliteImporter.BARS);
+            db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?", CloudDatasets.BARS);
+            db.db().execute("DELETE FROM cloud_data_ingest WHERE dataset = ?", CloudDatasets.BARS);
             db.close();
         }
         for (var worker : workers) worker.close();
@@ -81,7 +85,7 @@ class CloudPipelineConcurrencyTest {
         }
         assertEquals(4, countBars());
         assertEquals(1, countIngests());
-        assertTrue(versions.active(QuoteSqliteImporter.BARS).isPresent());
+        assertTrue(versions.active(CloudDatasets.BARS).isPresent());
     }
 
     @Test
@@ -126,7 +130,7 @@ class CloudPipelineConcurrencyTest {
     private int countIngests() {
         return Math.toIntExact(db.db().query(
             "SELECT COUNT(*) AS n FROM cloud_data_ingest WHERE dataset = ?",
-            QuoteSqliteImporter.BARS).one(Row.class).map(r -> r.asLong("n")).orElse(0L));
+            CloudDatasets.BARS).one(Row.class).map(r -> r.asLong("n")).orElse(0L));
     }
 
     private static List<KLineBar> bars(String... dates) {

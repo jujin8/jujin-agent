@@ -1,5 +1,9 @@
 package com.jujin.agent.cloud.store;
 
+import com.jujin.agent.cloud.store.job.PostgresRunJobQueue;
+
+import com.jujin.agent.cloud.store.job.PostgresRunStore;
+
 import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.engine.DiagnosisPort;
@@ -25,7 +29,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** durable queue + Cloud Worker 的真实 PostgreSQL 端到端路径。 */
+/** durable queue + Cloud Runner 的真实 PostgreSQL 端到端路径。 */
 class CloudJobRunnerTest {
 
     private CloudDatabase db;

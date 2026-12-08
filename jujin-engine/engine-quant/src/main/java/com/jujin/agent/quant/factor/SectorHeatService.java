@@ -1,15 +1,9 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.config.StoragePaths;
-import com.jujin.freeway.commons.json.JsonArray;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,9 +20,7 @@ public final class SectorHeatService {
 
     private static final Logger LOG = LoggerFactory.getLogger(SectorHeatService.class);
 
-    private final StockCatalogPort stockInfoIndex;
-    private final Path marketDir;
-    private final Path infoFile;
+    private final SectorHistoryPort history;
 
     /** 板块热度缓存：板块名 → SectorEntry。TTL 由调用方控制。 */
     private volatile Map<String, SectorEntry> heatCache;
@@ -36,18 +28,11 @@ public final class SectorHeatService {
     private volatile String heatCacheSignature;
     private volatile boolean frozen;
 
-    /** 概念标签缓存: code → List<tag>。懒加载，首次访问时全量读入内存。 */
-    private final ConcurrentHashMap<String, List<String>> conceptTagsCache = new ConcurrentHashMap<>();
-
     /** 板块热度因子缓存: code → 匹配结果。绑定 heatDate，板块快照更新时整体失效。 */
     private final ConcurrentHashMap<String, Double> heatFactorCache = new ConcurrentHashMap<>();
     private volatile LocalDate heatFactorCacheDate;
 
     // ── asOf 历史快照（回测/预计算前视防护） ──────────────────────
-    /** 文件内容懒加载缓存（历史快照按行定位用）。 */
-    private final ConcurrentHashMap<String, List<String>> fileLinesCache = new ConcurrentHashMap<>();
-    /** 文件 → 每行日期索引。 */
-    private final ConcurrentHashMap<String, LocalDate[]> fileDatesCache = new ConcurrentHashMap<>();
     /** asOf → 合并后的历史板块热度（有界窗口，预计算按日顺序访问）。 */
     private final ConcurrentHashMap<LocalDate, Map<String, SectorEntry>> heatAsOfCache = new ConcurrentHashMap<>();
     /** asOf|code → 匹配结果（有界，随 heatAsOfCache 窗口清理）。 */
@@ -58,13 +43,10 @@ public final class SectorHeatService {
     private final com.jujin.agent.storage.port.SectorPort sectorCache;
 
     @Inject
-    public SectorHeatService(@Inject("dataDir") Path baseDir,
-                              StockCatalogPort stockInfoIndex,
-                              com.jujin.agent.storage.port.SectorPort sectorCache) {
+    public SectorHeatService(com.jujin.agent.storage.port.SectorPort sectorCache,
+                             SectorHistoryPort history) {
         this.sectorCache = sectorCache;
-        this.marketDir = baseDir.resolve(StoragePaths.MARKET_SECTORS);
-        this.infoFile = baseDir.resolve(StoragePaths.MARKET_STOCK_INFO);
-        this.stockInfoIndex = stockInfoIndex;
+        this.history = history;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -112,7 +94,7 @@ public final class SectorHeatService {
      */
     public double getStockSectorHeat(String code, LocalDate asOf) {
         if (asOf == null) return getStockSectorHeat(code);
-        Map<String, SectorEntry> heat = heatAsOfCache.computeIfAbsent(asOf, this::loadHeatAsOf);
+        Map<String, SectorEntry> heat = heatAsOfCache.computeIfAbsent(asOf, history::loadAsOf);
         if (heat.isEmpty()) return getStockSectorHeat(code);  // 无历史快照 → 回退最新
         String key = asOf + "|" + code;
         Double cached = heatFactorCacheAsOf.get(key);
@@ -143,7 +125,7 @@ public final class SectorHeatService {
 
     /** 单股匹配：概念标签 → 板块名，取最优板块涨跌幅。 */
     private double matchBest(String code, Map<String, SectorEntry> heat) {
-        var tags = loadConceptTags(code);
+        var tags = history.conceptTags(code);
         double bestChange = 0;
         if (tags != null && !tags.isEmpty()) {
             for (String tag : tags) {
@@ -158,7 +140,7 @@ public final class SectorHeatService {
 
     /** 获取指定日期的板块热力全景（asOf 历史快照；asOf=null 时取最新）。 */
     public Map<String, Object> getHeatMapAsOf(LocalDate asOf) {
-        var heat = asOf == null ? getLatestHeat() : heatAsOfCache.computeIfAbsent(asOf, this::loadHeatAsOf);
+        var heat = asOf == null ? getLatestHeat() : heatAsOfCache.computeIfAbsent(asOf, history::loadAsOf);
         String dateStr = asOf != null ? asOf.toString()
             : (heatDate != null ? heatDate.toString() : "");
         return buildHeatMap(heat, dateStr);
@@ -284,129 +266,12 @@ public final class SectorHeatService {
         return currentSectorSignature();
     }
 
-    /**
-     * 加载 date ≤ asOf 的板块热度快照（历史前视防护）。
-     * 每个文件取"最后一条 date ≤ asOf"的行解析，多文件按最新日期合并。
-     * 文件内容与行日期索引懒加载缓存；结果按 asOf 缓存（有界）。
-     */
-    private Map<String, SectorEntry> loadHeatAsOf(LocalDate asOf) {
-        Map<String, SectorEntry> best = Map.of();
-        LocalDate bestDate = null;
-
-        var dir = marketDir.toFile();
-        if (!dir.exists() || !dir.isDirectory()) return best;
-        var files = dir.listFiles((d, n) -> n.endsWith(".jsonl"));
-        if (files == null || files.length == 0) return best;
-
-        for (var f : files) {
-            try {
-                LocalDate[] dates = fileDatesCache.computeIfAbsent(f.getName(), this::indexFileDates);
-                if (dates == null) continue;
-                int idx = lastDateAtOrBefore(dates, asOf);
-                if (idx < 0) continue;
-                var lines = fileLinesCache.computeIfAbsent(f.getName(), this::readAllLinesLazy);
-                if (lines == null || idx >= lines.size()) continue;
-                var line = lines.get(idx).strip();
-                if (line.isBlank()) continue;
-
-                var obj = JsonUtils.parseObject(line);
-                var dateStr = obj.getString("date");
-                if (dateStr == null) continue;
-                var date = LocalDate.parse(dateStr);
-                if (date.isAfter(asOf)) continue;  // 索引与内容不一致时的防御
-
-                var snapshot = obj.getArray("snapshot");
-                if (snapshot == null || snapshot.isEmpty()) continue;
-                var parsed = parseSnapshot(snapshot);
-                if (bestDate == null || date.isAfter(bestDate)
-                        || (date.equals(bestDate) && parsed.size() > best.size())) {
-                    best = parsed;
-                    bestDate = date;
-                }
-            } catch (Exception e) {
-                LOG.warn("Failed to load sector heat asOf {} from {}: {}", asOf, f.getName(), e.getMessage());
-            }
-        }
-        return best;
-    }
-
-    /** 每行日期索引：从 JSON 行提取 "date":"YYYY-MM-DD"（解析失败的行标 null，跳过）。 */
-    private LocalDate[] indexFileDates(String name) {
-        var lines = fileLinesCache.computeIfAbsent(name, this::readAllLinesLazy);
-        if (lines == null || lines.isEmpty()) return null;
-        var dates = new LocalDate[lines.size()];
-        for (int i = 0; i < lines.size(); i++) {
-            var line = lines.get(i);
-            int di = line.indexOf("\"date\":\"");
-            if (di < 0) continue;
-            int start = di + 8;
-            if (start + 10 > line.length()) continue;
-            try {
-                dates[i] = LocalDate.parse(line.substring(start, start + 10));
-            } catch (Exception ignored) {
-                // 单行坏数据不拖垮整个文件
-            }
-        }
-        return dates;
-    }
-
-    private List<String> readAllLinesLazy(String name) {
-        try {
-            return Files.readAllLines(marketDir.resolve(name));
-        } catch (Exception e) {
-            LOG.warn("Failed to read sector file {}: {}", name, e.getMessage());
-            return null;
-        }
-    }
-
-    /** 最后一条 date ≤ asOf 的行下标；无则 -1（文件按交易日追加，从尾部线性扫）。 */
-    private static int lastDateAtOrBefore(LocalDate[] dates, LocalDate asOf) {
-        for (int i = dates.length - 1; i >= 0; i--) {
-            if (dates[i] != null && !dates[i].isAfter(asOf)) return i;
-        }
-        return -1;
-    }
-
     /** 板块数据签名 —— 改从库取（行数 + 最新日期），库更新即刻反映。 */
     private String currentSectorSignature() {
         return sectorCache == null ? "" : sectorCache.signature();
     }
 
-    private Map<String, SectorEntry> parseSnapshot(JsonArray snapshot) {
-        int total = snapshot.size();
-        var map = new LinkedHashMap<String, SectorEntry>();
-
-        // 检测格式: 如果多数条目的绝对值 > 1，则是百分比格式
-        double sampleSum = 0;
-        for (int i = 0; i < Math.min(total, 10); i++) {
-            var s = snapshot.getObject(i);
-            if (s != null) {
-                var v = s.getDouble("changePct");
-                if (v != null) sampleSum += Math.abs(v);
-            }
-        }
-        boolean isPercent = (sampleSum / Math.min(total, 10)) > 1.0;
-
-        for (int i = 0; i < total; i++) {
-            var obj = snapshot.getObject(i);
-            if (obj == null) continue;
-            var name = obj.getString("name");
-            if (name == null || name.isBlank()) continue;
-            var change = obj.getDouble("changePct");
-            var leader = obj.getString("leader");
-            double changePct = change != null ? change : 0;
-            if (isPercent) changePct = changePct / 100.0;
-            // 兜底: 如果归一化后绝对值仍 > 0.5，截断（数据异常）
-            if (Math.abs(changePct) > 0.5) changePct = 0;
-            map.put(name, new SectorEntry(name, changePct,
-                total > 0 ? (double) (total - i) / total : 0.5,
-                leader != null ? leader : ""));
-        }
-        return map;
-    }
-
     private SectorEntry findMatchingSector(Map<String, SectorEntry> heat, String tag) {
-        // 子串匹配：概念标签 → 板块名
         for (var entry : heat.entrySet()) {
             if (entry.getKey().contains(tag) || tag.contains(entry.getKey())) {
                 return entry.getValue();
@@ -415,47 +280,8 @@ public final class SectorHeatService {
         return null;
     }
 
-    /** 从 stock_info.jsonl 读取概念标签（优先走内存缓存）。 */
-    public List<String> getConceptTags(String code) { return loadConceptTags(code); }
-    private List<String> loadConceptTags(String code) {
-        // 缓存命中
-        var cached = conceptTagsCache.get(code);
-        if (cached != null) return cached;
-
-        // 缓存未命中 → 全量加载到缓存
-        loadAllConceptTags();
-        return conceptTagsCache.getOrDefault(code, List.of());
-    }
-
-    /** 全量加载概念标签到内存。线程安全，只加载一次。 */
-    private void loadAllConceptTags() {
-        if (!conceptTagsCache.isEmpty()) return; // 已加载
-        synchronized (this) {
-            if (!conceptTagsCache.isEmpty()) return; // double-check
-            if (!Files.exists(infoFile)) return;
-            try {
-                for (String line : Files.readAllLines(infoFile)) {
-                    line = line.strip();
-                    if (line.isBlank()) continue;
-                    var obj = JsonUtils.parseObject(line);
-                    var code = obj.getString("code");
-                    if (code == null) continue;
-                    var arr = obj.getArray("conceptTags");
-                    if (arr == null || arr.isEmpty()) {
-                        conceptTagsCache.put(code, List.of());
-                        continue;
-                    }
-                    var tags = new ArrayList<String>();
-                    for (int i = 0; i < arr.size(); i++)
-                        tags.add(arr.getString(i));
-                    conceptTagsCache.put(code, List.copyOf(tags));
-                }
-                LOG.info("Loaded {} stock concept tags into memory", conceptTagsCache.size());
-            } catch (Exception e) {
-                LOG.warn("Failed to load concept tags: {}", e.getMessage());
-            }
-        }
-    }
+    /** 从历史数据端口读取概念标签（适配器负责缓存）。 */
+    public List<String> getConceptTags(String code) { return history.conceptTags(code); }
 
     // ═══════════════════════════════════════════════════════════════
     // 数据模型

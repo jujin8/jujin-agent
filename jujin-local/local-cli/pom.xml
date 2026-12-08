@@ -9,7 +9,7 @@
         <version>0.1.12</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
-    <artifactId>jujin-agent-cli</artifactId>
+    <artifactId>jujin-local-cli</artifactId>
     <name>jujin-agent :: CLI</name>
     <description>终端客户端库（TUI 的传输层）—— 会话事件流客户端与后端配置</description>
 
@@ -35,7 +35,7 @@
 
       为什么要 shade 而不是普通 jar：`java -jar` 只认本 jar 的 manifest，不带依赖。
       JLine 与 freeway-commons 必须打进去，否则 `bin/*.sh` 拿到的 jar 一跑就
-      NoClassDefFoundError。产物仍是 `jujin-agent-cli-<ver>.jar`（bin 脚本按这个名字找）。
+      NoClassDefFoundError。产物仍是 `jujin-local-cli-<ver>.jar`（bin 脚本按这个名字找）。
     -->
     <build>
         <plugins>

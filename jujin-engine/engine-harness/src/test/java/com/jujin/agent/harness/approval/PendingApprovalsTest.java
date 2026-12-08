@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.approval;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
@@ -30,7 +31,7 @@ class PendingApprovalsTest {
 
     @Test
     void decisionFlowIsPerCallAndIdempotent(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         requested(new SessionRecorder(store, ACC, SID, null));
         var svc = service(store);
 
@@ -59,7 +60,7 @@ class PendingApprovalsTest {
 
     @Test
     void unknownApprovalAndCallAreExplicit(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var svc = service(store);
         assertEquals(PendingApprovals.Outcome.NOT_FOUND,
             svc.decide(ACC, SID, "missing", "c1", true).outcome());

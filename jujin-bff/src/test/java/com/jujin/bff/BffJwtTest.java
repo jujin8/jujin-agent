@@ -1,5 +1,7 @@
 package com.jujin.bff;
 
+import com.jujin.bff.security.BffJwt;
+
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;

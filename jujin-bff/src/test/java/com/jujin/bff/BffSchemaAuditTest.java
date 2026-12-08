@@ -1,5 +1,7 @@
 package com.jujin.bff;
 
+import com.jujin.bff.storage.postgres.BffPostgres;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +25,7 @@ class BffSchemaAuditTest {
         assertTrue(indexExists(pg, "idx_bff_user_account"));
     }
 
-    private static boolean indexExists(BffPg pg, String name) throws Exception {
+    private static boolean indexExists(BffPostgres pg, String name) throws Exception {
         try (var c = pg.open(); var ps = c.prepareStatement(
             "SELECT 1 FROM pg_indexes WHERE schemaname=current_schema() AND indexname=?")) {
             ps.setString(1, name);

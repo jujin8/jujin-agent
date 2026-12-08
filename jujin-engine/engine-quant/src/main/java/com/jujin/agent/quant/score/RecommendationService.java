@@ -1,20 +1,12 @@
 package com.jujin.agent.quant.score;
 
-import com.jujin.agent.config.StoragePaths;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
-import java.util.stream.Collectors;
 import com.jujin.agent.quant.contract.StockScore;
-import com.jujin.agent.quant.contract.StockScoreJson;
 
 /**
  * 每日荐股服务 — 基于批量评分结果，按策略输出荐股。
@@ -29,7 +21,7 @@ public final class RecommendationService {
 
     private static final Logger LOG = LoggerFactory.getLogger(RecommendationService.class);
 
-    private final Path homeDir;
+    private final RecommendationStore store;
 
     /** 每种策略推荐几只。 */
     private static final int TOP_PER_STRATEGY = 10;
@@ -38,8 +30,8 @@ public final class RecommendationService {
     private static final int TOP_OVERALL = 10;
 
     @Inject
-    public RecommendationService(@Inject("homeDir") Path homeDir) {
-        this.homeDir = homeDir;
+    public RecommendationService(RecommendationStore store) {
+        this.store = store;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -56,7 +48,7 @@ public final class RecommendationService {
         LocalDate today = LocalDate.now();
 
         if (scores == null || scores.isEmpty()) {
-            scores = loadLatestScores();
+            scores = store.latestScores();
         }
         if (scores == null || scores.isEmpty()) {
             LOG.warn("No scores available for recommendation");
@@ -107,7 +99,7 @@ public final class RecommendationService {
         ));
 
         // 3. 持久化
-        persist(result, scores);
+        store.persist(result);
 
         LOG.info("Recommendations generated: {} overall, {}/{}/{}/{} per strategy",
             overall.size(), valuePicks.size(), momentumPicks.size(), garpPicks.size(),
@@ -117,18 +109,7 @@ public final class RecommendationService {
 
     /** 获取最新荐股。 */
     public DailyRecommendation getLatest() {
-        var file = recommendationsFile(LocalDate.now());
-        if (!Files.exists(file)) {
-            // 尝试昨天
-            file = recommendationsFile(LocalDate.now().minusDays(1));
-        }
-        if (!Files.exists(file)) return null;
-        try {
-            return parseRecommendation(Files.readString(file));
-        } catch (Exception e) {
-            LOG.warn("Failed to load recommendations: {}", e.getMessage());
-            return null;
-        }
+        return store.latest().orElse(null);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -192,93 +173,11 @@ public final class RecommendationService {
         return styleLabel + ": " + String.join("，", parts);
     }
 
-    /** 从文件加载最新评分。 */
-    private List<StockScore> loadLatestScores() {
-        var link = homeDir.resolve(StoragePaths.OUTPUTS_BATCH).resolve("latest");
-        if (!Files.exists(link)) return List.of();
-        try {
-            var dateDir = Files.readSymbolicLink(link);
-            var scoresFile = homeDir.resolve("outputs/batch").resolve(dateDir).resolve("scores.jsonl");
-            if (!Files.exists(scoresFile)) return List.of();
-            var all = Files.readAllLines(scoresFile);
-            return all.stream()
-                .map(String::strip)
-                .filter(l -> !l.isBlank())
-                .map(StockScoreJson::parse)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
-        } catch (Exception e) {
-            LOG.warn("Failed to load scores: {}", e.getMessage());
-            return List.of();
-        }
-    }
-
-    /** 持久化荐股。 */
-    private void persist(DailyRecommendation rec, List<StockScore> scores) {
-        try {
-            var dir = homeDir.resolve("outputs/recommendations");
-            Files.createDirectories(dir);
-            var json = JsonUtils.toJson(rec.toJson());
-            Files.writeString(dir.resolve("daily.jsonl"),
-                json + "\n", java.nio.file.StandardOpenOption.CREATE,
-                java.nio.file.StandardOpenOption.APPEND);
-            // 同时覆盖 today.json（前端快速读取用）
-            Files.writeString(dir.resolve("today.json"), json);
-        } catch (IOException e) {
-            LOG.warn("Failed to persist recommendations: {}", e.getMessage());
-        }
-    }
-
-    private DailyRecommendation parseRecommendation(String json) {
-        var obj = JsonUtils.parseObject(json);
-        var date = LocalDate.parse(obj.getString("date"));
-        var status = nvl(obj.getString("status"), "");
-        var overallArr = obj.getArray("overall");
-        var overall = new ArrayList<StockRecommendation>();
-        if (overallArr != null) {
-            for (int i = 0; i < overallArr.size(); i++)
-                overall.add(parseRec(overallArr.getObject(i)));
-        }
-        var strategiesArr = obj.getArray("strategies");
-        var strategies = new ArrayList<StrategyPicks>();
-        if (strategiesArr != null) {
-            for (int i = 0; i < strategiesArr.size(); i++) {
-                var so = strategiesArr.getObject(i);
-                if (so == null) continue;
-                var name = nvl(so.getString("strategy"), "");
-                var picksArr = so.getArray("picks");
-                var picks = new ArrayList<StockRecommendation>();
-                if (picksArr != null) {
-                    for (int j = 0; j < picksArr.size(); j++)
-                        picks.add(parseRec(picksArr.getObject(j)));
-                }
-                strategies.add(new StrategyPicks(name, picks));
-            }
-        }
-        return new DailyRecommendation(date, status, overall, strategies);
-    }
-
-    private StockRecommendation parseRec(JsonObject obj) {
-        Integer rank = obj.getInt("rank");
-        return new StockRecommendation(
-            nvl(obj.getString("code"),""), nvl(obj.getString("name"),""),
-            nvl(obj.getString("industry"),""), nvl(obj.getString("strategy"),""),
-            ndv(obj.getDouble("score")), nvl(obj.getString("signal"), "HOLD"),
-            nvl(obj.getString("reason"), ""),
-            rank != null ? rank : 0,
-            ndv(obj.getDouble("techScore")), ndv(obj.getDouble("fundamentalScore")),
-            ndv(obj.getDouble("sentimentScore")), ndv(obj.getDouble("flowScore")));
-    }
-
     private static double round(double v) {
         return new java.math.BigDecimal(v).setScale(1, java.math.RoundingMode.HALF_UP).doubleValue();
     }
     private static String nvl(String s, String def) { return s != null ? s : def; }
     private static double ndv(Double d) { return d != null ? d : 0; }
-    private Path recommendationsFile(LocalDate date) {
-        return homeDir.resolve("outputs/recommendations/today.json");
-    }
-
     // ═══════════════════════════════════════════════════════════════
     // 数据模型
     // ═══════════════════════════════════════════════════════════════

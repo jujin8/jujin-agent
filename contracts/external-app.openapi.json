@@ -254,6 +254,114 @@
             "format": "date-time"
           }
         }
+      },
+      "HostAuth": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "bearer"
+            ]
+          },
+          "login": {
+            "type": "string"
+          },
+          "refresh": {
+            "type": "string"
+          },
+          "logout": {
+            "type": "string"
+          },
+          "me": {
+            "type": "string"
+          }
+        }
+      },
+      "HostSse": {
+        "type": "object",
+        "required": [
+          "events",
+          "auth"
+        ],
+        "properties": {
+          "events": {
+            "type": "string"
+          },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "none",
+              "bearer"
+            ]
+          }
+        }
+      },
+      "HostLimits": {
+        "type": "object",
+        "properties": {
+          "maxDiagnosisCodes": {
+            "type": "integer"
+          }
+        }
+      },
+      "HostServer": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "HostProfile": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "host",
+          "apiBase",
+          "auth",
+          "sse",
+          "capabilities",
+          "limits",
+          "server"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "host": {
+            "type": "string",
+            "enum": [
+              "local",
+              "cloud"
+            ]
+          },
+          "apiBase": {
+            "type": "string"
+          },
+          "auth": {
+            "$ref": "#/components/schemas/HostAuth"
+          },
+          "sse": {
+            "$ref": "#/components/schemas/HostSse"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HostLimits"
+          },
+          "server": {
+            "$ref": "#/components/schemas/HostServer"
+          }
+        }
       }
     }
   },
@@ -793,6 +901,99 @@
           },
           "503": {
             "description": "回调未配置"
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "bffReady",
+        "summary": "BFF readiness",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "BFF ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BFF dependencies not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/meta": {
+      "get": {
+        "operationId": "bffMeta",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "客户端 Host Profile 发现（无需鉴权）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostProfile"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bff/v1/sessions/{id}/events": {
+      "get": {
+        "operationId": "bffSessionEvents",
+        "security": [
+          {
+            "userBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "会话 id"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "从该 seq 之后续传"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "会话事件 SSE 流（data 行为 EventProtocol.Envelope JSON）",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证"
           }
         }
       }

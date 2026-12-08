@@ -12,6 +12,7 @@ import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.storage.memory.InMemoryAgentMemoryRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -30,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class MemoryAbilityTest {
 
     private static Map<String, Tool> tools(Path home) {
-        return new MemoryAbility(new AgentMemoryStore(home))
+        return new MemoryAbility(new AgentMemoryStore(new InMemoryAgentMemoryRepository()))
             .toolsFor(AbilityContext.local("CN")).stream()
             .collect(Collectors.toMap(Tool::name, Function.identity()));
     }
@@ -130,7 +131,7 @@ class MemoryAbilityTest {
         var linker = EntityLinker.of(List.of(
             new EntityLinker.Stock("600036", "招商银行"),
             new EntityLinker.Stock("601398", "工商银行")));
-        var store = new AgentMemoryStore(home);
+        var store = new AgentMemoryStore(new InMemoryAgentMemoryRepository());
         store.remember("local", "fact", "用户持有 600036 作为底仓", "tool");
 
         var ability = new MemoryAbility(store, linker);
@@ -143,7 +144,7 @@ class MemoryAbilityTest {
     /** 种子表兜底时，"银行"在种子里恰好只有招商银行，也必须被通用词规则挡住。 */
     @Test
     void genericQueryDoesNotLinkThroughSeeds(@TempDir Path home) throws Exception {
-        var store = new AgentMemoryStore(home);
+        var store = new AgentMemoryStore(new InMemoryAgentMemoryRepository());
         store.remember("local", "fact", "用户持有 600036 作为底仓", "tool");
 
         var tools = new MemoryAbility(store).toolsFor(AbilityContext.local("CN")).stream()
@@ -155,7 +156,7 @@ class MemoryAbilityTest {
     /** 词法漏掉的语义相关条目：补漏器追加 1 条，原有召回不丢。 */
     @Test
     void rerankAppendsOneSemanticHit(@TempDir Path home) throws Exception {
-        var store = new AgentMemoryStore(home);
+        var store = new AgentMemoryStore(new InMemoryAgentMemoryRepository());
         store.remember("local", "fact", "用户不做融资融券，不加杠杆", "tool");
         store.remember("local", "decision", "用户上次说回撤超过 15% 就减仓", "tool");
 
@@ -175,7 +176,7 @@ class MemoryAbilityTest {
     /** 词法命中 5 条（超过阈值 4）时不再花模型调用。 */
     @Test
     void rerankIsSkippedWhenLexicalHitsAreEnough(@TempDir Path home) throws Exception {
-        var store = new AgentMemoryStore(home);
+        var store = new AgentMemoryStore(new InMemoryAgentMemoryRepository());
         for (int i = 0; i < 5; i++) {
             store.remember("local", "fact", "用户仓位记录 " + i + "：" + i + "0%", "tool");
         }
@@ -194,7 +195,7 @@ class MemoryAbilityTest {
     /** 边界：词法命中正好 4 条时仍然补漏。 */
     @Test
     void rerankTriggersAtUpperBound(@TempDir Path home) throws Exception {
-        var store = new AgentMemoryStore(home);
+        var store = new AgentMemoryStore(new InMemoryAgentMemoryRepository());
         for (int i = 0; i < 4; i++) {
             store.remember("local", "fact", "用户仓位记录 " + i + "：" + i + "0%", "tool");
         }

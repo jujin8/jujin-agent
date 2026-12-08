@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities;
 
-import com.jujin.agent.content.docs.LocalContentStores;
+import com.jujin.agent.local.storage.content.LocalContentStores;
 
 import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.storage.AccountContext;
@@ -53,7 +53,8 @@ class ToolDeclarationsTest {
         reg.registerAll(new PortfolioAbility(null, null, null, null, fakePort())
             .toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
         reg.registerAbility(new com.jujin.agent.abilities.memory.MemoryAbility(
-            new com.jujin.agent.storage.memory.AgentMemoryStore(homeDir)),
+            new com.jujin.agent.storage.memory.AgentMemoryStore(
+                new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(homeDir))),
             com.jujin.agent.runtime.tool.AbilityContext.local("CN"));
 
         return reg;

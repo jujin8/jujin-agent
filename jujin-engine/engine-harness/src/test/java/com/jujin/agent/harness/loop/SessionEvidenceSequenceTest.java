@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.session.SessionHub;
@@ -90,7 +91,7 @@ class SessionEvidenceSequenceTest {
     /** 失败/被停止的轮次即使没有 assistant 消息，已分配 E# 也必须被下一轮看到。 */
     @Test
     void failedTurnStillAdvancesEvidenceSequence(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository(dir.toString()));
         var runner = new TurnRunner(store, new SessionHub(store));
         var source = new SourceAbility();
         var catalog = new AbilityCatalog(List.of(source));
@@ -127,7 +128,7 @@ class SessionEvidenceSequenceTest {
 
     @Test
     void evidenceIdsContinueAcrossChatTurns(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository(dir.toString()));
         var hub = new SessionHub(store);
         var runner = new TurnRunner(store, hub);
         var source = new SourceAbility();
@@ -144,7 +145,7 @@ class SessionEvidenceSequenceTest {
             r1.finalReply().citations());
 
         // 模拟重启：换一个 store/runner，仍从事件流里的上一轮 E1 继续
-        var reopenedStore = new SessionStore(dir);
+        var reopenedStore = new SessionStore(new InMemorySessionRepository(dir.toString()));
         var reopenedRunner = new TurnRunner(reopenedStore, new SessionHub(reopenedStore));
         var turn2 = new TurnExecution(catalog, scripted(
             AgentReply.calls(AgentReply.call("c2", "web_fetch", Map.of())),

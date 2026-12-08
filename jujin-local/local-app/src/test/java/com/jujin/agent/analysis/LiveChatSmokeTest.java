@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.assess.memory.MemoryExtractor;
-import com.jujin.agent.account.profile.UserProfileStore;
+import com.jujin.agent.local.adapters.profile.UserProfileStore;
 import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.llm.LlmClientDefault;
 import com.jujin.agent.llm.LlmAgentModel;
@@ -59,7 +59,7 @@ class LiveChatSmokeTest {
         assertFalse(key.isBlank(), "未配置 LLM_API_KEY，无法做真实冒烟");
         var llm = new LlmClientDefault(key, base, model, 2048);
 
-        var memories = new AgentMemoryStore(home);
+        var memories = new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home));
         var profiles = new UserProfileStore(home);
         var background = new ChatBackground(new AccountStore(home), profiles, memories,
             java.time.Clock.systemDefaultZone(),

@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
@@ -46,7 +47,7 @@ class ConversationHistoryTest {
 
     @Test
     void historyCarriesPreviousMessages(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store, true, 24_000);
         var rec = new SessionRecorder(store, ACC, "s1", null);
 
@@ -66,7 +67,7 @@ class ConversationHistoryTest {
     /** 上一轮的 [E#] 不能作为本轮证据带进模型历史；来源由消息事件保留。 */
     @Test
     void oldCitationMarkersAreStrippedFromModelHistory(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s-mark", null);
         rec.message("user", "查一下");
         rec.message("assistant", "结论 [E1] 来自公告 [E2]");
@@ -81,7 +82,7 @@ class ConversationHistoryTest {
     /** rewind 后模型上下文只能看到目标轮及之后的新消息，被截断的对话不能再回灌。 */
     @Test
     void rewindHidesTruncatedTurnsFromModelHistory(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s-rewind", null);
         rec.message("user", "保留的问题");
         rec.message("assistant", "保留的回答");
@@ -107,7 +108,7 @@ class ConversationHistoryTest {
     /** refusal 消息保留给用户，但不能连同提问一起进入下一轮上下文。 */
     @Test
     void refusalRoundIsDroppedFromContext(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s-refusal", null);
         rec.message("user", "问敏感问题");
         rec.message("assistant", "我不能协助这个请求", List.of(), "REFUSAL", "REFUSAL", false);
@@ -124,7 +125,7 @@ class ConversationHistoryTest {
     /** 模板回复即使被持久化，也不能作为下一轮上下文。 */
     @Test
     void templateRoundIsDroppedFromContext(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s-template", null);
         rec.message("user", "触发模板");
         rec.message("assistant", "这是一条模板回复", List.of(),
@@ -142,7 +143,7 @@ class ConversationHistoryTest {
     /** 失败轮没有 assistant 正文时，assistant_status 要把待配对的 user 一起丢掉。 */
     @Test
     void failedTurnStatusDropsItsUnansweredUser(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s-failed", null);
         rec.message("user", "第一次失败的问题");
         rec.assistantStatus(false, null, "ERROR");
@@ -159,7 +160,7 @@ class ConversationHistoryTest {
     /** 同一轮连续补充的 user 在失败状态下也要一起清掉，不能配到下一轮回答。 */
     @Test
     void failedStatusDropsAllPendingSteerUsers(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s-failed-steer", null);
         rec.message("user", "问题一");
         rec.message("user", "补充一");
@@ -177,7 +178,7 @@ class ConversationHistoryTest {
     /** 关掉开关 = 回到旧行为（每轮全新对话），便于对比与回滚。 */
     @Test
     void disabledSwitchYieldsNoHistory(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s2", null);
         rec.message("user", "早先的问题");
         rec.message("assistant", "早先的回答");
@@ -188,7 +189,7 @@ class ConversationHistoryTest {
     /** 超预算时从**旧到新**丢，且至少留最后一条。 */
     @Test
     void budgetDropsOldestFirstButKeepsTheLast(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s3", null);
         for (int i = 1; i <= 5; i++) {
             rec.message("user", "Q" + i + ":" + "x".repeat(100));
@@ -207,7 +208,7 @@ class ConversationHistoryTest {
     /** 进度/状态事件不能混进历史（它们不是对话）。 */
     @Test
     void nonMessageEventsAreNotHistory(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s4", null);
         rec.message("user", "问题");
         rec.progress("diagnosis_node", java.util.Map.of("label", "技术面"));
@@ -301,7 +302,7 @@ class ConversationHistoryTest {
     /** 端到端：历史真的进到了发给模型的 transcript 里。 */
     @Test
     void modelReceivesHistoryThroughTurnExecution(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, "s9", null);
         rec.message("user", "茅台最近怎么样");
         rec.message("assistant", "营收稳");

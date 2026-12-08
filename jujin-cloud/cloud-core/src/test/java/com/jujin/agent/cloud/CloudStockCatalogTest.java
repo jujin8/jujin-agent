@@ -1,11 +1,12 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.store.CloudDatasets;
+
 import com.jujin.agent.cloud.adapter.market.CloudStockCatalog;
 
 
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
@@ -38,14 +39,14 @@ class CloudStockCatalogTest {
 
     @Test
     void catalogsCodesFromActiveBars() {
-        long ingest = versions.begin(QuoteSqliteImporter.BARS, "test:catalog", null);
+        long ingest = versions.begin(CloudDatasets.BARS, "test:catalog", null);
         for (String code : new String[]{"600519", "000001"}) {
             db.db().execute("INSERT INTO cloud_bars(code,market,period,is_index,d,o,h,l,c,v,amt,"
                     + "ingest_id) VALUES (?,'CN','D',0,?,10,11,9,10,100,1000,?)",
                 code, LocalDate.of(2026, 12, 4), ingest);
         }
         versions.loaded(ingest, 2, "2026-12-04", "2026-12-04");
-        versions.promote(QuoteSqliteImporter.BARS, ingest, "v1");
+        versions.promote(CloudDatasets.BARS, ingest, "v1");
 
         var catalog = new CloudStockCatalog(db, versions);
         assertEquals(2, catalog.size());

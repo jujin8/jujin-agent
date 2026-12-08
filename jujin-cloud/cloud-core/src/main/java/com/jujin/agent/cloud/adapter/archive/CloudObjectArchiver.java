@@ -2,8 +2,8 @@ package com.jujin.agent.cloud.adapter.archive;
 
 
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.CloudObjectRetention;
-import com.jujin.agent.cloud.store.CloudObjectStorage;
+import com.jujin.agent.cloud.store.object.CloudObjectRetention;
+import com.jujin.agent.cloud.store.object.CloudObjectStorage;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.freeway.ioc.annotation.Inject;

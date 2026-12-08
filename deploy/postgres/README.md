@@ -60,5 +60,5 @@ JJ_CLOUD_POSTGRES_USERNAME
 JJ_CLOUD_POSTGRES_PASSWORD
 ```
 
-测试默认值在 `jujin-agent-cloud/src/test/resources/postgres-test.properties`；
+测试默认值在 `jujin-cloud/cloud-core/src/test/resources/postgres-test.properties`；
 可用 `JJ_TEST_POSTGRES_*` 覆盖。

@@ -287,7 +287,7 @@ public class ScoringSignalProvider implements SignalProvider {
     public String strategyId() { return plugin.id(); }
 
     /**
-     * 本次回测的可复现性诊断（写入结果文件，见 {@link BacktestSerializer}）。
+     * 本次回测的可复现性诊断（写入结果文件，见 {@link BacktestResultRepository}）。
      *
      * <p>{@code supplementedStocks > 0} 意味着**这一跑用了现算因子**，与"H2 因子齐全"
      * 的那一跑不是同一份输入 —— 两次结果不同时先看这里，而不是先怀疑引擎。

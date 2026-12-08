@@ -3,19 +3,19 @@ package com.jujin.agent.cloud.runner;
 import com.jujin.agent.runtime.run.RunJobDispatch;
 
 /**
- * Cloud Worker 的领域执行插件。
+ * Cloud Runner 的领域执行插件。
  *
  * <p>Worker 只负责 queue/lease/retry 这些跨领域机械动作；每种能力只实现一份
- * handler，local inline 路径与 cloud worker 路径调用同一套能力服务。
+ * handler，local inline 路径与 cloud runner 路径调用同一套能力服务。
  */
 public interface CloudJobHandler {
 
     String kind();
 
-    /** 执行一次已领取的 job。异常表示本次执行失败，由 Worker 统一决定 retry/终态。 */
+    /** 执行一次已领取的 job。异常表示本次执行失败，由 Runner 统一决定 retry/终态。 */
     void execute(RunJobDispatch.Job job, int attempt) throws Exception;
 
-    /** 领域状态是否已经终态；已终态时 Worker 不应再 retry。 */
+    /** 领域状态是否已经终态；已终态时 Runner 不应再 retry。 */
     default boolean terminal(RunJobDispatch.Job job) {
         return false;
     }

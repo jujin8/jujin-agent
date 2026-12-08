@@ -174,7 +174,7 @@ class TurnQueuePersistenceTest {
 
     @Test
     void recoveredFromDiskAfterRestart(@TempDir Path dir) {
-        var store = new com.jujin.agent.session.SessionStore(dir);
+        var store = new com.jujin.agent.session.SessionStore(new com.jujin.agent.session.InMemorySessionRepository());
         // 第一次"进程"：排两条
         var first = new TurnQueue(store);
         first.offer(item("s1", "还没跑的一", false));

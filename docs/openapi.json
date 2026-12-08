@@ -3,7 +3,7 @@
   "info": {
     "title": "jujin-agent HTTP API",
     "version": "0.1.12",
-    "description": "由 jujin-agent-app 的路由表 + ApiContracts 自动生成（OpenApiSnapshotTest）。不要手改：改路由/schema 后按测试类注释重新生成，并 review diff。"
+    "description": "由 jujin-local-http 的路由表 + ApiContracts 自动生成（OpenApiSnapshotTest）。不要手改：改路由/schema 后按测试类注释重新生成，并 review diff。"
   },
   "paths": {
     "/api/abilities": {
@@ -7703,6 +7703,34 @@
           }
         }
       }
+    },
+    "/meta": {
+      "get": {
+        "operationId": "Meta",
+        "summary": "客户端 Host Profile 发现（无需鉴权）",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostProfile"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8704,7 +8732,7 @@
           "realtimeSupplementedStocks",
           "realtimeSupplementedDays"
         ],
-        "description": "log.jsonl 的一行（BacktestSerializer 写入的运行摘要）"
+        "description": "log.jsonl 的一行（BacktestResultRepository 写入的运行摘要）"
       },
       "BatchPick": {
         "type": "object",
@@ -10389,6 +10417,109 @@
           "news_cn"
         ],
         "description": "总健康：键名保留 kline_store/news_cn 的历史下划线形状"
+      },
+      "HostAuth": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "refresh": {
+            "type": "string"
+          },
+          "logout": {
+            "type": "string"
+          },
+          "me": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "HostLimits": {
+        "type": "object",
+        "properties": {
+          "maxDiagnosisCodes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "maxDiagnosisCodes"
+        ]
+      },
+      "HostProfile": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "host": {
+            "type": "string"
+          },
+          "apiBase": {
+            "type": "string"
+          },
+          "auth": {
+            "$ref": "#/components/schemas/HostAuth"
+          },
+          "sse": {
+            "$ref": "#/components/schemas/HostSse"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limits": {
+            "$ref": "#/components/schemas/HostLimits"
+          },
+          "server": {
+            "$ref": "#/components/schemas/HostServer"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "host",
+          "apiBase",
+          "auth",
+          "sse",
+          "capabilities",
+          "limits",
+          "server"
+        ],
+        "description": "客户端 Host Profile：local/cloud 的 API 基址、鉴权、SSE 与能力集"
+      },
+      "HostServer": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "HostSse": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "string"
+          },
+          "auth": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "auth"
+        ]
       },
       "HottestSector": {
         "type": "object",
@@ -16438,8 +16569,8 @@
     }
   },
   "x-contract-coverage": {
-    "total": 160,
-    "modeled": 151,
+    "total": 161,
+    "modeled": 152,
     "unmodeled": 9
   }
 }

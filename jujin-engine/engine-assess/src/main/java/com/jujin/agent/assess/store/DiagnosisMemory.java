@@ -16,8 +16,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -176,29 +174,8 @@ public final class DiagnosisMemory {
     /** Outcome of a resolved decision. */
     public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
-    /** 便捷构造（单测 / CLI）：用系统时钟。 */
-    public DiagnosisMemory(Path accountMemoryDir, int maxEntries) {
-        this(accountMemoryDir, maxEntries, java.time.Clock.systemDefaultZone());
-    }
-
-    /**
-     * 一个账户的记忆。
-     *
-     * <p><b>账户维度由目录承载</b>（{@code accounts/<id>/diagnosis/memory}），类内不再判断
-     * "这是全局还是账户的"—— 那种判断一旦留在实现里，就必然有人绕过它。
-     * 装配与迁移在 {@link DiagnosisMemories}。
-     *
-     * @param accountMemoryDir 该账户的记忆目录
-     * @param clock            取"今天"的唯一来源 —— 过期判断是业务决策，不是时间戳：
-     *                         拿系统时钟算 TTL，测试只能靠等待，回放也无从复现
-     */
-    public DiagnosisMemory(Path accountMemoryDir, int maxEntries, java.time.Clock clock) {
-        this(new MemoryFileIO(accountMemoryDir, clock), maxEntries, clock);
-        try { Files.createDirectories(accountMemoryDir); } catch (IOException ignored) {}
-    }
-
     /** 端口实现（本地文件 / cloud Postgres）共用同一套 TTL、轮转、反思逻辑。 */
-    DiagnosisMemory(DiagnosisMemoryStore.MemoryIO io, int maxEntries, java.time.Clock clock) {
+    public DiagnosisMemory(DiagnosisMemoryStore.MemoryIO io, int maxEntries, java.time.Clock clock) {
         this.maxEntries = maxEntries;
         this.clock = clock;
         this.io = io;
@@ -241,9 +218,9 @@ public final class DiagnosisMemory {
             }
         }
         // Snapshot previous resolved reflection before overwriting (for self-assessment)
-        var old = cache.get(MemoryFileIO.key(ticker, investStyle));
+        var old = cache.get(DiagnosisMemoryKeys.key(ticker, investStyle));
         if (old != null && !old.pending() && old.reflection() != null) {
-            lastReflections.put(MemoryFileIO.key(ticker, investStyle), old.reflection());
+            lastReflections.put(DiagnosisMemoryKeys.key(ticker, investStyle), old.reflection());
             io.saveLastReflections(lastReflections);
         }
 
@@ -257,7 +234,7 @@ public final class DiagnosisMemory {
             expiresAtFor(DEFAULT_IMPORTANCE, asOfDate(result.date())),
             MemoryCaliber.current(investStyle)
         );
-        cache.put(MemoryFileIO.key(ticker, investStyle), entry);
+        cache.put(DiagnosisMemoryKeys.key(ticker, investStyle), entry);
         io.save(entry);
         rotate();
     }
@@ -279,7 +256,7 @@ public final class DiagnosisMemory {
         int expired = 0;
         for (var e : new ArrayList<>(cache.values())) {
             if (e.expired(today)) {
-                cache.remove(MemoryFileIO.key(e.ticker(), e.investStyle()));
+                cache.remove(DiagnosisMemoryKeys.key(e.ticker(), e.investStyle()));
                 io.delete(e.ticker(), e.investStyle());
                 expired++;
             }
@@ -297,7 +274,7 @@ public final class DiagnosisMemory {
             int toDrop = (int) (resolvedCount - maxEntries);
             for (int i = 0; i < toDrop && i < resolved.size(); i++) {
                 var e = resolved.get(i);
-                cache.remove(MemoryFileIO.key(e.ticker(), e.investStyle()));
+                cache.remove(DiagnosisMemoryKeys.key(e.ticker(), e.investStyle()));
                 io.delete(e.ticker(), e.investStyle());
                 dropped++;
             }
@@ -325,9 +302,9 @@ public final class DiagnosisMemory {
 
     /** Get pending entries that need resolution (searches all invest styles). */
     public Optional<PastEntry> getPending(String ticker) {
-        String k = MemoryFileIO.key(ticker);
+        String k = DiagnosisMemoryKeys.key(ticker);
         for (var e : cache.values()) {
-            if (MemoryFileIO.key(e.ticker()).equals(k) && e.pending()) {
+            if (DiagnosisMemoryKeys.key(e.ticker()).equals(k) && e.pending()) {
                 return Optional.of(e);
             }
         }
@@ -344,7 +321,7 @@ public final class DiagnosisMemory {
 
     /** Resolve a pending entry for a specific investStyle. */
     public void resolve(String ticker, String investStyle, Outcome outcome) {
-        var old = cache.get(MemoryFileIO.key(ticker, investStyle));
+        var old = cache.get(DiagnosisMemoryKeys.key(ticker, investStyle));
         if (old == null || !old.pending()) return;
         String rawFmt = String.format("%+.1f%%", outcome.rawReturn() * 100);
         String alphaFmt = String.format("%+.1f%%", outcome.alphaReturn() * 100);
@@ -362,11 +339,11 @@ public final class DiagnosisMemory {
             // 口径指纹取**结算当时**的：这条经验是在那套口径下被验证的
             MemoryCaliber.current(investStyle)
         );
-        cache.put(MemoryFileIO.key(ticker, investStyle), resolved);
+        cache.put(DiagnosisMemoryKeys.key(ticker, investStyle), resolved);
         io.save(resolved);
         // Also snapshot for self-assessment continuity
         if (outcome.reflection() != null) {
-            lastReflections.put(MemoryFileIO.key(ticker, investStyle), outcome.reflection());
+            lastReflections.put(DiagnosisMemoryKeys.key(ticker, investStyle), outcome.reflection());
             io.saveLastReflections(lastReflections);
         }
     }
@@ -383,13 +360,13 @@ public final class DiagnosisMemory {
     /** Get past context for PM prompt — same investStyle preferred, cross-style as fallback. */
     public String getPastContextForPrompt(String ticker, String investStyle) {
         var today = today();
-        var entry = cache.get(MemoryFileIO.key(ticker, investStyle));
+        var entry = cache.get(DiagnosisMemoryKeys.key(ticker, investStyle));
         if (entry != null && entry.expired(today)) entry = null;   // 过期的不进 prompt
         if (entry == null && investStyle != null) {
             // Fallback: check any entry for this ticker
-            String k = MemoryFileIO.key(ticker);
+            String k = DiagnosisMemoryKeys.key(ticker);
             for (var e : cache.values()) {
-                if (MemoryFileIO.key(e.ticker()).equals(k) && !e.pending()
+                if (DiagnosisMemoryKeys.key(e.ticker()).equals(k) && !e.pending()
                     && visible(e, today)) {
                     entry = e;
                     break;
@@ -449,12 +426,12 @@ public final class DiagnosisMemory {
         var sameTickerDiffStyle = new ArrayList<PastEntry>();
         var crossTickerSameStyle = new ArrayList<PastEntry>();
         var crossTickerDiffStyle = new ArrayList<PastEntry>();
-        String k = MemoryFileIO.key(ticker);
+        String k = DiagnosisMemoryKeys.key(ticker);
 
         var todayFull = today();
         for (var e : allEntries) {
             if (e.pending() || !visible(e, todayFull)) continue;
-            boolean sameTicker = MemoryFileIO.key(e.ticker()).equals(k);
+            boolean sameTicker = DiagnosisMemoryKeys.key(e.ticker()).equals(k);
             boolean sameStyle = investStyle != null && investStyle.equals(e.investStyle());
             if (sameTicker && sameStyle) sameTickerSameStyle.add(e);
             else if (sameTicker) sameTickerDiffStyle.add(e);
@@ -500,11 +477,11 @@ public final class DiagnosisMemory {
      */
     public String getAnalystContextForPrompt(String ticker, String role) {
         // Find most recent resolved entry across all invest styles
-        String k = MemoryFileIO.key(ticker);
+        String k = DiagnosisMemoryKeys.key(ticker);
         PastEntry best = null;
         var todayAnalyst = today();
         for (var e : cache.values()) {
-            if (!MemoryFileIO.key(e.ticker()).equals(k) || e.pending()) continue;
+            if (!DiagnosisMemoryKeys.key(e.ticker()).equals(k) || e.pending()) continue;
             if (!visible(e, todayAnalyst)) continue;
             if (best == null || cmpDateDesc(e.date(), best.date()) > 0) best = e;
         }
@@ -548,12 +525,12 @@ public final class DiagnosisMemory {
 
     /** Get the last resolved reflection for a ticker+investStyle (for self-assessment continuity). */
     public String getLastReflection(String ticker) {
-        return lastReflections.get(MemoryFileIO.key(ticker));
+        return lastReflections.get(DiagnosisMemoryKeys.key(ticker));
     }
 
     /** Get the last resolved reflection for a specific investStyle. */
     public String getLastReflection(String ticker, String investStyle) {
-        return lastReflections.get(MemoryFileIO.key(ticker, investStyle));
+        return lastReflections.get(DiagnosisMemoryKeys.key(ticker, investStyle));
     }
 
     /** Escape % in LLM-generated text to prevent String.format() from choking. */
@@ -611,9 +588,9 @@ public final class DiagnosisMemory {
 
     /** List all entries for a ticker across all invest styles. */
     public List<PastEntry> listEntries(String ticker) {
-        String k = MemoryFileIO.key(ticker);
+        String k = DiagnosisMemoryKeys.key(ticker);
         return cache.values().stream()
-            .filter(e -> MemoryFileIO.key(e.ticker()).equals(k))
+            .filter(e -> DiagnosisMemoryKeys.key(e.ticker()).equals(k))
             .toList();
     }
 
@@ -625,13 +602,13 @@ public final class DiagnosisMemory {
     /** Get a single entry by ticker + investStyle. */
     public PastEntry getEntry(String ticker, String investStyle) {
         if (investStyle != null) {
-            var e = cache.get(MemoryFileIO.key(ticker, investStyle));
+            var e = cache.get(DiagnosisMemoryKeys.key(ticker, investStyle));
             if (e != null) return e;
         }
         // Fallback: any entry for this ticker
-        String k = MemoryFileIO.key(ticker);
+        String k = DiagnosisMemoryKeys.key(ticker);
         for (var e : cache.values()) {
-            if (MemoryFileIO.key(e.ticker()).equals(k)) return e;
+            if (DiagnosisMemoryKeys.key(e.ticker()).equals(k)) return e;
         }
         return null;
     }
@@ -646,7 +623,7 @@ public final class DiagnosisMemory {
         String removalKey;
         PastEntry removed;
         if (investStyle != null) {
-            removalKey = MemoryFileIO.key(ticker, investStyle);
+            removalKey = DiagnosisMemoryKeys.key(ticker, investStyle);
             removed = cache.remove(removalKey);
             if (removed != null) {
                 io.delete(removed.ticker(), removed.investStyle());
@@ -656,12 +633,12 @@ public final class DiagnosisMemory {
             return removed != null;
         } else {
             // Delete all entries for this ticker
-            String k = MemoryFileIO.key(ticker);
+            String k = DiagnosisMemoryKeys.key(ticker);
             boolean any = false;
             var iter = cache.entrySet().iterator();
             while (iter.hasNext()) {
                 var e = iter.next();
-                if (MemoryFileIO.key(e.getValue().ticker()).equals(k)) {
+                if (DiagnosisMemoryKeys.key(e.getValue().ticker()).equals(k)) {
                     iter.remove();
                     io.delete(e.getValue().ticker(), e.getValue().investStyle());
                     lastReflections.remove(e.getKey());
@@ -686,11 +663,11 @@ public final class DiagnosisMemory {
 
     /** Compute accuracy stats filtered by investStyle. */
     public Map<String, Object> accuracyStats(String ticker, String investStyle) {
-        String k = MemoryFileIO.key(ticker);
+        String k = DiagnosisMemoryKeys.key(ticker);
         int wins = 0, losses = 0, total = 0, confSum = 0;
         var todayStats = today();
         for (var e : cache.values()) {
-            if (!MemoryFileIO.key(e.ticker()).equals(k) || e.pending()) continue;
+            if (!DiagnosisMemoryKeys.key(e.ticker()).equals(k) || e.pending()) continue;
             // 过期 / 口径失效都不进校准：校准回答的是"**现在这一版**判断可不可信"
             if (!countable(e, todayStats)) continue;
             if (investStyle != null && !investStyle.equals(e.investStyle())) continue;

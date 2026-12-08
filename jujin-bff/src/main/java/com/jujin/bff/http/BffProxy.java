@@ -1,0 +1,119 @@
+package com.jujin.bff.http;
+
+import com.jujin.bff.billing.BffBillingService;
+import com.jujin.bff.billing.BffStreamTap;
+import com.jujin.bff.security.BffJwt;
+import com.sun.net.httpserver.HttpExchange;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Locale;
+
+/** Authenticated BFF → Cloud HTTP/SSE proxy. */
+final class BffProxy {
+
+    private static final HttpClient UPSTREAM = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(5))
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .build();
+
+    private BffProxy() {}
+
+    static void forward(HttpExchange exchange, BffApplication.Config config,
+                        String internalToken, String requestId,
+                        BffJwt.Claims claims, BffBillingService billing) throws IOException {
+        String external = exchange.getRequestURI().getPath();
+        String target = config.cloudBase() + BffApplication.INTERNAL_PREFIX
+            + external.substring(BffApplication.EXTERNAL_PREFIX.length());
+        if (exchange.getRequestURI().getRawQuery() != null) {
+            target += "?" + exchange.getRequestURI().getRawQuery();
+        }
+        byte[] body = exchange.getRequestBody().readAllBytes();
+        var builder = HttpRequest.newBuilder(URI.create(target))
+            .timeout(config.upstreamTimeout())
+            .header("Authorization", "Bearer " + internalToken)
+            .header("X-Request-Id", requestId);
+        copyHeader(exchange, builder, "Content-Type", "application/json");
+        copyHeader(exchange, builder, "Accept", "application/json");
+        copyHeader(exchange, builder, "X-Agent-Protocol", "1");
+        builder.method(exchange.getRequestMethod(),
+            body.length == 0 ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofByteArray(body));
+        try {
+            var response = UPSTREAM.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            String contentType = response.headers().firstValue("Content-Type")
+                .orElse("application/json");
+            boolean sse = contentType.toLowerCase(Locale.ROOT).contains("text/event-stream");
+            if (!sse) {
+                byte[] bytes;
+                try (InputStream in = response.body()) {
+                    bytes = in.readAllBytes();
+                }
+                recordBillIfNeeded(external, response.statusCode(), bytes, claims, billing);
+                BffApplication.send(exchange, response.statusCode(), contentType, bytes);
+                return;
+            }
+            exchange.getResponseHeaders().set("Content-Type", contentType);
+            exchange.getResponseHeaders().set("Cache-Control", "no-cache, no-transform");
+            exchange.getResponseHeaders().set("X-Accel-Buffering", "no");
+            exchange.getResponseHeaders().set("X-Request-Id", requestId);
+            exchange.sendResponseHeaders(response.statusCode(), 0);
+            var tap = new BffStreamTap();
+            try (InputStream in = response.body();
+                 var out = exchange.getResponseBody()) {
+                byte[] buffer = new byte[4096];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    tap.accept(new String(buffer, 0, n, StandardCharsets.UTF_8));
+                    out.write(buffer, 0, n);
+                    out.flush();
+                }
+            } finally {
+                var ref = tap.turnEnd();
+                if (ref != null) {
+                    try {
+                        billing.settleTurn(claims.userId(), claims.accountId(),
+                            ref.sessionId(), ref.turnId());
+                    } catch (IOException e) {
+                        System.err.println("[bff] SSE turn_end 账单处理失败: " + e.getMessage());
+                    }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            BffApplication.send(exchange, 502, "application/json",
+                "{\"error\":\"upstream_interrupted\"}".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static void recordBillIfNeeded(String externalPath, int status, byte[] body,
+                                           BffJwt.Claims claims, BffBillingService billing) {
+        String prefix = BffApplication.EXTERNAL_PREFIX + "billing/turns/";
+        if (!externalPath.startsWith(prefix) || (status != 200 && status != 404)) return;
+        String rest = externalPath.substring(prefix.length());
+        String[] parts = rest.split("/");
+        if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) return;
+        try {
+            if (status == 404) {
+                billing.recordPending(claims.userId(), claims.accountId(), parts[0], parts[1]);
+            } else {
+                billing.recordFromCloud(claims.userId(), claims.accountId(), parts[0], parts[1],
+                    new String(body, StandardCharsets.UTF_8));
+            }
+        } catch (IOException e) {
+            System.err.println("[bff] turn_bill 记账失败: " + e.getMessage());
+        }
+    }
+
+    private static void copyHeader(HttpExchange exchange, HttpRequest.Builder builder,
+                                   String name, String fallback) {
+        String value = exchange.getRequestHeaders().getFirst(name);
+        builder.header(name, value == null || value.isBlank() ? fallback : value);
+    }
+}

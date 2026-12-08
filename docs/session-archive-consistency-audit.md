@@ -152,9 +152,9 @@ ChatSessionArchiveTest
 ## 7. 相关文件
 
 ```text
-jujin-agent-app/.../web/handler/ChatHandlers.java
-jujin-agent-frontend/src/views/ChatView.vue
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/ChatHandlers.java
+jujin-webui/src/views/ChatView.vue
 jujin-agent-session/.../SessionStore.java
-jujin-agent-cloud/.../store/PostgresSessionStore.java
-jujin-agent-cloud/.../CloudSessionArchiver.java
+jujin-cloud-core/.../store/PostgresSessionStore.java
+jujin-cloud-core/.../CloudSessionArchiver.java
 ```

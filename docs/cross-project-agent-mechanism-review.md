@@ -313,11 +313,11 @@ SolonCode
 jujin 现状
   jujin-agent-effects/.../ApprovalPolicy.java
   jujin-agent-runtime/.../loop/AgentLoop.java
-  jujin-agent-app/.../scheduler/ScheduleRunner.java
-  jujin-agent-app/.../scheduler/ScheduleStore.java
+  jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java
+  jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleStore.java
   jujin-agent-session/.../SessionRecorder.java
   jujin-agent-session/.../SessionStore.java
   jujin-agent-abilities/.../diagnosis/DiagnosisAbility.java
-  jujin-agent-storage/.../memory/AgentMemoryStore.java
+  jujin-local-storage/.../memory/AgentMemoryStore.java
   jujin-agent-harness/.../prompt/ChatPrompt.java
 ```

@@ -5,6 +5,7 @@ import com.jujin.agent.assess.memory.MemoryExtractor;
 import com.jujin.agent.llm.LlmClient;
 import com.jujin.agent.runtime.core.AgentMessage;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
+import com.jujin.agent.storage.memory.InMemoryAgentMemoryRepository;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;
@@ -45,7 +46,7 @@ class MemoryExtractorTest {
 
     @Test
     void payloadCarriesKnownMemoriesAndRules(@TempDir Path home) {
-        var store = new AgentMemoryStore(home);
+        var store = new AgentMemoryStore(new InMemoryAgentMemoryRepository());
         store.remember("local", "preference", "用户只做中线，持仓 1–3 个月", "tool");
         var llm = new Capture();
         llm.response = JsonUtils.parseObject(
@@ -67,7 +68,7 @@ class MemoryExtractorTest {
     @Test
     void smallTalkDoesNotCostModelCall(@TempDir Path home) {
         var llm = new Capture();
-        var extractor = new MemoryExtractor(llm, new AgentMemoryStore(home));
+        var extractor = new MemoryExtractor(llm, new AgentMemoryStore(new InMemoryAgentMemoryRepository()));
 
         assertEquals(0, extractor.extract("local", "s1",
             List.of(AgentMessage.user("茅台多少钱"))));
@@ -84,14 +85,14 @@ class MemoryExtractorTest {
             }
         };
 
-        assertEquals(0, new MemoryExtractor(llm, new AgentMemoryStore(home)).extract(
+        assertEquals(0, new MemoryExtractor(llm, new AgentMemoryStore(new InMemoryAgentMemoryRepository())).extract(
             "local", "s1", List.of(AgentMessage.user("记住：我以后只做中线"))));
     }
 
     /** 纯行情描述与问句要挡住（模型偶尔会把它们写成"用户关注 X"）。 */
     @Test
     void oneOffContentIsFiltered(@TempDir Path home) {
-        var store = new AgentMemoryStore(home);
+        var store = new AgentMemoryStore(new InMemoryAgentMemoryRepository());
         var llm = new Capture();
         llm.response = JsonUtils.parseObject(
             "{\"memories\":[{\"kind\":\"fact\",\"text\":\"今天茅台涨了 2.3%\"},"
@@ -103,7 +104,7 @@ class MemoryExtractorTest {
     }
     @Test
     void stockFactsAreWrittenToSymbolScope(@TempDir Path home) {
-        var store = new AgentMemoryStore(home);
+        var store = new AgentMemoryStore(new InMemoryAgentMemoryRepository());
         var llm = new Capture();
         llm.response = JsonUtils.parseObject(
             "{\"memories\":[{\"kind\":\"fact\",\"text\":\"用户持有贵州茅台（600519）\"}]}");

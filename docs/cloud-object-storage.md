@@ -48,14 +48,14 @@ agent.object.retention.interval-minutes=1440
 
 ```bash
 # 先 dry-run 看将处理多少
-java -cp <cloud-classpath> com.jujin.agent.cloud.imports.CloudObjectRetentionApp --dry-run
+java -cp <cloud-classpath> com.jujin.agent.cloud.ops.CloudObjectRetentionApp --dry-run
 
 # 真正归档并清理
-java -cp <cloud-classpath> com.jujin.agent.cloud.imports.CloudObjectRetentionApp \
+java -cp <cloud-classpath> com.jujin.agent.cloud.ops.CloudObjectRetentionApp \
   --live-days 180 --archive-days 730 --batch 500
 
 # 从归档恢复最新版本
-java -cp <cloud-classpath> com.jujin.agent.cloud.imports.CloudObjectRetentionApp \
+java -cp <cloud-classpath> com.jujin.agent.cloud.ops.CloudObjectRetentionApp \
   --restore reports/2025-01-01/abc.json
 ```
 
@@ -67,13 +67,13 @@ java -cp <cloud-classpath> com.jujin.agent.cloud.imports.CloudObjectRetentionApp
 1. 先看 live/archive/oversized：
 
 ```bash
-java -cp <cloud-classpath> com.jujin.agent.cloud.imports.CloudStorageStatsApp
+java -cp <cloud-classpath> com.jujin.agent.cloud.ops.CloudStorageStatsApp
 ```
 
 2. 用相同参数 dry-run，确认 archived/purged 数量符合预期：
 
 ```bash
-java -cp <cloud-classpath> com.jujin.agent.cloud.imports.CloudObjectRetentionApp   --live-days 180 --archive-days 730 --dry-run
+java -cp <cloud-classpath> com.jujin.agent.cloud.ops.CloudObjectRetentionApp   --live-days 180 --archive-days 730 --dry-run
 ```
 
 3. 再设置：

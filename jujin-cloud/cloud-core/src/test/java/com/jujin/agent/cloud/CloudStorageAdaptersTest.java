@@ -6,24 +6,24 @@ import com.jujin.agent.quant.portfolio.PortfolioPort;
 import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.agent.account.WatchlistPort;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresApprovalGrantStore;
+import com.jujin.agent.cloud.store.session.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisStore;
-import com.jujin.agent.cloud.store.PostgresTurnLeaseStore;
-import com.jujin.agent.cloud.store.PostgresAsyncRunningStore;
-import com.jujin.agent.cloud.store.PostgresAsyncSlotStore;
-import com.jujin.agent.cloud.store.PostgresTurnQueueBackend;
-import com.jujin.agent.cloud.store.PostgresSteerMailboxBackend;
+import com.jujin.agent.cloud.store.session.PostgresTurnLeaseStore;
+import com.jujin.agent.cloud.store.session.PostgresAsyncRunningStore;
+import com.jujin.agent.cloud.store.session.PostgresAsyncSlotStore;
+import com.jujin.agent.cloud.store.session.PostgresTurnQueueBackend;
+import com.jujin.agent.cloud.store.session.PostgresSteerMailboxBackend;
 import com.jujin.agent.cloud.store.PostgresMemoryRepository;
 import com.jujin.agent.cloud.store.PostgresAccountDirectory;
 import com.jujin.agent.cloud.store.PostgresAccountDatabases;
-import com.jujin.agent.cloud.store.PostgresScheduleStore;
+import com.jujin.agent.cloud.store.scheduler.PostgresScheduleStore;
 import com.jujin.agent.cloud.store.PostgresUserProfileStore;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
-import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.session.PostgresSessionStore;
 import com.jujin.agent.cloud.store.PostgresAlertStore;
 import com.jujin.agent.cloud.store.PostgresNodeDetailStore;
 import com.jujin.agent.cloud.store.PostgresDiagnosisMemoryStore;
-import com.jujin.agent.cloud.store.PostgresObjectStorage;
+import com.jujin.agent.cloud.store.object.PostgresObjectStorage;
 import com.jujin.agent.cloud.store.PostgresWatchlistStore;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.identity.RequestAccount;
@@ -435,9 +435,8 @@ class CloudStorageAdaptersTest {
     @Test
     void documentAndReportBodiesUseObjectStorage() throws Exception {
         var objects = new PostgresObjectStorage(database);
-        var home = java.nio.file.Files.createTempDirectory("jj-object-body-");
         var docs = new com.jujin.agent.content.docs.DocumentStore(objects,
-            new PostgresAccountDatabases(database), home);
+            new PostgresAccountDatabases(database));
         var ref = docs.materialize(acct, com.jujin.agent.content.docs.DocumentStore.Kind.UPLOAD,
             "研报.md", "研报", "对象正文", false, null);
         assertEquals("对象正文", docs.textOf(acct, ref.sha256()).orElseThrow());
@@ -447,7 +446,7 @@ class CloudStorageAdaptersTest {
             .anyMatch(o -> o.key().endsWith("/" + ref.sha256() + ".txt")));
 
         var reports = new com.jujin.agent.content.docs.ReportStore(objects,
-            new PostgresAccountDatabases(database), home, docs);
+            new PostgresAccountDatabases(database), docs);
         var draft = reports.draft(acct, "对象报告", "报告正文", List.of());
         var saved = reports.save(acct, draft.reportId(), false);
         String md = new String(objects.get("accounts", saved.mdKey()).orElseThrow(),

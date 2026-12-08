@@ -48,21 +48,20 @@ class ConfigSourceGuardTest {
         // 不读取任何 Agent 业务配置，业务配置仍只走 SymbolSource。
         "jujin-cloud/cloud-core/src/main/java/com/jujin/agent/cloud/module/CloudMarketModule.java",
         // 运维 CLI：启动早期解析 cloud home/data 路径，不参与 Agent 业务配置链。
-        "jujin-cloud/cloud-core/src/main/java/com/jujin/agent/cloud/imports/CloudDerivedRebuildApp.java",
+        "jujin-cloud/cloud-ops/src/main/java/com/jujin/agent/cloud/ops/CloudDerivedRebuildApp.java",
         // 应用唯一 config provider
         "jujin-engine/engine-config/src/main/java/com/jujin/agent/app/AgentConfigLoader.java",
         // jar 新鲜度 + 布局探针（启动前）
         "jujin-local/local-app/src/main/java/com/jujin/agent/local/AgentApp.java",
         // 启动期配置的唯一读取点
-        "jujin-engine/engine-app/src/main/java/com/jujin/agent/app/BootstrapConfig.java",
+        "jujin-engine/engine-composition/src/main/java/com/jujin/agent/app/BootstrapConfig.java",
         // AGENT_SCHEDULER_* 别名 → 配置链的一层
-        "jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/SchedulerEnvAliases.java",
+        "jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/SchedulerEnvAliases.java",
         // 设置页密钥存储：读写 config.json 本体（写回要保留其它键）并按层报告来源，
         // 不是业务代码在偷读某个配置值；完整密钥从不回传
-        "jujin-local/local-app/src/main/java/com/jujin/agent/local/settings/ApiKeyStore.java",
-        // 运行形态（local/cloud）由 CloudApp 启动前设置的 sysprop 决定，不是业务配置；
-        // 把分散在各模块的字符串比较收在这里
-        "jujin-engine/engine-runtime/src/main/java/com/jujin/agent/runtime/config/LocalProfile.java");
+        "jujin-local/local-http/src/main/java/com/jujin/agent/local/http/settings/ApiKeyStore.java",
+        // local host 的运行形态 helper；engine 已改为注入 HostProfile
+        "jujin-local/local-storage/src/main/java/com/jujin/agent/local/runtime/LocalHostProfile.java");
 
     @Test
     void directConfigReadsStayInsideDeclaredExceptions() throws Exception {

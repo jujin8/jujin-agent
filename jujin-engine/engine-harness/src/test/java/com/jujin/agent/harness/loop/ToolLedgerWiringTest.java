@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.harness.ability.AbilityCatalog;
 import com.jujin.agent.harness.session.SessionHub;
@@ -72,7 +73,7 @@ class ToolLedgerWiringTest {
 
     @Test
     void ledgerPersistsAndNextTurnSeesSummaryAndExpansionTool(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
         var catalog = new AbilityCatalog(List.of(ability(quoteTool())));
 
@@ -113,7 +114,7 @@ class ToolLedgerWiringTest {
     }
     @Test
     void staleRealtimeEvidenceEmitsRefreshAlert(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
         var catalog = new AbilityCatalog(List.of(ability(quoteTool(ToolFreshness.REALTIME))));
 
@@ -143,7 +144,7 @@ class ToolLedgerWiringTest {
 
     @Test
     void evidenceToolIsVisibleBeforeAnyLedgerAndStaysStable(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var runner = new TurnRunner(store, new SessionHub(store));
         var catalog = new AbilityCatalog(List.of(ability(quoteTool())));
         var seen = new java.util.ArrayList<List<String>>();

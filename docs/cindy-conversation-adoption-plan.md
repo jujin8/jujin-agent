@@ -244,8 +244,8 @@ jujin-agent-harness/.../loop/TurnQueue.java
 jujin-agent-harness/.../loop/SteerMailbox.java
 jujin-agent-harness/.../loop/AsyncTurns.java
 jujin-agent-harness/.../loop/TurnFactory.java
-jujin-agent-app/.../web/handler/ChatHandlers.java
-jujin-agent-app/.../web/handler/SessionHandlers.java
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/ChatHandlers.java
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/SessionLifecycleHandlers.java
 jujin-bff（chat proxy，仅审计 BFF 侧超时/重试）
 ```
 

@@ -20,12 +20,11 @@
         <version>0.1.12</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
-    <artifactId>jujin-agent-storage</artifactId>
+    <artifactId>jujin-local-storage</artifactId>
 
     <dependencies>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-ledger</artifactId><version>${project.version}</version><scope>runtime</scope></dependency>
+
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-account</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-memory</artifactId><version>${project.version}</version></dependency>
         <!-- Phase 1: engine model/ports are extracted and old storage becomes an adapter. -->
         <dependency>
             <groupId>com.jujin8.freeway</groupId>
@@ -42,11 +41,7 @@
             <artifactId>jujin-engine-ports</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <dependency>
-            <groupId>com.jujin8.freeway</groupId>
-            <artifactId>jujin-engine-object</artifactId>
-            <version>${project.version}</version>
-        </dependency>
+
         <!-- runtime 只为零依赖的最小原语：storage 实现它定义的端口（RunStore 等）。
              方向是「适配器 → 端口」，不是「存储依赖业务层」。 -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-runtime</artifactId>
@@ -57,5 +52,6 @@
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
         <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-content</artifactId><version>${project.version}</version></dependency>
     </dependencies>
 </project>

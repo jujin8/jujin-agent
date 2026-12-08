@@ -24,7 +24,8 @@
     <modules>
         <module>local-market</module>
         <module>local-storage</module>
-        <module>local-web</module>
+        <module>local-adapters</module>
+        <module>local-http</module>
         <module>local-app</module>
         <module>local-cli</module>
     </modules>

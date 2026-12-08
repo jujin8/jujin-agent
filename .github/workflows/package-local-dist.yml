@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: jujin-agent-frontend/package-lock.json
+          cache-dependency-path: jujin-webui/package-lock.json
 
       # package 阶段仍会编译测试；测试门由 verify workflow 负责。
       - name: Build app + TUI jars

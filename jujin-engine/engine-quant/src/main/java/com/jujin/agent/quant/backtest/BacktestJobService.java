@@ -162,7 +162,7 @@ public final class BacktestJobService {
     public BacktestJobService(List<StrategyPlugin> plugins, BacktestEngine engine,
                               ScoringSignalProviderFactory signals,
                               KlineMarketDataAccessFactory market,
-                              BacktestSerializer serializer) {
+                              BacktestResultRepository serializer) {
         this(plugins, engine, signals, market, serializer, null, MAX_CONCURRENT,
             JobStoreSubmissionPort.INLINE);
     }

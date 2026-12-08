@@ -14,7 +14,7 @@ MINIMUMS = {
     'jujin-local/local-market': 20.0,
     'jujin-engine/engine-abilities': 45.0,
     'jujin-engine/engine-account': 45.0,
-    'jujin-engine/engine-app': 12.0,
+    'jujin-engine/engine-composition': 12.0,
     'jujin-engine/engine-assess': 50.0,
     'jujin-engine/engine-content': 40.0,
     'jujin-engine/engine-harness': 80.0,
@@ -23,9 +23,10 @@ MINIMUMS = {
     'jujin-engine/engine-ledger': 75.0,
     'jujin-engine/engine-market': 55.0,
     'jujin-engine/engine-memory': 85.0,
-    'jujin-engine/engine-web': 64.0,
+    'jujin-engine/engine-http-support': 64.0,
     'jujin-engine/engine-quant': 48.0,
     'jujin-cloud/cloud-core': 64.0,
+    'jujin-cloud/cloud-ops': 55.0,
 }
 
 # local-app 仍承载 engine-quant 的数据库集成测试；其 aggregate 覆盖对 quant 是有效补充。
@@ -98,9 +99,9 @@ def aggregate_module(artifact):
     return {
         'jujin-local-market': 'jujin-local/local-market',
         'jujin-local-storage': 'jujin-local/local-storage',
-        'jujin-agent-storage': 'jujin-local/local-storage',
-        'jujin-agent-server': 'jujin-local/local-web',
-        'jujin-agent-app': 'jujin-local/local-app',
+        'jujin-local-storage': 'jujin-local/local-storage',
+        'jujin-local-http': 'jujin-local/local-http',
+        'jujin-local-app': 'jujin-local/local-app',
     }.get(artifact)
 
 if __name__ == '__main__':

@@ -41,11 +41,13 @@ def check_group(rel: str, pattern: str, expected: list, what: str) -> None:
             + "，实际 " + "/".join(str(e) for e in expected))
 
 
-# ── 1) 模块数：pom.xml 是唯一事实源 ──
+# ── 1) 顶层工程数与全 reactor POM 数 ──
 modules = re.findall(r"<module>([^<]+)</module>", read("pom.xml"))
 module_count = len(modules)
-check_group("README.md", r"## 模块结构（(\d+) 个 Maven 模块）", [module_count], "模块数")
-check_group("AGENTS.md", r"^(\d+) 个 Maven 模块", [module_count], "模块数")
+pom_count = len([p for p in Path(".").rglob("pom.xml") if "target" not in p.parts])
+check_group("README.md", r"## 项目结构（(\d+) 个顶层工程 / (\d+) 个 Maven reactor 项目）",
+            [module_count, pom_count], "顶层工程/Reactor 项目数")
+check_group("AGENTS.md", r"^(\d+) 个顶层工程，共 (\d+) 个 Maven reactor 项目", [module_count, pom_count], "顶层工程/Reactor 项目数")
 
 # ── 2) 诊断 DAG：节点总数、类型分布、分析师数 ──
 dag = json.loads(read("jujin-engine/engine-assess/src/main/resources/graphs/stock-diagnosis.json"))
@@ -64,7 +66,7 @@ check_group(
 # ── 3) 路由：注册条数与唯一路径数（与 AGENTS 的 grep 口径一致）──
 route_calls = 0
 route_paths = set()
-for f in (ROOT / "jujin-local/local-app/src/main/java").rglob("*.java"):
+for f in (ROOT / "jujin-local/local-http/src/main/java").rglob("*.java"):
     text = f.read_text(encoding="utf-8")
     route_calls += len(re.findall(r"Route\.(?:get|post|put|delete|patch)\(", text))
     route_paths.update(re.findall(r"Route\.(?:get|post|put|delete|patch)\(\"([^\"]+)\"", text))
@@ -78,7 +80,8 @@ if failures:
     sys.exit(1)
 
 print("✅ 文档数字与代码一致："
-      + str(module_count) + " 模块 / " + str(len(nodes)) + " DAG 节点（"
+      + str(module_count) + " 顶层工程 / " + str(pom_count) + " reactor 项目 / "
+      + str(len(nodes)) + " DAG 节点（"
       + str(kinds.get("activity", 0)) + " activity）/ "
       + str(route_calls) + " 路由（" + str(len(route_paths)) + " 唯一）/ "
       + str(analyst_count) + " 分析师")

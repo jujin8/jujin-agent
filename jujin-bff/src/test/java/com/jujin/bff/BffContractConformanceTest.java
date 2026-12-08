@@ -1,5 +1,8 @@
 package com.jujin.bff;
 
+import com.jujin.bff.http.BffApplication;
+import com.jujin.bff.http.BffRoutes;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -10,11 +13,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class BffContractConformanceTest {
 
     @Test
-    void externalContractContainsHealthAndUsesBffPrefix() throws Exception {
+    void externalContractCoversEveryDocumentedBffRoute() throws Exception {
         String spec = Files.readString(repoRoot().resolve("contracts/external-app.openapi.json"));
-        assertTrue(spec.contains("\"/healthz\""));
-        assertTrue(spec.contains("\"/bff/v1/chat/stream\""));
         assertTrue(spec.contains("\"openapi\": \"3.1.0\""));
+        assertEquals(18, BffRoutes.DOCUMENTED.size());
+        for (var route : BffRoutes.DOCUMENTED) {
+            assertTrue(spec.contains("\"" + route.path() + "\""),
+                "external contract missing path " + route.path());
+        }
         assertEquals("/bff/v1/", BffApplication.EXTERNAL_PREFIX);
         assertEquals("/internal/v1/", BffApplication.INTERNAL_PREFIX);
     }

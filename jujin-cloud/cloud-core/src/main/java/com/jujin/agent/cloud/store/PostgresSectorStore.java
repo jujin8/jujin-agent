@@ -24,7 +24,7 @@ public final class PostgresSectorStore extends ReferenceReadSupport
     @Override
     public void append(String source, String type, LocalDate date, List<SectorEntry> sectors) {
         if (sectors == null || sectors.isEmpty()) return;
-        long ingestId = ensureLiveIngest(ReferencePayloadImporter.SECTOR_SNAPSHOT,
+        long ingestId = ensureLiveIngest(CloudDatasets.SECTOR_SNAPSHOT,
             "live:sector-snapshot");
         db.transaction(() -> {
             for (SectorEntry e : sectors) {
@@ -41,7 +41,7 @@ public final class PostgresSectorStore extends ReferenceReadSupport
 
     @Override
     public Optional<LocalDate> latestDate(String source, String type) {
-        var id = active(ReferencePayloadImporter.SECTOR_SNAPSHOT);
+        var id = active(CloudDatasets.SECTOR_SNAPSHOT);
         if (id.isEmpty()) return Optional.empty();
         return db.query("SELECT MAX(as_of) AS d FROM cloud_sector_snapshot "
                 + "WHERE source = ? AND type = ? AND ingest_id = ?", source, type, id.get())
@@ -50,7 +50,7 @@ public final class PostgresSectorStore extends ReferenceReadSupport
 
     @Override
     public List<SectorDay> query(String source, String type, LocalDate from, LocalDate to) {
-        var id = active(ReferencePayloadImporter.SECTOR_SNAPSHOT);
+        var id = active(CloudDatasets.SECTOR_SNAPSHOT);
         if (id.isEmpty()) return List.of();
         var sql = new StringBuilder("SELECT as_of, name, change_pct, stock_count, leader "
             + "FROM cloud_sector_snapshot WHERE source = ? AND type = ? AND ingest_id = ?");
@@ -77,7 +77,7 @@ public final class PostgresSectorStore extends ReferenceReadSupport
 
     @Override
     public List<String[]> distinctSources() {
-        var id = active(ReferencePayloadImporter.SECTOR_SNAPSHOT);
+        var id = active(CloudDatasets.SECTOR_SNAPSHOT);
         if (id.isEmpty()) return List.of();
         return db.query("SELECT DISTINCT source, type FROM cloud_sector_snapshot "
                 + "WHERE ingest_id = ? ORDER BY source, type", id.get()).list(Row.class).stream()
@@ -87,7 +87,7 @@ public final class PostgresSectorStore extends ReferenceReadSupport
 
     @Override
     public String signature() {
-        var id = active(ReferencePayloadImporter.SECTOR_SNAPSHOT);
+        var id = active(CloudDatasets.SECTOR_SNAPSHOT);
         if (id.isEmpty()) return "";
         return db.query("SELECT COUNT(*) AS n, MAX(as_of) AS d FROM cloud_sector_snapshot "
                 + "WHERE ingest_id = ?", id.get()).one(Row.class)

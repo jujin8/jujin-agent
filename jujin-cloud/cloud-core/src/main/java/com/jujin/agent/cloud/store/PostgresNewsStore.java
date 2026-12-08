@@ -28,7 +28,7 @@ public final class PostgresNewsStore extends ReferenceReadSupport implements New
     @Override
     public void append(String code, List<NewsArticle> articles, LocalDate fetchDate) {
         if (articles == null || articles.isEmpty()) return;
-        long ingestId = ensureLiveIngest(ReferencePayloadImporter.NEWS, "live:news");
+        long ingestId = ensureLiveIngest(CloudDatasets.NEWS, "live:news");
         db.transaction(() -> {
             for (NewsArticle a : articles) {
                 if (a.date() == null) continue;
@@ -46,21 +46,21 @@ public final class PostgresNewsStore extends ReferenceReadSupport implements New
 
     @Override
     public Optional<LocalDate> latestDate(String code) {
-        return active(ReferencePayloadImporter.NEWS).flatMap(id -> db.query(
+        return active(CloudDatasets.NEWS).flatMap(id -> db.query(
                 "SELECT MAX(as_of) AS d FROM cloud_news WHERE code = ? AND ingest_id = ?",
                 code, id).one(Row.class).map(r -> r.asLocalDate("d")));
     }
 
     @Override
     public Optional<LocalDate> earliestDate(String code) {
-        return active(ReferencePayloadImporter.NEWS).flatMap(id -> db.query(
+        return active(CloudDatasets.NEWS).flatMap(id -> db.query(
                 "SELECT MIN(as_of) AS d FROM cloud_news WHERE code = ? AND ingest_id = ?",
                 code, id).one(Row.class).map(r -> r.asLocalDate("d")));
     }
 
     @Override
     public List<DatedLine> queryAll(String code) {
-        var id = active(ReferencePayloadImporter.NEWS);
+        var id = active(CloudDatasets.NEWS);
         if (id.isEmpty()) return List.of();
         var out = new ArrayList<DatedLine>();
         for (Row row : db.query("SELECT payload FROM cloud_news WHERE code = ? AND ingest_id = ? "

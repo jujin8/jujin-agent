@@ -5,7 +5,7 @@
 > BFF 已按 `turnId` 幂等扣钱包并写账单流水
 > 范围：BFF 调用 Agent 的内部聊天接口
 > 目标：单请求 SSE，客户端断开即取消；V1 不提供断线恢复
-> 契约守卫：`jujin-agent-cloud/src/test/java/com/jujin/agent/cloud/CloudBffContractTest.java`
+> 契约守卫：`jujin-cloud/cloud-core/src/test/java/com/jujin/agent/cloud/CloudBffContractTest.java`
 > 固定 BFF 实际调用的 `/internal/v1/chat/stream` 与账单对账路由，并确认 cloud
 > internal API 不夹带 local `/api/**`。
 

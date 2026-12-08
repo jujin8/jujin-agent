@@ -55,18 +55,11 @@ public final class BatchScoringService {
     private volatile String sharedKey;
     private volatile BatchRunStatus sharedStatus;
 
-    public BatchScoringService(Path homeDir, BatchScoreEngine scoreEngine,
-                                  RecommendationService recommendationService,
-                                  List<StrategyPlugin> plugins) {
-        this(new FileBatchScoreRepository(homeDir), scoreEngine, recommendationService,
-            plugins, null, JobStoreSubmissionPort.INLINE);
-    }
-
-    public BatchScoringService(Path homeDir, BatchScoreEngine scoreEngine,
+    public BatchScoringService(BatchScoreRepository scores, BatchScoreEngine scoreEngine,
                                RecommendationService recommendationService,
-                               List<StrategyPlugin> plugins, JobStore jobs) {
-        this(new FileBatchScoreRepository(homeDir), scoreEngine, recommendationService,
-            plugins, jobs, JobStoreSubmissionPort.INLINE);
+                               List<StrategyPlugin> plugins) {
+        this(scores, scoreEngine, recommendationService, plugins, null,
+            JobStoreSubmissionPort.INLINE);
     }
 
     public BatchScoringService(BatchScoreRepository scores, BatchScoreEngine scoreEngine,
@@ -81,7 +74,7 @@ public final class BatchScoringService {
                                RecommendationService recommendationService,
                                List<StrategyPlugin> plugins, JobStore jobs,
                                JobStoreSubmissionPort submissions) {
-        this.scores = scores == null ? new FileBatchScoreRepository(null) : scores;
+        this.scores = scores == null ? new NoopBatchScoreRepository() : scores;
         this.scoreEngine = scoreEngine;
         this.recommendationService = recommendationService;
         this.plugins = plugins;
@@ -176,7 +169,7 @@ public final class BatchScoringService {
     }
 
     /**
-     * Cloud API/工具入口：先把 batch job 原子写入 JobStore + queue，再由 Worker 执行。
+     * Cloud HTTP/工具入口：先把 batch job 原子写入 JobStore + queue，再由 Worker 执行。
      * local 默认 submissions=INLINE，仍回退到本进程后台线程。
      */
     public BatchRunStatus submit(String accountId) {
@@ -220,7 +213,7 @@ public final class BatchScoringService {
         return initial;
     }
 
-    /** Cloud Worker 领取 batch-score job 后调用。 */
+    /** durable runner 领取 batch-score job 后调用（当前 cloud runner 尚未注册该 handler）。 */
     public void executeQueued(String jobId) {
         if (jobId == null || jobId.isBlank()) throw new IllegalArgumentException("jobId 不得为空");
         var shared = jobs == null ? null : jobs.get(jobId).orElse(null);

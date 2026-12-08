@@ -106,10 +106,10 @@ ChatSessionArchiveTest
 ```text
 jujin-agent-session/.../SessionStorePort.java
 jujin-agent-session/.../SessionStore.java
-jujin-agent-cloud/.../store/PostgresSessionStore.java
+jujin-cloud-core/.../store/PostgresSessionStore.java
 jujin-agent-harness/.../loop/TurnQueue.java
-jujin-agent-cloud/.../store/PostgresTurnQueueBackend.java
-jujin-agent-cloud/.../store/PostgresSteerMailboxBackend.java
-jujin-agent-app/.../web/handler/ChatHandlers.java
-jujin-agent-frontend/src/views/ChatView.vue
+jujin-cloud-core/.../store/PostgresTurnQueueBackend.java
+jujin-cloud-core/.../store/PostgresSteerMailboxBackend.java
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/ChatHandlers.java
+jujin-webui/src/views/ChatView.vue
 ```

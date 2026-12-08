@@ -35,7 +35,7 @@ class PostgresNewsAnnouncementWriteTest {
     void tearDown() {
         if (db != null) {
             db.db().execute("DELETE FROM cloud_data_version WHERE dataset IN (?, ?)",
-                ReferencePayloadImporter.NEWS, ReferencePayloadImporter.ANNOUNCEMENTS);
+                CloudDatasets.NEWS, CloudDatasets.ANNOUNCEMENTS);
             db.db().execute("DELETE FROM cloud_data_ingest WHERE source LIKE 'live:%'");
             db.db().execute("DELETE FROM cloud_news");
             db.db().execute("DELETE FROM cloud_announcements");

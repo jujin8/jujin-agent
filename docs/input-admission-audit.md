@@ -119,8 +119,8 @@ mvn -o clean verify                       # BFF 16 / 0 failed
 
 ```text
 jujin-agent-harness/.../loop/TurnFactory.java
-jujin-agent-app/.../web/handler/SessionHandlers.java
-jujin-agent-app/.../web/handler/ChatHandlers.java（补 409/429/202 的 retryable）
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/SessionLifecycleHandlers.java
+jujin-engine/engine-http-support/src/main/java/com/jujin/agent/http/handler/ChatHandlers.java（补 409/429/202 的 retryable）
 jujin-bff/.../chat/ChatProxyHandler.java
 docs/bff-agent-chat-contract.md
 docs/steer-design-2026-11-10.md

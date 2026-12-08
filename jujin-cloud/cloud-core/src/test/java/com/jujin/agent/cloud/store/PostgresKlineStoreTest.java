@@ -43,9 +43,9 @@ class PostgresKlineStoreTest {
     void tearDown() {
         if (db != null) {
             db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?",
-                QuoteSqliteImporter.BARS);
+                CloudDatasets.BARS);
             db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ?",
-                QuoteSqliteImporter.ADJ_FACTOR);
+                CloudDatasets.ADJ_FACTOR);
             db.db().execute("DELETE FROM cloud_data_ingest WHERE source IN (?, ?)",
                 "live:kline", "live:adj-factor");
             db.db().execute("DELETE FROM cloud_bars");
@@ -111,14 +111,14 @@ class PostgresKlineStoreTest {
             reader.query("600519", Market.CN, KlinePeriod.DAILY, earlier, day)
                 .getFirst().close().doubleValue(), 1e-9);
 
-        long ingest = versions.begin(QuoteSqliteImporter.ADJ_FACTOR, "test:switch", "switch");
+        long ingest = versions.begin(CloudDatasets.ADJ_FACTOR, "test:switch", "switch");
         db.db().execute("INSERT INTO cloud_adj_factor(code, market, d, factor, ingest_id) "
                 + "VALUES (?, ?, ?, ?, ?)",
             "600519", Market.CN.name(), day.minusDays(20), 0.4, ingest);
         db.db().execute("INSERT INTO cloud_adj_factor(code, market, d, factor, ingest_id) "
                 + "VALUES (?, ?, ?, ?, ?)",
             "600519", Market.CN.name(), day, 1.2, ingest);
-        versions.promote(QuoteSqliteImporter.ADJ_FACTOR, ingest, "adj-switch");
+        versions.promote(CloudDatasets.ADJ_FACTOR, ingest, "adj-switch");
 
         assertEquals(10 * (0.4 / 1.2),
             reader.query("600519", Market.CN, KlinePeriod.DAILY, earlier, day)

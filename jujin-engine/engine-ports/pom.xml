@@ -20,11 +20,6 @@
         </dependency>
         <dependency>
             <groupId>com.jujin8.freeway</groupId>
-            <artifactId>jujin-engine-config</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.jujin8.freeway</groupId>
             <artifactId>freeway-db</artifactId>
         </dependency>
         <dependency>

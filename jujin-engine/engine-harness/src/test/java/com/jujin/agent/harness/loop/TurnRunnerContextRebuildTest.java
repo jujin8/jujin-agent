@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
@@ -34,7 +35,7 @@ class TurnRunnerContextRebuildTest {
 
     @Test
     void requiredTurnUsesBoundedHandoffAndWritesCompleted(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, SID, null);
         rec.progress("context_digest", Map.of("coversUpTo", 0,
             "text", "用户关注 300750，旧结论保留"));
@@ -68,7 +69,7 @@ class TurnRunnerContextRebuildTest {
 
     @Test
     void repeatedFailuresAreBoundedAndDoNotCallBodyAgain(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, SID, null);
         required(rec, 20_000, 20_000);
 
@@ -96,7 +97,7 @@ class TurnRunnerContextRebuildTest {
 
     @Test
     void successfulRebuildWithoutTurnExecutionIsStillCompleted(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, SID, null);
         required(rec, 10_000, 10_000);
 

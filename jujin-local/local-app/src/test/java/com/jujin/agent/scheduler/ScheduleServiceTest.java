@@ -1,6 +1,7 @@
 package com.jujin.agent.scheduler;
 
 import com.jujin.agent.session.SessionRecorder;
+import com.jujin.agent.local.adapters.session.FileSessionRepository;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.storage.db.AccountDatabases;
 import org.junit.jupiter.api.Test;
@@ -17,7 +18,7 @@ class ScheduleServiceTest {
     @Test
     void cancelArchivesAutomationSessionAndResumeResetsFailures(@TempDir Path dir) {
         var schedules = new ScheduleStore(new AccountDatabases(dir));
-        var sessions = new SessionStore(dir);
+        var sessions = new SessionStore(new FileSessionRepository(dir));
         long next = System.currentTimeMillis() + 60_000;
         schedules.create(ACC, "sch-1", "晨报", "分析", "0 9 * * *", next);
         new SessionRecorder(sessions, ACC, ScheduleRunner.sessionId("sch-1"), null)

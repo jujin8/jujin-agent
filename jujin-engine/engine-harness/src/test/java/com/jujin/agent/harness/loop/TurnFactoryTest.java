@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
@@ -53,7 +54,7 @@ class TurnFactoryTest {
     /** 客户端没有审批界面（hitl=false）→ 写操作保持放行（本地单用户默认）。 */
     @Test
     void withoutHitlWritesAreAllowed(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var factory = factory(store, new ApprovalGrants());
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
             factory.policyFor(ACC, SID, false).decide(writeTool("save_report")));
@@ -62,7 +63,7 @@ class TurnFactoryTest {
     /** 客户端声明能处理审批（hitl=true）→ 写操作必须问；已授权的会话直接放行。 */
     @Test
     void withHitlWritesAskUntilGranted(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var grants = new ApprovalGrants();
         var factory = factory(store, grants);
 
@@ -81,7 +82,7 @@ class TurnFactoryTest {
     /** 成功消息带 stop/kind/usable，历史 API 能据此判断是否可作为上下文。 */
     @Test
     void successfulAssistantMessageCarriesStatusMetadata(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = new TurnRunner(store, new SessionHub(store));
         var async = new AsyncTurns(turns);
         var ability = new Ability() {
@@ -129,7 +130,7 @@ class TurnFactoryTest {
      */
     @Test
     void runInteractiveRecordsUserThenFailsLoudly(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var outcome = factory(store, new ApprovalGrants())
             .runInteractive(AccountContext.local(), SID, "你好", false);
 
@@ -150,7 +151,7 @@ class TurnFactoryTest {
      */
     @Test
     void busySyncDoesNotPersistRejectedInput(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = new TurnRunner(store, new SessionHub(store));
         var async = new AsyncTurns(turns);
         var factory = new TurnFactory(turns, async,

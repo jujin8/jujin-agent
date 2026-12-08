@@ -79,7 +79,7 @@
 |---|---|---|
 | 单机绿色包 `local_dist` | `<安装目录>/bin`（jar 在这里） | `<安装目录>/data`（启动器显式设置 `JJ_DATA`） |
 | 源码 / uber-jar 部署（`~/.jujin-agent/bin/jujin-agent.jar`） | `~/.jujin-agent/bin` | `~/.jujin-agent/bin/data` |
-| 从仓库跑 jar / `exec:java` | `jujin-agent-app/target`（构建目录） | `target/data` —— 必须显式 `JJ_DATA=<真实数据根>` |
+| 从仓库跑 jar / `exec:java` | `jujin-local/local-app/target`（构建目录） | `target/data` —— 必须显式 `JJ_DATA=<真实数据根>` |
 
 单机绿色包把代码（`bin/`）和数据（`data/`）分开放，整个目录可原地升级：只替换
 `bin/`（及可选 `runtime/`），`data/` 与私有根 `~/.jujin-agent` 都保留。启动器解析数据根的
@@ -111,7 +111,7 @@
 
 ## 代码归属
 
-存储相关的实现（表结构、迁移、读写、三个根）在模块 `jujin-agent-storage` 里，
+存储相关的实现（表结构、迁移、读写、三个根）在模块 `jujin-local-storage` 里，
 包名 `com.jujin.agent.storage.*`（`db` / `port` / `model` / `StoragePaths` 等）。
 2026-11-10 之前它与 `data` 共用 `com.jujin.agent.market.*` 前缀（拆包未拆命名空间），
 导致依赖断言对它失明；现在命名空间独立，`check-deps.sh` 能正常管住它。
@@ -137,5 +137,5 @@
   说"已被五库布局取代，确认无用后可删除"。搬过去没有任何消费者，连
   `DataRootProbe.isInitialized` 都不认它们，等于把垃圾换个地方放。
 
-真要把旧 H2 里的数据取出来，用 `jujin-agent-app` 测试作用域里的一次性迁移工具
+真要把旧 H2 里的数据取出来，用 `jujin-local-app` 测试作用域里的一次性迁移工具
 （`H2ToSqliteMigrator` 等），那不是启动路径的一部分。

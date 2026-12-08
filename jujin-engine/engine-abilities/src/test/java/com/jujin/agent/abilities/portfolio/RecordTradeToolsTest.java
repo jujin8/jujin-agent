@@ -5,6 +5,7 @@ import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.quant.portfolio.Holding;
 import com.jujin.agent.quant.portfolio.PortfolioPort;
+import com.jujin.agent.quant.portfolio.InMemoryPortfolioRepository;
 import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.agent.quant.portfolio.TradeSide;
 import com.jujin.agent.storage.AccountContext;
@@ -39,7 +40,7 @@ class RecordTradeToolsTest {
 
     @Test
     void buyDeductsCashAndFee(@TempDir Path home) {
-        var svc = new PortfolioService(home);
+        var svc = new PortfolioService(new InMemoryPortfolioRepository());
         var before = svc.state(ACC);
 
         var trade = svc.recordTrade(ACC, CODE, NAME, TradeSide.BUY, 100,
@@ -60,7 +61,7 @@ class RecordTradeToolsTest {
 
     @Test
     void sellAddsCashMinusFeeAndReducesFifo(@TempDir Path home) {
-        var svc = new PortfolioService(home);
+        var svc = new PortfolioService(new InMemoryPortfolioRepository());
         svc.recordTrade(ACC, CODE, NAME, TradeSide.BUY, 100,
             new BigDecimal("100.00"), Market.CN, null);
         var before = svc.state(ACC);
@@ -81,7 +82,7 @@ class RecordTradeToolsTest {
 
     @Test
     void oversellIsRejectedAndNothingPersists(@TempDir Path home) {
-        var svc = new PortfolioService(home);
+        var svc = new PortfolioService(new InMemoryPortfolioRepository());
         var before = svc.state(ACC);
 
         var e = assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
@@ -99,7 +100,7 @@ class RecordTradeToolsTest {
 
     @Test
     void insufficientCashIsRejectedAndNothingPersists(@TempDir Path home) {
-        var svc = new PortfolioService(home);
+        var svc = new PortfolioService(new InMemoryPortfolioRepository());
         var before = svc.state(ACC);
 
         var e = assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
@@ -115,7 +116,7 @@ class RecordTradeToolsTest {
 
     @Test
     void invalidArgumentsAreRejected(@TempDir Path home) {
-        var svc = new PortfolioService(home);
+        var svc = new PortfolioService(new InMemoryPortfolioRepository());
 
         assertThrows(IllegalArgumentException.class, () -> svc.recordTrade(
             ACC, " ", NAME, TradeSide.BUY, 100, new BigDecimal("100"), Market.CN, null));
@@ -132,7 +133,7 @@ class RecordTradeToolsTest {
 
     @Test
     void marketDefaultsToDetected(@TempDir Path home) {
-        var svc = new PortfolioService(home);
+        var svc = new PortfolioService(new InMemoryPortfolioRepository());
         var t = svc.recordTrade(ACC, CODE, NAME, TradeSide.BUY, 10,
             new BigDecimal("100"), null, null);
         assertNotNull(t);
@@ -151,7 +152,7 @@ class RecordTradeToolsTest {
 
     @Test
     void recordTradeToolRequiresPriceWhenQuotesUnavailable(@TempDir Path home) {
-        var reg = registry(ability(new PortfolioService(home)));
+        var reg = registry(ability(new PortfolioService(new InMemoryPortfolioRepository())));
 
         var r = reg.invoke("record_trade", Map.of(
             "code", CODE, "side", "BUY", "shares", 100));
@@ -162,7 +163,7 @@ class RecordTradeToolsTest {
 
     @Test
     void recordTradeToolBuysAndRendersVirtualPortfolio(@TempDir Path home) {
-        var svc = new PortfolioService(home);
+        var svc = new PortfolioService(new InMemoryPortfolioRepository());
         var reg = registry(ability(svc));
 
         var r = reg.invoke("record_trade", Map.of(
@@ -179,7 +180,7 @@ class RecordTradeToolsTest {
 
     @Test
     void recordTradeToolDistinguishesOversellAndInsufficientCash(@TempDir Path home) {
-        var reg = registry(ability(new PortfolioService(home)));
+        var reg = registry(ability(new PortfolioService(new InMemoryPortfolioRepository())));
 
         var oversell = reg.invoke("record_trade", Map.of(
             "code", CODE, "side", "SELL", "shares", 100, "price", 100.0));
@@ -195,7 +196,7 @@ class RecordTradeToolsTest {
 
     @Test
     void recordTradeToolRejectsBadSideAndShares(@TempDir Path home) {
-        var reg = registry(ability(new PortfolioService(home)));
+        var reg = registry(ability(new PortfolioService(new InMemoryPortfolioRepository())));
 
         var side = reg.invoke("record_trade", Map.of(
             "code", CODE, "side", "SHORT", "shares", 100, "price", 100.0));
@@ -210,7 +211,7 @@ class RecordTradeToolsTest {
 
     @Test
     void listHoldingsEmptyThenWithEstimatedPrices(@TempDir Path home) {
-        var svc = new PortfolioService(home);
+        var svc = new PortfolioService(new InMemoryPortfolioRepository());
         var reg = registry(ability(svc));
 
         var empty = reg.invoke("list_holdings", Map.of());

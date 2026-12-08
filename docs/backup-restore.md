@@ -52,12 +52,12 @@ VACUUM INTO backup.db
 1. 恢复 PostgreSQL
 2. 恢复共享对象卷（含 .meta）
 3. 恢复账户私有库 / 会话 / 产物
-4. 启动 Cloud Worker
-5. 启动 Cloud API / BFF
+4. 启动 Cloud Runner
+5. 启动 Cloud HTTP / BFF
 6. 执行对象审计、数据就绪检查和冒烟请求
 ```
 
-Cloud Worker 应先启动，让 durable job lease 恢复和清理逻辑先就位，再开放 API 流量。
+Cloud Runner 应先启动，让 durable job lease 恢复和清理逻辑先就位，再开放 API 流量。
 
 ## 3.1 对象卷恢复演练
 
@@ -120,7 +120,7 @@ pg_dump 源库
 ## 4. 对象恢复后校验
 
 ```bash
-mvn -pl jujin-agent-storage exec:java \
+mvn -pl jujin-local/local-storage exec:java \
   -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageAuditApp \
   -Dexec.args="--root /mnt/jujin/objects"
 ```

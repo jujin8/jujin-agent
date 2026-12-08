@@ -15,9 +15,9 @@ target
 .m2-local/
 
 # frontend build artifacts
-jujin-agent-frontend/dist/
-jujin-agent-frontend/node_modules/
-jujin-agent-frontend/.vite/
+jujin-webui/dist/
+jujin-webui/node_modules/
+jujin-webui/.vite/
 /.vite/
 
 # stale packaged CLI distribution

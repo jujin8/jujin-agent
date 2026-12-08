@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
@@ -53,7 +54,7 @@ class TurnRunnerLifecycleTest {
     @Test
     void closeStopsTheHeartbeatThread(@TempDir Path dir) throws Exception {
         long baseline = heartbeatThreads();
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = new TurnRunner(store, new SessionHub(store));
 
         // 跑一轮，让调度器真正起线程（懒启动）
@@ -80,7 +81,7 @@ class TurnRunnerLifecycleTest {
 
     @Test
     void closeIsIdempotent(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = new TurnRunner(store, new SessionHub(store));
         assertDoesNotThrow(turns::close);
         assertDoesNotThrow(turns::close, "重复 close 不该抛（容器 drain 可能重入）");
@@ -96,7 +97,7 @@ class TurnRunnerLifecycleTest {
      */
     @Test
     void stoppedTurnEndsIdleAndIsMarkedAborted(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = new TurnRunner(store, new SessionHub(store));
 
         var r = turns.run(AccountContext.LOCAL_ID, SID, ctx -> {
@@ -115,7 +116,7 @@ class TurnRunnerLifecycleTest {
     /** 没被停止的轮次不能被误标。 */
     @Test
     void normalTurnIsNotMarkedAborted(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = new TurnRunner(store, new SessionHub(store));
 
         var r = turns.run(AccountContext.LOCAL_ID, SID, ctx -> "ok", null);
@@ -126,7 +127,7 @@ class TurnRunnerLifecycleTest {
     /** 上一轮的停止标记不能漏到下一轮（否则停过一次之后就永远"被停止"）。 */
     @Test
     void cancelFlagDoesNotLeakIntoTheNextTurn(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = new TurnRunner(store, new SessionHub(store));
 
         turns.run(AccountContext.LOCAL_ID, SID, ctx -> { turns.cancel(AccountContext.LOCAL_ID, SID); return "x"; }, null);

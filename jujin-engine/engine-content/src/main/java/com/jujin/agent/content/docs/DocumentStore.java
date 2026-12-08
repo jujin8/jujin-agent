@@ -10,8 +10,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -78,15 +76,11 @@ public final class DocumentStore {
 
     private final ObjectStoragePort objects;
     private final AccountDatabasePort databases;
-    private final Path home;
 
     @Inject
-    public DocumentStore(ObjectStoragePort objects, AccountDatabasePort databases,
-                         @Inject("homeDir") Path home) {
+    public DocumentStore(ObjectStoragePort objects, AccountDatabasePort databases) {
         this.objects = objects;
         this.databases = databases;
-        this.home = home;
-        migrateLegacyOnce();
         cleanupLegacyIndexObjects();
     }
 
@@ -362,29 +356,6 @@ public final class DocumentStore {
             }
         } catch (IOException e) {
             LOG.warn("旧索引对象清理失败: {}", e.getMessage());
-        }
-    }
-
-    /** 旧全局 {@code outputs/extract} 归入 local（只做一次；目标有数据就不覆盖）。 */
-    private void migrateLegacyOnce() {
-        Path legacy = home.resolve(StoragePaths.OUTPUTS_EXTRACT);
-        if (!Files.isDirectory(legacy)) return;
-        String prefix = "local/" + DOCUMENTS + "/";
-        try {
-            if (!objects.list(BUCKET, prefix).isEmpty()) return;
-            try (var files = Files.list(legacy)) {
-                for (Path f : (Iterable<Path>) files::iterator) {
-                    if (!Files.isRegularFile(f)) continue;
-                    objects.put(BUCKET, prefix + f.getFileName(),
-                        Files.readAllBytes(f), "application/octet-stream");
-                    Files.delete(f);
-                }
-            }
-            try (var rest = Files.list(legacy)) {
-                if (rest.findAny().isEmpty()) Files.delete(legacy);
-            }
-        } catch (IOException e) {
-            LOG.warn("旧抽取语料迁移失败（不影响新位置使用）：{}", e.getMessage());
         }
     }
 

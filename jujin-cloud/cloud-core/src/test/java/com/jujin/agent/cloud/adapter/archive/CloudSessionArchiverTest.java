@@ -6,7 +6,7 @@ import com.jujin.agent.cloud.adapter.archive.CloudSessionArchiver;
 
 
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.session.PostgresSessionStore;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.ioc.symbol.SymbolSource;

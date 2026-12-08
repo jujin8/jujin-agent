@@ -1,8 +1,11 @@
 package com.jujin.agent.assess.store;
 
 import com.jujin.agent.storage.Market;
+import com.jujin.agent.config.StorageLayout;
 import com.jujin.agent.config.StoragePaths;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +21,20 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>这条测试钉住：换模型 → 不命中；同模型 → 命中。
  */
 class AnalystCacheTest {
+
+    @TempDir
+    static Path testRoot;
+
+    @BeforeAll
+    static void isolateStorage() {
+        try {
+            StoragePaths.install(new StorageLayout(
+                testRoot.resolve("home"), testRoot.resolve("app"), testRoot.resolve("data"),
+                StorageLayout.HomeSource.DEFAULT_HOME, StorageLayout.DataSource.APP_DATA));
+        } catch (IllegalStateException alreadyInstalled) {
+            // Another test in the same fork already installed a suite-wide layout.
+        }
+    }
 
     private static final String CODE = "CACHEPROBE" + System.nanoTime();
     private static final LocalDate DAY = LocalDate.of(2026, 11, 11);

@@ -1,8 +1,8 @@
 package com.jujin.agent.cloud;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.PostgresSchedulerJobs;
-import com.jujin.agent.cloud.store.PostgresSchedulerLease;
+import com.jujin.agent.cloud.store.scheduler.PostgresSchedulerJobs;
+import com.jujin.agent.cloud.store.scheduler.PostgresSchedulerLease;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.ioc.symbol.SymbolSource;

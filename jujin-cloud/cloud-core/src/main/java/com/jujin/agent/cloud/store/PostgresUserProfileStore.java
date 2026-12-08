@@ -2,7 +2,7 @@ package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.account.profile.InvestorProfile;
 import com.jujin.agent.account.profile.UserProfilePort;
-import com.jujin.agent.account.profile.UserProfileStore;
+import com.jujin.agent.account.profile.UserProfileCodec;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -69,7 +69,7 @@ public final class PostgresUserProfileStore implements UserProfilePort {
             .one(Row.class).orElse(null);
         if (row == null) return new Versioned(Optional.empty(), 0);
         try {
-            var profile = Optional.of(UserProfileStore.parseProfile(JsonUtils.parse(row.asString("payload"))));
+            var profile = Optional.of(UserProfileCodec.parseProfile(JsonUtils.parse(row.asString("payload"))));
             return new Versioned(profile, row.asLong("version") == null ? 0 : row.asLong("version"));
         } catch (RuntimeException e) {
             return new Versioned(Optional.empty(), row.asLong("version") == null ? 0 : row.asLong("version"));

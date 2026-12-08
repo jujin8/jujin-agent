@@ -1,5 +1,7 @@
 package com.jujin.bff;
 
+import com.jujin.bff.http.BffMaintenanceStats;
+
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.harness.approval.PendingApprovals;
 import com.jujin.agent.harness.question.PendingQuestions;
@@ -28,7 +29,7 @@ class SessionStatusServiceTest {
                        PendingApprovals approvals, PendingQuestions questions) {}
 
     private static Rig rig(Path home) {
-        var store = new SessionStore(home);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         var runner = new TurnRunner(store, hub);
         var queue = new TurnQueue();

@@ -3,7 +3,7 @@ package com.jujin.agent.analysis;
 import com.jujin.agent.account.AccountStore;
 import com.jujin.agent.assess.memory.MemoryExtractor;
 import com.jujin.agent.account.profile.InvestorProfile;
-import com.jujin.agent.account.profile.UserProfileStore;
+import com.jujin.agent.local.adapters.profile.UserProfileStore;
 import com.jujin.agent.harness.prompt.ChatPrompt;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
 import org.junit.jupiter.api.Test;
@@ -33,7 +33,7 @@ class ChatBackgroundTest {
     void assemblesDateProfileAndMemories(@TempDir Path home) {
         var accounts = new AccountStore(home);
         var profiles = new UserProfileStore(home);
-        var memories = new AgentMemoryStore(home);
+        var memories = new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home));
         var bg = new ChatBackground(accounts, profiles, memories, FIXED, null, true, false);
 
         profiles.save(new InvestorProfile("local",
@@ -61,7 +61,7 @@ class ChatBackgroundTest {
     @Test
     void emptyWhenNothingConfigured(@TempDir Path home) {
         var bg = new ChatBackground(new AccountStore(home), new UserProfileStore(home),
-            new AgentMemoryStore(home), FIXED, null, true, true);
+            new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home)), FIXED, null, true, true);
 
         var ctx = bg.forTurn("local", "s1");
         assertEquals("", ctx.profileLine());
@@ -82,7 +82,7 @@ class ChatBackgroundTest {
     /** 抽取关掉 = 不写新记忆，但旧记忆照样注入（两个开关是正交的）。 */
     @Test
     void extractOffProducesEmptyHookButStillInjects(@TempDir Path home) {
-        var memories = new AgentMemoryStore(home);
+        var memories = new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home));
         memories.remember("local", "preference", "不碰 ST 股", "tool");
         var bg = new ChatBackground(new AccountStore(home), new UserProfileStore(home),
             memories, FIXED, null, true, false);
@@ -94,7 +94,7 @@ class ChatBackgroundTest {
     /** 注入关掉 = 提示里没有记忆，但抽取照旧（工具与记忆都不会丢）。 */
     @Test
     void injectOffHidesMemoriesOnly(@TempDir Path home) {
-        var memories = new AgentMemoryStore(home);
+        var memories = new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home));
         memories.remember("local", "preference", "不碰 ST 股", "tool");
         var bg = new ChatBackground(new AccountStore(home), new UserProfileStore(home),
             memories, FIXED, null, false, true);
@@ -106,7 +106,7 @@ class ChatBackgroundTest {
     @Test
     void nullExtractorMeansNoHook(@TempDir Path home) {
         var bg = new ChatBackground(new AccountStore(home), new UserProfileStore(home),
-            new AgentMemoryStore(home), FIXED, null, true, true);
+            new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home)), FIXED, null, true, true);
         assertSame(com.jujin.agent.harness.memory.TurnMemoryHook.NONE, bg.memoryHook());
         assertNotNull(new ChatBackground(null, null, null, null, null, false, false));
     }
@@ -123,14 +123,14 @@ class ChatBackgroundTest {
     /** 抽取器存在时才接上；它自己失败不影响（这里只确认接线形状）。 */
     @Test
     void hookIsWiredOnlyWhenEnabled(@TempDir Path home) {
-        var extractor = new MemoryExtractor(null, new AgentMemoryStore(home));
+        var extractor = new MemoryExtractor(null, new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home)));
         var bg = new ChatBackground(new AccountStore(home), new UserProfileStore(home),
-            new AgentMemoryStore(home), FIXED, extractor, true, true);
+            new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home)), FIXED, extractor, true, true);
         assertNotSame(com.jujin.agent.harness.memory.TurnMemoryHook.NONE, bg.memoryHook());
     }
     @Test
     void indexModeUsesBoundedSummariesAndMemoryReadHint(@TempDir Path home) {
-        var memories = new AgentMemoryStore(home);
+        var memories = new AgentMemoryStore(new com.jujin.agent.local.adapters.memory.FileAgentMemoryRepository(home));
         String longText = "用户只做中线且单票不超过 20%，不碰 ST 股，回撤超过 15% 就减仓；"
             + "另外还要优先高股息低波动的蓝筹，避免追高，所有建议必须给止损位。".repeat(3);
         memories.remember("local", "preference", longText, "tool");

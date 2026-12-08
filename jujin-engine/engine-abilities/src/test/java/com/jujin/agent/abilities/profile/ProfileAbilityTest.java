@@ -2,7 +2,7 @@ package com.jujin.agent.abilities.profile;
 
 import com.jujin.agent.account.profile.InvestorProfile;
 import com.jujin.agent.account.profile.ProfileFacts;
-import com.jujin.agent.account.profile.UserProfileStore;
+import com.jujin.agent.account.profile.UserProfilePort;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolStatus;
@@ -13,6 +13,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,19 +31,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProfileAbilityTest {
 
     private static Tool setup(Path homeDir) {
-        return new ProfileAbility(new ProfileFacts(new UserProfileStore(homeDir)))
+        return new ProfileAbility(new ProfileFacts(new MapProfilePort(homeDir)))
             .toolsFor(AbilityContext.local("CN")).stream()
             .filter(t -> t.name().equals("setup_profile")).findFirst().orElseThrow();
     }
 
     private static Tool get(Path homeDir) {
-        return new ProfileAbility(new ProfileFacts(new UserProfileStore(homeDir)))
+        return new ProfileAbility(new ProfileFacts(new MapProfilePort(homeDir)))
             .toolsFor(AbilityContext.local("CN")).stream()
             .filter(t -> t.name().equals("get_profile")).findFirst().orElseThrow();
     }
 
     private static InvestorProfile load(Path homeDir) {
-        return new UserProfileStore(homeDir).load("local").orElse(null);
+        return new MapProfilePort(homeDir).load("local").orElse(null);
     }
 
     @Test
@@ -146,5 +148,21 @@ class ProfileAbilityTest {
         String out = get(homeDir).invoke(Map.of()).text();
         assertTrue(out.contains("保守型"), out);
         assertTrue(out.contains("20 万元"), out);
+    }
+
+    private static final class MapProfilePort implements UserProfilePort {
+        private static final Map<Path, Map<String, InvestorProfile>> STORES = new ConcurrentHashMap<>();
+        private final Map<String, InvestorProfile> values;
+
+        MapProfilePort(Path home) {
+            values = STORES.computeIfAbsent(home, ignored -> new ConcurrentHashMap<>());
+        }
+
+        @Override public void save(InvestorProfile profile) { values.put(profile.userId(), profile); }
+        @Override public Optional<InvestorProfile> load(String userId) {
+            return Optional.ofNullable(values.get(userId));
+        }
+        @Override public boolean delete(String userId) { return values.remove(userId) != null; }
+        @Override public boolean exists(String userId) { return values.containsKey(userId); }
     }
 }

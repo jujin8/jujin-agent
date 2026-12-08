@@ -62,7 +62,7 @@ public final class CloudMarketModule implements ModuleEx {
         // Cloud-owned roots. Override with -Dagent.cloud.home / JJ_CLOUD_HOME.
         String configured = System.getProperty("agent.cloud.home",
             System.getenv().getOrDefault("JJ_CLOUD_HOME",
-                Path.of(System.getProperty("user.home"), ".jujin-agent-cloud").toString()));
+                Path.of(System.getProperty("user.home"), ".jujin-cloud-core").toString()));
         final Path home = Path.of(configured);
         final Path data = home.resolve("data");
         b.bind(Path.class).id("homeDir").to(c -> home);

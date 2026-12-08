@@ -16,7 +16,7 @@ import java.util.List;
  *
  * <p>首次写入时建立一个 live ingest 并立即 promote，使读端口马上可见；
  * 后续增量采集按主键 upsert 到同一 active ingest。批量历史导入仍由
- * {@link QuoteSqliteImporter} 建立独立 version。
+ * {@link CloudDatasets} 建立独立 version。
  */
 public final class PostgresKlineWriter implements KlineWritePort {
 
@@ -69,7 +69,7 @@ public final class PostgresKlineWriter implements KlineWritePort {
     }
 
     private long ensureLiveIngest() {
-        return versions.ensureLiveIngest(QuoteSqliteImporter.BARS, "live:kline").ingestId();
+        return versions.ensureLiveIngest(CloudDatasets.BARS, "live:kline").ingestId();
     }
 
     private int count(String code, Market market, KlinePeriod period, boolean index, long ingestId) {

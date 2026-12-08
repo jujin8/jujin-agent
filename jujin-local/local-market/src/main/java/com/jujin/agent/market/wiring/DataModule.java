@@ -21,7 +21,7 @@ import com.jujin.freeway.ioc.ModuleEx;
  * 换数据源只动 {@code AdapterWiring}，加定时采集只动 {@code DataRuntimeWiring} ——
  * 三者互不影响，评审时也不用在一份清单里找自己关心的那几行。
  *
- * <p>HTTP 路由已统一迁至 app 模块 {@code com.jujin.agent.local.web.HttpModule}。
+ * <p>HTTP 路由已统一迁至 app 模块 {@code com.jujin.agent.local.http.HttpModule}。
  */
 public final class DataModule implements ModuleEx {
 

@@ -36,7 +36,7 @@ public final class PostgresValuationStore extends ReferenceReadSupport
     @Override
     public void append(String code, List<ValuationRecord> rows) {
         if (rows == null || rows.isEmpty()) return;
-        long ingestId = ensureLiveIngest(ReferencePayloadImporter.VALUATION, "live:valuation");
+        long ingestId = ensureLiveIngest(CloudDatasets.VALUATION, "live:valuation");
         db.transaction(() -> {
             for (var r : rows) {
                 var m = new LinkedHashMap<String, Object>();
@@ -58,7 +58,7 @@ public final class PostgresValuationStore extends ReferenceReadSupport
     /** 某日全市场估值横截面；无数据时回退到之前最近一份，并带出实际日期。 */
     public Optional<ValuationSnapshotPort.Snapshot> snapshot(LocalDate dateOrNull) {
         var requested = dateOrNull != null ? dateOrNull : LocalDate.now();
-        var id = active(ReferencePayloadImporter.VALUATION);
+        var id = active(CloudDatasets.VALUATION);
         if (id.isEmpty()) return Optional.empty();
         var hit = snapshotCache;
         if (hit != null && hit.ingestId() == id.get() && hit.requested().equals(requested)) {
@@ -109,7 +109,7 @@ public final class PostgresValuationStore extends ReferenceReadSupport
 
     @Override
     public List<ValuationRecord> query(String code, LocalDate asOf) {
-        var id = active(ReferencePayloadImporter.VALUATION);
+        var id = active(CloudDatasets.VALUATION);
         if (id.isEmpty()) return List.of();
         var out = new ArrayList<ValuationRecord>();
         for (Row row : db.query("SELECT payload FROM cloud_valuation WHERE code = ? "

@@ -1,12 +1,11 @@
 package com.jujin.agent.cloud.adapter.data;
 
+import com.jujin.agent.cloud.store.CloudDatasets;
+
 
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresFactorStore;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
-import com.jujin.agent.cloud.store.ReferenceFinDataImporter;
-import com.jujin.agent.cloud.store.ReferencePayloadImporter;
 import com.jujin.agent.storage.port.DataCoveragePort;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -29,13 +28,13 @@ public final class CloudDataCoverage implements DataCoveragePort {
 
     @Override public Coverage coverage(Dataset dataset) {
         var binding = switch (dataset) {
-            case QUOTE -> new Binding(QuoteSqliteImporter.BARS, "cloud_bars", "d");
-            case FUNDAMENTAL -> new Binding(ReferenceFinDataImporter.DATASET,
+            case QUOTE -> new Binding(CloudDatasets.BARS, "cloud_bars", "d");
+            case FUNDAMENTAL -> new Binding(CloudDatasets.FIN_DATA,
                 "cloud_fin_data", "report_date");
             case FACTOR -> new Binding(PostgresFactorStore.FACTOR_DATASET,
                 "cloud_factor_v2", "as_of");
-            case EVENT -> new Binding(ReferencePayloadImporter.NEWS, "cloud_news", "as_of");
-            case SNAPSHOT -> new Binding(ReferencePayloadImporter.VALUATION,
+            case EVENT -> new Binding(CloudDatasets.NEWS, "cloud_news", "as_of");
+            case SNAPSHOT -> new Binding(CloudDatasets.VALUATION,
                 "cloud_valuation", "as_of");
         };
         var active = versions.active(binding.dataset());

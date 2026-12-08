@@ -6,7 +6,7 @@ import com.jujin.agent.cloud.adapter.archive.CloudObjectArchiver;
 
 
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.CloudObjectStorage;
+import com.jujin.agent.cloud.store.object.CloudObjectStorage;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.ioc.symbol.SymbolSource;

@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
@@ -38,7 +39,7 @@ class TurnStallWatchdogTest {
     /** 久无实质事件 → 推一条 turn_stalled（含"可以怎么办"）。 */
     @Test
     void emitsOnceWhenStalled(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store, 30);           // 30ms 没进展就算卡住
         store.heartbeat(ACC, SID);
         progress(store, 1);
@@ -57,7 +58,7 @@ class TurnStallWatchdogTest {
     /** 同一段卡住只推一次：每 15 秒刷一条比不提示更烦。 */
     @Test
     void doesNotSpamWithinTheSameStall(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store, 30);
         store.heartbeat(ACC, SID);
         progress(store, 1);
@@ -75,7 +76,7 @@ class TurnStallWatchdogTest {
     /** 恢复进展后再次卡住，要能再提示一次（否则卡第二次就没人知道）。 */
     @Test
     void newProgressRearmsTheWatchdog(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store, 30);
         store.heartbeat(ACC, SID);
         progress(store, 1);
@@ -95,7 +96,7 @@ class TurnStallWatchdogTest {
     /** 关掉看门狗（stallMs<=0）时什么都不发。 */
     @Test
     void disabledWatchdogStaysSilent(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store, 0);
         store.heartbeat(ACC, SID);
         progress(store, 1);

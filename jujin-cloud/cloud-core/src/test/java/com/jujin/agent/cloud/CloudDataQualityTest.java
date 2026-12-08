@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.store.CloudDatasets;
+
 import com.jujin.agent.cloud.adapter.data.CloudDataQuality;
 import com.jujin.agent.cloud.adapter.data.CloudEventCoverage;
 
@@ -11,8 +13,6 @@ import com.jujin.agent.cloud.store.PostgresAdjFactorWriter;
 import com.jujin.agent.cloud.store.PostgresAnnouncementStore;
 import com.jujin.agent.cloud.store.PostgresKlineWriter;
 import com.jujin.agent.cloud.store.PostgresNewsStore;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
-import com.jujin.agent.cloud.store.ReferencePayloadImporter;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.Announcement;
 import com.jujin.agent.storage.model.KlinePeriod;
@@ -70,11 +70,11 @@ class CloudDataQualityTest {
             List.of(TestBars.bar(D3, new BigDecimal("10"), new BigDecimal("8"),
                 new BigDecimal("9"), new BigDecimal("11"), 0, BigDecimal.ZERO)),
             "000001", Market.CN, KlinePeriod.DAILY);
-        long sector = versions.begin(ReferencePayloadImporter.SECTOR_SNAPSHOT, "test:sector", null);
+        long sector = versions.begin(CloudDatasets.SECTOR_SNAPSHOT, "test:sector", null);
         db.db().execute("INSERT INTO cloud_sector_snapshot(source,type,as_of,name,change_pct,"
                 + "stock_count,leader,ingest_id) VALUES ('eastmoney','industry',?,?,?,?,?,?)",
             D4, "白酒", 30.0, 10, CODE, sector);
-        versions.promote(ReferencePayloadImporter.SECTOR_SNAPSHOT, sector, "sector-v1");
+        versions.promote(CloudDatasets.SECTOR_SNAPSHOT, sector, "sector-v1");
 
         var report = new CloudDataQuality(db, versions).quality();
         assertFalse(report.ok());
@@ -114,6 +114,6 @@ class CloudDataQualityTest {
             CODE, Market.CN, KlinePeriod.DAILY);
         new PostgresAdjFactorWriter(db, versions, new AdjFactorPointCache()).save(
             CODE, Market.CN, List.of(new FactorPoint(D3, 1.0), new FactorPoint(D4, 1.1)));
-        assertTrue(versions.active(QuoteSqliteImporter.BARS).isPresent());
+        assertTrue(versions.active(CloudDatasets.BARS).isPresent());
     }
 }

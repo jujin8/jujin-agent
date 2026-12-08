@@ -31,7 +31,7 @@ mvn install -DskipTests -q
 
 ```bash
 bin/agent.sh start
-# 或直接: mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
+# 或直接: mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=com.jujin.agent.local.AgentApp
 ```
 
 后端监听 `http://localhost:8080`。数据目录 `~/.jujin-agent/`，日志 `~/.jujin-agent/logs/agent.log`。
@@ -39,7 +39,7 @@ bin/agent.sh start
 ### 4. 启动前端
 
 ```bash
-cd jujin-agent-frontend && npm install && npm run dev
+cd jujin-webui && npm install && npm run dev
 ```
 
 Vite 输出 `http://localhost:3000/`。前端代理 `/api` → `:8080`。

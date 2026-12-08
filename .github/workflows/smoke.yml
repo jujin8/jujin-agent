@@ -60,7 +60,7 @@ jobs:
           java-version: '25'
           cache: maven
       - name: Build cloud classes
-        run: mvn -B -ntp -pl jujin-cloud/cloud-api -am install -DskipTests -DskipFrontend=true
+        run: mvn -B -ntp -pl jujin-cloud/cloud-http -am install -DskipTests -DskipFrontend=true
       - name: Cloud Agent smoke
         run: bash scripts/smoke-cloud.sh
 

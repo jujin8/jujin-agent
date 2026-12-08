@@ -34,7 +34,7 @@ import java.util.List;
  * <h2>怎么跑</h2>
  * <pre>
  *   # test 作用域的类，exec:java 需显式指定 classpathScope
- *   mvn -o -pl jujin-agent-app -DskipFrontend=true exec:java \
+ *   mvn -o -pl jujin-local-app -DskipFrontend=true exec:java \
  *     -Dexec.classpathScope=test \
  *     -Dexec.mainClass=com.jujin.agent.verification.BarsUpstreamCheck \
  *     -Dexec.args="000858 600519 000001"      # 不传则自动抽查库里前 3 只

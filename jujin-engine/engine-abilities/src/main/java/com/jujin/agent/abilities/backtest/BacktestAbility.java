@@ -17,7 +17,7 @@ import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunHandle;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
-import com.jujin.agent.runtime.config.LocalProfile;
+import com.jujin.agent.runtime.config.HostProfile;
 import com.jujin.agent.runtime.core.Sensitivity;
 import com.jujin.agent.runtime.core.ToolFreshness;
 import com.jujin.agent.runtime.tool.Tool;
@@ -76,16 +76,26 @@ public final class BacktestAbility implements Ability {
     private final java.util.Map<String, Long> elapsedMs = new java.util.concurrent.ConcurrentHashMap<>();
     /** 回测/深挖统一长任务生命周期。 */
     private final TaskLifecycleService tasks;
+    private final HostProfile host;
 
     @Inject
     public BacktestAbility(List<StrategyPlugin> strategies,
                            com.jujin.agent.quant.backtest.BacktestJobService jobs,
                            KlineReadPort klines, StockCatalogPort stockIndex,
-                           DiagnosisRunService diagnosisRuns, RunStore runStore) {
+                           DiagnosisRunService diagnosisRuns, RunStore runStore,
+                           HostProfile host) {
         this.strategies = strategies == null ? List.of() : List.copyOf(strategies);
         this.jobs = jobs;
         this.signalStudy = new AiguSignalStudy(klines, stockIndex);
         this.tasks = new TaskLifecycleService(jobs, diagnosisRuns, runStore, summaries);
+        this.host = host;
+    }
+
+    public BacktestAbility(List<StrategyPlugin> strategies,
+                           com.jujin.agent.quant.backtest.BacktestJobService jobs,
+                           KlineReadPort klines, StockCatalogPort stockIndex,
+                           DiagnosisRunService diagnosisRuns, RunStore runStore) {
+        this(strategies, jobs, klines, stockIndex, diagnosisRuns, runStore, HostProfile.local());
     }
 
     /** 测试/轻量场景：只查能力，不跑回测。 */
@@ -107,7 +117,7 @@ public final class BacktestAbility implements Ability {
     @Override public String id() { return "backtest"; }
     @Override public String name() { return "回测与长任务"; }
 
-    @Override public boolean isEnabled() { return !LocalProfile.isCloud(); }
+    @Override public boolean isEnabled() { return host.isLocal(); }
     @Override public String description() {
         return "用历史数据检验策略，并统一查询/取消长任务（回测、full 深挖）："
             + "策略与能力边界、提交回测、任务状态/结果/取消。";

@@ -2,7 +2,6 @@ package com.jujin.agent.assess.store;
 
 import com.jujin.agent.assess.core.NodeLabels;
 import com.jujin.agent.assess.core.NodeOutput;
-import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -103,8 +102,4 @@ public final class NodeDetailCache {
         return v.replaceAll("[^A-Za-z0-9_.-]", "_");
     }
 
-    /** 账户目录（本地实现用）。 */
-    public static String accountDir(String accountId) {
-        return StoragePaths.accountDiagnosisNodeCache(accountId);
-    }
 }

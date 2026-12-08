@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,7 @@ class AsyncTurnsTest {
     /** 提交必须**立刻**返回，不等任务跑完。 */
     @Test
     void submitReturnsImmediately(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var async = async(dir, store);
         var gate = new CountDownLatch(1);
 
@@ -59,7 +60,7 @@ class AsyncTurnsTest {
     /** 同一会话重复提交要拒 —— 两轮并行会把上下文搅乱。 */
     @Test
     void duplicateSessionIsRejected(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var async = async(dir, store);
         var gate = new CountDownLatch(1);
 
@@ -80,7 +81,7 @@ class AsyncTurnsTest {
     /** 并发满 → 拒绝并说清"忙"，不是抛 500。 */
     @Test
     void poolFullRejectsWithBusyReason(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var async = async(dir, store);
         var gate = new CountDownLatch(1);
         var holds = new AtomicInteger();
@@ -106,7 +107,7 @@ class AsyncTurnsTest {
 
     @Test
     void interruptDelegatesToRunner(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var async = async(dir, store);
         assertTrue(async.interrupt(ACC, SID));
         assertFalse(async.interrupt(ACC, null));
@@ -116,7 +117,7 @@ class AsyncTurnsTest {
     /** 任务失败不影响后续提交（线程池不该被一个异常拖死）。 */
     @Test
     void failedTaskDoesNotPoisonPool(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var async = async(dir, store);
 
         assertTrue(async.submit(ACC, SID, ctx -> {
@@ -132,7 +133,7 @@ class AsyncTurnsTest {
 
     @Test
     void missingSessionIdIsRejected(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var async = async(dir, store);
         assertFalse(async.submit(ACC, null, ctx -> "x", null).accepted());
         async.shutdown();

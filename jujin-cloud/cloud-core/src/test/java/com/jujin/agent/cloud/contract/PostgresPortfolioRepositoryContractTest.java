@@ -2,6 +2,7 @@ package com.jujin.agent.cloud.contract;
 
 import com.jujin.agent.quant.portfolio.PortfolioRepository;
 import com.jujin.agent.cloud.PostgresTestSupport;
+import com.jujin.agent.engine.testkit.contract.PortfolioRepositoryContract;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.PostgresPortfolioRepository;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
@@ -11,7 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
 /** Postgres 实现跑同一份组合仓储契约。 */
-class PostgresPortfolioRepositoryContractTest extends PortfolioRepositoryContractTest {
+class PostgresPortfolioRepositoryContractTest extends PortfolioRepositoryContract {
 
     private CloudDatabase db;
     private PortfolioRepository repository;

@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud.adapter.archive;
 
 
-import com.jujin.agent.cloud.store.PostgresSessionStore;
+import com.jujin.agent.cloud.store.session.PostgresSessionStore;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.freeway.ioc.annotation.Inject;

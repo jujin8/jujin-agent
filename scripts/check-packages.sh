@@ -210,7 +210,7 @@ if [ -f "$debt_list" ]; then
     # store（如 ScheduleStore）必须用它开自己的库，把它算成"绕过端口直连表"是误判。
     # 2026-11-10 收紧到"除这两个之外的 storage.db 导入"。
     # 2026-11-11（S5）扩到 harness/session：上层一律经端口，"这个状态属于谁"才有唯一答案。
-    find jujin-engine/engine-abilities/src/main/java jujin-local/local-web/src/main/java \
+    find jujin-engine/engine-abilities/src/main/java jujin-local/local-http/src/main/java \
          jujin-local/local-app/src/main/java jujin-engine/engine-harness/src/main/java \
          jujin-engine/engine-session/src/main/java \
          -name '*.java' -print0 2>/dev/null \
@@ -365,7 +365,8 @@ fi
 # 扫不到东西 = 断言失效：这两处本来就有若干注入点
 clock_uses=$(grep -rn --include='*.java' 'LocalDate.now(clock)' \
     jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/store \
-    jujin-engine/engine-judgment/src/main/java 2>/dev/null | wc -l | tr -d ' ')
+    jujin-engine/engine-judgment/src/main/java \
+    jujin-local/local-adapters/src/main/java 2>/dev/null | wc -l | tr -d ' ')
 if [ "$clock_uses" -lt 3 ]; then
     echo "❌ 只扫到 $clock_uses 处注入时钟的调用（期望 ≥3）—— 这条断言可能扫空了"
     fail=1

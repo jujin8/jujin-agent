@@ -1,5 +1,7 @@
 package com.jujin.bff;
 
+import com.jujin.bff.http.BffApplication;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -25,9 +27,11 @@ class BffBoundaryTest {
     @Test
     void contractsArePresentAndValidJsonShape() throws Exception {
         Path root = repoRoot().resolve("contracts");
-        String internal = Files.readString(root.resolve("agent-internal.openapi.json"));
+        String local = Files.readString(root.resolve("local-app.openapi.json"));
+        String cloud = Files.readString(root.resolve("cloud-internal.openapi.json"));
         String external = Files.readString(root.resolve("external-app.openapi.json"));
-        assertTrue(internal.contains("\"openapi\": \"3.1.0\""));
+        assertTrue(local.contains("\"openapi\": \"3.1.0\""));
+        assertTrue(cloud.contains("\"openapi\": \"3.1.0\""));
         assertTrue(external.contains("\"openapi\": \"3.1.0\""));
     }
 

@@ -147,7 +147,7 @@ final class TaskLifecycleService {
                     case DONE -> {
                         String full = summaries.getOrDefault(runId, run.summary());
                         if (full == null || full.isBlank()) {
-                            // Cloud Worker 完成时不会回到 API 进程的 summaries map；
+                            // durable runner 完成时不会回到 API 进程的 summaries map；
                             // 但没有摘要不等于没有结果，先查共享结果存储。
                             var stored = jobs.resultJson(runId);
                             if (stored != null && !stored.isBlank()) {

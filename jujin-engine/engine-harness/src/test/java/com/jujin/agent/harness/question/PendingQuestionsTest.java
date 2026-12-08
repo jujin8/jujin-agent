@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.question;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
@@ -29,7 +30,7 @@ class PendingQuestionsTest {
 
     @Test
     void requestAnswerAndWithdrawAreIndependent(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, SID, null);
         requested(rec, "q1", "按哪种口径？", List.of("估值", "催化"));
         requested(rec, "q2", "还要继续吗？", List.of());
@@ -58,7 +59,7 @@ class PendingQuestionsTest {
 
     @Test
     void repeatedAnswerAndWithdrawAreIdempotentOrConflicting(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var rec = new SessionRecorder(store, ACC, SID, null);
         requested(rec, "q1", "选择", List.of("A", "B"));
         var svc = service(store);
@@ -76,7 +77,7 @@ class PendingQuestionsTest {
 
     @Test
     void unknownQuestionAndWithdrawnAnswerAreExplicit(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var svc = service(store);
 
         assertEquals(PendingQuestions.Outcome.NOT_FOUND,

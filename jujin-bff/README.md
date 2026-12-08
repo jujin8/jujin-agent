@@ -3,15 +3,33 @@
 **API-only boundary:** BFF 只提供 JSON/SSE API 与支付回调，不包含任何运维/用户操作 UI、静态页面或 HTML 路由。
 
 External multi-account BFF. It owns authentication, external App/UI contracts,
-rate limiting, SSE proxying, aggregation and billing query adaptation.
+rate limiting, SSE proxying, wallet/billing adaptation and payment callbacks. Aggregation is not implemented yet.
 
 It depends on contracts/HTTP only, not on `jujin-engine` or `jujin-cloud` Java
 artifacts.
 
-Status: independent JDK HTTP BFF with user login, refresh-token rotation,
-signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy.
+Package layout:
 
-- entry: `com.jujin.bff.BffApplication`
+```text
+com.jujin.bff.http        application/runtime/routes
+com.jujin.bff.auth        auth service
+com.jujin.bff.wallet      topup service
+com.jujin.bff.billing     billing/refund/SSE settlement
+com.jujin.bff.security    JWT/password/signature primitives
+com.jujin.bff.json        response JSON helpers
+com.jujin.bff.model       BFF records
+com.jujin.bff.port        store ports
+com.jujin.bff.storage     PostgreSQL storage
+```
+
+Status: independent JDK HTTP BFF with user login, refresh-token rotation,
+signed user JWT, short-lived internal JWT, per-process account rate limiting and
+streaming SSE proxy. It models one account per user by product decision; account switching is out of scope.
+
+- entry: `com.jujin.bff.http.BffApplication`
+- discovery: public `GET /meta` HostProfile (cloud capabilities/auth/SSE)
+- authenticated SSE: `GET /bff/v1/sessions/{id}/events` (documented external contract)
+- http runtime: `BffHttpRouter` (routing) + `BffProxy` (Cloud/SSE proxy)
 - health: `/healthz` 仅 liveness；`/readyz` 检查 PostgreSQL 可连接（不可用返回 503）
 - external prefix: `/bff/v1/`
 - cloud internal prefix: `/internal/v1/`
@@ -60,11 +78,11 @@ signed user JWT, short-lived internal JWT, rate limiting and streaming SSE proxy
   - 后台每 `BFF_RECONCILE_INTERVAL_SECONDS` 扫描全部账户到期账单；失败按
     30s/60s/120s… 退避，最多 5 次后置为 FAILED
   - SSE 的 `turn_end` 会触发 BFF 拉取 Cloud `turn_bill`、创建/结算账单并扣钱包
-  - 钱包资金入账/扣费目前由后续订单/计费流程驱动，尚无公开充值接口
+  - 钱包资金入账由充值订单回调驱动；`POST /bff/v1/wallet/topups` 只创建待支付订单，不直接增加余额
 - **PostgreSQL 是唯一运行存储**：用户目录、钱包、账单、充值订单、refresh token
   全部使用 PostgreSQL 事务与唯一约束；启动时执行版本化迁移并自动建表
 - `BffRuntime.close()` 会同时停止 HTTP、对账调度器并关闭存储；main 注册了
   JVM shutdown hook
-- refresh token 只以 SHA-256 哈希存储（file 或 PostgreSQL），轮换后旧 token 立即失效
+- refresh token 只以 SHA-256 哈希存储于 PostgreSQL，轮换后旧 token 立即失效
 - 用户密码以 PBKDF2-HMAC-SHA256 哈希保存，不存明文
 - no engine/cloud Java imports or dependencies

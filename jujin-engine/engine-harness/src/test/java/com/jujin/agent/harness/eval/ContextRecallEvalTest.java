@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.eval;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.loop.TurnRunner;
@@ -207,7 +208,7 @@ class ContextRecallEvalTest {
 
     /** 把 fixture 播进会话流，再用真实的历史组装（含摘要）走一遍。 */
     private static List<AgentMessage> runDigest(Case c, DigestSupport digests, Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var recorder = new SessionRecorder(store, "local", "eval", e -> { });
         for (var m : c.messages()) recorder.message(m.role(), m.text());
         return TurnRunner.conversationHistory(recorder, Math.max(200, c.budget()), digests, 200);

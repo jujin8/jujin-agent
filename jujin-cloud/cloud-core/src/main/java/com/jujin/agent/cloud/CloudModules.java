@@ -5,7 +5,7 @@ import com.jujin.agent.cloud.module.CloudMarketModule;
 
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.session.SessionModule;
-import com.jujin.agent.web.WebSupportModule;
+import com.jujin.agent.http.WebSupportModule;
 import com.jujin.freeway.cloud.CloudModule;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;

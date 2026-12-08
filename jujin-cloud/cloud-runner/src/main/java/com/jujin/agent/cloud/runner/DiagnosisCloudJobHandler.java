@@ -54,7 +54,7 @@ public final class DiagnosisCloudJobHandler implements CloudJobHandler {
         try {
             runs.finish(job.runId(), RunStatus.FAILED, null, reason);
         } catch (IllegalStateException ignored) {
-            // 用户取消或其它 worker 已抢先落终态，结果作废。
+            // 用户取消或其它 runner 已抢先落终态，结果作废。
         }
     }
 
@@ -62,7 +62,7 @@ public final class DiagnosisCloudJobHandler implements CloudJobHandler {
     public void onHeartbeat(RunJobDispatch.Job job) {
         if (runs.get(job.runId()).map(h -> h.status() == RunStatus.CANCELLED).orElse(false)) {
             diagnoses.cancel(job.runId(), job.accountId(),
-                "跨进程取消：Cloud API 已落 CANCELLED");
+                "跨进程取消：Cloud HTTP 已落 CANCELLED");
         }
     }
 }

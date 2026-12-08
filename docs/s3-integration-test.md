@@ -23,7 +23,7 @@ mc mb local/jujin-test
 ```bash
 mvn -o -Dmaven.repo.local=/tmp/jujin-m2-current \
   -DskipFrontend=true \
-  -pl jujin-agent-cloud -am \
+  -pl jujin-cloud/cloud-core -am \
   -Dtest=S3ObjectStorageIntegrationTest \
   -Dsurefire.failIfNoSpecifiedTests=false \
   -Djujin.s3.test.endpoint=http://127.0.0.1:9000 \

@@ -31,9 +31,9 @@ class CloudDataRetentionTest {
     void tearDown() {
         if (db != null) {
             db.db().execute("DELETE FROM cloud_data_version WHERE dataset = ? OR dataset LIKE 'factor.archive.%'",
-                ReferencePayloadImporter.NEWS);
+                CloudDatasets.NEWS);
             db.db().execute("DELETE FROM cloud_data_ingest WHERE dataset = ? OR dataset LIKE 'factor.archive.%'",
-                ReferencePayloadImporter.NEWS);
+                CloudDatasets.NEWS);
             db.db().execute("DELETE FROM cloud_news");
             db.db().execute("DELETE FROM cloud_factor_v2");
             db.db().execute("DELETE FROM cloud_tech_v2");
@@ -44,31 +44,31 @@ class CloudDataRetentionTest {
 
     @Test
     void keepsActiveAndConfiguredRecentVersions() {
-        long old = versions.begin(ReferencePayloadImporter.NEWS, "test:old", null);
+        long old = versions.begin(CloudDatasets.NEWS, "test:old", null);
         versions.loaded(old, 1, "2026-01-01", "2026-01-01");
         insertNews(old, "old");
-        long active = versions.begin(ReferencePayloadImporter.NEWS, "test:active", null);
+        long active = versions.begin(CloudDatasets.NEWS, "test:active", null);
         versions.loaded(active, 1, "2026-02-01", "2026-02-01");
         insertNews(active, "active");
-        versions.promote(ReferencePayloadImporter.NEWS, active, "v2");
+        versions.promote(CloudDatasets.NEWS, active, "v2");
 
         assertEquals(1, retention.cleanup(1));
         assertEquals(0, count("cloud_news", old));
         assertEquals(1, count("cloud_news", active));
         assertEquals(1, db.db().query("SELECT COUNT(*) AS n FROM cloud_data_ingest WHERE dataset = ?",
-                ReferencePayloadImporter.NEWS)
+                CloudDatasets.NEWS)
             .one(com.jujin.freeway.db.Row.class).orElseThrow().asLong("n"));
     }
 
     @Test
     void dryRunReportsWithoutDeleting() {
-        long old = versions.begin(ReferencePayloadImporter.NEWS, "test:dry-old", null);
+        long old = versions.begin(CloudDatasets.NEWS, "test:dry-old", null);
         versions.loaded(old, 1, "2026-01-01", "2026-01-01");
         insertNews(old, "old");
-        long active = versions.begin(ReferencePayloadImporter.NEWS, "test:dry-active", null);
+        long active = versions.begin(CloudDatasets.NEWS, "test:dry-active", null);
         versions.loaded(active, 1, "2026-02-01", "2026-02-01");
         insertNews(active, "active");
-        versions.promote(ReferencePayloadImporter.NEWS, active, "v2");
+        versions.promote(CloudDatasets.NEWS, active, "v2");
 
         var result = retention.cleanup(1, true);
         assertEquals(1, result.removedIngests());
@@ -105,19 +105,19 @@ class CloudDataRetentionTest {
 
     @Test
     void perDatasetOverrideKeepsMoreVersions() {
-        long one = versions.begin(ReferencePayloadImporter.NEWS, "test:o1", null);
+        long one = versions.begin(CloudDatasets.NEWS, "test:o1", null);
         versions.loaded(one, 1, "2026-01-01", "2026-01-01");
         insertNews(one, "o1");
-        long two = versions.begin(ReferencePayloadImporter.NEWS, "test:o2", null);
+        long two = versions.begin(CloudDatasets.NEWS, "test:o2", null);
         versions.loaded(two, 1, "2026-02-01", "2026-02-01");
         insertNews(two, "o2");
-        long active = versions.begin(ReferencePayloadImporter.NEWS, "test:o3", null);
+        long active = versions.begin(CloudDatasets.NEWS, "test:o3", null);
         versions.loaded(active, 1, "2026-03-01", "2026-03-01");
         insertNews(active, "o3");
-        versions.promote(ReferencePayloadImporter.NEWS, active, "v3");
+        versions.promote(CloudDatasets.NEWS, active, "v3");
 
         var result = retention.cleanup(1,
-            java.util.Map.of(ReferencePayloadImporter.NEWS, 2), true);
+            java.util.Map.of(CloudDatasets.NEWS, 2), true);
         assertEquals(1, result.removedIngests());
         assertEquals(1, result.removedRows());
     }

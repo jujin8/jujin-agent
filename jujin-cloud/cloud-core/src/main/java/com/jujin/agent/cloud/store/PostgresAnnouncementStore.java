@@ -28,7 +28,7 @@ public final class PostgresAnnouncementStore extends ReferenceReadSupport
     @Override
     public void append(String code, List<Announcement> announcements, LocalDate fetchDate) {
         if (announcements == null || announcements.isEmpty()) return;
-        long ingestId = ensureLiveIngest(ReferencePayloadImporter.ANNOUNCEMENTS, "live:announcements");
+        long ingestId = ensureLiveIngest(CloudDatasets.ANNOUNCEMENTS, "live:announcements");
         db.transaction(() -> {
             for (Announcement a : announcements) {
                 LocalDate date = a.date() != null ? a.date() : fetchDate;
@@ -49,21 +49,21 @@ public final class PostgresAnnouncementStore extends ReferenceReadSupport
 
     @Override
     public Optional<LocalDate> latestDate(String code) {
-        return active(ReferencePayloadImporter.ANNOUNCEMENTS).flatMap(id -> db.query(
+        return active(CloudDatasets.ANNOUNCEMENTS).flatMap(id -> db.query(
                 "SELECT MAX(as_of) AS d FROM cloud_announcements WHERE code = ? AND ingest_id = ?",
                 code, id).one(Row.class).map(r -> r.asLocalDate("d")));
     }
 
     @Override
     public Optional<LocalDate> earliestDate(String code) {
-        return active(ReferencePayloadImporter.ANNOUNCEMENTS).flatMap(id -> db.query(
+        return active(CloudDatasets.ANNOUNCEMENTS).flatMap(id -> db.query(
                 "SELECT MIN(as_of) AS d FROM cloud_announcements WHERE code = ? AND ingest_id = ?",
                 code, id).one(Row.class).map(r -> r.asLocalDate("d")));
     }
 
     @Override
     public List<Item> recent(String code, LocalDate since, LocalDate asOf) {
-        var id = active(ReferencePayloadImporter.ANNOUNCEMENTS);
+        var id = active(CloudDatasets.ANNOUNCEMENTS);
         if (id.isEmpty()) return List.of();
         var out = new ArrayList<Item>();
         for (Row row : db.query("SELECT payload FROM cloud_announcements WHERE code = ? "

@@ -18,7 +18,7 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # 与 AgentApp / config.json 的根保持一致；只设 HOME 会让 JJ_HOME 用户状态分裂。
 DATA_DIR="${JJ_HOME:-$HOME/.jujin-agent}"
 JAR="$DATA_DIR/bin/jujin-agent.jar"
-CLI_JAR="$DATA_DIR/bin/jujin-agent-cli.jar"
+CLI_JAR="$DATA_DIR/bin/jujin-local-cli.jar"
 SRC_JAR="$APP_DIR/jujin-local/local-app/target/jujin-agent.jar"
 # App 自己写 runtime/agent.pid（纯 PID）；启动器用独立文件，避免格式互相覆盖。
 LAUNCHER_PID_FILE="$DATA_DIR/runtime/agent.launcher.pid"
@@ -41,7 +41,7 @@ tui() {
     local tui_jar="$CLI_JAR"
     [ -f "$tui_jar" ] || tui_jar="$(cli_src_jar)"
     if [ ! -f "$tui_jar" ]; then
-        echo "错误: 未找到 jujin-agent-cli jar —— 先执行: $0 build" >&2
+        echo "错误: 未找到 jujin-local-cli jar —— 先执行: $0 build" >&2
         exit 1
     fi
     exec java --enable-native-access=ALL-UNNAMED -cp "$tui_jar" com.jujin.agent.cli.TuiMain \
@@ -76,7 +76,7 @@ health() {
 # ── 构建 ──────────────────────────────────────────────
 
 cli_src_jar() {
-    ls -t "$APP_DIR"/jujin-local/local-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
+    ls -t "$APP_DIR"/jujin-local/local-cli/target/jujin-local-cli-*.jar 2>/dev/null \
         | grep -v -e sources -e javadoc -e original | head -1 || true
 }
 
@@ -89,7 +89,7 @@ deploy_jar() {
         cp "$cli" "$CLI_JAR"
         echo "TUI jar 已部署到 $CLI_JAR"
     else
-        echo "WARN: 未找到 jujin-agent-cli 产物，TUI 将使用开发态 target jar（若有）" >&2
+        echo "WARN: 未找到 jujin-local-cli 产物，TUI 将使用开发态 target jar（若有）" >&2
     fi
     echo "jar 已部署到 $JAR"
 }

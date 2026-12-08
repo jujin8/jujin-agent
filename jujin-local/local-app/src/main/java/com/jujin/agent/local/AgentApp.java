@@ -3,7 +3,6 @@ package com.jujin.agent.local;
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.app.AgentConfigLoader;
 import com.jujin.agent.app.BootstrapConfig;
-import com.jujin.agent.app.BuildFreshness;
 import com.jujin.agent.market.wiring.DataModule;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.boot.FreewayApp;
@@ -156,7 +155,7 @@ public final class AgentApp {
             new DataModule(),
             new com.jujin.agent.session.SessionModule(),
             new AnalysisModule(),
-            new com.jujin.agent.local.web.HttpModule(),
+            new com.jujin.agent.local.http.HttpModule(),
             new FlowModule(),
             new HttpModule()
         )

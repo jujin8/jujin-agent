@@ -1,5 +1,8 @@
 package com.jujin.bff;
 
+import com.jujin.bff.http.BffApplication;
+import com.jujin.bff.security.BffJwt;
+
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +61,12 @@ class BffProxyTest {
             var ready = get(bff.getAddress().getPort(), "/readyz", null);
             assertEquals(200, ready.statusCode(), ready.body());
             assertTrue(ready.body().contains("\"status\":\"ready\""), ready.body());
+
+            var meta = get(bff.getAddress().getPort(), "/meta", null);
+            assertEquals(200, meta.statusCode(), meta.body());
+            assertTrue(meta.body().contains("\"host\":\"cloud\""), meta.body());
+            assertTrue(meta.body().contains("\"apiBase\":\"/bff/v1\""), meta.body());
+            assertTrue(meta.body().contains("\"mode\":\"bearer\""), meta.body());
         } finally { bff.stop(0); }
     }
 

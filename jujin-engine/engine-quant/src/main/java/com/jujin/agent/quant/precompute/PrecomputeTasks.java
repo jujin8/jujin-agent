@@ -57,7 +57,7 @@ public final class PrecomputeTasks {
         return "skipped: " + r.message();
     }
 
-    /** 全量重算（周任务）：提交 durable job，实际执行交给 Cloud Worker。 */
+    /** 全量重算（周任务）：提交 durable job，实际执行交给 host runner（当前 cloud 未注册 precompute handler）。 */
     public void all(int days) {
         LocalDate to = LocalDate.now();
         precompute.submitAll("system", to.minusDays(days), to);

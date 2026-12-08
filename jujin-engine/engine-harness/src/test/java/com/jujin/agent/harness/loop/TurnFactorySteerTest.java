@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
@@ -41,7 +42,7 @@ class TurnFactorySteerTest {
     /** 空闲时插话就是普通一轮 —— 用户要的是这句话被执行，不是一个"你没赶上"。 */
     @Test
     void idleSessionTurnsSteerIntoANormalTurn(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var f = factory(store, new TurnQueue());
 
         var receipt = f.steer(AccountContext.local(), SID, "补一句", false);
@@ -60,7 +61,7 @@ class TurnFactorySteerTest {
     /** 超长直接拒绝（插进半句话比拒绝更糟）。 */
     @Test
     void tooLongIsRejected(@TempDir Path dir) {
-        var f = factory(new SessionStore(dir), new TurnQueue());
+        var f = factory(new SessionStore(new InMemorySessionRepository()), new TurnQueue());
         var receipt = f.steer(AccountContext.local(), SID,
             "x".repeat(SteerMailbox.MAX_TEXT_CHARS + 1), false);
         assertEquals(TurnFactory.Mode.REJECTED, receipt.mode());
@@ -69,7 +70,7 @@ class TurnFactorySteerTest {
 
     @Test
     void emptyIsRejected(@TempDir Path dir) {
-        var f = factory(new SessionStore(dir), new TurnQueue());
+        var f = factory(new SessionStore(new InMemorySessionRepository()), new TurnQueue());
         assertEquals(TurnFactory.Mode.REJECTED,
             f.steer(AccountContext.local(), SID, "  ", false).mode());
     }
@@ -81,7 +82,7 @@ class TurnFactorySteerTest {
      */
     @Test
     void leftoversAreQueuedWhenTheTurnEnds(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var queue = new TurnQueue();
         var f = factory(store, queue);
 
@@ -102,7 +103,7 @@ class TurnFactorySteerTest {
     /** 队列也满：必须显式报"没送达"，不许静默。 */
     @Test
     void queueFullReportsDropped(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var queue = new TurnQueue();
         var f = factory(store, queue);
         for (int i = 0; i < TurnQueue.MAX_PER_SESSION; i++) {
@@ -125,7 +126,7 @@ class TurnFactorySteerTest {
      */
     @Test
     void queuedSteerDoesNotWriteTheUserMessageTwice(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var queue = new TurnQueue();
         var f = factory(store, queue);
 

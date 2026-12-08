@@ -598,9 +598,9 @@ async function triggerReflect(code: string) {
 | `DiagnosisStore` | `jujin-agent-assess/.../DiagnosisStore.java` | JSONL 诊断历史（用于前端展示） |
 | `DiagnosisCheckpoint` | `jujin-agent-assess/.../DiagnosisCheckpoint.java` | FlowContext 中断恢复 |
 | `AnalyseGraph` | `jujin-agent-assess/.../AnalyseGraph.java` | 诊断 DAG：调用 resolvePending/markPending |
-| `AnalysisHistoryHandlers` | `jujin-agent-app/.../analysis/handler/AnalysisHistoryHandlers.java` | Memory API 的 RouteHandler |
-| `AnalysisModule` | `jujin-agent-app/.../analysis/AnalysisModule.java` | 注册路由 + RuntimeHook (auto.reflect) |
-| `App.vue` | `jujin-agent-frontend/src/App.vue` | 前端反思面板 |
+| `AnalysisHistoryHandlers` | `jujin-engine/engine-http-handlers/src/main/java/com/jujin/agent/http/handlers/AnalysisHistoryHandlers.java` | Memory API 的 RouteHandler |
+| `AnalysisModule` | `jujin-engine/engine-composition/src/main/java/com/jujin/agent/analysis/AnalysisModule.java` | 注册路由 + RuntimeHook (auto.reflect) |
+| `App.vue` | `jujin-webui/src/App.vue` | 前端反思面板 |
 
 ### 核心方法速查
 

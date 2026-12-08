@@ -1,9 +1,10 @@
 package com.jujin.agent.cloud.adapter.market;
 
+import com.jujin.agent.cloud.store.CloudDatasets;
+
 
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
@@ -102,7 +103,7 @@ public final class CloudStockCatalog implements StockCatalogPort {
         } catch (RuntimeException ignored) {
             // cloud_stock 未迁移/为空时退回到 bars 代码。
         }
-        var active = versions.active(QuoteSqliteImporter.BARS);
+        var active = versions.active(CloudDatasets.BARS);
         if (active.isPresent()) {
             try {
                 for (Row row : database.db().query("SELECT DISTINCT code FROM cloud_bars "

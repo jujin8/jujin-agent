@@ -15,8 +15,8 @@ class ContentIndexAuditorTest {
     @Test
     void aggregatesIssuesAcrossAccounts(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home);
-        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), home, docs);
+        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home));
+        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), docs);
         var auditor = new ContentIndexAuditor(docs, reports);
 
         var ref = docs.materialize("alice", DocumentStore.Kind.UPLOAD,

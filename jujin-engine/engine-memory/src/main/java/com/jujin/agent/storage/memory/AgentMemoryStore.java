@@ -1,7 +1,5 @@
 package com.jujin.agent.storage.memory;
 
-import com.jujin.agent.config.AtomicFile;
-import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -10,9 +8,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -164,7 +159,6 @@ public final class AgentMemoryStore implements AgentMemoryPort {
         }
     }
 
-    private final Path home;
     private final AgentMemoryRepository repository;
 
     /** 跨副本缓存最多 5s 陈旧；写入仍以 DB 版本 CAS 为准。 */
@@ -177,22 +171,10 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     /** 写锁：读-改-写整份文件必须串行，否则并发 remember 会互相覆盖（丢记忆且不报错）。 */
     private final Object lock = new Object();
 
+    /** 端口实现（内存/文件/Postgres）：记忆规则完全复用。 */
     @Inject
-    public AgentMemoryStore(@Inject("homeDir") Path home) {
-        this.home = home;
-        this.repository = new FileAgentMemoryRepository(home);
-    }
-
-    /** 端口实现（cloud Postgres/测试）：记忆规则完全复用。 */
     public AgentMemoryStore(AgentMemoryRepository repository) {
-        this.home = null;
         this.repository = repository;
-    }
-
-    /** 本地记忆文件；cloud 端口实现没有文件路径（返回 null）。 */
-    public Path file(String accountId) {
-        return home == null ? null
-            : home.resolve(StoragePaths.accountAgentMemory(accountId)).resolve("memory.json");
     }
 
     // ═══════════════════════════════════════════════════════════

@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.document;
 
-import com.jujin.agent.content.docs.LocalContentStores;
+import com.jujin.agent.local.storage.content.LocalContentStores;
 
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.content.docs.DocumentStore;

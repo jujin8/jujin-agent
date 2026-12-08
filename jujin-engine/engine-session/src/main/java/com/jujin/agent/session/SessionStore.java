@@ -1,21 +1,13 @@
 package com.jujin.agent.session;
 
-import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.runtime.core.AgentCitation;
 import com.jujin.agent.runtime.core.AgentCitationRegistry;
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.runtime.session.SessionKey;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -49,13 +41,6 @@ public final class SessionStore implements SessionStorePort {
     /** 超过这个大小才考虑压缩（增量占绝大多数，阈值不必太小）。 */
     static final long COMPACT_THRESHOLD_BYTES = 2L * 1024 * 1024;
 
-    /** 事件流文件名。 */
-    private static final String EVENTS_FILE = "events.jsonl";
-    /** 元数据文件名（可见性等）。 */
-    private static final String META_FILE = "meta.json";
-    /** 排队输入文件名（重启恢复用）。 */
-    private static final String QUEUE_FILE = "queue.json";
-
     /** turn 级状态 —— 与 session 级三态是**两层**，不合并。 */
     public enum TurnState {
         /** 等用户输入。 */
@@ -82,7 +67,7 @@ public final class SessionStore implements SessionStorePort {
     public record Meta(String sessionId, String title, Instant createdAt, Instant updatedAt,
                        boolean visible, TurnState turnState, int eventCount) {}
 
-    private final Path baseDir;
+    private final SessionRepository repository;
     /**
      * 已写入的 seq 集合（按会话缓存），用于**精确去重**。
      *
@@ -113,8 +98,8 @@ public final class SessionStore implements SessionStorePort {
     private final Map<SessionKey, Long> progress = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Inject
-    public SessionStore(@Inject("homeDir") Path baseDir) {
-        this.baseDir = baseDir;
+    public SessionStore(SessionRepository repository) {
+        this.repository = repository;
     }
 
     // ═══════════════════════════════════════════════════════
@@ -124,7 +109,7 @@ public final class SessionStore implements SessionStorePort {
     /** `exists` —— 存储里读得到（事件文件存在）。 */
     @Override
     public boolean exists(String accountId, String sessionId) {
-        return Files.isRegularFile(eventsFile(accountId, sessionId));
+        return repository.eventsExist(accountId, sessionId);
     }
 
     /** `visible` —— 列表里该看见（默认 true，归档后 false）。 */
@@ -248,55 +233,28 @@ public final class SessionStore implements SessionStorePort {
         String key = accountId + "|" + sessionId;
         var seen = seenSeq.computeIfAbsent(key,
             k -> java.util.concurrent.ConcurrentHashMap.newKeySet());
-        try {
-            Path dir = sessionDir(accountId, sessionId);
-            Files.createDirectories(dir);
-            Path file = dir.resolve(EVENTS_FILE);
-
-            // 首次接触该会话：把已有 seq 装进集合（之后只在内存判断）
-            if (seen.isEmpty() && Files.isRegularFile(file)) {
-                for (var e : events(accountId, sessionId)) seen.add(e.seq());
-            }
-            if (!seen.add(envelope.seq())) {
-                LOG.debug("忽略重复事件 session={} seq={}", sessionId, envelope.seq());
-                return;
-            }
-            String line = JsonUtils.toJson(envelope.toMap()) + "\n";
-            Files.writeString(file, line, StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            // **唯一的进展刷新点**：所有事件都经过这里，规则集中在事件类型上，
-            // 不散落在各个写入方 —— 散落就一定会漏，漏了就会误报"卡住"
-            if (com.jujin.agent.runtime.event.SessionEventType
-                    .isProgressSignal(envelope.type(), envelope.data())) {
-                touchProgress(accountId, sessionId);
-            }
-            touchMeta(accountId, sessionId, envelope);
-        } catch (IOException e) {
-            LOG.warn("会话事件写入失败 session={}: {}", sessionId, e.getMessage());
+        // 首次接触该会话：把已有 seq 装进集合（之后只在内存判断）
+        if (seen.isEmpty() && repository.eventsExist(accountId, sessionId)) {
+            for (var e : events(accountId, sessionId)) seen.add(e.seq());
         }
+        if (!seen.add(envelope.seq())) {
+            LOG.debug("忽略重复事件 session={} seq={}", sessionId, envelope.seq());
+            return;
+        }
+        repository.appendEvent(accountId, sessionId, envelope);
+        // **唯一的进展刷新点**：所有事件都经过这里，规则集中在事件类型上，
+        // 不散落在各个写入方 —— 散落就一定会漏，漏了就会误报"卡住"
+        if (com.jujin.agent.runtime.event.SessionEventType
+                .isProgressSignal(envelope.type(), envelope.data())) {
+            touchProgress(accountId, sessionId);
+        }
+        touchMeta(accountId, sessionId);
     }
 
     /** 读整条事件流（按 seq 升序；坏行跳过）。 */
     @Override
     public List<EventProtocol.Envelope> events(String accountId, String sessionId) {
-        Path file = eventsFile(accountId, sessionId);
-        if (!Files.isRegularFile(file)) return List.of();
-        var out = new ArrayList<EventProtocol.Envelope>();
-        try {
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                if (line.isBlank()) continue;
-                try {
-                    out.add(parse(line));
-                } catch (RuntimeException ignored) {
-                    // 单行坏了跳过 —— 事件流是派生视图，不值得为一行崩掉整个会话
-                }
-            }
-        } catch (IOException e) {
-            LOG.warn("会话事件读取失败 session={}: {}", sessionId, e.getMessage());
-            return List.of();
-        }
-        out.sort((a, b) -> Long.compare(a.seq(), b.seq()));
-        return out;
+        return repository.loadEvents(accountId, sessionId);
     }
 
     /**
@@ -320,39 +278,27 @@ public final class SessionStore implements SessionStorePort {
      */
     @Override
     public synchronized boolean compactIfNeeded(String accountId, String sessionId) {
-        Path file = eventsFile(accountId, sessionId);
-        try {
-            if (!Files.isRegularFile(file)) return false;
-            long size = Files.size(file);
-            if (size < COMPACT_THRESHOLD_BYTES) return false;
+        if (!repository.eventsExist(accountId, sessionId)) return false;
+        long size = repository.eventsSize(accountId, sessionId);
+        if (size < COMPACT_THRESHOLD_BYTES) return false;
 
-            var all = events(accountId, sessionId);
-            var kept = all.stream().filter(e -> e.type() == null
-                || !com.jujin.agent.runtime.event.SessionEventType.MODEL_DELTA.type().equals(e.type()))
-                .toList();
-            long dropped = all.size() - kept.size();
-            if (dropped == 0) {
-                LOG.warn("会话 {} 事件文件 {}MB 且无可清理的增量（语义事件本身就多）—— 需要考虑归档",
-                    sessionId, size / 1024 / 1024);
-                return false;
-            }
-            var sb = new StringBuilder();
-            for (var e : kept) sb.append(com.jujin.freeway.commons.json.JsonUtils
-                .toJson(e.toMap())).append('\n');
-            Path tmp = file.resolveSibling(EVENTS_FILE + ".compact");
-            Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE);
-            // 去重集合按新的内容重建（否则被删掉的 seq 会让下次同号写入被误判成重复）
-            seenSeq.remove(accountId + "|" + sessionId);
-            LOG.info("会话 {} 事件流压缩：{} → {} 条（丢弃 {} 条增量，{}MB → {}MB）",
-                sessionId, all.size(), kept.size(), dropped,
-                size / 1024 / 1024, Files.size(file) / 1024 / 1024);
-            return true;
-        } catch (IOException e) {
-            LOG.warn("会话 {} 事件流压缩失败: {}", sessionId, e.getMessage());
+        var all = events(accountId, sessionId);
+        var kept = all.stream().filter(e -> e.type() == null
+            || !com.jujin.agent.runtime.event.SessionEventType.MODEL_DELTA.type().equals(e.type()))
+            .toList();
+        long dropped = all.size() - kept.size();
+        if (dropped == 0) {
+            LOG.warn("会话 {} 事件文件 {}MB 且无可清理的增量（语义事件本身就多）—— 需要考虑归档",
+                sessionId, size / 1024 / 1024);
             return false;
         }
+        if (!repository.replaceEvents(accountId, sessionId, kept)) return false;
+        // 去重集合按新的内容重建（否则被删掉的 seq 会让下次同号写入被误判成重复）
+        seenSeq.remove(accountId + "|" + sessionId);
+        LOG.info("会话 {} 事件流压缩：{} → {} 条（丢弃 {} 条增量，{}MB → {}MB）",
+            sessionId, all.size(), kept.size(), dropped,
+            size / 1024 / 1024, repository.eventsSize(accountId, sessionId) / 1024 / 1024);
+        return true;
     }
 
     /** 只返回某个 seq 之后的事件（断线重连用）。 */
@@ -484,18 +430,10 @@ public final class SessionStore implements SessionStorePort {
     /** 某账户的会话列表（只列 exists 的；按 updatedAt 倒序）。 */
     @Override
     public List<Meta> sessions(String accountId) {
-        Path dir = baseDir.resolve(StoragePaths.accountPath(accountId, "sessions"));
-        if (!Files.isDirectory(dir)) return List.of();
         var out = new ArrayList<Meta>();
-        try (var s = Files.list(dir)) {
-            for (Path p : s.toList()) {
-                if (!Files.isDirectory(p)) continue;
-                String id = p.getFileName().toString();
-                var meta = readMeta(accountId, id);
-                if (meta != null) out.add(meta);
-            }
-        } catch (IOException e) {
-            return List.of();
+        for (String id : repository.sessionIds(accountId)) {
+            var meta = readMeta(accountId, id);
+            if (meta != null) out.add(meta);
         }
         out.sort((a, b) -> b.updatedAt().compareTo(a.updatedAt()));
         return out;
@@ -504,16 +442,8 @@ public final class SessionStore implements SessionStorePort {
     /** 归档 = 置 visible=false（**不删除** —— 删了就没法恢复，而归档要能恢复）。 */
     @Override
     public void setVisible(String accountId, String sessionId, boolean visible) {
-        try {
-            Path dir = sessionDir(accountId, sessionId);
-            Files.createDirectories(dir);
-            var m = new LinkedHashMap<String, Object>();
-            m.put("visible", visible);
-            m.put("updatedAt", Instant.now().toString());
-            Files.writeString(dir.resolve(META_FILE), JsonUtils.toJson(m), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            LOG.warn("会话可见性写入失败 session={}: {}", sessionId, e.getMessage());
-        }
+        repository.saveMeta(accountId, sessionId,
+            new SessionRepository.StoredMeta(visible, Instant.now()));
     }
 
     /**
@@ -525,16 +455,7 @@ public final class SessionStore implements SessionStorePort {
     @Override
     public synchronized boolean purge(String accountId, String sessionId) {
         if (accountId == null || sessionId == null) return false;
-        Path dir = sessionDir(accountId, sessionId);
-        if (!Files.isDirectory(dir)) return false;
-        try (var paths = Files.walk(dir)) {
-            for (Path p : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(p);
-            }
-        } catch (IOException e) {
-            LOG.warn("会话永久删除失败 session={}: {}", sessionId, e.getMessage());
-            return false;
-        }
+        if (!repository.deleteSession(accountId, sessionId)) return false;
         String key = accountId + "|" + sessionId;
         seenSeq.remove(key);
         seqCounters.remove(accountId + "/" + sessionId);
@@ -545,23 +466,10 @@ public final class SessionStore implements SessionStorePort {
 
     /** 读元信息（不存在返回 null）。 */
     public Meta readMeta(String accountId, String sessionId) {
-        Path dir = sessionDir(accountId, sessionId);
-        if (!Files.isDirectory(dir)) return null;
-        boolean visible = true;
-        Instant updated = Instant.EPOCH;
-        var f = dir.resolve(META_FILE);
-        if (Files.isRegularFile(f)) {
-            try {
-                var o = JsonUtils.parseObject(Files.readString(f, StandardCharsets.UTF_8));
-                if (o != null) {
-                    visible = !Boolean.FALSE.equals(o.getBoolean("visible"));
-                    String u = o.getString("updatedAt");
-                    if (u != null && !u.isBlank()) updated = Instant.parse(u);
-                }
-            } catch (Exception ignored) {
-                // 元数据坏了用默认值（可见 + 早时间），不阻塞会话本身
-            }
-        }
+        var stored = repository.loadMeta(accountId, sessionId);
+        if (stored == null && !repository.eventsExist(accountId, sessionId)) return null;
+        boolean visible = stored == null || stored.visible();
+        Instant updated = stored == null ? Instant.EPOCH : stored.updatedAt();
         var events = events(accountId, sessionId);
         if (!events.isEmpty()) {
             var last = events.get(events.size() - 1);
@@ -638,63 +546,13 @@ public final class SessionStore implements SessionStorePort {
      */
     @Override
     public synchronized void saveQueue(String accountId, String sessionId, SavedQueue q) {
-        Path dir = sessionDir(accountId, sessionId);
-        Path file = dir.resolve(QUEUE_FILE);
-        try {
-            if (q == null || q.empty()) {
-                Files.deleteIfExists(file);
-                return;
-            }
-            Files.createDirectories(dir);
-            var root = com.jujin.freeway.commons.json.JsonUtils.object();
-            root.put("paused", q.paused());
-            var arr = root.newArray("items");
-            for (var it : q.items()) {
-                var o = arr.addObject();
-                o.put("message", it.message());
-                o.put("hitl", it.hitl());
-                o.put("at", it.at());
-                o.put("written", it.messageWritten());
-            }
-            // 先写临时文件再原子替换：半个队列比没有队列更糟（恢复出半截顺序）
-            Path tmp = dir.resolve(QUEUE_FILE + ".tmp");
-            Files.writeString(tmp, root.toString(), StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
-            LOG.warn("会话 {} 队列落盘失败: {}", sessionId, e.getMessage());
-        }
+        repository.saveQueue(accountId, sessionId, q);
     }
 
     /** 读该会话落盘的队列（没有就是 {@link SavedQueue#EMPTY}）。 */
     @Override
     public SavedQueue loadQueue(String accountId, String sessionId) {
-        Path file = sessionDir(accountId, sessionId).resolve(QUEUE_FILE);
-        if (!Files.isRegularFile(file)) return SavedQueue.EMPTY;
-        try {
-            var root = com.jujin.freeway.commons.json.JsonUtils
-                .parseObject(Files.readString(file, StandardCharsets.UTF_8));
-            if (root == null) return SavedQueue.EMPTY;
-            var items = new java.util.ArrayList<QueuedItem>();
-            var arr = root.getArray("items");
-            if (arr != null) {
-                for (int i = 0; i < arr.size(); i++) {
-                    var o = arr.getObject(i);
-                    if (o == null) continue;
-                    String text = o.getString("message");
-                    if (text == null || text.isBlank()) continue;
-                    items.add(new QueuedItem(text,
-                        Boolean.TRUE.equals(o.getBoolean("hitl")),
-                        o.getLong("at") == null ? 0L : o.getLong("at"),
-                        Boolean.TRUE.equals(o.getBoolean("written"))));
-                }
-            }
-            return new SavedQueue(items, Boolean.TRUE.equals(root.getBoolean("paused")));
-        } catch (IOException | RuntimeException e) {
-            // 文件坏了不能让启动失败：队列是可丢的东西，事件流才是真相
-            LOG.warn("会话 {} 队列读取失败（按空队列处理）: {}", sessionId, e.getMessage());
-            return SavedQueue.EMPTY;
-        }
+        return repository.loadQueue(accountId, sessionId);
     }
 
     /**
@@ -706,57 +564,18 @@ public final class SessionStore implements SessionStorePort {
     @Override
     public List<PendingQueue> pendingQueues() {
         List<PendingQueue> out = new java.util.ArrayList<>();
-        Path accounts = baseDir.resolve("accounts");
-        if (!Files.isDirectory(accounts)) return out;
-        try (var accts = Files.list(accounts)) {
-            for (Path a : accts.toList()) {
-                Path sessions = a.resolve("sessions");
-                if (!Files.isDirectory(sessions)) continue;
-                String accountId = a.getFileName().toString();
-                try (var sess = Files.list(sessions)) {
-                    for (Path sdir : sess.toList()) {
-                        if (!Files.isRegularFile(sdir.resolve(QUEUE_FILE))) continue;
-                        String sessionId = sdir.getFileName().toString();
-                        var q = loadQueue(accountId, sessionId);
-                        if (!q.empty()) out.add(new PendingQueue(accountId, sessionId, q));
-                    }
-                }
-            }
-        } catch (IOException e) {
-            LOG.warn("扫描待恢复队列失败: {}", e.getMessage());
+        for (SessionKey key : repository.sessionsWithQueues()) {
+            var q = loadQueue(key.accountId(), key.sessionId());
+            if (!q.empty()) out.add(new PendingQueue(key.accountId(), key.sessionId(), q));
         }
         return out;
     }
 
-    // ── 路径与解析 ──────────────────────────────────────────
-
-    private Path sessionDir(String accountId, String sessionId) {
-        return baseDir.resolve(StoragePaths.accountPath(accountId, "sessions")).resolve(sessionId);
-    }
-
-    private Path eventsFile(String accountId, String sessionId) {
-        return sessionDir(accountId, sessionId).resolve(EVENTS_FILE);
-    }
-
-    private static EventProtocol.Envelope parse(String line) {
-        var o = JsonUtils.parseObject(line);
-        int v = o.getInt("v") == null ? EventProtocol.VERSION : o.getInt("v");
-        long seq = o.getLong("seq") == null ? 0 : o.getLong("seq");
-        String type = o.getString("type");
-        long at = o.getLong("at") == null ? 0 : o.getLong("at");
-        // **坑**：JsonUtils.parseObject 返回 JsonObject，`get("data")` 拿到的也是
-        // JsonObject（不是 java.util.Map）。用 instanceof Map 判断会静默得空 Map ——
-        // 现象是"事件存下来了但 data 全丢"，排查会一路跑到协议层。用 getObject().toMap()。
-        var dataObj = o.getObject("data");
-        Map<String, Object> d = dataObj == null ? Map.of() : dataObj.toMap();
-        return new EventProtocol.Envelope(v, seq, type, at, d);
-    }
-
-    private void touchMeta(String accountId, String sessionId, EventProtocol.Envelope e) {
+    private void touchMeta(String accountId, String sessionId) {
         // 只有 visible 需要落盘；updatedAt 由事件自身时间推导，不额外写
-        Path dir = sessionDir(accountId, sessionId);
-        if (!Files.isRegularFile(dir.resolve(META_FILE))) {
-            setVisible(accountId, sessionId, true);
+        if (repository.loadMeta(accountId, sessionId) == null) {
+            repository.saveMeta(accountId, sessionId,
+                new SessionRepository.StoredMeta(true, Instant.now()));
         }
     }
 }

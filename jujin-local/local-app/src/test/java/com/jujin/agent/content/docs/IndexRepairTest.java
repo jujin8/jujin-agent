@@ -17,8 +17,8 @@ class IndexRepairTest {
     void dryRunDoesNotChangeAnything(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
         var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
-        var docs = new DocumentStore(objects, accounts, home);
-        var reports = new ReportStore(objects, accounts, home, docs);
+        var docs = new DocumentStore(objects, accounts);
+        var reports = new ReportStore(objects, accounts, docs);
         var repair = new IndexRepair(docs, reports, accounts);
 
         var ref = docs.materialize("local", DocumentStore.Kind.UPLOAD,
@@ -36,8 +36,8 @@ class IndexRepairTest {
     void pruneDanglingDocumentIndexOnlyWhenExplicit(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
         var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
-        var docs = new DocumentStore(objects, accounts, home);
-        var reports = new ReportStore(objects, accounts, home, docs);
+        var docs = new DocumentStore(objects, accounts);
+        var reports = new ReportStore(objects, accounts, docs);
         var repair = new IndexRepair(docs, reports, accounts);
 
         var ref = docs.materialize("local", DocumentStore.Kind.UPLOAD,
@@ -57,8 +57,8 @@ class IndexRepairTest {
     void orphanReportBodyIsIndexedAdditively(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
         var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
-        var docs = new DocumentStore(objects, accounts, home);
-        var reports = new ReportStore(objects, accounts, home, docs);
+        var docs = new DocumentStore(objects, accounts);
+        var reports = new ReportStore(objects, accounts, docs);
         var repair = new IndexRepair(docs, reports, accounts);
 
         var d = reports.draft("local", "已有报告", "正文", List.of());
@@ -76,8 +76,8 @@ class IndexRepairTest {
     void historyPagesAndFiltersByAction(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
         var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
-        var docs = new DocumentStore(objects, accounts, home);
-        var reports = new ReportStore(objects, accounts, home, docs);
+        var docs = new DocumentStore(objects, accounts);
+        var reports = new ReportStore(objects, accounts, docs);
         var repair = new IndexRepair(docs, reports, accounts);
 
         for (int i = 0; i < 2; i++) {

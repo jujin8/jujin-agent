@@ -11,8 +11,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -61,19 +59,15 @@ public final class ReportStore {
 
     private final ObjectStoragePort objects;
     private final AccountDatabasePort databases;
-    private final Path home;
     private final DocumentStore docs;
     /** 账户 → LRU 草稿；每个账户独立上限。 */
     private final Map<String, LinkedHashMap<String, Draft>> drafts = new LinkedHashMap<>();
 
     @Inject
-    public ReportStore(ObjectStoragePort objects, AccountDatabasePort databases,
-                       @Inject("homeDir") Path home, DocumentStore docs) {
+    public ReportStore(ObjectStoragePort objects, AccountDatabasePort databases, DocumentStore docs) {
         this.objects = objects;
         this.databases = databases;
-        this.home = home;
         this.docs = docs;
-        migrateLegacyOnce();
     }
 
     /** 生成草稿（不落盘）。 */
@@ -501,26 +495,6 @@ public final class ReportStore {
             }
         } catch (Exception e) {
             LOG.warn("旧报告索引补登记失败: {}", e.getMessage());
-        }
-    }
-
-    /** 旧全局 {@code outputs/reports} 归入 local（只做一次；目标有数据就不覆盖）。 */
-    private void migrateLegacyOnce() {
-        Path legacy = home.resolve(StoragePaths.OUTPUTS_REPORTS);
-        if (!Files.isDirectory(legacy)) return;
-        String targetPrefix = "local/" + REPORTS + "/";
-        try {
-            if (!objects.list(BUCKET, targetPrefix).isEmpty()) return;
-            try (var files = Files.list(legacy)) {
-                for (Path f : (Iterable<Path>) files::iterator) {
-                    if (!Files.isRegularFile(f)) continue;
-                    objects.put(BUCKET, targetPrefix + f.getFileName(),
-                        Files.readAllBytes(f), "application/octet-stream");
-                    Files.delete(f);
-                }
-            }
-        } catch (IOException e) {
-            LOG.warn("旧报告迁移失败（不影响新位置使用）：{}", e.getMessage());
         }
     }
 

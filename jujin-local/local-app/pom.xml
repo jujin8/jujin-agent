@@ -11,15 +11,16 @@
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
-    <artifactId>jujin-agent-app</artifactId>
+    <artifactId>jujin-local-app</artifactId>
     <name>jujin-agent :: Local App</name>
     <description>Local deployment shell: bootstrap, local account filter, frontend packaging and distribution.</description>
 
     <dependencies>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-config</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-web</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-app</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-server</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-http-support</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-composition</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-local-adapters</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-local-http</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-judgment</artifactId>
             <version>${project.version}</version></dependency>
         <!-- Internal modules -->
@@ -31,7 +32,7 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-ledger</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-storage</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-local-storage</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-session</artifactId>
             <version>${project.version}</version></dependency>
@@ -51,7 +52,7 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-runtime</artifactId>
             <version>${project.version}</version></dependency>
-        <!-- 不要加 jujin-agent-cli：服务端一处都不 import 它，但它是 compile 依赖，
+        <!-- 不要加 jujin-local-cli：服务端一处都不 import 它，但它是 compile 依赖，
              会把自己和 JLine（TUI 的行编辑库）一路打进 shaded jar。
              scripts/check-retired.sh 里有 layers 断言守着这个方向。 -->
 
@@ -68,6 +69,13 @@
 
         <!-- Test -->
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-ports</artifactId><version>${project.version}</version></dependency>
+
+
+
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-model</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-market</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-memory</artifactId><version>${project.version}</version></dependency>
     </dependencies>
 
     <build>
@@ -83,7 +91,7 @@
                         <phase>generate-resources</phase>
                         <goals><goal>exec</goal></goals>
                         <configuration>
-                            <workingDirectory>${project.basedir}/../../jujin-agent-frontend</workingDirectory>
+                            <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
                             <executable>npm</executable>
                             <arguments><argument>install</argument><argument>--silent</argument></arguments>
                             <skip>${skipFrontend}</skip>
@@ -94,7 +102,7 @@
                         <phase>generate-resources</phase>
                         <goals><goal>exec</goal></goals>
                         <configuration>
-                            <workingDirectory>${project.basedir}/../../jujin-agent-frontend</workingDirectory>
+                            <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
                             <executable>node</executable>
                             <arguments><argument>scripts/check-vue-styles.mjs</argument></arguments>
                             <skip>${skipFrontend}</skip>
@@ -105,7 +113,7 @@
                         <phase>generate-resources</phase>
                         <goals><goal>exec</goal></goals>
                         <configuration>
-                            <workingDirectory>${project.basedir}/../../jujin-agent-frontend</workingDirectory>
+                            <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
                             <executable>npx</executable>
                             <arguments><argument>vitest</argument><argument>run</argument></arguments>
                             <skip>${skipFrontend}</skip>
@@ -116,7 +124,7 @@
                         <phase>generate-resources</phase>
                         <goals><goal>exec</goal></goals>
                         <configuration>
-                            <workingDirectory>${project.basedir}/../../jujin-agent-frontend</workingDirectory>
+                            <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
                             <executable>npx</executable>
                             <arguments><argument>vite</argument><argument>build</argument></arguments>
                             <skip>${skipFrontend}</skip>
@@ -161,7 +169,7 @@
                             <outputDirectory>${project.build.directory}/classes/frontend</outputDirectory>
                             <resources>
                                 <resource>
-                                    <directory>${project.basedir}/../../jujin-agent-frontend/dist</directory>
+                                    <directory>${project.basedir}/../../jujin-webui/dist</directory>
                                 </resource>
                             </resources>
                             <skip>${skipFrontend}</skip>

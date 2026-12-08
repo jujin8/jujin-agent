@@ -77,14 +77,14 @@ jobs:
           done
 
       - name: Build cloud module
-        run: mvn -B -ntp -pl jujin-cloud/cloud-api -am install -DskipTests -DskipFrontend=true
+        run: mvn -B -ntp -pl jujin-cloud/cloud-http -am install -DskipTests -DskipFrontend=true
 
       - name: Start CloudApp
         run: |
           mkdir -p "$RUNNER_TEMP/jj-home" "$RUNNER_TEMP/jj-data"
           export JJ_HOME="$RUNNER_TEMP/jj-home" JJ_DATA="$RUNNER_TEMP/jj-data"
           export JJ_ALLOW_DEV_DATA=1 FREEWAY_DATA_WARMUP_SKIP=true
-          nohup mvn -B -ntp -pl jujin-cloud/cloud-api exec:java \
+          nohup mvn -B -ntp -pl jujin-cloud/cloud-http exec:java \
             -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
             -Dfreeway.http.server.port=8082 > "$RUNNER_TEMP/cloud.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/cloud.pid"

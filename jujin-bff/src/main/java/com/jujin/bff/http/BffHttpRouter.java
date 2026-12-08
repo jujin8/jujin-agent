@@ -1,0 +1,356 @@
+package com.jujin.bff.http;
+
+import com.jujin.bff.auth.BffAuthService;
+import com.jujin.bff.billing.BffBillingService;
+import com.jujin.bff.json.BffJson;
+import com.jujin.bff.model.BffBill;
+import com.jujin.bff.model.BffTopup;
+import com.jujin.bff.model.BffWalletTransaction;
+import com.jujin.bff.port.BffBillStorePort;
+import com.jujin.bff.port.BffLoginRateLimiterPort;
+import com.jujin.bff.port.BffReadinessPort;
+import com.jujin.bff.port.BffTopupStorePort;
+import com.jujin.bff.port.BffWalletStorePort;
+import com.jujin.bff.security.BffJwt;
+import com.jujin.bff.security.BffSignature;
+import com.jujin.bff.wallet.BffTopupService;
+import com.sun.net.httpserver.HttpExchange;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/** BFF HTTP routing and request/response adaptation. */
+final class BffHttpRouter {
+
+    private final BffApplication.Config config;
+    private final BffApplication.RateLimiter limiter;
+    private final BffLoginRateLimiterPort loginLimiter;
+    private final BffMaintenanceStats stats;
+    private final BffReadinessPort readiness;
+    private final BffAuthService auth;
+    private final BffWalletStorePort wallets;
+    private final BffBillStorePort bills;
+    private final BffBillingService billing;
+    private final BffTopupStorePort topups;
+    private final BffTopupService topupService;
+
+    BffHttpRouter(BffApplication.Config config, BffApplication.RateLimiter limiter,
+                  BffLoginRateLimiterPort loginLimiter, BffMaintenanceStats stats,
+                  BffReadinessPort readiness, BffAuthService auth,
+                  BffWalletStorePort wallets, BffBillStorePort bills,
+                  BffBillingService billing, BffTopupStorePort topups,
+                  BffTopupService topupService) {
+        this.config = config;
+        this.limiter = limiter;
+        this.loginLimiter = loginLimiter;
+        this.stats = stats;
+        this.readiness = readiness;
+        this.auth = auth;
+        this.wallets = wallets;
+        this.bills = bills;
+        this.billing = billing;
+        this.topups = topups;
+        this.topupService = topupService;
+    }
+
+    void handle(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            String path = exchange.getRequestURI().getPath();
+            if ("/healthz".equals(path)) {
+                sendJson(exchange, 200, BffApplication.HEALTH_JSON);
+                return;
+            }
+            if ("/meta".equals(path)) {
+                sendJson(exchange, 200, BffJson.object(hostProfile()));
+                return;
+            }
+            if ("/readyz".equals(path)) {
+                boolean ready = readiness.ready();
+                sendJson(exchange, ready ? 200 : 503,
+                    ready ? "{\"status\":\"ready\",\"service\":\"jujin-bff\"}"
+                        : "{\"status\":\"not_ready\",\"service\":\"jujin-bff\"}");
+                return;
+            }
+            if (!path.startsWith(BffApplication.EXTERNAL_PREFIX)) {
+                sendJson(exchange, 404, "{\"error\":\"not_found\"}");
+                return;
+            }
+            if (path.equals(BffApplication.LOGIN_PATH)
+                    || path.equals(BffApplication.REFRESH_PATH)
+                    || path.equals(BffApplication.LOGOUT_PATH)) {
+                handleAuth(exchange, path);
+                return;
+            }
+            if (path.equals(BffApplication.EXTERNAL_PREFIX + "payments/callback")) {
+                handlePaymentCallback(exchange);
+                return;
+            }
+            BffJwt.Claims claims;
+            try {
+                claims = BffJwt.verify(bearer(exchange.getRequestHeaders().getFirst("Authorization")),
+                    config.userJwtSecret(), config.userIssuer(), config.userAudience());
+            } catch (BffJwt.InvalidToken e) {
+                sendJson(exchange, 401, json("error", "unauthenticated", "detail", e.getMessage()));
+                return;
+            }
+            if (!limiter.allow(claims.accountId())) {
+                sendJson(exchange, 429, json("error", "rate_limited",
+                    "detail", "请求过于频繁，请稍后重试"));
+                return;
+            }
+            if (path.equals(BffApplication.ME_PATH)) {
+                try {
+                    sendJson(exchange, 200, auth.me(claims).toJson());
+                } catch (BffAuthService.AuthException e) {
+                    sendJson(exchange, e.status, BffJson.error(e.code, e.getMessage()));
+                }
+                return;
+            }
+            if (path.equals(BffApplication.EXTERNAL_PREFIX + "wallet/topups")) {
+                handleTopups(exchange, claims);
+                return;
+            }
+            if (path.startsWith(BffApplication.EXTERNAL_PREFIX + "bills/")
+                    && path.endsWith("/refund")) {
+                handleRefund(exchange, claims, path);
+                return;
+            }
+            if (path.equals(BffApplication.EXTERNAL_PREFIX + "wallet")) {
+                sendJson(exchange, 200, BffJson.object(wallets.wallet(claims.accountId()).toMap()));
+                return;
+            }
+            if (path.equals(BffApplication.EXTERNAL_PREFIX + "wallet/transactions")) {
+                var rows = wallets.transactions(claims.accountId(), intQuery(exchange, "limit", 20))
+                    .stream().map(BffWalletTransaction::toMap).toList();
+                sendJson(exchange, 200, BffJson.object(Map.of("transactions", rows)));
+                return;
+            }
+            if (path.equals(BffApplication.EXTERNAL_PREFIX + "bills")) {
+                var rows = bills.list(claims.accountId(), intQuery(exchange, "limit", 20))
+                    .stream().map(BffBill::toMap).toList();
+                sendJson(exchange, 200, BffJson.object(Map.of("bills", rows)));
+                return;
+            }
+            if (path.equals(BffApplication.RECONCILE_PATH)) {
+                if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                    sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED",
+                        "对账端点只接受 POST"));
+                    return;
+                }
+                sendJson(exchange, 200, BffJson.object(
+                    billing.reconcile(claims.accountId()).toMap()));
+                return;
+            }
+            String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
+            if (requestId == null || requestId.isBlank()) requestId = UUID.randomUUID().toString();
+            String internal = BffJwt.mint(config.agentJwtSecret(), config.agentIssuer(),
+                config.agentAudience(), claims.userId(), claims.accountId(), requestId,
+                Instant.now(), 60);
+            BffProxy.forward(exchange, config, internal, requestId, claims, billing);
+        }
+    }
+
+    private static java.util.Map<String, Object> hostProfile() {
+        var auth = new LinkedHashMap<String, Object>();
+        auth.put("mode", "bearer");
+        auth.put("login", BffApplication.LOGIN_PATH);
+        auth.put("refresh", BffApplication.REFRESH_PATH);
+        auth.put("logout", BffApplication.LOGOUT_PATH);
+        auth.put("me", BffApplication.ME_PATH);
+        var sse = new LinkedHashMap<String, Object>();
+        sse.put("events", BffApplication.EXTERNAL_PREFIX + "sessions/{id}/events");
+        sse.put("auth", "bearer");
+        var limits = new LinkedHashMap<String, Object>();
+        limits.put("maxDiagnosisCodes", 5);
+        var server = new LinkedHashMap<String, Object>();
+        server.put("version", "0.1.12");
+        var out = new LinkedHashMap<String, Object>();
+        out.put("schemaVersion", 1);
+        out.put("host", "cloud");
+        out.put("apiBase", BffApplication.EXTERNAL_PREFIX.substring(0,
+            BffApplication.EXTERNAL_PREFIX.length() - 1));
+        out.put("auth", auth);
+        out.put("sse", sse);
+        out.put("capabilities", java.util.List.of(
+            "chat", "diagnosis", "data", "reports", "sectors", "watchlist",
+            "portfolio", "scheduler", "memory", "profile", "metrics",
+            "content_index", "wallet", "billing"));
+        out.put("limits", limits);
+        out.put("server", server);
+        return out;
+    }
+
+    private void handleTopups(HttpExchange exchange, BffJwt.Claims claims) throws IOException {
+        if ("GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            var rows = topupService.list(claims.accountId(), intQuery(exchange, "limit", 20))
+                .stream().map(BffTopup::toMap).toList();
+            sendJson(exchange, 200, BffJson.object(Map.of("topups", rows)));
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "只支持 GET/POST"));
+            return;
+        }
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        var fields = BffJson.scalarFields(body);
+        try {
+            var topup = topupService.create(claims.accountId(),
+                new BigDecimal(fields.getOrDefault("amount", "")), fields.get("idempotencyKey"));
+            var out = new LinkedHashMap<String, Object>(topup.toMap());
+            if (!config.paymentUrl().isBlank()) out.put("paymentUrl", config.paymentUrl());
+            sendJson(exchange, 201, BffJson.object(out));
+        } catch (NumberFormatException e) {
+            sendJson(exchange, 400, BffJson.error("INVALID_AMOUNT", "amount 不是合法金额"));
+        } catch (IllegalArgumentException e) {
+            sendJson(exchange, 400, BffJson.error("INVALID_REQUEST", e.getMessage()));
+        }
+    }
+
+    private void handleRefund(HttpExchange exchange, BffJwt.Claims claims, String path)
+            throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "退款只接受 POST"));
+            return;
+        }
+        String prefix = BffApplication.EXTERNAL_PREFIX + "bills/";
+        String billId = path.substring(prefix.length(), path.length() - "/refund".length());
+        String approval = exchange.getRequestHeaders().getFirst("X-BFF-Refund-Approval");
+        try {
+            sendJson(exchange, 200, BffJson.object(
+                billing.refund(claims.accountId(), billId, approval).toMap()));
+        } catch (BffBillingService.RefundException e) {
+            sendJson(exchange, e.status, BffJson.error(e.code, e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            sendJson(exchange, 404, BffJson.error("BILL_NOT_FOUND", e.getMessage()));
+        }
+    }
+
+    private void handlePaymentCallback(HttpExchange exchange) throws IOException {
+        if (config.paymentCallbackSecret().length() < 32) {
+            sendJson(exchange, 503, BffJson.error("PAYMENT_CALLBACK_NOT_CONFIGURED",
+                "支付回调未配置 BFF_PAYMENT_CALLBACK_SECRET"));
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "回调只接受 POST"));
+            return;
+        }
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String signature = exchange.getRequestHeaders().getFirst("X-BFF-Payment-Signature");
+        String timestamp = exchange.getRequestHeaders().getFirst("X-BFF-Payment-Timestamp");
+        if (!BffSignature.verify(config.paymentCallbackSecret(), timestamp, body, signature,
+                Instant.now().getEpochSecond(), config.paymentCallbackToleranceSeconds())) {
+            sendJson(exchange, 401, BffJson.error("INVALID_SIGNATURE",
+                "回调签名无效或时间戳超出重放窗口"));
+            return;
+        }
+        var fields = BffJson.scalarFields(body);
+        String id = fields.get("topupId");
+        if (id == null || id.isBlank()) {
+            sendJson(exchange, 400, BffJson.error("INVALID_REQUEST", "缺少 topupId"));
+            return;
+        }
+        try {
+            BffTopup topup;
+            if ("PAID".equalsIgnoreCase(fields.getOrDefault("status", ""))) {
+                topup = topupService.markPaid(id, fields.get("providerRef"));
+            } else if ("FAILED".equalsIgnoreCase(fields.getOrDefault("status", ""))) {
+                topup = topupService.markFailed(id);
+            } else {
+                sendJson(exchange, 400, BffJson.error("INVALID_REQUEST", "status 只支持 PAID/FAILED"));
+                return;
+            }
+            sendJson(exchange, 200, BffJson.object(topup.toMap()));
+        } catch (IllegalArgumentException e) {
+            sendJson(exchange, 404, BffJson.error("TOPUP_NOT_FOUND", e.getMessage()));
+        }
+    }
+
+    private void handleAuth(HttpExchange exchange, String path) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "认证端点只接受 POST"));
+            return;
+        }
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        var fields = BffJson.stringFields(body);
+        try {
+            if (path.equals(BffApplication.LOGIN_PATH)) {
+                String username = required(fields, "username");
+                String password = required(fields, "password");
+                boolean allowed;
+                try {
+                    allowed = loginLimiter.allow("login:" + username.toLowerCase(Locale.ROOT));
+                } catch (RuntimeException e) {
+                    stats.loginRateUnavailable();
+                    sendJson(exchange, 503, BffJson.error("RATE_LIMIT_UNAVAILABLE",
+                        "登录限流暂不可用，请稍后重试"));
+                    return;
+                }
+                if (!allowed) {
+                    stats.loginRateLimited();
+                    sendJson(exchange, 429, BffJson.error("RATE_LIMITED",
+                        "登录尝试过于频繁，请稍后重试"));
+                    return;
+                }
+                sendJson(exchange, 200, auth.login(username, password).toJson());
+                return;
+            }
+            if (path.equals(BffApplication.REFRESH_PATH)) {
+                sendJson(exchange, 200, auth.refresh(required(fields, "refreshToken")).toJson());
+                return;
+            }
+            sendJson(exchange, 200, BffJson.object(
+                Map.of("revoked", auth.logout(required(fields, "refreshToken")))));
+        } catch (BffJson.MissingField e) {
+            sendJson(exchange, 400, BffJson.error("INVALID_REQUEST", e.getMessage()));
+        } catch (BffAuthService.AuthException e) {
+            sendJson(exchange, e.status, BffJson.error(e.code, e.getMessage()));
+        }
+    }
+
+    private static String required(Map<String, String> fields, String key)
+            throws BffJson.MissingField {
+        String value = fields.get(key);
+        if (value == null || value.isBlank()) throw new BffJson.MissingField("缺少 " + key);
+        return value;
+    }
+
+    private static void sendJson(HttpExchange exchange, int status, String json) throws IOException {
+        BffApplication.send(exchange, status, "application/json",
+            json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static int intQuery(HttpExchange exchange, String key, int fallback) {
+        String raw = exchange.getRequestURI().getQuery();
+        if (raw == null) return fallback;
+        for (String pair : raw.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq < 0 || !key.equals(pair.substring(0, eq))) continue;
+            try { return Integer.parseInt(pair.substring(eq + 1)); }
+            catch (NumberFormatException e) { return fallback; }
+        }
+        return fallback;
+    }
+
+    private static String bearer(String authorization) {
+        if (authorization == null) return "";
+        String value = authorization.strip();
+        if (!value.regionMatches(true, 0, "Bearer ", 0, 7)) return "";
+        return value.substring(7).strip();
+    }
+
+    private static String json(String k1, String v1, String k2, String v2) {
+        return "{\"" + k1 + "\":\"" + escape(v1) + "\",\""
+            + k2 + "\":\"" + escape(v2) + "\"}";
+    }
+
+    private static String escape(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+}

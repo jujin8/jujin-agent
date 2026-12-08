@@ -2,7 +2,7 @@ package com.jujin.agent.cloud.store;
 
 import com.jujin.agent.storage.port.SentimentStance;
 import com.jujin.agent.assess.core.DiagnosisResult;
-import com.jujin.agent.assess.store.DiagnosisStore;
+import com.jujin.agent.assess.store.DiagnosisCodec;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.ledger.AttributionStorePort;
 import com.jujin.agent.storage.Market;
@@ -47,8 +47,8 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
             return;
         }
         recordSideEffects(accountId, result, market, style);
-        String full = JsonUtils.toJson(DiagnosisStore.serializeFull(result, style, fingerprint));
-        String index = JsonUtils.toJson(DiagnosisStore.serializeIndex(result, style, fingerprint));
+        String full = JsonUtils.toJson(DiagnosisCodec.serializeFull(result, style, fingerprint));
+        String index = JsonUtils.toJson(DiagnosisCodec.serializeIndex(result, style, fingerprint));
         long now = System.currentTimeMillis();
         insert(accountId, market, result, style, fingerprint, "history", full, now);
         insert(accountId, market, result, style, fingerprint, "index", index, now);
@@ -75,7 +75,7 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
                 + "AND code = ? AND style = ? AND kind = 'history' ORDER BY ts DESC LIMIT 1",
                 accountId, market, code, style)
             .one(Row.class)
-            .map(r -> DiagnosisStore.parseEntry(JsonUtils.parseObject(r.asString("payload"))))
+            .map(r -> DiagnosisCodec.parseEntry(JsonUtils.parseObject(r.asString("payload"))))
             .orElse(null);
     }
 
@@ -90,7 +90,7 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
             ? db.query(sql, accountId, market.name(), code)
             : db.query(sql, accountId, market.name(), code, investStyle);
         return q.one(Row.class)
-            .map(r -> DiagnosisStore.parseEntry(JsonUtils.parseObject(r.asString("payload"))));
+            .map(r -> DiagnosisCodec.parseEntry(JsonUtils.parseObject(r.asString("payload"))));
     }
 
     @Override
@@ -128,7 +128,7 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
             ? db.query(sql, accountId, market.name(), code, limit)
             : db.query(sql, accountId, market.name(), code, investStyle, limit);
         return q.list(Row.class).stream()
-            .map(r -> DiagnosisStore.parseEntry(JsonUtils.parseObject(r.asString("payload"))))
+            .map(r -> DiagnosisCodec.parseEntry(JsonUtils.parseObject(r.asString("payload"))))
             .toList();
     }
 
@@ -143,7 +143,7 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
         return db.query("SELECT payload FROM cloud_diagnosis WHERE account_id = ? AND code = ? "
                 + "AND kind = 'history' ORDER BY ts DESC LIMIT ?", accountId, code, n)
             .list(Row.class).stream()
-            .map(r -> DiagnosisStore.parseEntry(JsonUtils.parseObject(r.asString("payload"))))
+            .map(r -> DiagnosisCodec.parseEntry(JsonUtils.parseObject(r.asString("payload"))))
             .toList();
     }
 
@@ -154,7 +154,7 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
                 + "AND date >= ? AND date <= ? ORDER BY ts DESC LIMIT ?",
                 accountId, from.format(ISO), to.format(ISO), n)
             .list(Row.class).stream()
-            .map(r -> DiagnosisStore.parseEntry(JsonUtils.parseObject(r.asString("payload"))))
+            .map(r -> DiagnosisCodec.parseEntry(JsonUtils.parseObject(r.asString("payload"))))
             .toList();
     }
 

@@ -1,10 +1,10 @@
 package com.jujin.agent.cloud.adapter.data;
 
+import com.jujin.agent.cloud.store.CloudDatasets;
+
 
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
-import com.jujin.agent.cloud.store.ReferencePayloadImporter;
 import com.jujin.agent.storage.model.DataQualityReport;
 import com.jujin.agent.storage.port.DataQualityPort;
 import com.jujin.agent.storage.port.L0Rule;
@@ -69,9 +69,9 @@ public final class CloudDataQuality implements DataQualityPort {
 
     @Override
     public DataQualityReport quality() {
-        long bars = ingest(QuoteSqliteImporter.BARS);
-        long adj = ingest(QuoteSqliteImporter.ADJ_FACTOR);
-        long sector = ingest(ReferencePayloadImporter.SECTOR_SNAPSHOT);
+        long bars = ingest(CloudDatasets.BARS);
+        long adj = ingest(CloudDatasets.ADJ_FACTOR);
+        long sector = ingest(CloudDatasets.SECTOR_SNAPSHOT);
 
         long totalBars = bars < 0 ? 0 : count(
             "SELECT COUNT(*) AS n FROM cloud_bars WHERE ingest_id = ?", bars);

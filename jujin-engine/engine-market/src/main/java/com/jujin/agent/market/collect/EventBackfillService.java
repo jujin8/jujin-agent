@@ -5,16 +5,11 @@ import com.jujin.agent.market.port.EventBackfillPort;
 import com.jujin.agent.market.client.CninfoClient;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.market.port.StockCatalogPort;
-import com.jujin.agent.config.AtomicFile;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.AnnouncementWritePort;
 import com.jujin.agent.storage.port.NewsWritePort;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -51,8 +46,7 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
     private final AnnouncementWritePort announcements;
     private final NewsWritePort newsCache;
     private final StockCatalogPort index;
-    private final Path progressFile;
-    private final Path newsCursorFile;
+    private final EventBackfillStateStore stateStore;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean cancelled;
@@ -61,14 +55,13 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
     @Inject
     public EventBackfillService(CninfoClient cninfo, NewsClient news,
                                 AnnouncementWritePort announcements, NewsWritePort newsCache,
-                                StockCatalogPort index, @Inject("homeDir") Path homeDir) {
+                                StockCatalogPort index, EventBackfillStateStore stateStore) {
         this.cninfo = cninfo;
         this.news = news;
         this.announcements = announcements;
         this.newsCache = newsCache;
         this.index = index;
-        this.progressFile = homeDir.resolve("outputs/event-backfill.json");
-        this.newsCursorFile = homeDir.resolve("outputs/event-backfill-news-cursor.txt");
+        this.stateStore = stateStore;
     }
 
     /** 启动一次后台回填；已在跑时直接返回当前进度。 */
@@ -94,7 +87,13 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
     public EventBackfillPort.Progress status() {
         var p = progress;
         if (p != null) return p;
-        return load();
+        var loaded = stateStore.load();
+        return loaded != null ? loaded : idle();
+    }
+
+    private static EventBackfillPort.Progress idle() {
+        return new EventBackfillPort.Progress(false, "idle", 0, "尚未运行",
+            null, null, 0, 0, null);
     }
 
     public void stop() {
@@ -167,7 +166,7 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
         if (codes.isEmpty()) return;
         int n = codes.size();
         // 每次从上次游标继续，避免反复抓前 N 只：5000 只分多批也能逐步铺满。
-        int start = readNewsCursor(n);
+        int start = stateStore.readNewsCursor(n);
         int take = opts.newsLimit() > 0 ? Math.min(opts.newsLimit(), n) : n;
         int done = 0;
         for (int k = 0; k < take; k++) {
@@ -187,7 +186,7 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
             }
             done++;
             if (done % 20 == 0 || done == take) {
-                writeNewsCursor((start + done) % n);
+                stateStore.writeNewsCursor((start + done) % n);
                 update(new EventBackfillPort.Progress(true, "news", (int) (done * 100L / Math.max(1, take)),
                     code + "（本批 " + done + "/" + take + "，全市场游标 "
                         + ((start + done) % n) + "/" + n + "）",
@@ -196,27 +195,7 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
             }
             Thread.sleep(NEWS_DELAY_MS);
         }
-        writeNewsCursor((start + take) % n);
-    }
-
-    private int readNewsCursor(int size) {
-        try {
-            if (!Files.exists(newsCursorFile)) return 0;
-            String s = Files.readString(newsCursorFile).strip();
-            int v = Integer.parseInt(s);
-            return size <= 0 ? 0 : Math.floorMod(v, size);
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    private void writeNewsCursor(int cursor) {
-        try {
-            Files.createDirectories(newsCursorFile.getParent());
-            AtomicFile.writeString(newsCursorFile, Integer.toString(cursor));
-        } catch (Exception e) {
-            LOG.debug("新闻游标落盘失败: {}", e.getMessage());
-        }
+        stateStore.writeNewsCursor((start + take) % n);
     }
 
     private void finish(String message) {
@@ -231,52 +210,13 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
     // ── 进度落盘 ────────────────────────────────────────────
 
     private void update(Progress p) {
-        progress = p;
+        // 先落盘再发布：调用方看到新状态时，持久化必须已经完成（temp-dir 清理/重启测试）。
         persist(p);
+        progress = p;
     }
 
     private void persist(Progress p) {
-        try {
-            Files.createDirectories(progressFile.getParent());
-            var m = new LinkedHashMap<String, Object>();
-            m.put("running", p.running());
-            m.put("phase", p.phase());
-            m.put("percent", p.percent());
-            m.put("message", p.message());
-            m.put("from", p.from() == null ? null : p.from().toString());
-            m.put("to", p.to() == null ? null : p.to().toString());
-            m.put("done", p.done());
-            m.put("total", p.total());
-            m.put("updatedAt", p.updatedAt());
-            AtomicFile.writeString(progressFile, JsonUtils.toJson(m));
-        } catch (Exception e) {
-            LOG.debug("事件回填进度落盘失败: {}", e.getMessage());
-        }
+        stateStore.save(p);
     }
 
-    private Progress load() {
-        if (!Files.exists(progressFile)) {
-            return new EventBackfillPort.Progress(false, "idle", 0, "尚未运行", null, null, 0, 0, null);
-        }
-        try {
-            JsonObject o = JsonUtils.parseObject(Files.readString(progressFile));
-            if (o == null) return new EventBackfillPort.Progress(false, "idle", 0, "尚未运行", null, null, 0, 0, null);
-            return new EventBackfillPort.Progress(false,
-                o.getString("phase") == null ? "idle" : o.getString("phase"),
-                o.getInt("percent") == null ? 0 : o.getInt("percent"),
-                o.getString("message") == null ? "" : o.getString("message")
-                    + "（上次进程已结束，可再次触发续跑）",
-                parse(o.getString("from")), parse(o.getString("to")),
-                o.getInt("done") == null ? 0 : o.getInt("done"),
-                o.getInt("total") == null ? 0 : o.getInt("total"),
-                o.getString("updatedAt"));
-        } catch (Exception e) {
-            return new EventBackfillPort.Progress(false, "idle", 0, "进度文件无法解析", null, null, 0, 0, null);
-        }
-    }
-
-    private static LocalDate parse(String s) {
-        if (s == null || s.isBlank()) return null;
-        try { return LocalDate.parse(s); } catch (RuntimeException e) { return null; }
-    }
 }

@@ -4,11 +4,11 @@
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAR="$(ls -t "$ROOT"/jujin-local/local-cli/target/jujin-agent-cli-*.jar 2>/dev/null \
+JAR="$(ls -t "$ROOT"/jujin-local/local-cli/target/jujin-local-cli-*.jar 2>/dev/null \
     | grep -v -e sources -e javadoc -e original | head -1 || true)"
 
 if [ -z "$JAR" ] || [ ! -f "$JAR" ]; then
-    echo "ERROR: 未找到 jujin-agent-cli shaded jar；先执行 mvn package" >&2
+    echo "ERROR: 未找到 jujin-local-cli shaded jar；先执行 mvn package" >&2
     exit 1
 fi
 
@@ -18,9 +18,9 @@ if ! jar tf "$JAR" | grep -q '^com/jujin/agent/cli/TuiMain.class$'; then
 fi
 
 # 启动器不得再指向重构前的旧模块目录（否则源码态 TUI/build 会直接失败）。
-if grep -R -nE 'jujin-agent-app|jujin-agent-cli/target' "$ROOT/bin" >/dev/null 2>&1; then
+if grep -R -nE 'jujin-local-app|jujin-local-cli/target' "$ROOT/bin" >/dev/null 2>&1; then
     echo "ERROR: bin/ 仍引用重构前旧模块路径：" >&2
-    grep -R -nE 'jujin-agent-app|jujin-agent-cli/target' "$ROOT/bin" >&2
+    grep -R -nE 'jujin-local-app|jujin-local-cli/target' "$ROOT/bin" >&2
     exit 1
 fi
 

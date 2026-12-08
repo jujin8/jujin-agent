@@ -1,5 +1,7 @@
 package com.jujin.bff;
 
+import com.jujin.bff.storage.postgres.BffPostgres;
+
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
@@ -48,9 +50,9 @@ final class BffTestPg {
         return BASE_URL + separator + "currentSchema=" + SCHEMA;
     }
 
-    static BffPg pg() throws Exception {
+    static BffPostgres pg() throws Exception {
         ensureSchema();
-        var pg = new BffPg(url(), USER, PASSWORD);
+        var pg = new BffPostgres(url(), USER, PASSWORD);
         pg.migrate();
         return pg;
     }

@@ -5,7 +5,6 @@ import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
 
-import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -36,11 +35,6 @@ public final class DiagnosisMemories {
         this.store = store;
         this.maxEntries = maxEntries;
         this.clock = clock;
-    }
-
-    /** 测试/旧调用便捷构造：直接使用本地文件实现。 */
-    public DiagnosisMemories(Path home, int maxEntries, Clock clock) {
-        this(new FileDiagnosisMemoryStore(home, clock), maxEntries, clock);
     }
 
     /** 某账户的记忆。第一次访问时由存储端口建目录/载入。 */

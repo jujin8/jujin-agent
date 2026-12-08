@@ -9,7 +9,6 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -46,20 +45,10 @@ public final class PortfolioService implements PortfolioPort {
     private final Map<String, List<Holding>> holdings = new LinkedHashMap<>();
     private BigDecimal cash = PortfolioCodec.INITIAL_CASH;
 
-    /** 本地实现：账户目录 JSON；账户由调用方显式传入，首次 state/apply 才加载。 */
+    /** 端口实现（内存/文件/Postgres）：业务逻辑完全复用。 */
     @Inject
-    public PortfolioService(@Inject("homeDir") Path baseDir) {
-        this(new FilePortfolioRepository(baseDir));
-    }
-
-    /** 端口实现（cloud Postgres/测试）：业务逻辑完全复用。 */
     public PortfolioService(PortfolioRepository repository) {
         this.repository = repository;
-    }
-
-    /** 指定账户的本地文件（仅本地实现有；测试/迁移用）。 */
-    Path dataFile(String accountId) {
-        return repository.file(accountId);
     }
 
     /**

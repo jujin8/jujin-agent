@@ -20,7 +20,7 @@ import com.jujin.agent.storage.port.StockClassificationPort;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.risk.PortfolioRiskService;
 import com.jujin.agent.quant.score.BatchScoringService;
-import com.jujin.agent.runtime.config.LocalProfile;
+import com.jujin.agent.runtime.config.HostProfile;
 import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.tool.ToolResult;
@@ -72,13 +72,15 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     private final SectorPerfPort sectorPerf;
     private final MarketCapPort marketCaps;
     private final AttributionScores scores;
+    private final HostProfile host;
 
     @Inject
     public PortfolioAbility(PortfolioPort portfolio, LatestQuotePort quotes,
                             StockCatalogPort index, KlineReadPort klines,
                             com.jujin.agent.assess.engine.DiagnosisPort diagnosis,
                             StockClassificationPort classifications, SectorPerfPort sectorPerf,
-                            MarketCapPort marketCaps, BatchScoringService batchScores) {
+                            MarketCapPort marketCaps, BatchScoringService batchScores,
+                            HostProfile host) {
         this(portfolio, quotes, index, klines, diagnosis, classifications, sectorPerf,
             marketCaps, batchScores == null ? null : new AttributionScores() {
                 @Override public LocalDate latestDateOnOrBefore(LocalDate date) {
@@ -87,7 +89,16 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                 @Override public List<StockScore> query(LocalDate date, int topN, String strategy) {
                     return batchScores.queryScores(date, topN, strategy);
                 }
-            });
+            }, host);
+    }
+
+    public PortfolioAbility(PortfolioPort portfolio, LatestQuotePort quotes,
+                            StockCatalogPort index, KlineReadPort klines,
+                            com.jujin.agent.assess.engine.DiagnosisPort diagnosis,
+                            StockClassificationPort classifications, SectorPerfPort sectorPerf,
+                            MarketCapPort marketCaps, BatchScoringService batchScores) {
+        this(portfolio, quotes, index, klines, diagnosis, classifications, sectorPerf,
+            marketCaps, batchScores, HostProfile.local());
     }
 
     /** 兼容旧装配/测试：只有行情与诊断，不具备归因数据。 */
@@ -102,6 +113,15 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
                      com.jujin.agent.assess.engine.DiagnosisPort diagnosis,
                      StockClassificationPort classifications, SectorPerfPort sectorPerf,
                      MarketCapPort marketCaps, AttributionScores scores) {
+        this(portfolio, quotes, index, klines, diagnosis, classifications, sectorPerf,
+            marketCaps, scores, HostProfile.local());
+    }
+
+    PortfolioAbility(PortfolioPort portfolio, LatestQuotePort quotes,
+                     StockCatalogPort index, KlineReadPort klines,
+                     com.jujin.agent.assess.engine.DiagnosisPort diagnosis,
+                     StockClassificationPort classifications, SectorPerfPort sectorPerf,
+                     MarketCapPort marketCaps, AttributionScores scores, HostProfile host) {
         this.portfolio = portfolio;
         this.quotes = quotes;
         this.index = index;
@@ -111,6 +131,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         this.sectorPerf = sectorPerf;
         this.marketCaps = marketCaps;
         this.scores = scores;
+        this.host = host;
     }
 
     // ── Ability（能力层）────────────────────────────────────
@@ -126,7 +147,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         var tools = new java.util.ArrayList<>(java.util.List.of(
             portfolioRisk(a, m), holdingReview(a, m), listHoldings(a, m),
             recordTrade(a, m), portfolioAttribution(a, m)));
-        if (LocalProfile.isCloud()) {
+        if (host.isCloud()) {
             // Cloud 只做内容/诊断：保留持仓分析，去掉交易写入。
             tools.removeIf(t -> "record_trade".equals(t.name()));
         }

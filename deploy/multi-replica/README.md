@@ -55,11 +55,10 @@ set -a; . ~/.jujin-agent/cloud-agent.env; set +a
 export BFF_DB_URL='jdbc:postgresql://127.0.0.1:5432/jujin8?currentSchema=bff'
 export BFF_DB_USERNAME=dzb
 export BFF_DB_PASSWORD=root
-export BFF_JWT_SECRET="$(openssl rand -hex 32)"
+export BFF_USER_JWT_SECRET="$(openssl rand -hex 32)"
 export BFF_AGENT_JWT_SECRET="$JJ_CLOUD_JWT_SECRET"   # 必须与 Agent 一致
 export BFF_AGENT_JWT_ISSUER='jujin-bff'
 export BFF_AGENT_JWT_AUDIENCE='jujin-agent'
-export BFF_INTERNAL_KEY='multi-replica-internal-key-123456'
 export BFF_AGENT_URL='http://127.0.0.1:18083'
 ```
 
@@ -67,13 +66,13 @@ export BFF_AGENT_URL='http://127.0.0.1:18083'
 
 ```bash
 mkdir -p /tmp/jujin-multi/logs
-cd /Users/dzb/Projects/jujin-bff
-BFF_PORT=18081 java -jar target/jujin-bff-0.1.0-SNAPSHOT.jar \
+cd /Users/dzb/Projects/jujin-agent
+BFF_PORT=18081 java -jar jujin-bff/target/jujin-bff-0.1.12.jar \
   > /tmp/jujin-multi/bff-a.log 2>&1 &
 # 等 A 健康
 for i in $(seq 1 30); do curl -sf http://127.0.0.1:18081/healthz && break; sleep .5; done
 
-BFF_PORT=18091 java -jar target/jujin-bff-0.1.0-SNAPSHOT.jar \
+BFF_PORT=18091 java -jar jujin-bff/target/jujin-bff-0.1.12.jar \
   > /tmp/jujin-multi/bff-b.log 2>&1 &
 for i in $(seq 1 30); do curl -sf http://127.0.0.1:18091/healthz && break; sleep .5; done
 ```
@@ -84,14 +83,14 @@ for i in $(seq 1 30); do curl -sf http://127.0.0.1:18091/healthz && break; sleep
 cd /Users/dzb/Projects/jujin-agent
 export FREEWAY_DATA_WARMUP_SKIP=true
 # 调度默认 auto：两个副本自动选主，只有 leader 启动基础设施任务
-mvn -o -pl jujin-agent-cloud exec:java \
+mvn -o -pl jujin-cloud/cloud-http exec:java \
   -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
   -Dfreeway.http.server.port=18082 \
   > /tmp/jujin-multi/agent-a.log 2>&1 &
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:18082/healthz && break; sleep 1; done
 
 # 同样默认 auto；standby 每 10s 尝试接管
-mvn -o -pl jujin-agent-cloud exec:java \
+mvn -o -pl jujin-cloud/cloud-http exec:java \
   -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
   -Dfreeway.http.server.port=18092 \
   > /tmp/jujin-multi/agent-b.log 2>&1 &
@@ -214,7 +213,7 @@ curl -sN -m 3 \
    并用 `recentRuns` 确认跨副本 run 账本；`AGENT_SCHEDULER_ENABLED=false` 仍可让
    某副本永不成为 leader（灰度/隔离），但不再是多副本的必需配置。
    `ScheduleLoop` 的用户定时任务有数据库租约，不受此开关影响；生产部署应运行
-   独立 `CloudWorkerApp` 承载定时任务/长任务，本 HTTP SSE 冒烟只验证 Cloud API。
+   独立 `CloudRunnerApp` 承载 durable `diagnosis.full` 和定时任务；本 HTTP SSE 冒烟只验证 Cloud HTTP。
 3. BFF `BillingMaintenance` 每个进程都会启动；当前对账按 `turnId`/订单幂等，
    但多副本仍应观察日志与数据库状态。
 4. 本配置是 HTTP 冒烟，不含 TLS/真实公网入口；生产入口用
@@ -226,8 +225,8 @@ curl -sN -m 3 \
 ```bash
 nginx -p /tmp/jujin-multi/nginx -c nginx.conf -s quit
 pkill -f 'com.jujin.agent.cloud.CloudApp'
-pkill -f 'com.jujin.agent.cloud.CloudWorkerApp'
-pkill -f 'jujin-bff-0.1.0-SNAPSHOT.jar'
+pkill -f 'com.jujin.agent.cloud.CloudRunnerApp'
+pkill -f 'jujin-bff/target/jujin-bff-0.1.12.jar'
 rm -rf /tmp/jujin-multi
 ```
 

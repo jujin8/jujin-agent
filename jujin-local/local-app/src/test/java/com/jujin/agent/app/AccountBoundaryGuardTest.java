@@ -25,8 +25,8 @@ class AccountBoundaryGuardTest {
         Path root = repoRoot();
         var leaks = new java.util.ArrayList<String>();
         for (String dir : List.of(
-                "jujin-local/local-web/src/main/java/com/jujin/agent/web/handler",
-                "jujin-engine/engine-app-web/src/main/java/com/jujin/agent/web/handler")) {
+                "jujin-local/local-http/src/main/java/com/jujin/agent/local/http/handler",
+                "jujin-engine/engine-http-handlers/src/main/java/com/jujin/agent/http/handlers")) {
             try (var files = Files.walk(root.resolve(dir))) {
                 for (Path p : files.filter(f -> f.toString().endsWith(".java")).toList()) {
                     String code = codeOnly(Files.readString(p));
@@ -46,8 +46,8 @@ class AccountBoundaryGuardTest {
         List<Path> targets = List.of(
             root.resolve("jujin-local/local-storage/src/main/java/com/jujin/agent/account/WatchlistStore.java"),
             root.resolve("jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant/portfolio/PortfolioService.java"),
-            root.resolve("jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/ScheduleService.java"),
-            root.resolve("jujin-engine/engine-app/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java"));
+            root.resolve("jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleService.java"),
+            root.resolve("jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java"));
         var leaks = new java.util.ArrayList<String>();
         for (Path p : targets) {
             String code = codeOnly(Files.readString(p));

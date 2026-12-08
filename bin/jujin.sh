@@ -13,7 +13,7 @@ PORT_FROM_CONFIG="$(JJ_CONFIG="$JJ_CONFIG" python3 -c 'import json,os;d=json.loa
 PORT="${PORT:-${PORT_FROM_CONFIG:-8080}}"
 LOG="$APP_DIR/logs/backend-dev.log"
 MAIN_CLASS=com.jujin.agent.local.AgentApp
-FRONTEND_DIST="$APP_DIR/jujin-agent-frontend/dist"
+FRONTEND_DIST="$APP_DIR/jujin-webui/dist"
 FRONTEND_TARGET="$APP_DIR/jujin-local/local-app/target/classes/frontend"
 
 # ── 公开数据根（开发环境）─────────────────────────────────────

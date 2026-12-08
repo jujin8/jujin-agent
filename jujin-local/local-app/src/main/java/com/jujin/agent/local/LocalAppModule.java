@@ -15,20 +15,20 @@ public final class LocalAppModule implements ModuleEx {
     @Override
     public void bind(Binder binder) {
         // 设置页：全局 config.json + 账户级 secret 的读写入口；cloud 不绑定。
-        binder.bind(com.jujin.agent.local.settings.ApiKeyStore.class)
-            .to(com.jujin.agent.local.settings.ApiKeyStore.class);
+        binder.bind(com.jujin.agent.local.http.settings.ApiKeyStore.class)
+            .to(com.jujin.agent.local.http.settings.ApiKeyStore.class);
 
         // 单机首启向导只在 local 路由面存在；cloud 不实例化这些服务。
-        binder.bind(com.jujin.agent.app.setup.SetupVerificationCache.class)
-            .to(com.jujin.agent.app.setup.SetupVerificationCache.class);
-        binder.bind(com.jujin.agent.app.setup.BackfillStatusSource.class)
-            .to(com.jujin.agent.app.setup.DataBackfillSetupSource.class);
-        binder.bind(com.jujin.agent.app.setup.StockIndexSize.class)
-            .to(com.jujin.agent.app.setup.StockInfoIndexSize.class);
+        binder.bind(com.jujin.agent.local.http.setup.SetupVerificationCache.class)
+            .to(com.jujin.agent.local.http.setup.SetupVerificationCache.class);
+        binder.bind(com.jujin.agent.local.http.setup.BackfillStatusSource.class)
+            .to(com.jujin.agent.local.http.setup.DataBackfillSetupSource.class);
+        binder.bind(com.jujin.agent.local.http.setup.StockIndexSize.class)
+            .to(com.jujin.agent.local.http.setup.StockInfoIndexSize.class);
         binder.bind(com.jujin.agent.llm.SetupLlmTester.class)
             .to(com.jujin.agent.llm.SetupLlmTester.class);
-        binder.bind(com.jujin.agent.app.setup.SetupStatusService.class)
-            .to(com.jujin.agent.app.setup.SetupStatusService.class);
+        binder.bind(com.jujin.agent.local.http.setup.SetupStatusService.class)
+            .to(com.jujin.agent.local.http.setup.SetupStatusService.class);
 
         // local 前端 SPA；cloud 不挂载静态资源。
         var frontend = StaticResourceMount.classpath("/", "/frontend");

@@ -48,7 +48,7 @@ import com.jujin.agent.market.collect.ValuationCollector;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.agent.runtime.job.JobStoreSubmissionPort;
-import com.jujin.agent.runtime.config.LocalProfile;
+import com.jujin.agent.local.runtime.LocalHostProfile;
 
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。
@@ -213,7 +213,7 @@ public final class DataBackfillService {
      */
     public void autoStartIfIdle() {
         String mode = cfg("data.backfill.auto", "auto");
-        boolean local = LocalProfile.isLocal();
+        boolean local = LocalHostProfile.isLocal();
         boolean enabled = "auto".equalsIgnoreCase(mode) ? local : Boolean.parseBoolean(mode);
         if (!enabled || isRunning()) return;
         var p = loadProgress();
@@ -403,7 +403,7 @@ public final class DataBackfillService {
         return initial;
     }
 
-    /** Cloud Worker 执行 data-backfill job。 */
+    /** durable runner 执行 data-backfill job（当前 cloud runner 尚未注册该 handler）。 */
     public void executeQueued(String jobId, Set<String> phases, List<String> codes,
                               LocalDate sinceDate, boolean restart) {
         nextJobId = jobId;

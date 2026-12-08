@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
@@ -37,7 +38,7 @@ class TurnRunnerConcurrencyTest {
     /** 第二轮在第二轮卡住期间进来：必须被拒，且不得改动会话状态。 */
     @Test
     void secondTurnOnSameSessionIsRejectedWhileFirstRuns(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -70,7 +71,7 @@ class TurnRunnerConcurrencyTest {
     /** 不同会话互不影响（不是全局串行）。 */
     @Test
     void differentSessionsRunConcurrently(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
         var bothIn = new CountDownLatch(2);
         var release = new CountDownLatch(1);
@@ -101,7 +102,7 @@ class TurnRunnerConcurrencyTest {
     /** 顺序执行不受影响：闸必须放得掉（否则会话永久卡住）。 */
     @Test
     void gateIsReleasedAfterEachTurn(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
 
         for (int i = 0; i < 3; i++) {
@@ -114,7 +115,7 @@ class TurnRunnerConcurrencyTest {
     /** 抛异常的一轮也必须放闸，否则一次失败就把会话钉死。 */
     @Test
     void gateIsReleasedWhenBodyThrows(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
 
         var failed = turns.run(ACC, "s1", ctx -> {
@@ -133,7 +134,7 @@ class TurnRunnerConcurrencyTest {
      */
     @Test
     void programTurnIsRejectedAsNotDeferrable(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -162,7 +163,7 @@ class TurnRunnerConcurrencyTest {
     /** 被拒的一轮不产生任何事件（用户会看到"什么都没发生"，而不是半轮）。 */
     @Test
     void rejectedTurnWritesNoEvents(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var turns = runner(store);
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);

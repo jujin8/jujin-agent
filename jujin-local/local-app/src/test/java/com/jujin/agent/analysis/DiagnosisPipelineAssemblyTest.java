@@ -6,7 +6,8 @@ import com.jujin.agent.assess.core.InvestStyle;
 import com.jujin.agent.market.wiring.DataModule;
 import com.jujin.agent.session.SessionModule;
 import com.jujin.agent.config.StoragePaths;
-import com.jujin.agent.web.LlmGateFilter;
+import com.jujin.agent.runtime.config.HostProfile;
+import com.jujin.agent.http.LlmGateFilter;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowDriver;
 import com.jujin.freeway.flow.FlowModule;
@@ -71,6 +72,7 @@ class DiagnosisPipelineAssemblyTest {
                 // 密钥解析在真实装配里由 SharedAppModule 提供；这里只验证管线图，
                 // 给一个"永远未配置"的桩即可。
                 binder -> {
+                    binder.bind(HostProfile.class).to(x -> HostProfile.local());
                     binder.bind(com.jujin.agent.storage.secret.AccountSecretLookup.class)
                         .to(x -> (account, key) -> null);
                     binder.bind(com.jujin.agent.llm.LlmCredentialSource.class)

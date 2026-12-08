@@ -1,11 +1,11 @@
 # 多副本状态归属矩阵（2026-11-18）
 
-> 审计 `docs/audit-2026-11-18.md` P0-3/P0-4 的收敛记录。原则：
+> 审计 `docs/archive/audit-2026-11-18.md` P0-3/P0-4 的收敛记录。原则：
 > **Nginx 静态 upstream 不是状态共享机制**；同一个 job/run 的后续请求必须能落到任意副本。
 
 | 状态 | local | cloud 当前实现 | 跨副本语义 | 下一步 |
 |---|---|---|---|---|
-| deep_diagnosis run | `FileRunStore`（文件） | **`PostgresRunStore`（V20）+ `cloud_run_job`（V26）** | 查询/取消跨副本可见；API 原子创建 run+`cloud_run_job`，Cloud Worker 领取执行 | 已完成 durable dispatch/lease；跨进程取消由 Worker 轮询共享状态 |
+| deep_diagnosis run | `FileRunStore`（文件） | **`PostgresRunStore`（V20）+ `cloud_run_job`（V26）** | 查询/取消跨副本可见；API 原子创建 run+`cloud_run_job`，Cloud Runner 领取执行 | 已完成 durable dispatch/lease；跨进程取消由 Worker 轮询共享状态 |
 | LLM 历史重放 | `FileRunStore` | **`PostgresRunStore`（V20）** | 查询/取消跨副本可见；执行仍在本副本 | 同上；结果 JSON 已在对象存储共享 |
 | 用户定时任务 | `ScheduleStore` + lease | `PostgresScheduleStore` | 共享，CAS 认领 | — |
 | 基础设施调度 | 内存租约 | `cloud_scheduler_lease` + job lock | 共享，自动选主 | — |

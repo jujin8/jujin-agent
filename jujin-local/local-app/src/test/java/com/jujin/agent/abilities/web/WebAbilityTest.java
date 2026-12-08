@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.web;
 
-import com.jujin.agent.content.docs.LocalContentStores;
+import com.jujin.agent.local.storage.content.LocalContentStores;
 
 import com.jujin.agent.content.docs.DocSearchStore;
 import com.jujin.agent.content.docs.DocumentStore;

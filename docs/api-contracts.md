@@ -1,34 +1,59 @@
-# API 契约与 OpenAPI（2026-11-19）
+# API 契约与 OpenAPI
 
-> 审计 `docs/audit-2026-11-18.md` P2-2 的 schema 层收敛记录。
-> 目标不是"再手写一份文档"，而是**从代码生成、可校验、覆盖率只能升**。
+> 契约从代码生成、可校验、覆盖率只能升。当前包含 local、cloud internal、BFF external 三份契约；历史审计背景见 `docs/archive/audit-2026-11-18.md`。
 
-## 唯一来源
+## 契约文件
+
+```text
+contracts/local-app.openapi.json       local /api 生成快照
+contracts/cloud-internal.openapi.json  cloud /internal/v1 路由清单（由真实 Route 声明生成）
+contracts/external-app.openapi.json    BFF 外部 /bff/v1 契约
+```
+
+local：
 
 ```text
 HttpModule（local API 真实路由表：method/path/handler）
         +
-ApiContracts（schema 清单：components / 参数 / 请求体 / 响应）
+ApiContracts（schema 清单）
         ↓
 OpenApiDocument（渲染）
         ↓
-docs/openapi.json（快照，OpenApiSnapshotTest 比对）
+docs/openapi.json（生成快照）
+        ↓
+contracts/local-app.openapi.json（守卫要求与快照一致）
 ```
 
-- 本快照覆盖 local `/api/**`；cloud 的 `/internal/v1/*` 由
-  `jujin-cloud/cloud-api/src/main/java/com/jujin/agent/cloud/api/CloudInternalApiModule.java`
-  独立维护，不纳入本地 API 快照。
-- local 路由表在 `jujin-local/local-app/src/main/java/com/jujin/agent/local/web/HttpModule.java`；
-  契约清单在 `jujin-local/local-web/src/main/java/com/jujin/agent/web/openapi/ApiContracts.java`。
+- local 路由表在 `jujin-local/local-http/src/main/java/com/jujin/agent/local/http/HttpModule.java`；
+  契约清单在 `jujin-local/local-http/src/main/java/com/jujin/agent/local/http/openapi/ApiContracts.java`。
 - `OpenApiDocument.java`：生成器；未建模路由自动补通用 JSON 对象并打 `x-unmodeled`。
 - `docs/openapi.json`：**生成物**，不要手改。
+
+cloud：
+
+```text
+CloudClientHttpModule + CloudInternalHttpModule
+        ↓ Route.get/post/...
+scripts/gen-cloud-contract.py
+        ↓
+contracts/cloud-internal.openapi.json
+```
+
+- Cloud 契约的 path/method 必须来自真实 Route 声明；当前 schema 仍是通用对象，后续按域收紧。
+- 更新 Cloud 路由后运行 `python3 scripts/gen-cloud-contract.py` 并 review diff。
+
+BFF：
+
+- `contracts/external-app.openapi.json` 是外部契约；
+- `BffRoutes.DOCUMENTED` 维护 BFF 对外操作清单；
+- `scripts/check-contracts.py` 与 `BffContractConformanceTest` 双向校验。
 
 ## 覆盖口径
 
 `docs/openapi.json` 根部有 `x-contract-coverage`：
 
 ```json
-{ "total": 160, "modeled": 151, "unmodeled": 9 }
+{ "total": 161, "modeled": 152, "unmodeled": 9 }
 ```
 
 - **modeled**：有命名的 request/response schema（长任务、回测、重放、账本、行情、画像等）。
@@ -132,7 +157,7 @@ Sina/Yahoo 为空数组（只读源，HK/US 写库暂停）。
 `docs/openapi.json` 是唯一契约快照；前端类型由脚本生成，不手写第二份：
 
 ```bash
-cd jujin-agent-frontend
+cd jujin-webui
 npm run gen:api          # 重新生成 src/api/generated.ts
 npm run check:api-types  # 只校验，漂移即失败（已绑进 npm run build）
 ```
@@ -162,7 +187,7 @@ mvn -o -pl jujin-local/local-app -am test -Dtest=OpenApiSnapshotTest -Djujin.ope
 
 ## 本地客户端未直接使用的 API（保留口径）
 
-160 条本地 HTTP 路由是**公共/运维契约**，不等于 Web 全量消费。当前 Web、TUI 与
+161 条本地 HTTP 路由是**公共/运维契约**，不等于 Web 全量消费。当前 Web、TUI 与
 `bin/` 脚本只覆盖其中一部分；以下路由**不按“零客户端引用 = 死路由”删除**：
 
 - **运维/观测**：`/api/health/all`、`/api/dag`、`/api/abilities*`、`/api/profile`、
@@ -204,4 +229,4 @@ mvn -o -pl jujin-local/local-app -am test -Dtest=OpenApiSnapshotTest -Djujin.ope
   - 盯盘事件/复核 → `WatchEvent`/`WatchReview`；`pulse.lastDiagnosis` → `DiagnosisHistoryRow`；
     回测结果列表 → `BacktestLogRow`（log.jsonl 的 16 个字段）。
   "键任意、值同型"的读模型继续用 `mapOf(...)`，前端生成 `Record<string, T>`。
-- cloud 的 `/internal/v1/*` 是 BFF 入口，不在本快照内：`CloudInternalApiModule` 提供 19 条聊天/会话/诊断/账单路由，`CloudClientApiModule` 提供 86 条核心客户端路由（行情、自选、板块分析、持仓分析、报告、调度等；不含回测/量化选股/批量评分/预计算/组合交易写入）；local 设置/采集/美股港股/回放不暴露。
+- cloud 的 `/internal/v1/*` 是 BFF 入口，独立维护在 `contracts/cloud-internal.openapi.json`：`CloudInternalHttpModule` 提供 19 条聊天/会话/诊断/账单路由，`CloudClientHttpModule` 提供 86 条核心客户端路由（行情、自选、板块分析、持仓分析、报告、调度等；不含回测/量化选股/批量评分/预计算/组合交易写入）；local 设置/采集/美股港股/回放不暴露。

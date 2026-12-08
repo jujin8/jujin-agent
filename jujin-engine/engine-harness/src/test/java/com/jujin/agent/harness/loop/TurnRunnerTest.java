@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.harness.session.SessionHub;
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,7 @@ class TurnRunnerTest {
     private static final String SID = "s1";
 
     private static SessionStore store(Path dir) {
-        return new SessionStore(dir);
+        return new SessionStore(new InMemorySessionRepository(dir.toString()));
     }
 
     private static TurnRunner runner(Path dir) {
@@ -118,7 +119,7 @@ class TurnRunnerTest {
 
         // 跨进程存活
         assertEquals(SessionStore.TurnState.AWAITING_USER,
-            new SessionStore(dir).turnState(ACC, SID));
+            new SessionStore(new InMemorySessionRepository(dir.toString())).turnState(ACC, SID));
     }
 
     @Test

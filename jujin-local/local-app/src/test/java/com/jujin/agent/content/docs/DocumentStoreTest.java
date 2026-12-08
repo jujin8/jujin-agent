@@ -1,5 +1,7 @@
 package com.jujin.agent.content.docs;
 
+import com.jujin.agent.local.storage.content.LocalContentStores;
+
 import com.jujin.agent.config.StoragePaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

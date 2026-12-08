@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.approval;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.effects.ApprovalGrants;
 import com.jujin.agent.effects.ApprovalPolicy;
 import com.jujin.agent.harness.ability.AbilityCatalog;
@@ -62,7 +63,7 @@ class ApprovalResumeTest {
 
     @Test
     void pendingThenResumeExecutesApprovedCall(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         var executed = new AtomicInteger();
         var turn = new TurnExecution(new AbilityCatalog(List.of(ability(executed))), model(),

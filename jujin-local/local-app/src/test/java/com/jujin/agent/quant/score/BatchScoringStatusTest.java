@@ -28,7 +28,7 @@ class BatchScoringStatusTest {
         var link = home.resolve("outputs/batch/latest");
         Files.createSymbolicLink(link, dir.getFileName());
 
-        var service = new BatchScoringService(home, null, null, List.of());
+        var service = new BatchScoringService(new com.jujin.agent.local.adapters.quant.FileBatchScoreRepository(home), null, null, List.of());
         var status = service.getLastStatus();
 
         assertEquals(date, status.date());
@@ -43,7 +43,7 @@ class BatchScoringStatusTest {
         Files.createDirectories(link.getParent());
         Files.createSymbolicLink(link, Path.of("2026-11-13"));
 
-        var status = new BatchScoringService(home, null, null, List.of()).getLastStatus();
+        var status = new BatchScoringService(new com.jujin.agent.local.adapters.quant.FileBatchScoreRepository(home), null, null, List.of()).getLastStatus();
 
         assertEquals("idle", status.status());
         assertEquals(0, status.totalScored());
@@ -55,7 +55,7 @@ class BatchScoringStatusTest {
         var jobs = new FileJobStore(home);
         jobs.save(new JobStore.Job("batch-remote", "batch-score", JobStore.RUNNING, 0,
             "running", Map.of("date", "2026-11-13", "totalScored", 0, "topCount", 0), 0, 0));
-        var service = new BatchScoringService(home, null, null, List.of(), jobs);
+        var service = new BatchScoringService(new com.jujin.agent.local.adapters.quant.FileBatchScoreRepository(home), null, null, List.of(), jobs);
 
         assertTrue(service.isRunning(), "B 必须知道 A 正在跑");
         assertEquals("running", service.getLastStatus().status());
@@ -72,7 +72,7 @@ class BatchScoringStatusTest {
         jobs.save(new JobStore.Job("batch-done", "batch-score", JobStore.DONE, 100,
             "completed", Map.of("date", "2026-11-13", "totalScored", 5534, "topCount", 0), 0, 0));
 
-        var status = new BatchScoringService(home, null, null, List.of(), jobs).getLastStatus();
+        var status = new BatchScoringService(new com.jujin.agent.local.adapters.quant.FileBatchScoreRepository(home), null, null, List.of(), jobs).getLastStatus();
 
         assertEquals("completed", status.status());
         assertEquals(5534, status.totalScored());

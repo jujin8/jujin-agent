@@ -3,7 +3,7 @@
 #
 # 目录布局（可整体升级，升级只替换代码）：
 #   bin/jujin-agent.jar      服务端 uber-jar（已内嵌前端）
-#   bin/jujin-agent-cli.jar  TUI 客户端 shaded jar
+#   bin/jujin-local-cli.jar  TUI 客户端 shaded jar
 #   bin/jujin-agent.sh       启停/状态/日志/TUI
 #   bin/tui.sh               TUI 启动器
 #   bin/e2e-check.sh         一键闭环自检（启动/setup/对话/工具/回填）
@@ -55,7 +55,7 @@ esac
 GIT_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then GIT_DIRTY=1; else GIT_DIRTY=0; fi
 APP_JAR="$ROOT/jujin-local/local-app/target/jujin-agent.jar"
-CLI_JAR="$ROOT/jujin-local/local-cli/target/jujin-agent-cli-$VERSION.jar"
+CLI_JAR="$ROOT/jujin-local/local-cli/target/jujin-local-cli-$VERSION.jar"
 
 if [ "$SKIP_BUILD" = "0" ]; then
     echo "==> 构建 app + cli（前端会打包进 app jar）"
@@ -108,7 +108,7 @@ trap 'rm -rf "$STAGE"' EXIT
 rm -rf "$STAGE"
 mkdir -p "$STAGE/bin"
 cp "$APP_JAR" "$STAGE/bin/jujin-agent.jar"
-cp "$CLI_JAR" "$STAGE/bin/jujin-agent-cli.jar"
+cp "$CLI_JAR" "$STAGE/bin/jujin-local-cli.jar"
 
 if [ "$WITH_RUNTIME" = "1" ]; then
     echo "==> jlink 内置运行时（Java 25）"
@@ -130,7 +130,7 @@ set -e
 
 DIST_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 JAR="$DIST_DIR/bin/jujin-agent.jar"
-CLI_JAR="$DIST_DIR/bin/jujin-agent-cli.jar"
+CLI_JAR="$DIST_DIR/bin/jujin-local-cli.jar"
 DATA_DIR="${JJ_HOME:-$HOME/.jujin-agent}"
 export JJ_HOME="$DATA_DIR"
 
@@ -408,7 +408,7 @@ cat > "$STAGE/bin/tui.sh" <<'LAUNCHER'
 # jujin-agent 单机版 TUI 启动器。
 set -e
 DIST_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-CLI_JAR="$DIST_DIR/bin/jujin-agent-cli.jar"
+CLI_JAR="$DIST_DIR/bin/jujin-local-cli.jar"
 DATA_DIR="${JJ_HOME:-$HOME/.jujin-agent}"
 PORT_FILE="$DATA_DIR/runtime/agent.port"
 if [ -z "${JAVA_BIN:-}" ]; then
@@ -480,7 +480,7 @@ chcp.com 65001 >nul
 setlocal enabledelayedexpansion
 set DIST_DIR=%~dp0..
 set JAR=%DIST_DIR%\bin\jujin-agent.jar
-set CLI_JAR=%DIST_DIR%\bin\jujin-agent-cli.jar
+set CLI_JAR=%DIST_DIR%\bin\jujin-local-cli.jar
 set DATA_DIR=%USERPROFILE%\.jujin-agent
 set JJ_HOME=%DATA_DIR%
 rem 公开数据根：显式 JJ_DATA > 安装目录\data（已初始化）> 旧包 %DATA_DIR%\data（已初始化）> 安装目录\data
@@ -570,7 +570,7 @@ cat > "$STAGE/bin/tui.bat" <<'LAUNCHER'
 chcp.com 65001 >nul
 setlocal enabledelayedexpansion
 set DIST_DIR=%~dp0..
-set CLI_JAR=%DIST_DIR%\bin\jujin-agent-cli.jar
+set CLI_JAR=%DIST_DIR%\bin\jujin-local-cli.jar
 set DATA_DIR=%USERPROFILE%\.jujin-agent
 set PORT_FILE=%DATA_DIR%\runtime\agent.port
 if not exist "%CLI_JAR%" (echo 错误: 缺少 %CLI_JAR% & exit /b 1)
@@ -607,7 +607,7 @@ git_dirty=$GIT_DIRTY
 with_runtime=$WITH_RUNTIME
 built_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 app_jar=bin/jujin-agent.jar
-tui_jar=bin/jujin-agent-cli.jar
+tui_jar=bin/jujin-local-cli.jar
 EOF
 
 cat > "$STAGE/README.md" <<'README'
@@ -617,7 +617,7 @@ cat > "$STAGE/README.md" <<'README'
 
 ```
 local_dist/
-├── bin/    # jujin-agent.jar、jujin-agent-cli.jar、启停/TUI 脚本
+├── bin/    # jujin-agent.jar、jujin-local-cli.jar、启停/TUI 脚本
 └── data/   # 公开数据根（行情/财报/因子/事件/快照）
 ```
 

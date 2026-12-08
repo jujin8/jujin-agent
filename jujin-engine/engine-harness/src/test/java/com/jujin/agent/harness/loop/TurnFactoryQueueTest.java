@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.loop;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.runtime.session.SessionKey;
 import com.jujin.agent.session.SessionStore;
@@ -58,7 +59,7 @@ class TurnFactoryQueueTest {
 
     @Test
     void secondMessageIsQueuedInsteadOfRejected(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var queue = new TurnQueue();
         var f = factory(store, queue);
 
@@ -118,7 +119,7 @@ class TurnFactoryQueueTest {
 
     @Test
     void stopPausesQueueAndNewInputDoesNotResumeIt(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var queue = new TurnQueue();
         var f = factory(store, queue);
 
@@ -146,7 +147,7 @@ class TurnFactoryQueueTest {
     /** 显式"继续发送"才会解除暂停，并把队列跑起来。 */
     @Test
     void resumeRunsThePausedQueue(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var queue = new TurnQueue();
         var f = factory(store, queue);
 
@@ -176,13 +177,19 @@ class TurnFactoryQueueTest {
     /** 跑完一轮后，排队的消息会被**同一个线程**接着跑掉。 */
     @Test
     void queuedTurnRunsAfterCurrentOneFinishes(@TempDir Path dir) throws Exception {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var queue = new TurnQueue();
         var f = factory(store, queue);
 
         f.submitInteractive(AccountContext.local(), "s3", "第一条", false);
         f.submitInteractive(AccountContext.local(), "s3", "第二条", false);
 
+        // 首轮结束到第二轮真正落 message 事件之间存在窗口；不能只看
+        // queue=0 + IDLE 就断言，否则偶发只看到第一条。
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline && userMessages(store, "s3").size() < 2) {
+            Thread.sleep(20);
+        }
         awaitSettled(store, queue, "s3");
 
         var userMessages = store.events(ACC, "s3").stream()

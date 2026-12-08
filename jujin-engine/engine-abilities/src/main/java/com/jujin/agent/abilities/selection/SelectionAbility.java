@@ -18,7 +18,7 @@ import com.jujin.agent.quant.score.BatchScoringService;
 import com.jujin.agent.quant.strategy.AiguSelectionService;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;
-import com.jujin.agent.runtime.config.LocalProfile;
+import com.jujin.agent.runtime.config.HostProfile;
 import com.jujin.agent.runtime.core.ToolFreshness;
 import com.jujin.agent.runtime.tool.Ability;
 import com.jujin.agent.runtime.tool.AbilityContext;
@@ -85,13 +85,14 @@ public final class SelectionAbility implements Ability {
     private final StockScreener screener;
     private final SectorOverviewService sectorOverview;
     private final SectorTrendService sectorTrend;
+    private final HostProfile host;
 
     @Inject
     public SelectionAbility(AiguSelectionService selection, BatchScoringService batchScores,
                             MarketSnapshotPort snapshots,
                             StockClassificationPort classifications,
                             SectorPerfPort perf, MarketCapPort marketCaps,
-                            ValuationSnapshotPort valuations) {
+                            ValuationSnapshotPort valuations, HostProfile host) {
         this(new SelectionSource() {
             @Override public AiguSelectionService.AiguSelection select(LocalDate date, int limit) {
                 return selection.select(date, limit);
@@ -116,7 +117,16 @@ public final class SelectionAbility implements Ability {
             @Override public Map<String, SnapshotRow> snapshot(LocalDate date) {
                 return snapshots == null ? null : snapshots.getDailyChunk(date).orElse(null);
             }
-        }, classifications, perf, marketCaps, valuations);
+        }, classifications, perf, marketCaps, valuations, host);
+    }
+
+    SelectionAbility(AiguSelectionService selection, BatchScoringService batchScores,
+                     MarketSnapshotPort snapshots,
+                     StockClassificationPort classifications,
+                     SectorPerfPort perf, MarketCapPort marketCaps,
+                     ValuationSnapshotPort valuations) {
+        this(selection, batchScores, snapshots, classifications, perf, marketCaps, valuations,
+            HostProfile.local());
     }
 
     SelectionAbility(SelectionSource selections, ScoreSource scores) {
@@ -146,6 +156,14 @@ public final class SelectionAbility implements Ability {
     SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
                      StockClassificationPort classifications, SectorPerfPort perf,
                      MarketCapPort marketCaps, ValuationSnapshotPort valuations) {
+        this(selections, scores, universe, classifications, perf, marketCaps, valuations,
+            HostProfile.local());
+    }
+
+    SelectionAbility(SelectionSource selections, ScoreSource scores, UniverseSource universe,
+                     StockClassificationPort classifications, SectorPerfPort perf,
+                     MarketCapPort marketCaps, ValuationSnapshotPort valuations,
+                     HostProfile host) {
         this.selections = selections;
         this.scores = scores;
         this.universe = universe;
@@ -153,6 +171,7 @@ public final class SelectionAbility implements Ability {
         this.perf = perf;
         this.marketCaps = marketCaps;
         this.valuations = valuations;
+        this.host = host;
         this.screener = new StockScreener(scores, universe, classifications);
         this.sectorOverview = new SectorOverviewService(classifications, perf, marketCaps, scores, valuations);
         this.sectorTrend = new SectorTrendService(classifications, perf, marketCaps);
@@ -175,7 +194,7 @@ public final class SelectionAbility implements Ability {
             aiguSelectionTool(market), screenStocksTool(market),
             listSectorsTool(market), sectorStocksTool(market), sectorOverviewTool(market),
             sectorTrendTool(market)));
-        if (LocalProfile.isCloud()) {
+        if (host.isCloud()) {
             // Cloud 只做内容/诊断：保留板块内容，去掉选股量化工具。
             tools.removeIf(t -> "aigu_selection".equals(t.name())
                 || "screen_stocks".equals(t.name()));

@@ -1,5 +1,12 @@
 package com.jujin.bff;
 
+import com.jujin.bff.security.BffSignature;
+import com.jujin.bff.model.BffBill;
+import com.jujin.bff.billing.BffBillingService;
+import com.jujin.bff.billing.BffRefundPolicy;
+import com.jujin.bff.storage.postgres.BffPostgresBillStore;
+import com.jujin.bff.storage.postgres.BffPostgresWalletStore;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -43,8 +50,8 @@ class BffRefundPolicyTest {
 
     @Test
     void highValueRefundRequiresApprovalAndIsIdempotent(@TempDir Path dir) throws Exception {
-        var wallet = new PostgresBffWalletStore(BffTestPg.pg());
-        var bills = new PostgresBffBillStore(BffTestPg.pg());
+        var wallet = new BffPostgresWalletStore(BffTestPg.pg());
+        var bills = new BffPostgresBillStore(BffTestPg.pg());
         var secret = "r".repeat(32);
         var service = new BffBillingService(bills, wallet, null,
             new BffRefundPolicy(24, new BigDecimal("10.00"), secret));

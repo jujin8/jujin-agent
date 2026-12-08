@@ -1,11 +1,12 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.cloud.store.CloudDatasets;
+
 import com.jujin.agent.cloud.adapter.data.CloudDataCoverage;
 
 
 import com.jujin.agent.cloud.store.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.CloudDatabase;
-import com.jujin.agent.cloud.store.QuoteSqliteImporter;
 import com.jujin.agent.storage.port.DataCoveragePort;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
@@ -49,7 +50,7 @@ class CloudDataCoverageTest {
 
     @Test
     void countsOnlyActiveQuoteIngest() {
-        long ingest = versions.begin(QuoteSqliteImporter.BARS, "test:quote", null);
+        long ingest = versions.begin(CloudDatasets.BARS, "test:quote", null);
         db.db().execute("INSERT INTO cloud_bars(code,market,period,is_index,d,o,h,l,c,v,amt,ingest_id) "
                 + "VALUES ('600519','CN','D',0,?,10,11,9,10,100,1000,?)",
             LocalDate.of(2026, 12, 4), ingest);
@@ -57,7 +58,7 @@ class CloudDataCoverageTest {
                 + "VALUES ('000001','CN','D',0,?,10,11,9,10,100,1000,?)",
             LocalDate.of(2026, 12, 4), ingest);
         versions.loaded(ingest, 2, "2026-12-04", "2026-12-04");
-        versions.promote(QuoteSqliteImporter.BARS, ingest, "v1");
+        versions.promote(CloudDatasets.BARS, ingest, "v1");
 
         var c = coverage.coverage(DataCoveragePort.Dataset.QUOTE);
         assertEquals(2, c.rows());

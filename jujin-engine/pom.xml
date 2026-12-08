@@ -78,12 +78,11 @@
         <module>engine-assess</module>
         <module>engine-memory</module>
         <module>engine-abilities</module>
-        <module>engine-web</module>
-        <module>engine-app</module>
-        <module>engine-app-web</module>
+        <module>engine-http-support</module>
+        <module>engine-composition</module>
+        <module>engine-http-handlers</module>
         <module>engine-config</module>
         <module>engine-ports</module>
-        <module>engine-object</module>
         <module>engine-testkit</module>
     </modules>
 

@@ -1,5 +1,6 @@
 package com.jujin.agent.harness.session;
 
+import com.jujin.agent.session.InMemorySessionRepository;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.session.SessionStore;
 import com.jujin.agent.runtime.core.AgentEvent;
@@ -57,7 +58,7 @@ class SessionHubTest {
 
     @Test
     void replaysHistoryBeforeLive(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         store.append(ACC, SID, env(1, "turn_started"));
         store.append(ACC, SID, env(2, "model_responded"));
@@ -78,7 +79,7 @@ class SessionHubTest {
     /** 断线重连：只补 after 之后的，不重复推送。 */
     @Test
     void reconnectResumesAfterSeq(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         for (int i = 1; i <= 5; i++) store.append(ACC, SID, env(i, "turn_started"));
 
@@ -92,7 +93,7 @@ class SessionHubTest {
 
     @Test
     void multipleSubscribersAllReceive(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         store.append(ACC, SID, env(1, "turn_started"));
 
@@ -109,7 +110,7 @@ class SessionHubTest {
 
     @Test
     void cancelStopsDelivery(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         store.append(ACC, SID, env(1, "turn_started"));
 
@@ -125,7 +126,7 @@ class SessionHubTest {
     /** 慢消费者溢出：发 resync 并关闭，**不悄悄丢事件**。 */
     @Test
     void laggingSubscriberGetsResyncAndClose(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         store.append(ACC, SID, env(1, "turn_started"));
 
@@ -151,7 +152,7 @@ class SessionHubTest {
     /** SSE 帧的 id 用 seq —— EventSource 的 Last-Event-ID 续传就靠它。 */
     @Test
     void sseFrameCarriesSeqAsId(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         store.append(ACC, SID, env(7, "turn_started"));
 
@@ -164,7 +165,7 @@ class SessionHubTest {
     /** 记录器写盘后广播 —— 顺序必须是"先写后推"。 */
     @Test
     void recorderBroadcastsAfterWrite(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
 
         var c = new Collector();
@@ -180,7 +181,7 @@ class SessionHubTest {
 
     @Test
     void internalToolLedgerIsPinnedButNotBroadcast(@TempDir Path dir) {
-        var store = new SessionStore(dir);
+        var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
         var c = new Collector();
         hub.stream(ACC, SID, 0).subscribe(c);
@@ -195,7 +196,7 @@ class SessionHubTest {
 
     @Test
     void noSubscribersIsHarmless(@TempDir Path dir) {
-        var hub = new SessionHub(new SessionStore(dir));
+        var hub = new SessionHub(new SessionStore(new InMemorySessionRepository()));
         assertDoesNotThrow(() -> hub.publish(ACC, SID, env(1, "turn_started")));
         assertEquals(0, hub.subscriberCount(ACC, SID));
     }

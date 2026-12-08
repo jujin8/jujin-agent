@@ -1,5 +1,13 @@
 package com.jujin.bff;
 
+import com.jujin.bff.http.BffApplication;
+import com.jujin.bff.json.BffJson;
+import com.jujin.bff.security.BffJwt;
+import com.jujin.bff.security.BffSignature;
+import com.jujin.bff.storage.postgres.BffPostgresUserStore;
+import com.jujin.bff.storage.postgres.BffPostgresBillStore;
+import com.jujin.bff.storage.postgres.BffPostgresWalletStore;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -65,9 +73,9 @@ class BffAuthHttpTest {
 
     @Test
     void topupCallbackCreditsWalletAndRefundCreditsBack() throws Exception {
-        new PostgresBffUserStore(BffTestPg.pg())
+        new BffPostgresUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
-        var bills = new PostgresBffBillStore(BffTestPg.pg());
+        var bills = new BffPostgresBillStore(BffTestPg.pg());
         var bill = bills.create("u1", "acct-1", "s1", "t1",
             new java.math.BigDecimal("0.25"), "CNY");
         bills.settle(bill.id());
@@ -100,7 +108,7 @@ class BffAuthHttpTest {
                 HttpResponse.BodyHandlers.ofString());
             assertEquals(200, callback.statusCode(), callback.body());
             assertEquals(0, new java.math.BigDecimal("5.00").compareTo(
-                new PostgresBffWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
 
             var duplicate = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
@@ -111,7 +119,7 @@ class BffAuthHttpTest {
                 HttpResponse.BodyHandlers.ofString());
             assertEquals(200, duplicate.statusCode());
             assertEquals(0, new java.math.BigDecimal("5.00").compareTo(
-                new PostgresBffWalletStore(BffTestPg.pg()).wallet("acct-1").balance()),
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-1").balance()),
                 "重复回调不能重复入账");
 
             String staleTs = Long.toString(java.time.Instant.now().getEpochSecond() - 1000);
@@ -130,7 +138,7 @@ class BffAuthHttpTest {
             assertEquals(200, refund.statusCode(), refund.body());
             assertTrue(refund.body().contains("REFUNDED"));
             assertEquals(0, new java.math.BigDecimal("5.25").compareTo(
-                new PostgresBffWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
         } finally {
             bff.stop(0);
         }
@@ -138,7 +146,7 @@ class BffAuthHttpTest {
 
     @Test
     void loginRefreshRotateAndLogout() throws Exception {
-        var users = new PostgresBffUserStore(BffTestPg.pg());
+        var users = new BffPostgresUserStore(BffTestPg.pg());
         users.add("alice", "u1", "acct-1", "secret-1");
         var bff = BffApplication.start(0, config());
         try {
@@ -187,11 +195,11 @@ class BffAuthHttpTest {
 
     @Test
     void walletAndBillEndpointsUseAuthenticatedAccount() throws Exception {
-        new PostgresBffUserStore(BffTestPg.pg())
+        new BffPostgresUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
-        var wallet = new PostgresBffWalletStore(BffTestPg.pg());
+        var wallet = new BffPostgresWalletStore(BffTestPg.pg());
         wallet.credit("acct-1", new java.math.BigDecimal("12.50"), "seed");
-        var bills = new PostgresBffBillStore(BffTestPg.pg());
+        var bills = new BffPostgresBillStore(BffTestPg.pg());
         bills.create("u1", "acct-1", "s1", "t1", new java.math.BigDecimal("0.25"), "CNY");
 
         var bff = BffApplication.start(0, config());
@@ -219,7 +227,7 @@ class BffAuthHttpTest {
 
     @Test
     void loginAttemptsAreRateLimitedPerUsername() throws Exception {
-        new PostgresBffUserStore(BffTestPg.pg())
+        new BffPostgresUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
         var bff = BffApplication.start(0, config());
         try {
@@ -239,7 +247,7 @@ class BffAuthHttpTest {
 
     @Test
     void rejectsBadCredentialsAndMissingFields() throws Exception {
-        new PostgresBffUserStore(BffTestPg.pg())
+        new BffPostgresUserStore(BffTestPg.pg())
             .add("alice", "u1", "acct-1", "secret-1");
         var bff = BffApplication.start(0, config());
         try {
