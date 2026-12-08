@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.market.wiring.DataModule;
+import com.jujin.agent.local.market.wiring.DataModule;
 import com.jujin.agent.session.SessionModule;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.market.spi.SourceAdapter;
@@ -23,26 +23,26 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import com.jujin.agent.market.adapter.CailianPressNewsAdapter;
-import com.jujin.agent.market.adapter.CninfoAnnouncementAdapter;
-import com.jujin.agent.market.adapter.DabanAdapter;
-import com.jujin.agent.market.adapter.DbKLineAdapter;
-import com.jujin.agent.market.adapter.EastMoneyFundamentalsAdapter;
-import com.jujin.agent.market.adapter.EastMoneyNewsAdapter;
-import com.jujin.agent.market.adapter.FundFlowAdapter;
-import com.jujin.agent.market.adapter.FuyaoDataAdapter;
-import com.jujin.agent.market.adapter.GubaSentimentAdapter;
-import com.jujin.agent.market.adapter.InfowayFundamentalsAdapter;
-import com.jujin.agent.market.adapter.InfowayMarketSentimentAdapter;
-import com.jujin.agent.market.collect.MarginAdapter;
-import com.jujin.agent.market.adapter.SignalDataAdapter;
-import com.jujin.agent.market.adapter.SinaKLineAdapter;
-import com.jujin.agent.market.adapter.SinaQuoteAdapter;
-import com.jujin.agent.market.adapter.TencentFqKLineAdapter;
-import com.jujin.agent.market.adapter.TencentQuoteAdapter;
-import com.jujin.agent.market.adapter.TickFlowKLineAdapter;
-import com.jujin.agent.market.adapter.VolumePriceFundFlowAdapter;
-import com.jujin.agent.market.adapter.YahooKLineAdapter;
+import com.jujin.agent.local.market.adapter.CailianPressNewsAdapter;
+import com.jujin.agent.local.market.adapter.CninfoAnnouncementAdapter;
+import com.jujin.agent.local.market.adapter.DabanAdapter;
+import com.jujin.agent.local.market.adapter.DbKLineAdapter;
+import com.jujin.agent.local.market.adapter.EastMoneyFundamentalsAdapter;
+import com.jujin.agent.local.market.adapter.EastMoneyNewsAdapter;
+import com.jujin.agent.local.market.adapter.FundFlowAdapter;
+import com.jujin.agent.local.market.adapter.FuyaoDataAdapter;
+import com.jujin.agent.local.market.adapter.GubaSentimentAdapter;
+import com.jujin.agent.local.market.adapter.InfowayFundamentalsAdapter;
+import com.jujin.agent.local.market.adapter.InfowayMarketSentimentAdapter;
+import com.jujin.agent.local.market.collect.MarginAdapter;
+import com.jujin.agent.local.market.adapter.SignalDataAdapter;
+import com.jujin.agent.local.market.adapter.SinaKLineAdapter;
+import com.jujin.agent.local.market.adapter.SinaQuoteAdapter;
+import com.jujin.agent.local.market.adapter.TencentFqKLineAdapter;
+import com.jujin.agent.local.market.adapter.TencentQuoteAdapter;
+import com.jujin.agent.local.market.adapter.TickFlowKLineAdapter;
+import com.jujin.agent.local.market.adapter.VolumePriceFundFlowAdapter;
+import com.jujin.agent.local.market.adapter.YahooKLineAdapter;
 
 /**
  * 装配形状守护 —— 把 {@code AnalysisModule} / {@code DataModule} 拆成 {@code *Wiring}
@@ -149,11 +149,11 @@ class ModuleAssemblyShapeTest {
     @Test
     void schedulerMarketTasksAreBound() {
         try (var c = assemble()) {
-            assertNotNull(c.get(com.jujin.agent.market.collect.MarketCollectionTasks.class),
+            assertNotNull(c.get(com.jujin.agent.local.market.collect.MarketCollectionTasks.class),
                 "MarketCollectionTasks 未注册：scheduler collect/weekly-collect 会全部失败");
             assertNotNull(c.get(com.jujin.agent.quant.precompute.PrecomputeTasks.class),
                 "PrecomputeTasks 未注册：collect 的 precompute sync 会失败");
-            assertNotNull(c.get(com.jujin.agent.storage.maintenance.RetentionSweep.class),
+            assertNotNull(c.get(com.jujin.agent.local.storage.maintenance.RetentionSweep.class),
                 "RetentionSweep 未注册：cleanup 会失败");
         }
     }
@@ -223,9 +223,9 @@ class ModuleAssemblyShapeTest {
                 com.jujin.agent.assess.engine.DiagnosisPort.class,
                 com.jujin.agent.quant.factor.FactorEngine.class,
                 com.jujin.agent.quant.backtest.BacktestJobService.class,
-                com.jujin.agent.storage.db.KlineStore.class,
-                com.jujin.agent.market.service.QuoteService.class,
-                com.jujin.agent.account.AccountStore.class,
+                com.jujin.agent.local.storage.db.KlineStore.class,
+                com.jujin.agent.local.market.service.QuoteService.class,
+                com.jujin.agent.local.storage.account.AccountStore.class,
                 com.jujin.agent.market.source.MarketDataFeed.class,
                 com.jujin.agent.harness.session.SessionHub.class,
                 com.jujin.agent.harness.loop.TurnExecution.class,

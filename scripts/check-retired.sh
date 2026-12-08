@@ -36,7 +36,7 @@ check() {
 check "DEEPSEEK_API_KEY" "LLM key 只认 LLM_API_KEY；厂商别名回退已删除"
 check "valuecontrarian" "策略别名已删除，只接受 canonical strategy id"
 
-legacy_root_links=$(grep -n 'createSymbolicLink'     jujin-local/local-market/src/main/java/com/jujin/agent/market/wiring/StorageWiring.java 2>/dev/null || true)
+legacy_root_links=$(grep -n 'createSymbolicLink'     jujin-local/local-market/src/main/java/com/jujin/agent/local/market/wiring/StorageWiring.java 2>/dev/null || true)
 if [ -n "$legacy_root_links" ]; then
     echo "❌ 旧私有根又恢复自动符号链接（必须先手动迁移，不能双根并存）:"
     echo "$legacy_root_links" | sed 's/^/   /'
@@ -295,7 +295,7 @@ if [ -n "$handler_accounts" ]; then
     fail=1
 fi
 
-account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-local/local-storage/src/main/java/com/jujin/agent/account/WatchlistStore.java     jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant/portfolio/PortfolioService.java     jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
+account_store_leaks=$(grep -nE '\bAccountStore\b|\.currentId\s*\(|\.current\s*\('     jujin-local/local-storage/src/main/java/com/jujin/agent/local/storage/account/WatchlistStore.java     jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant/portfolio/PortfolioService.java     jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleService.java     jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduleRunner.java 2>/dev/null     | grep -vE ':[0-9]+: *(/\*|\*|//)' || true)
 if [ -n "$account_store_leaks" ]; then
     echo "❌ 账户存储/服务又依赖当前账户（应显式接收 accountId）:"
     echo "$account_store_leaks" | sed 's/^/   /'

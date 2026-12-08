@@ -3,8 +3,8 @@ package com.jujin.agent.local.storage.content;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.InboxStore;
 import com.jujin.agent.content.docs.ReportStore;
-import com.jujin.agent.storage.db.AccountDatabases;
-import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.local.storage.db.AccountDatabases;
+import com.jujin.agent.local.storage.object.FileObjectStorage;
 
 import java.nio.file.Path;
 

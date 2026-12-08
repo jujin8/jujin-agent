@@ -3,7 +3,7 @@ package com.jujin.agent.analysis;
 import com.jujin.agent.assess.flow.TaskGraphDriver;
 import com.jujin.agent.assess.assembly.PipelineAssembly;
 import com.jujin.agent.assess.core.InvestStyle;
-import com.jujin.agent.market.wiring.DataModule;
+import com.jujin.agent.local.market.wiring.DataModule;
 import com.jujin.agent.session.SessionModule;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.runtime.config.HostProfile;

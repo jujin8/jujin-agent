@@ -1,16 +1,16 @@
 package com.jujin.agent.quant.factor;
 
-import com.jujin.agent.storage.db.FinDataStore;
+import com.jujin.agent.local.storage.db.FinDataStore;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
-import com.jujin.agent.storage.db.AdjFactorStore;
-import com.jujin.agent.storage.db.ConsensusCache;
-import com.jujin.agent.storage.db.KlineStore;
-import com.jujin.agent.market.collect.MarginCache;
-import com.jujin.agent.storage.db.PayloadStore;
-import com.jujin.agent.storage.db.PublicDatabases;
-import com.jujin.agent.storage.db.QuoteBars;
-import com.jujin.agent.market.collect.ValuationCache;
+import com.jujin.agent.local.storage.db.AdjFactorStore;
+import com.jujin.agent.local.storage.db.ConsensusCache;
+import com.jujin.agent.local.storage.db.KlineStore;
+import com.jujin.agent.local.market.collect.MarginCache;
+import com.jujin.agent.local.storage.db.PayloadStore;
+import com.jujin.agent.local.storage.db.PublicDatabases;
+import com.jujin.agent.local.storage.db.QuoteBars;
+import com.jujin.agent.local.market.collect.ValuationCache;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;

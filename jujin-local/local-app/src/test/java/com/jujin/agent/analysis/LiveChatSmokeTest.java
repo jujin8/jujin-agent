@@ -2,7 +2,7 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.assess.memory.MemoryExtractor;
 import com.jujin.agent.local.adapters.profile.UserProfileStore;
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.local.storage.account.AccountStore;
 import com.jujin.agent.llm.LlmClientDefault;
 import com.jujin.agent.llm.LlmAgentModel;
 import com.jujin.agent.effects.ApprovalPolicy;

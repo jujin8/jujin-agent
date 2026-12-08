@@ -83,7 +83,7 @@ class DocumentStoreTest {
     /** 旧 JSONL 索引迁入账户库时，单行坏掉只跳过那一行。 */
     @Test
     void corruptLegacyIndexLine_isSkippedDuringMigration(@TempDir Path homeDir) throws Exception {
-        var objects = new com.jujin.agent.storage.object.FileObjectStorage(homeDir);
+        var objects = new com.jujin.agent.local.storage.object.FileObjectStorage(homeDir);
         String good = "{\"id\":\"WEB:ok\",\"kind\":\"WEB\",\"uri\":\"https://ok.example/\","
             + "\"title\":\"t\",\"sha256\":\"abc\",\"chars\":2,\"truncated\":false,"
             + "\"publishedAt\":null,\"fetchedAt\":\"2026-01-01T00:00:00Z\"}\n";
@@ -151,7 +151,7 @@ class DocumentStoreTest {
         var store = LocalContentStores.documents(homeDir);
         store.materialize("local", DocumentStore.Kind.WEB, "https://new/1", "new", "新正文", false, null);
 
-        var objects = new com.jujin.agent.storage.object.FileObjectStorage(homeDir);
+        var objects = new com.jujin.agent.local.storage.object.FileObjectStorage(homeDir);
         String legacy = "{\"id\":\"WEB:old\",\"kind\":\"WEB\",\"uri\":\"https://old/1\","
             + "\"title\":\"old\",\"sha256\":\"old\",\"chars\":2,\"truncated\":false,"
             + "\"publishedAt\":null,\"fetchedAt\":\"2026-01-01T00:00:00Z\"}\n";

@@ -1,6 +1,6 @@
 package com.jujin.agent.content.docs;
 
-import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.local.storage.object.FileObjectStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,8 +15,8 @@ class ContentIndexAuditorTest {
     @Test
     void aggregatesIssuesAcrossAccounts(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home));
-        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home), docs);
+        var docs = new DocumentStore(objects, new com.jujin.agent.local.storage.db.AccountDatabases(home));
+        var reports = new ReportStore(objects, new com.jujin.agent.local.storage.db.AccountDatabases(home), docs);
         var auditor = new ContentIndexAuditor(docs, reports);
 
         var ref = docs.materialize("alice", DocumentStore.Kind.UPLOAD,

@@ -2,9 +2,9 @@ package com.jujin.agent.storage;
 
 import com.jujin.agent.config.StoragePaths;
 
-import com.jujin.agent.storage.db.PrecomputedFactorStore;
-import com.jujin.agent.storage.db.PublicDatabases;
-import com.jujin.agent.storage.db.QuoteBars;
+import com.jujin.agent.local.storage.db.PrecomputedFactorStore;
+import com.jujin.agent.local.storage.db.PublicDatabases;
+import com.jujin.agent.local.storage.db.QuoteBars;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;

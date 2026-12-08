@@ -3,13 +3,13 @@ package com.jujin.agent.http.handler;
 import com.jujin.agent.http.handlers.*;
 import com.jujin.agent.local.http.handler.*;
 
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.local.storage.account.AccountStore;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.ReportStore;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
-import com.jujin.agent.storage.db.AccountDatabases;
-import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.local.storage.db.AccountDatabases;
+import com.jujin.agent.local.storage.object.FileObjectStorage;
 import com.jujin.agent.http.support.RequestAccounts;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;

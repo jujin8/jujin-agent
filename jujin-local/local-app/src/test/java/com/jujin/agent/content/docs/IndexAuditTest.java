@@ -1,6 +1,6 @@
 package com.jujin.agent.content.docs;
 
-import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.local.storage.object.FileObjectStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,7 +16,7 @@ class IndexAuditTest {
     @Test
     void documentAuditDetectsMissingAndOrphanBodies(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home));
+        var docs = new DocumentStore(objects, new com.jujin.agent.local.storage.db.AccountDatabases(home));
         var ref = docs.materialize("alice", DocumentStore.Kind.UPLOAD,
             "研报.md", "研报", "正文", false, null);
         assertTrue(docs.audit("alice").clean(), docs.audit("alice").issues().toString());
@@ -33,8 +33,8 @@ class IndexAuditTest {
     @Test
     void reportAuditDetectsMissingAndOrphanBodies(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var docs = new DocumentStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home));
-        var reports = new ReportStore(objects, new com.jujin.agent.storage.db.AccountDatabases(home),
+        var docs = new DocumentStore(objects, new com.jujin.agent.local.storage.db.AccountDatabases(home));
+        var reports = new ReportStore(objects, new com.jujin.agent.local.storage.db.AccountDatabases(home),
             docs);
         var d = reports.draft("alice", "报告", "正文", List.of());
         var saved = reports.save("alice", d.reportId(), false);

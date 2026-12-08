@@ -1,16 +1,16 @@
 package com.jujin.agent.local.http.handler;
 
 import com.jujin.agent.storage.*;
-import com.jujin.agent.market.collect.DataBackfillService;
-import com.jujin.agent.market.collect.DataCollector;
-import com.jujin.agent.market.health.DataReadinessChecker;
+import com.jujin.agent.local.market.collect.DataBackfillService;
+import com.jujin.agent.local.market.collect.DataCollector;
+import com.jujin.agent.local.market.health.DataReadinessChecker;
 import com.jujin.agent.storage.port.SectorPort;
-import com.jujin.agent.market.collect.SectorCollector;
-import com.jujin.agent.market.service.FundamentalsRefreshService;
+import com.jujin.agent.local.market.collect.SectorCollector;
+import com.jujin.agent.local.market.service.FundamentalsRefreshService;
 import com.jujin.agent.market.service.SectorFreshness;
 import com.jujin.agent.market.derive.SectorAccelerationService;
-import com.jujin.agent.market.derive.SectorDerivedService;
-import com.jujin.agent.market.screener.MaGoldenCrossScreener;
+import com.jujin.agent.local.market.derive.SectorDerivedService;
+import com.jujin.agent.local.market.screener.MaGoldenCrossScreener;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -23,7 +23,7 @@ import static com.jujin.agent.http.support.ApiSupport.intParam;
 import static com.jujin.agent.http.support.ApiSupport.queryParam;
 import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.market.service.QuoteService;
+import com.jujin.agent.local.market.service.QuoteService;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.account.WatchlistPort;
 

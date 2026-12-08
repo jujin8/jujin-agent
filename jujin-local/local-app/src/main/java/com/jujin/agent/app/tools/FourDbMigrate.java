@@ -1,6 +1,6 @@
 package com.jujin.agent.app.tools;
 
-import com.jujin.agent.storage.maintenance.FourDbMigration;
+import com.jujin.agent.local.storage.maintenance.FourDbMigration;
 
 import java.nio.file.Path;
 

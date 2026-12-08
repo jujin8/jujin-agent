@@ -1,6 +1,6 @@
 package com.jujin.agent.quant.precompute;
 
-import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.local.market.index.StockInfoIndex;
 import com.jujin.agent.quant.factor.FactorEngine;
 import com.jujin.agent.quant.factor.SectorHeatService;
 import com.jujin.agent.quant.factor.TechPrecomputeService;

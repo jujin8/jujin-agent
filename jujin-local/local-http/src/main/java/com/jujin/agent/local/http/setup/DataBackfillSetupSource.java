@@ -1,7 +1,7 @@
 package com.jujin.agent.local.http.setup;
 
-import com.jujin.agent.market.collect.DataBackfillService;
-import com.jujin.agent.market.collect.KlineWindowProgress;
+import com.jujin.agent.local.market.collect.DataBackfillService;
+import com.jujin.agent.local.market.collect.KlineWindowProgress;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 /** 把窗口化回填进度压成 setup 页需要的摘要。 */

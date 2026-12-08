@@ -1,10 +1,10 @@
 package com.jujin.agent.local;
 
-import com.jujin.agent.market.collect.MarketCollectionTasks;
+import com.jujin.agent.local.market.collect.MarketCollectionTasks;
 import com.jujin.agent.market.port.MarketCollectionPort;
 import com.jujin.agent.runtime.run.RunStore;
-import com.jujin.agent.storage.db.DataL0Check;
-import com.jujin.agent.storage.db.FileJobStore;
+import com.jujin.agent.local.storage.db.DataL0Check;
+import com.jujin.agent.local.storage.db.FileJobStore;
 import com.jujin.agent.local.adapters.assess.FileDiagnosisMemoryStore;
 import com.jujin.agent.local.adapters.assess.FileDiagnosisStore;
 import com.jujin.agent.local.adapters.assess.FileNodeDetailStore;
@@ -18,10 +18,10 @@ import com.jujin.agent.local.adapters.quant.FileSectorHistory;
 import com.jujin.agent.local.adapters.session.FileSessionRepository;
 import com.jujin.agent.local.adapters.search.FileSiteRepository;
 import com.jujin.agent.local.adapters.quant.FileBatchScoreRepository;
-import com.jujin.agent.storage.db.FileRunStore;
-import com.jujin.agent.storage.maintenance.FactorArchiveMaintenance;
+import com.jujin.agent.local.storage.db.FileRunStore;
+import com.jujin.agent.local.storage.maintenance.FactorArchiveMaintenance;
 import com.jujin.agent.storage.maintenance.FactorArchiveMaintenancePort;
-import com.jujin.agent.storage.maintenance.RetentionSweep;
+import com.jujin.agent.local.storage.maintenance.RetentionSweep;
 import com.jujin.agent.storage.maintenance.RetentionSweepPort;
 import com.jujin.agent.storage.port.DataQualityPort;
 import com.jujin.agent.runtime.job.JobStore;

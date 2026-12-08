@@ -5,7 +5,7 @@ import com.jujin.agent.local.storage.content.LocalContentStores;
 import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.local.storage.account.WatchlistStore;
 import com.jujin.agent.content.docs.DocSearchStore;
 import com.jujin.agent.content.docs.DocumentStore;
 import com.jujin.agent.content.docs.InboxStore;

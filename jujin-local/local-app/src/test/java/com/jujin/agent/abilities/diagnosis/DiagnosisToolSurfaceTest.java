@@ -37,7 +37,7 @@ class DiagnosisToolSurfaceTest {
     void fullSubmitsRunAndReturnsImmediately(@TempDir Path home) throws Exception {
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var service = new DiagnosisRunService(blockingPort(started, release), store, new com.jujin.agent.runtime.run.RunCancellations());
         var ability = new DiagnosisAbility(blockingPort(started, release), null, service);
         var tool = tool(ability, "deep_diagnosis");
@@ -60,7 +60,7 @@ class DiagnosisToolSurfaceTest {
     /** light 保持同步：工具输出里直接有结论。 */
     @Test
     void lightStillRunsSynchronously(@TempDir Path home) throws Exception {
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var service = new DiagnosisRunService(brokenPort(), store, new com.jujin.agent.runtime.run.RunCancellations());
         var ability = new DiagnosisAbility(brokenPort(), null, service);
 
@@ -105,7 +105,7 @@ class DiagnosisToolSurfaceTest {
 
     @Test
     void taskStatus_reportsMissingAndMalformedIds(@TempDir Path home) throws Exception {
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var tool = taskTool(null, store, "get_task_status");
 
         assertTrue(tool.invoke(Map.of("runId", "r-does-not-exist")).text().contains("找不到任务"));
@@ -117,8 +117,8 @@ class DiagnosisToolSurfaceTest {
 
     @Test
     void runResultReadsBoundedPageAndReportsNonTerminal(@TempDir Path home) throws Exception {
-        var objects = new com.jujin.agent.storage.object.FileObjectStorage(home);
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var objects = new com.jujin.agent.local.storage.object.FileObjectStorage(home);
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var result = new DiagnosisResult("600519", "贵州茅台", "2026-11-11",
             DiagnosisResult.Decision.BUY, BigDecimal.valueOf(82), "估值合理，维持买入",
             List.of(new DiagnosisResult.AnalystReport("analyst_technical",
@@ -147,7 +147,7 @@ class DiagnosisToolSurfaceTest {
 
     @Test
     void runResultFallsBackToSummaryWhenObjectIsMissing(@TempDir Path home) throws Exception {
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var service = new DiagnosisRunService(brokenPort(), store,
             new com.jujin.agent.runtime.run.RunCancellations());
         var id = store.create(DiagnosisRunService.KIND, "local", "旧 run").id();
@@ -166,7 +166,7 @@ class DiagnosisToolSurfaceTest {
     /** 取消成功：措辞必须是"结果不再采用"，不能说"已停止执行"（后者暗示算力省了）。 */
     @Test
     void runCancel_saysResultDiscarded_notExecutionStopped(@TempDir Path home) throws Exception {
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var blocked = new CountDownLatch(1);
         var started = new CountDownLatch(1);
         var service = new DiagnosisRunService(new DiagnosisPort() {
@@ -195,7 +195,7 @@ class DiagnosisToolSurfaceTest {
     /** 已结束的 run：不是报错，是既成事实 —— 输出要说明它现在是什么状态。 */
     @Test
     void runCancel_onFinishedRun_saysWhyNot(@TempDir Path home) throws Exception {
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var service = new DiagnosisRunService(brokenPort(), store,
             new com.jujin.agent.runtime.run.RunCancellations());
         var id = store.create(DiagnosisRunService.KIND, "local", "已完成的深挖").id();
@@ -210,7 +210,7 @@ class DiagnosisToolSurfaceTest {
 
     @Test
     void runCancel_handlesMissingAndMalformedIds(@TempDir Path home) throws Exception {
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var service = new DiagnosisRunService(brokenPort(), store,
             new com.jujin.agent.runtime.run.RunCancellations());
         var cancel = taskTool(service, store, "cancel_task");
@@ -240,7 +240,7 @@ class DiagnosisToolSurfaceTest {
             status == RunStatus.SUCCEEDED ? "决策：BUY" : null, error);
     }
 
-    private static void awaitTerminal(com.jujin.agent.storage.db.FileRunStore store, RunId id)
+    private static void awaitTerminal(com.jujin.agent.local.storage.db.FileRunStore store, RunId id)
             throws InterruptedException {
         long deadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < deadline) {
@@ -251,7 +251,7 @@ class DiagnosisToolSurfaceTest {
     }
 
     private static com.jujin.agent.runtime.tool.Tool taskTool(
-            DiagnosisRunService service, com.jujin.agent.storage.db.FileRunStore store, String name) {
+            DiagnosisRunService service, com.jujin.agent.local.storage.db.FileRunStore store, String name) {
         var ability = new BacktestAbility(List.of(), null, null, null, service, store);
         var reg = new com.jujin.agent.runtime.tool.ToolRegistry();
         for (var t : ability.toolsFor(new com.jujin.agent.runtime.tool.AbilityContext(

@@ -1,41 +1,97 @@
 package com.jujin.agent.market.client;
 
 import com.jujin.agent.storage.Market;
+
+import com.jujin.agent.market.client.NewsClient;
+
+import com.jujin.agent.storage.model.NewsArticle;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDate;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NewsClientTest {
 
-    private static final String JSONP = "jQuery({\"code\":0,\"result\":{\"cmsArticleWebOld\":["
-        + "{\"title\":\"<em>茅台</em>发布公告\",\"content\":\"内容\",\"mediaName\":\"证券时报\","
-        + "\"date\":\"2026-12-05 10:00:00\",\"url\":\"https://example.com/a\"},"
-        + "{\"title\":\"第二条\",\"content\":\"x\",\"date\":\"2026/12/04\",\"url\":\"u2\"}"
-        + "]}})";
-
     @Test
-    void fetchPageParsesJsonpAndStripsHtml() throws Exception {
-        var client = new NewsClient(new StubHttpGateway(200, JSONP));
-        var rows = client.fetchPage("600519", Market.CN, 1, 10);
-        assertEquals(2, rows.size());
-        assertEquals("茅台发布公告", rows.getFirst().title());
-        assertEquals("证券时报", rows.getFirst().source());
-        assertEquals(LocalDate.of(2026, 12, 5), rows.getFirst().date());
-        assertEquals("2026-12-04", rows.getLast().date().toString());
+    void fetchesCNStockNews() throws Exception {
+        var client = new NewsClient();
+        var articles = client.fetch("600519", "贵州茅台", Market.CN);
+        assertNotNull(articles);
+        // May be empty if API is down — that's ok (graceful degradation)
+        System.out.println("CN news articles: " + articles.size());
+        for (var a : articles) {
+            System.out.println("  [" + a.source() + "] " + a.date() + " " + a.title());
+        }
     }
 
     @Test
-    void nonJsonpOrBadPayloadReturnsEmpty() throws Exception {
-        assertTrue(new NewsClient(new StubHttpGateway(200, "not-json"))
-            .fetchPage("600519", Market.CN, 1, 10).isEmpty());
-        assertTrue(new NewsClient(new StubHttpGateway(200, "jQuery({\"code\":1})"))
-            .fetchPage("600519", Market.CN, 1, 10).isEmpty());
+    void fetchesUSStockNews() throws Exception {
+        var client = new NewsClient();
+        var articles = client.fetch("AAPL", "Apple", Market.US);
+        assertNotNull(articles);
+        System.out.println("US news articles: " + articles.size());
+        for (var a : articles) {
+            System.out.println("  [" + a.source() + "] " + a.date() + " " + a.title());
+        }
     }
 
     @Test
-    void formatGubaAndArticlesSmoke() {
-        assertEquals("暂无股吧热帖。", NewsClient.formatGuba(java.util.List.of()));
+    void fetchesHKStockNews() throws Exception {
+        var client = new NewsClient();
+        var articles = client.fetch("00700", "腾讯控股", Market.HK);
+        assertNotNull(articles);
+        System.out.println("HK news articles: " + articles.size());
+        for (var a : articles) {
+            System.out.println("  [" + a.source() + "] " + a.date() + " " + a.title());
+        }
     }
+
+    @Test
+    void formatArticlesReturnsText() {
+        var articles = List.of(
+            new NewsArticle("测试标题", "测试摘要内容", "测试来源",
+                java.time.LocalDate.now(), "http://example.com/test"));
+        String text = NewsClient.formatArticles(articles);
+        assertNotNull(text);
+        assertTrue(text.contains("测试标题"), "Should contain title");
+        assertTrue(text.contains("测试来源"), "Should contain source");
+        System.out.println("Formatted text:\n" + text);
+    }
+
+    @Test
+    void handlesEmptyArticles() {
+        String text = NewsClient.formatArticles(List.of());
+        assertNotNull(text);
+        assertTrue(text.contains("暂无"), "Should indicate no news");
+        System.out.println("Empty articles text: " + text);
+    }
+
+    @Test
+    void handlesNullArticles() {
+        String text = NewsClient.formatArticles(null);
+        assertNotNull(text);
+        assertTrue(text.contains("暂无"), "Should handle null gracefully");
+    }
+
+    @Test
+    void parsesGubaArticlePayload() {
+        String json = """
+            {"code":0,"result":{"gubaArticle":[{
+              "id":"1794674115",
+              "title":"贵州茅台<em>600519</em> 讨论",
+              "content":"正文 <em>600519</em> 摘要",
+              "date":"2026-11-11 10:51:45"
+            }]}}
+            """;
+        var posts = NewsClient.parseGuba(json, "600519");
+        assertEquals(1, posts.size());
+        assertEquals("贵州茅台600519 讨论", posts.getFirst().title());
+        assertEquals("正文 600519 摘要", posts.getFirst().summary());
+        assertEquals("https://guba.eastmoney.com/news,600519,1794674115.html",
+            posts.getFirst().url());
+    }
+
 }

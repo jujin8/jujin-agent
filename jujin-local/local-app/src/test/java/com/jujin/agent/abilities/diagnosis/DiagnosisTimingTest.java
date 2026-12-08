@@ -75,7 +75,7 @@ class DiagnosisTimingTest {
     void noRecordsSaysSo(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            String out = tool(new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir))).invoke(Map.of()).text();
+            String out = tool(new AttributionStore(new com.jujin.agent.local.storage.db.AccountDatabases(homeDir))).invoke(Map.of()).text();
             assertTrue(out.contains("还没有节点归因记录"), out);
         } finally {
             db.close();
@@ -94,7 +94,7 @@ class DiagnosisTimingTest {
     void listsSlowestNodesOfLatestRun(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
+            var store = new AttributionStore(new com.jujin.agent.local.storage.db.AccountDatabases(homeDir));
             LocalDate d = LocalDate.of(2024, 6, 3);
             node(store, d, "600519", "plan", 86_688, true, null);
             node(store, d, "600519", "manager", 63_082, true, null);
@@ -117,7 +117,7 @@ class DiagnosisTimingTest {
     void failedNodesAreFlagged(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
+            var store = new AttributionStore(new com.jujin.agent.local.storage.db.AccountDatabases(homeDir));
             LocalDate d = LocalDate.of(2024, 6, 3);
             node(store, d, "600519", "observer", 1_200, false, "LLM timeout");
             node(store, d, "600519", "plan", 5_000, true, null);
@@ -135,7 +135,7 @@ class DiagnosisTimingTest {
     void singleRunDoesNotPrintAverageBoard(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
+            var store = new AttributionStore(new com.jujin.agent.local.storage.db.AccountDatabases(homeDir));
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 5_000, true, null);
 
             String out = tool(store).invoke(Map.of()).text();
@@ -153,7 +153,7 @@ class DiagnosisTimingTest {
     void multipleRunsPrintAverageBoard(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
+            var store = new AttributionStore(new com.jujin.agent.local.storage.db.AccountDatabases(homeDir));
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 10_000, true, null);
             node(store, LocalDate.of(2024, 6, 4), "000001", "plan", 30_000, true, null);
 
@@ -171,7 +171,7 @@ class DiagnosisTimingTest {
     void unknownCodeDoesNotFallBackToGlobal(@TempDir Path homeDir) throws Exception {
         var db = sqlite(homeDir.resolve("attr.db"));
         try {
-            var store = new AttributionStore(new com.jujin.agent.storage.db.AccountDatabases(homeDir));
+            var store = new AttributionStore(new com.jujin.agent.local.storage.db.AccountDatabases(homeDir));
             node(store, LocalDate.of(2024, 6, 3), "600519", "plan", 5_000, true, null);
 
             String out = tool(store).invoke(Map.of("code", "999999")).text();

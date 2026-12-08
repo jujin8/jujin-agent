@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.local.storage.account.AccountStore;
 import com.jujin.agent.assess.memory.MemoryExtractor;
 import com.jujin.agent.account.profile.InvestorProfile;
 import com.jujin.agent.local.adapters.profile.UserProfileStore;

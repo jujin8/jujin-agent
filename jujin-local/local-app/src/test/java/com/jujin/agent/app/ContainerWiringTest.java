@@ -91,7 +91,7 @@ class ContainerWiringTest {
         var app = FreewayApp.create(
                 new com.jujin.agent.local.AppModule(),
                 new com.jujin.freeway.db.DbModule(),
-                new com.jujin.agent.market.wiring.DataModule(),
+                new com.jujin.agent.local.market.wiring.DataModule(),
                 new com.jujin.agent.session.SessionModule(),
                 new com.jujin.agent.analysis.AnalysisModule(),
                 new com.jujin.agent.local.http.HttpModule(),

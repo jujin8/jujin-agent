@@ -3,7 +3,7 @@ package com.jujin.agent.local;
 import com.jujin.agent.analysis.AnalysisModule;
 import com.jujin.agent.app.AgentConfigLoader;
 import com.jujin.agent.app.BootstrapConfig;
-import com.jujin.agent.market.wiring.DataModule;
+import com.jujin.agent.local.market.wiring.DataModule;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.flow.FlowModule;
@@ -140,7 +140,7 @@ public final class AgentApp {
         // ═══════════════════════════════════════════════════════════
         com.jujin.agent.config.StoragePaths.ensureRoots();
         try {
-            com.jujin.agent.storage.db.LayoutMigration.run(
+            com.jujin.agent.local.storage.db.LayoutMigration.run(
                 com.jujin.agent.config.StoragePaths.home(),
                 com.jujin.agent.config.StoragePaths.data(),
                 com.jujin.agent.config.StoragePaths.app(),
@@ -183,7 +183,7 @@ public final class AgentApp {
         // 失败 = 启动失败：迁移没成功就启动，会让"bars 还是元、代码按万元"的库继续被读写，
         // 把口径错误写进新数据（且因子口径标记可能被误写为最新，永久掩盖）。
         try {
-            app.get(com.jujin.agent.storage.db.PublicDatabases.class).bootstrapAll();
+            app.get(com.jujin.agent.local.storage.db.PublicDatabases.class).bootstrapAll();
         } catch (RuntimeException e) {
             var root = e;
             while (root.getCause() instanceof RuntimeException cause && cause != root) root = cause;

@@ -26,7 +26,7 @@ class MarketAbilityTest {
 
     private static MarketAbility tools(Path homeDir) {
         return new MarketAbility(null, null, null,
-            new com.jujin.agent.account.WatchlistStore(homeDir));
+            new com.jujin.agent.local.storage.account.WatchlistStore(homeDir));
     }
 
     /** 用生产入口 toolsFor 组注册表；legacy registryFor 已删除。 */
@@ -113,7 +113,7 @@ class MarketAbilityTest {
 
     @Test
     void watchlistTools_mutateRequestedAccountOnly(@TempDir Path homeDir) {
-        var store = new com.jujin.agent.account.WatchlistStore(homeDir);
+        var store = new com.jujin.agent.local.storage.account.WatchlistStore(homeDir);
         var t = new MarketAbility(null, null, null, store);
 
         var local = registry(t, AccountContext.local(), Market.CN);

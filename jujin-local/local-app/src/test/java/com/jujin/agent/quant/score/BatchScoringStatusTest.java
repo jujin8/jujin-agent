@@ -1,7 +1,7 @@
 package com.jujin.agent.quant.score;
 
 import com.jujin.agent.runtime.job.JobStore;
-import com.jujin.agent.storage.db.FileJobStore;
+import com.jujin.agent.local.storage.db.FileJobStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

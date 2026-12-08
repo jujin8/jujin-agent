@@ -94,7 +94,7 @@ class DiagnosisAbilityTest {
     void fullIsExplicitChoice_andBecomesARun(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home)
             throws Exception {
         var g = new FakePort();
-        var store = new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
         var runs = new DiagnosisRunService(g, store, new com.jujin.agent.runtime.run.RunCancellations());
         var reg = new ToolRegistry();
         reg.registerAll(new DiagnosisAbility(g, null, runs).toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));

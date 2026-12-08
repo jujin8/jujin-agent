@@ -66,14 +66,14 @@ bytes
 ## 完整性审计
 
 ```bash
-java -cp ... com.jujin.agent.storage.object.ObjectStorageAuditApp   --root /mnt/jujin/objects
+java -cp ... com.jujin.agent.local.storage.object.ObjectStorageAuditApp   --root /mnt/jujin/objects
 ```
 
 或使用：
 
 ```bash
 mvn -pl jujin-local/local-storage exec:java \
-  -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageAuditApp \
+  -Dexec.mainClass=com.jujin.agent.local.storage.object.ObjectStorageAuditApp \
   -Dexec.args="--root /mnt/jujin/objects"
 ```
 
@@ -131,7 +131,7 @@ objectOrphanMetadata
 
 ```bash
 mvn -pl jujin-local/local-storage exec:java \
-  -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageRestoreApp \
+  -Dexec.mainClass=com.jujin.agent.local.storage.object.ObjectStorageRestoreApp \
   -Dexec.args="--root /mnt/jujin/objects --list"
 ```
 
@@ -147,7 +147,7 @@ ObjectStorageRestoreApp --root /mnt/jujin/objects   --restore "reports|agent-202
 
 ```bash
 mvn -pl jujin-local/local-storage exec:java \
-  -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageTrashApp \
+  -Dexec.mainClass=com.jujin.agent.local.storage.object.ObjectStorageTrashApp \
   -Dexec.args="--root /mnt/jujin/objects --older-than-days 30"
 ```
 
@@ -180,7 +180,7 @@ bucket 总容量软上限：
 
 ```bash
 mvn -pl jujin-local/local-storage exec:java \
-  -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageCapacityApp \
+  -Dexec.mainClass=com.jujin.agent.local.storage.object.ObjectStorageCapacityApp \
   -Dexec.args="--root /mnt/jujin/objects --max-bucket-bytes 10737418240   --bucket-limit accounts=5368709120   --warn-percent 80 --critical-percent 95"
 ```
 

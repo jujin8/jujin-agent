@@ -12,7 +12,7 @@ import java.util.Optional;
  * K 线读取端口 —— 只声明"读一段行情"所需的操作。
  *
  * <h2>为什么要有这一层</h2>
- * 在此之前，quant 的因子引擎与回测引擎只能 `import com.jujin.agent.storage.db.KlineStore`
+ * 在此之前，quant 的因子引擎与回测引擎只能 只能直接依赖 `local.storage.db.KlineStore`
  * —— 一个具体到 SQLite 表名的类。于是"读 K 线"这件事和"数据存在 quote.db.bars 里"
  * 被永久绑在了一起：换存储要改 14 个文件，而其中 13 个根本不关心表结构。
  *

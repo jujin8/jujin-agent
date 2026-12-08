@@ -11,8 +11,8 @@ import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.db.FileRunStore;
-import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.local.storage.db.FileRunStore;
+import com.jujin.agent.local.storage.object.FileObjectStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

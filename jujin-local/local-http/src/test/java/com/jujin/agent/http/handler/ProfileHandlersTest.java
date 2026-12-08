@@ -4,7 +4,7 @@ import com.jujin.agent.http.handlers.*;
 import com.jujin.agent.local.http.handler.*;
 
 import com.jujin.agent.local.adapters.profile.UserProfileStore;
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.local.storage.account.AccountStore;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.http.support.RequestAccounts;

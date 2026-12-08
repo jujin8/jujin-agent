@@ -1,6 +1,6 @@
 package com.jujin.agent.app.tools;
 
-import com.jujin.agent.storage.maintenance.FactorArchiveMigration;
+import com.jujin.agent.local.storage.maintenance.FactorArchiveMigration;
 
 import java.nio.file.Path;
 import java.time.LocalDate;

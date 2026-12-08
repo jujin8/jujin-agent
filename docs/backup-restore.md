@@ -121,7 +121,7 @@ pg_dump 源库
 
 ```bash
 mvn -pl jujin-local/local-storage exec:java \
-  -Dexec.mainClass=com.jujin.agent.storage.object.ObjectStorageAuditApp \
+  -Dexec.mainClass=com.jujin.agent.local.storage.object.ObjectStorageAuditApp \
   -Dexec.args="--root /mnt/jujin/objects"
 ```
 

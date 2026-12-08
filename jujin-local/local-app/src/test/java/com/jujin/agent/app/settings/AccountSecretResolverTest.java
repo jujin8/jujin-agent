@@ -1,6 +1,6 @@
 package com.jujin.agent.app.settings;
 
-import com.jujin.agent.storage.db.AccountDatabases;
+import com.jujin.agent.local.storage.db.AccountDatabases;
 import com.jujin.agent.account.store.AccountSecretsStore;
 import com.jujin.agent.storage.secret.AccountSecretKeys;
 import com.jujin.freeway.commons.coercion.CoercerDefault;

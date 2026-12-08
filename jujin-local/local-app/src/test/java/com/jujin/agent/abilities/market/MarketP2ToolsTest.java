@@ -1,6 +1,6 @@
 package com.jujin.agent.abilities.market;
 
-import com.jujin.agent.account.WatchlistStore;
+import com.jujin.agent.local.storage.account.WatchlistStore;
 import com.jujin.agent.market.model.GlobalQuote;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.Tool;

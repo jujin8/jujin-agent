@@ -1,6 +1,6 @@
 package com.jujin.agent.content.docs;
 
-import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.local.storage.object.FileObjectStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,7 +16,7 @@ class IndexRepairTest {
     @Test
     void dryRunDoesNotChangeAnything(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
+        var accounts = new com.jujin.agent.local.storage.db.AccountDatabases(home);
         var docs = new DocumentStore(objects, accounts);
         var reports = new ReportStore(objects, accounts, docs);
         var repair = new IndexRepair(docs, reports, accounts);
@@ -35,7 +35,7 @@ class IndexRepairTest {
     @Test
     void pruneDanglingDocumentIndexOnlyWhenExplicit(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
+        var accounts = new com.jujin.agent.local.storage.db.AccountDatabases(home);
         var docs = new DocumentStore(objects, accounts);
         var reports = new ReportStore(objects, accounts, docs);
         var repair = new IndexRepair(docs, reports, accounts);
@@ -56,7 +56,7 @@ class IndexRepairTest {
     @Test
     void orphanReportBodyIsIndexedAdditively(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
+        var accounts = new com.jujin.agent.local.storage.db.AccountDatabases(home);
         var docs = new DocumentStore(objects, accounts);
         var reports = new ReportStore(objects, accounts, docs);
         var repair = new IndexRepair(docs, reports, accounts);
@@ -75,7 +75,7 @@ class IndexRepairTest {
     @Test
     void historyPagesAndFiltersByAction(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
-        var accounts = new com.jujin.agent.storage.db.AccountDatabases(home);
+        var accounts = new com.jujin.agent.local.storage.db.AccountDatabases(home);
         var docs = new DocumentStore(objects, accounts);
         var reports = new ReportStore(objects, accounts, docs);
         var repair = new IndexRepair(docs, reports, accounts);

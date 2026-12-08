@@ -28,8 +28,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class DiagnosisRunServiceTest {
 
-    private static com.jujin.agent.storage.db.FileRunStore runs(Path home) {
-        return new com.jujin.agent.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+    private static com.jujin.agent.local.storage.db.FileRunStore runs(Path home) {
+        return new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
     }
 
     private static DiagnosisRunService service(DiagnosisPort port, Path home) {
@@ -157,7 +157,7 @@ class DiagnosisRunServiceTest {
 
     @Test
     void fullResultIsStoredAndPaged(@TempDir Path home) throws Exception {
-        var objects = new com.jujin.agent.storage.object.FileObjectStorage(home);
+        var objects = new com.jujin.agent.local.storage.object.FileObjectStorage(home);
         var store = runs(home);
         var result = new DiagnosisResult("600519", "贵州茅台", "2026-11-11",
             DiagnosisResult.Decision.BUY, BigDecimal.valueOf(82), "估值合理，维持买入",
@@ -220,7 +220,7 @@ class DiagnosisRunServiceTest {
     /** 跨账户：B 拿到 A 的 runId 也不能读状态/全文/取消。 */
     @Test
     void runIdIsScopedByAccount(@TempDir Path home) throws Exception {
-        var objects = new com.jujin.agent.storage.object.FileObjectStorage(home);
+        var objects = new com.jujin.agent.local.storage.object.FileObjectStorage(home);
         var store = runs(home);
         var service = new DiagnosisRunService(new FakePort(sample(), null), store,
             new com.jujin.agent.runtime.run.RunCancellations(), objects);

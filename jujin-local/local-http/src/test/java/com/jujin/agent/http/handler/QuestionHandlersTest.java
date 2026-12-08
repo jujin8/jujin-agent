@@ -3,7 +3,7 @@ package com.jujin.agent.http.handler;
 import com.jujin.agent.http.handlers.*;
 import com.jujin.agent.local.http.handler.*;
 
-import com.jujin.agent.account.AccountStore;
+import com.jujin.agent.local.storage.account.AccountStore;
 import com.jujin.agent.harness.question.PendingQuestions;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.runtime.identity.RequestAccount;

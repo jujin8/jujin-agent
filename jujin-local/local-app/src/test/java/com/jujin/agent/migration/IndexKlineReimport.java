@@ -3,8 +3,8 @@ package com.jujin.agent.migration;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.config.StoragePaths;
-import com.jujin.agent.storage.db.AdjFactorStore;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.local.storage.db.AdjFactorStore;
+import com.jujin.agent.local.storage.db.KlineStore;
 import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -79,9 +79,9 @@ public final class IndexKlineReimport {
                     }
                     @Override public String expand(String input) { return input; }
                 };
-                var dbs = new com.jujin.agent.storage.db.PublicDatabases(symbols, StoragePaths.data());
+                var dbs = new com.jujin.agent.local.storage.db.PublicDatabases(symbols, StoragePaths.data());
                 dbs.bootstrapAll();
-                dbRows = new com.jujin.agent.storage.db.QuoteBars(dbs)
+                dbRows = new com.jujin.agent.local.storage.db.QuoteBars(dbs)
                     .upsert(indexBars, e.getKey(), Market.CN, "D", true);
             } catch (RuntimeException ex) {
                 LOG.warn("index {} 写库失败: {}", e.getKey(), ex.getMessage());

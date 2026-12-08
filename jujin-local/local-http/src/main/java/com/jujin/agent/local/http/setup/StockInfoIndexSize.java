@@ -1,6 +1,6 @@
 package com.jujin.agent.local.http.setup;
 
-import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.local.market.index.StockInfoIndex;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 /** 交易股票索引的当前规模。 */

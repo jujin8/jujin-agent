@@ -1,7 +1,7 @@
 package com.jujin.agent.local.storage.content;
 
 import com.jujin.agent.config.StoragePaths;
-import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.local.storage.object.FileObjectStorage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

@@ -1,9 +1,9 @@
 package com.jujin.agent.app.tools;
 
 import com.jujin.agent.config.StoragePaths;
-import com.jujin.agent.storage.db.FactorArchive;
+import com.jujin.agent.local.storage.db.FactorArchive;
 import com.jujin.agent.storage.contract.FactorArchiveManifest;
-import com.jujin.agent.storage.db.PublicDatabases;
+import com.jujin.agent.local.storage.db.PublicDatabases;
 import com.jujin.agent.storage.port.FactorRow;
 import com.jujin.agent.storage.port.TechRow;
 import com.jujin.freeway.db.Database;
@@ -36,9 +36,9 @@ class FactorArchiveToolTest {
         Path file = dir.resolve("factor.db");
         try (var db = open(file)) {
             PublicDatabases.migrate(db, StoragePaths.DB_FACTOR);
-            var store = new com.jujin.agent.storage.db.PrecomputedFactorStore(db,
-                com.jujin.agent.storage.db.PrecomputedFactorStore.ReadMode.AUTO,
-                com.jujin.agent.storage.db.PrecomputedFactorStore.WriteMode.BOTH);
+            var store = new com.jujin.agent.local.storage.db.PrecomputedFactorStore(db,
+                com.jujin.agent.local.storage.db.PrecomputedFactorStore.ReadMode.AUTO,
+                com.jujin.agent.local.storage.db.PrecomputedFactorStore.WriteMode.BOTH);
             var factors = new ArrayList<FactorRow>();
             var tech = new ArrayList<TechRow>();
             for (int y : YEARS) {
@@ -61,10 +61,10 @@ class FactorArchiveToolTest {
         Path file = dir.resolve("factor.db");
         try (var db = open(file)) {
             PublicDatabases.migrate(db, StoragePaths.DB_FACTOR);
-            var store = new com.jujin.agent.storage.db.PrecomputedFactorStore(db,
-                com.jujin.agent.storage.db.PrecomputedFactorStore.ReadMode.AUTO,
-                v2 ? com.jujin.agent.storage.db.PrecomputedFactorStore.WriteMode.V2
-                   : com.jujin.agent.storage.db.PrecomputedFactorStore.WriteMode.JSON);
+            var store = new com.jujin.agent.local.storage.db.PrecomputedFactorStore(db,
+                com.jujin.agent.local.storage.db.PrecomputedFactorStore.ReadMode.AUTO,
+                v2 ? com.jujin.agent.local.storage.db.PrecomputedFactorStore.WriteMode.V2
+                   : com.jujin.agent.local.storage.db.PrecomputedFactorStore.WriteMode.JSON);
             var factors = new ArrayList<FactorRow>();
             var tech = new ArrayList<TechRow>();
             for (int y : YEARS) {

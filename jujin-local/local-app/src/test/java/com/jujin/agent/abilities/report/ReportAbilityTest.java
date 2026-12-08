@@ -67,14 +67,14 @@ class ReportAbilityTest {
 
         var md = store.savedReports("local").stream()
             .filter(p -> p.endsWith(".md")).findFirst().orElseThrow();
-        String content = new String(new com.jujin.agent.storage.object.FileObjectStorage(homeDir)
+        String content = new String(new com.jujin.agent.local.storage.object.FileObjectStorage(homeDir)
             .get("accounts", md).orElseThrow(), java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(content.startsWith("---"), "Markdown 带 YAML 头（来源可人工读）: " + content);
         assertTrue(content.contains("维持持有"));
 
         var html = store.savedReports("local").stream()
             .filter(p -> p.endsWith(".html")).findFirst().orElseThrow();
-        assertTrue(new com.jujin.agent.storage.object.FileObjectStorage(homeDir)
+        assertTrue(new com.jujin.agent.local.storage.object.FileObjectStorage(homeDir)
             .get("accounts", html).isEmpty(), "HTML 应是读取时派生，不落第二份对象");
         String htmlContent = new String(store.bodyOf("local", html).orElseThrow(),
             java.nio.charset.StandardCharsets.UTF_8);
@@ -212,7 +212,7 @@ class ReportAbilityTest {
     /** 旧对象正文没有索引时，首次访问补登记到账户库。 */
     @Test
     void legacyReportObjectsAreIndexed(@TempDir Path homeDir) throws Exception {
-        var objects = new com.jujin.agent.storage.object.FileObjectStorage(homeDir);
+        var objects = new com.jujin.agent.local.storage.object.FileObjectStorage(homeDir);
         objects.put("accounts", "local/reports/agent-2026-01-01-legacy.md",
             "旧正文".getBytes(java.nio.charset.StandardCharsets.UTF_8), "text/markdown");
         objects.put("accounts", "local/reports/agent-2026-01-01-legacy.html",

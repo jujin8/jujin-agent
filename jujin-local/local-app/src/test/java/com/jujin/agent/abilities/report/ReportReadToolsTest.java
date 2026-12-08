@@ -7,7 +7,7 @@ import com.jujin.agent.content.docs.ReportStore;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.ToolRegistry;
-import com.jujin.agent.storage.object.FileObjectStorage;
+import com.jujin.agent.local.storage.object.FileObjectStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

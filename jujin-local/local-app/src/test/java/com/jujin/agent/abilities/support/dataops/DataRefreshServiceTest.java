@@ -1,8 +1,8 @@
 package com.jujin.agent.abilities.support.dataops;
 
 import com.jujin.agent.account.WatchlistPort;
-import com.jujin.agent.market.collect.DataCollector;
-import com.jujin.agent.market.index.StockInfoIndex;
+import com.jujin.agent.local.market.collect.DataCollector;
+import com.jujin.agent.local.market.index.StockInfoIndex;
 import com.jujin.agent.market.source.MarketDataFeed;
 import com.jujin.agent.market.source.MarketDataRefreshService;
 import com.jujin.agent.market.source.SourceRouteProfile;
@@ -10,7 +10,7 @@ import com.jujin.agent.market.spi.SourceAdapter;
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
-import com.jujin.agent.storage.db.KlineStore;
+import com.jujin.agent.local.storage.db.KlineStore;
 import com.jujin.agent.storage.model.DataCategory;
 import com.jujin.agent.storage.model.DataItem;
 import com.jujin.agent.storage.model.DataTopic;
@@ -126,7 +126,7 @@ class DataRefreshServiceTest {
 
     private DataRefreshService service(MarketDataFeed feed, KlineStore store) {
         var collector = new DataCollector(feed, store,
-            new com.jujin.agent.market.normalize.MarketBarIngestor(store), NO_WATCHLIST,
+            new com.jujin.agent.local.market.normalize.MarketBarIngestor(store), NO_WATCHLIST,
             new StockInfoIndex(dir, null), null, null);
         return new DataRefreshService(
             new MarketDataRefreshService(collector, null, null, null, null), null);

@@ -43,7 +43,7 @@ public final class DataSession {
     private final Map<DataTopic, List<DataItem>> resolved = new ConcurrentHashMap<>();
     private final Map<DataTopic, Instant> resolvedAt = new ConcurrentHashMap<>();
 
-    DataSession(String code, Market market, LocalDate asOfDate) {
+    public DataSession(String code, Market market, LocalDate asOfDate) {
         this.code = code;
         this.market = market;
         this.asOfDate = asOfDate;

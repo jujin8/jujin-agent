@@ -1,7 +1,7 @@
 package com.jujin.agent.app.tools;
 
 import com.jujin.agent.quant.factor.Factor;
-import com.jujin.agent.storage.maintenance.FactorCompactMigration;
+import com.jujin.agent.local.storage.maintenance.FactorCompactMigration;
 
 import java.nio.file.Path;
 import java.util.Arrays;
