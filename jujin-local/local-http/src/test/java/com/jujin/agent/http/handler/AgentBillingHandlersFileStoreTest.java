@@ -28,7 +28,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** BFF 按 sessionId + turnId 拉取已落盘账单。 */
-class AgentBillingHandlersTest {
+class AgentBillingHandlersFileStoreTest {
 
     @Test
     void returnsTurnBillAndRejectsUnknown(@TempDir Path home) throws Exception {

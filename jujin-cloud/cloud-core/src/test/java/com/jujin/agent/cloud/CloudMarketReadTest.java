@@ -251,6 +251,6 @@ class CloudMarketReadTest {
     }
 
     private static com.jujin.agent.storage.KLineBar bar(LocalDate date, String close) {
-        return TestBars.bar(date, close);
+        return CloudTestBars.bar(date, close);
     }
 }

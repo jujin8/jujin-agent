@@ -96,7 +96,7 @@ fi
 # ── ④ quant 不得依赖 data 的表级实现 ───────────────────────────
 # 端口化（C11）之后，quant 只认 data.port 的读契约。再冒出 `import ...data.db.X`
 # 就意味着又有人把"读 K 线"和"数据存在 quote.db.bars"绑在一起了 —— 换个存储要改一片。
-leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.storage\.db\.' \
+leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.local\.storage\.db\.' \
         jujin-engine/engine-quant/src/main/java 2>/dev/null || true)
 if [ -n "$leaks" ]; then
     echo "❌ quant 主源码依赖了 data 的表级实现（应改用 data.port）："
@@ -105,7 +105,7 @@ if [ -n "$leaks" ]; then
 fi
 
 # assess 也已端口化（2026-11-10）：同样不允许直连表级实现
-assess_leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.storage\.db\.' \
+assess_leaks=$(grep -rn --include='*.java' 'import com\.jujin\.agent\.local\.storage\.db\.' \
         jujin-engine/engine-assess/src/main/java 2>/dev/null || true)
 if [ -n "$assess_leaks" ]; then
     echo "❌ assess 主源码依赖了 data 的表级实现（应改用 data.port）："
@@ -115,13 +115,16 @@ fi
 
 
 # ── ⑤ 前的 FQN 盲区：import 守卫看不到全限定名直连 ───────────────
-# 2026-11-18 审计抓到 storage.port → storage.db 的常量反向引用、
-# quant → storage.db.SectorCache。这里用去注释/字符串后的 FQN 扫描补上。
+# 2026-11-18 审计抓到 storage.port → local.storage.db 的常量反向引用、
+# quant → local.storage.db.SectorCache。这里用去注释/字符串后的 FQN 扫描补上。
 python3 scripts/check_fqn_edges.py --self-test || fail=1
-for pair in     "jujin-engine/engine-quant/src/main/java:com.jujin.agent.storage.db."     "jujin-engine/engine-assess/src/main/java:com.jujin.agent.storage.db."     "jujin-engine/engine-ports/src/main/java:com.jujin.agent.storage.db."; do
+for pair in     "jujin-engine/engine-quant/src/main/java:com.jujin.agent.local.storage.db."     "jujin-engine/engine-assess/src/main/java:com.jujin.agent.local.storage.db."     "jujin-engine/engine-ports/src/main/java:com.jujin.agent.local.storage.db."; do
     root="${pair%%:*}"; forbid="${pair#*:}"
     python3 scripts/check_fqn_edges.py --root "$root" --forbid "$forbid" || fail=1
 done
+
+# ── ⑤ 前：main source 不得出现跨模块 split package ──
+python3 scripts/check-split-packages.py || fail=1
 
 # ── ⑤ 契约面不得反向依赖实现面 ───────────────────────────────
 # port/model 是存储契约，spi 是数据源契约；它们一旦 import 实现包，"端口化"就只剩一个说法。
@@ -208,7 +211,7 @@ if [ -f "$debt_list" ]; then
     # 口径：**表级实现**才算债务。`AccountDatabases`（按账户开库的句柄）与
     # `WriteGate`（写闸）是存储基础设施，不是某张表的实现 —— 一个住在 app 的私有
     # store（如 ScheduleStore）必须用它开自己的库，把它算成"绕过端口直连表"是误判。
-    # 2026-11-10 收紧到"除这两个之外的 storage.db 导入"。
+    # 2026-11-10 收紧到"除这两个之外的 local.storage.db 导入"。
     # 2026-11-11（S5）扩到 harness/session：上层一律经端口，"这个状态属于谁"才有唯一答案。
     find jujin-engine/engine-abilities/src/main/java jujin-local/local-http/src/main/java \
          jujin-local/local-app/src/main/java jujin-engine/engine-harness/src/main/java \
@@ -216,7 +219,7 @@ if [ -f "$debt_list" ]; then
          -name '*.java' -print0 2>/dev/null \
         | xargs -0 -r perl -ne '
             next if $ARGV =~ m{/com/jujin/agent/local/LocalAdapterModule\.java$};
-            next unless /^import com\.jujin\.agent\.storage\.db\.(\w+);/;
+            next unless /^import com\.jujin\.agent\.local\.storage\.db\.(\w+);/;
             my $c = $1;
             next if $c eq "AccountDatabases" || $c eq "WriteGate";
             print "$ARGV\n";' \

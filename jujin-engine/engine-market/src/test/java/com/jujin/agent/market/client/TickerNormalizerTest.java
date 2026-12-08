@@ -35,4 +35,24 @@ class TickerNormalizerTest {
         assertEquals("AAPL.US", TickerNormalizer.toTickFlow("AAPL", Market.US));
         assertEquals("700.HK", TickerNormalizer.toYahoo("00700", Market.HK));
     }
+
+    @Test
+    void detectsMarketsAndNormalizesPrefixForms() {
+        assertEquals("688017", TickerNormalizer.normalize("688017"));
+        assertEquals("600519", TickerNormalizer.normalize("SH600519"));
+        assertEquals("600519", TickerNormalizer.normalize("600519.sh"));
+        assertEquals("000858", TickerNormalizer.normalize("SZ000858"));
+        assertEquals("sh", TickerNormalizer.marketPrefix("600519"));
+        assertEquals("sz", TickerNormalizer.marketPrefix("000858"));
+        assertEquals("bj", TickerNormalizer.marketPrefix("832000"));
+        assertEquals("sh600519", TickerNormalizer.qualified("600519"));
+        assertEquals("bj832000", TickerNormalizer.qualified("832000"));
+        assertEquals("AAPL", TickerNormalizer.toYahoo("AAPL", Market.US));
+        assertEquals(Market.CN, Market.detect("600519"));
+        assertEquals(Market.US, Market.detect("AAPL"));
+        assertEquals(Market.HK, Market.detect("00700"));
+        assertEquals(Market.HK, Market.detect("0700.HK"));
+        assertEquals("", TickerNormalizer.normalize(""));
+        assertEquals("", TickerNormalizer.normalize("12345"));
+    }
 }

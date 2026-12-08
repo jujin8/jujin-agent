@@ -1,8 +1,9 @@
 # 重构状态与架构基线
 
-> 更新于 2026-12-07。历史阶段日志在
+> 更新于 2026-12-08。**架构重构已完成**；历史阶段日志在
 > `docs/archive/refactor-state-through-2026-12.md` 与更早的
-> `docs/archive/refactor-state-history.md`；本文件只记录当前事实与未完成项。
+> `docs/archive/refactor-state-history.md`。本文件只记录当前事实与后续 backlog，
+> 结构性改名/拆包已冻结。
 
 ## 1. 当前结构
 
@@ -128,21 +129,26 @@ artifactId  runtime
 
 1. engine 文件 store / host path 注入已清零；后续只做 cloud parity 与测试归位。
 
-### P2
+### 后续 backlog（不在本次重构范围）
 
 > 边界决策：**cloud 是后台 server，不托管 WebUI，也不做 cloud 侧静态站点**。
 > WebUI 保持 local-only；BFF 只对外提供 API/SSE/Meta 契约。若未来出现独立域名的
 > 浏览器客户端，再单独评估 BFF CORS allowlist 与 token 策略。
 
-1. main source 的 exact split package 已清零：account/ledger/scheduler 的 model/port/service
-   分层、market/model、quant/port、cloud 各入口和 engine-http-handlers 的
-   analysis/market/metrics/content/profile/runtime/ledger 域均已完成。
-   `cloud-core/store` 根目录仅保留 `CloudDatabase`。
-2. 覆盖率棘轮已覆盖 engine-session、local-http、local-adapters、local-storage；
-   local-app aggregate 修正为所有 engine 模块的有效补充。engine-http-handlers 仍只有
-   少数纯映射测试，后续按 handler 域继续补。
-3. cloud site config 只提供内置站点；除非外部客户端明确需要用户自定义站点，否则不补。
-4. 文档索引中的历史文档已大部分归档；新增运行手册必须用当前 `-pl <path>` 并纳入守卫。
+1. engine-http-handlers 已补纯映射/后台任务单测；其余路由行为继续以 local-http
+   集成测试为主，后续只在发现缺口时按 handler 域补测试，不改变包结构。
+2. cloud site config 只提供内置站点；除非外部客户端明确需要用户自定义站点，否则不补。
+3. BFF CORS 仅在独立域名浏览器客户端出现时启用。
+4. 新增运行手册必须使用当前 `-pl <path>`，并纳入文档/契约守卫。
+
+### 本轮结构收口
+
+- main source exact split package = 0，并由 `scripts/check-split-packages.py` 常驻守卫；
+- account/ledger/scheduler 完成 model/port/service/rules 分层；
+- market model、quant port、cloud 入口包完成归位；
+- engine-http-handlers 按 analysis/market/metrics/content/profile/runtime/ledger 分包；
+- cloud-core/store 根目录仅保留 `CloudDatabase`；
+- 清理重复测试资产并统一测试命名。
 
 ## 7. 验证入口
 
@@ -153,8 +159,10 @@ bash scripts/check-project-boundaries.sh
 bash scripts/check-unused-deps.sh
 bash scripts/check-cycles.sh
 bash scripts/check-packages.sh
+python3 scripts/check-split-packages.py
 python3 scripts/check-contracts.py
 python3 scripts/check-docs.py
+python3 scripts/check-coverage.py   # 先跑 mvn -Pcoverage verify
 ```
 
 engine-assess / engine-http-support 的持久化测试现在通过 `@TempDir + StorageLayout` 隔离私有根，

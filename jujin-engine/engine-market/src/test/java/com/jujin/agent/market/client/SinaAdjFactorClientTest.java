@@ -1,8 +1,6 @@
-package com.jujin.agent.local.market.client;
+package com.jujin.agent.market.client;
 
-import com.jujin.agent.market.client.SinaAdjFactorClient;
 
-import com.jujin.agent.market.client.HttpGateway;
 
 import org.junit.jupiter.api.Test;
 

@@ -6,9 +6,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /** Cloud 测试用 K 线构造器：不依赖 local 的 KlineStore 类型。 */
-public final class TestBars {
+public final class CloudTestBars {
 
-    private TestBars() {}
+    private CloudTestBars() {}
 
     public static KLineBar bar(LocalDate date, BigDecimal open, BigDecimal high,
                                BigDecimal low, BigDecimal close, long volume,

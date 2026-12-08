@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>最要紧的两条：**三态互相独立**（8 种组合都得能表达），
  * 以及 **`live` 不落盘**（落盘就会在崩溃后说谎）。
  */
-class SessionStoreTest {
+class FileSessionStoreTest {
 
     private static final String ACC = "local";
     private static final long STALE = 60_000;

@@ -48,6 +48,8 @@
   消息归档/队列恢复/清理）；local-http/local-adapters/local-storage/engine-session 纳入覆盖率棘轮；
 - 修正覆盖率门：engine 模块统一使用 local-app aggregate，避免本地集成测试被漏算。
 - engine-http-handlers 按 analysis/market/metrics/content/profile/runtime/ledger 拆包；
+- 最终结构收口：main source split package 常驻守卫、重复测试资产清理、
+  重构状态文档标记完成；
 - engine account/ledger/scheduler 完成 model/port/service 分层，market/quant/cloud 入口包收敛；
   main source exact split package 降至 0。
 - BFF external contract 增补 `GET /bff/v1/sessions/{id}/events` SSE；

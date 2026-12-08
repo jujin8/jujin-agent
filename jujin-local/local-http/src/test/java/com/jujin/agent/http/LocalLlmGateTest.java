@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * （历史回归：POST /api/backtest/run 与 GET /api/dag 无 LLM key 时 503），
  * LLM 端点不得漏网。
  */
-class LlmGateTest {
+class LocalLlmGateTest {
 
     /**
      * 门控清单现在**从注册表派生**（{@code HttpModule.addLlm} 打标 + 启动钩子安装），

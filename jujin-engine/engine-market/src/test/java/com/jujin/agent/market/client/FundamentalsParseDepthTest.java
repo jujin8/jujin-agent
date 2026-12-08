@@ -1,6 +1,5 @@
-package com.jujin.agent.local.market;
+package com.jujin.agent.market.client;
 
-import com.jujin.agent.market.client.FundamentalsClient;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.junit.jupiter.api.Test;

@@ -40,6 +40,8 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
 - 审查必须验证计算逻辑与失败语义，不只看命名。
 - 文档只描述已落地事实；历史实验和踩坑写 `CHANGELOG.md` / 研究文档，并标注是否退场。
 - 受控数字（模块数 / DAG 节点与类型 / 路由数 / 分析师数）由 `scripts/check-docs.py` 在 `mvn verify` 中比对；改代码后同步改 README/AGENTS。
+- **main source 不得出现 split package**：同一 Java package 只能属于一个 Maven 模块；
+  `scripts/check-split-packages.py` 在 `mvn verify` 中做零容忍校验。
 
 ## 构建与运行
 

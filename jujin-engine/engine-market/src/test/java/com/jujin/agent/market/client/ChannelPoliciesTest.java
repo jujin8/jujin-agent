@@ -1,6 +1,5 @@
-package com.jujin.agent.local.market.client;
+package com.jujin.agent.market.client;
 
-import com.jujin.agent.market.client.ChannelPolicies;
 
 import org.junit.jupiter.api.Test;
 

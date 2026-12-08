@@ -67,7 +67,7 @@ class CloudDataQualityTest {
     void badBarAndSectorChangeAreReported() {
         seedClean();
         new PostgresKlineWriter(db, versions).upsert(
-            List.of(TestBars.bar(D3, new BigDecimal("10"), new BigDecimal("8"),
+            List.of(CloudTestBars.bar(D3, new BigDecimal("10"), new BigDecimal("8"),
                 new BigDecimal("9"), new BigDecimal("11"), 0, BigDecimal.ZERO)),
             "000001", Market.CN, KlinePeriod.DAILY);
         long sector = versions.begin(CloudDatasets.SECTOR_SNAPSHOT, "test:sector", null);
@@ -109,7 +109,7 @@ class CloudDataQualityTest {
 
     private void seedClean() {
         new PostgresKlineWriter(db, versions).upsert(
-            List.of(TestBars.bar(D4, new BigDecimal("10"), new BigDecimal("12"),
+            List.of(CloudTestBars.bar(D4, new BigDecimal("10"), new BigDecimal("12"),
                 new BigDecimal("9"), new BigDecimal("11"), 100, new BigDecimal("10.5"))),
             CODE, Market.CN, KlinePeriod.DAILY);
         new PostgresAdjFactorWriter(db, versions, new AdjFactorPointCache()).save(

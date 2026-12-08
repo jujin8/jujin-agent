@@ -1,8 +1,7 @@
-package com.jujin.agent.local.market.client;
+package com.jujin.agent.market.client;
 
 import com.jujin.agent.storage.Market;
 
-import com.jujin.agent.market.client.TencentFqKLineClient;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

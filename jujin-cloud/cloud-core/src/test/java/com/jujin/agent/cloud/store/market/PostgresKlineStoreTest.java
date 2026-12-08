@@ -137,6 +137,6 @@ class PostgresKlineStoreTest {
     }
 
     private static com.jujin.agent.storage.KLineBar bar(LocalDate date, String close) {
-        return com.jujin.agent.cloud.TestBars.bar(date, close);
+        return com.jujin.agent.cloud.CloudTestBars.bar(date, close);
     }
 }
