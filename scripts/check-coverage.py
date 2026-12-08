@@ -11,7 +11,11 @@ import sys
 # 2026-11-18 实测：market 23.3% / indicators 7.0% / quant 50.9% / cloud 66.6%。
 # 门槛取略低于实测值的棘轮，新增未覆盖代码会把这里顶红。
 MINIMUMS = {
-    'jujin-local/local-market': 20.0,
+    'jujin-local/local-market': 30.0,
+    'jujin-local/local-http': 78.0,
+    'jujin-local/local-adapters': 50.0,
+    'jujin-local/local-storage': 58.0,
+    'jujin-engine/engine-session': 70.0,
     'jujin-engine/engine-abilities': 45.0,
     'jujin-engine/engine-account': 45.0,
     'jujin-engine/engine-composition': 12.0,
@@ -29,8 +33,25 @@ MINIMUMS = {
     'jujin-cloud/cloud-ops': 55.0,
 }
 
-# local-app 仍承载 engine-quant 的数据库集成测试；其 aggregate 覆盖对 quant 是有效补充。
-AGGREGATE_SUPPLEMENT = {'jujin-engine/engine-quant'}
+# local-app 仍是 engine 的主要集成测试宿主；aggregate 覆盖对 engine 模块是有效补充。
+# 非 engine 模块始终使用自身报告，避免把 local-app 的覆盖错误算到 host adapter 头上。
+AGGREGATE_SUPPLEMENT = {
+    'jujin-engine/engine-abilities',
+    'jujin-engine/engine-account',
+    'jujin-engine/engine-assess',
+    'jujin-engine/engine-composition',
+    'jujin-engine/engine-content',
+    'jujin-engine/engine-harness',
+    'jujin-engine/engine-http-handlers',
+    'jujin-engine/engine-http-support',
+    'jujin-engine/engine-indicators',
+    'jujin-engine/engine-judgment',
+    'jujin-engine/engine-ledger',
+    'jujin-engine/engine-market',
+    'jujin-engine/engine-memory',
+    'jujin-engine/engine-quant',
+    'jujin-engine/engine-session',
+}
 
 
 def main() -> int:

@@ -138,7 +138,9 @@ artifactId  runtime
    quant-contract/scheduler 与 cloud 入口类需要明确层规则。
    `cloud-core/store` 已收敛为根目录仅 `CloudDatabase`，业务实现拆入
    object/session/job/scheduler/market/account/diagnosis 子包。
-2. 覆盖率与测试继续收紧：local-http/local-adapters/engine-session/engine-http-handlers。
+2. 覆盖率棘轮已覆盖 engine-session、local-http、local-adapters、local-storage；
+   local-app aggregate 修正为所有 engine 模块的有效补充。engine-http-handlers 仍只有
+   少数纯映射测试，后续按 handler 域继续补。
 3. cloud site config 只提供内置站点；除非外部客户端明确需要用户自定义站点，否则不补。
 4. 文档索引中的历史文档已大部分归档；新增运行手册必须用当前 `-pl <path>` 并纳入守卫。
 
