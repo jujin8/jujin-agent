@@ -1,7 +1,7 @@
 package com.jujin.agent.local.storage.account;
 
-import com.jujin.agent.account.WatchlistPort;
-import com.jujin.agent.account.WatchlistDefaults;
+import com.jujin.agent.account.port.WatchlistPort;
+import com.jujin.agent.account.service.WatchlistDefaults;
 import com.jujin.agent.config.AtomicFile;
 
 import com.jujin.agent.config.StoreFormat;

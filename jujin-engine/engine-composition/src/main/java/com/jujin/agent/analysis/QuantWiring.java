@@ -1,5 +1,6 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.quant.port.StrategyMetadata;
 import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.assess.core.DiagnosisFreshness;
 import com.jujin.agent.assess.store.DiagnosisMemory;

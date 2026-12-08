@@ -1,7 +1,7 @@
 package com.jujin.agent.local;
 
 import com.jujin.agent.analysis.AnalysisModule;
-import com.jujin.agent.app.AgentConfigLoader;
+import com.jujin.agent.config.AgentConfigLoader;
 import com.jujin.agent.app.BootstrapConfig;
 import com.jujin.agent.local.market.wiring.DataModule;
 import com.jujin.agent.config.StoragePaths;

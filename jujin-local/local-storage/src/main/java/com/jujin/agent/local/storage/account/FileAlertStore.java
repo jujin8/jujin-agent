@@ -1,9 +1,9 @@
 package com.jujin.agent.local.storage.account;
 
-import com.jujin.agent.account.AlertStorePort;
-import com.jujin.agent.account.AlertService;
-import com.jujin.agent.account.AlertJson;
-import com.jujin.agent.account.Alert;
+import com.jujin.agent.account.port.AlertStorePort;
+import com.jujin.agent.account.service.AlertService;
+import com.jujin.agent.account.service.AlertJson;
+import com.jujin.agent.account.model.Alert;
 
 import com.jujin.agent.config.AtomicFile;
 import com.jujin.agent.config.StoragePaths;

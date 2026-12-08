@@ -21,7 +21,7 @@ final class LedgerWiring {
     void bind(Binder b) {
         b.bind(AttributionStore.class).to(AttributionStore.class);
         b.bind(AttributionPort.class).to(c -> c.get(AttributionStore.class));
-        b.bind(com.jujin.agent.ledger.AttributionStorePort.class)
+        b.bind(com.jujin.agent.ledger.port.AttributionStorePort.class)
             .to(c -> c.get(AttributionStore.class));
         b.bind(DecisionHistoryPort.class).to(AttributionStore.class);
     }

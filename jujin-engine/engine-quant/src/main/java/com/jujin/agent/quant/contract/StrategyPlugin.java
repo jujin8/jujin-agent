@@ -1,5 +1,6 @@
 package com.jujin.agent.quant.contract;
 
+import com.jujin.agent.quant.port.StrategyMetadata;
 import com.jujin.agent.storage.DataReadException;
 import com.jujin.agent.quant.factor.Factor;
 import com.jujin.agent.quant.factor.StockFactors;

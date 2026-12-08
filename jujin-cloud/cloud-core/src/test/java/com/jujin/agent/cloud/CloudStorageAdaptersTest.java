@@ -1,10 +1,10 @@
 package com.jujin.agent.cloud;
 
-import com.jujin.agent.account.Alert;
+import com.jujin.agent.account.model.Alert;
 
 import com.jujin.agent.quant.portfolio.PortfolioPort;
 import com.jujin.agent.quant.portfolio.PortfolioService;
-import com.jujin.agent.account.WatchlistPort;
+import com.jujin.agent.account.port.WatchlistPort;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.session.PostgresApprovalGrantStore;
 import com.jujin.agent.cloud.store.diagnosis.PostgresDiagnosisStore;
@@ -378,7 +378,7 @@ class CloudStorageAdaptersTest {
     @Test
     void alertsAndNodeDetailsAreAccountScoped() {
         var alerts = new PostgresAlertStore(database);
-        alerts.save(acct, List.of(new com.jujin.agent.account.Alert(
+        alerts.save(acct, List.of(new com.jujin.agent.account.model.Alert(
             "600519", "贵州茅台", BigDecimal.valueOf(1800), "above", false)));
         assertEquals(1, alerts.load(acct).size());
         assertTrue(alerts.load(acctB).isEmpty());

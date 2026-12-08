@@ -1,6 +1,6 @@
 package com.jujin.agent.architecture;
 
-import com.jujin.agent.ledger.LedgerModels;
+import com.jujin.agent.ledger.model.LedgerModels;
 
 import com.jujin.agent.assess.render.ReportGenerator;
 import com.jujin.agent.content.docs.IndexRepair;

@@ -1,5 +1,6 @@
 package com.jujin.agent.app;
 
+import com.jujin.agent.config.AgentConfigLoader;
 import com.jujin.freeway.boot.FreewayApp;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

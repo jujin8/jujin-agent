@@ -1,6 +1,6 @@
 package com.jujin.agent.judgment;
 
-import com.jujin.agent.ledger.LedgerModels;
+import com.jujin.agent.ledger.model.LedgerModels;
 
 import com.jujin.agent.ledger.AttributionStore;
 import org.junit.jupiter.api.Test;

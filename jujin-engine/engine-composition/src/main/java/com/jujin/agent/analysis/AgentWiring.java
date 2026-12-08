@@ -63,7 +63,7 @@ final class AgentWiring {
                     .withAutoContinue(autoContinue);
 
             var background = new com.jujin.agent.analysis.ChatBackground(
-                c.get(com.jujin.agent.account.AccountDirectoryPort.class),
+                c.get(com.jujin.agent.account.port.AccountDirectoryPort.class),
                 c.get(com.jujin.agent.account.profile.UserProfilePort.class),
                 c.get(com.jujin.agent.storage.memory.AgentMemoryPort.class),
                 c.get(java.time.Clock.class),

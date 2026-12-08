@@ -1,5 +1,7 @@
 package com.jujin.agent.scheduler;
 
+import com.jujin.agent.scheduler.port.SchedulerLeasePort;
+import com.jujin.agent.scheduler.port.SchedulerJobPort;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;

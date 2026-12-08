@@ -1,8 +1,8 @@
 package com.jujin.agent.watch;
 
-import com.jujin.agent.account.Alert;
+import com.jujin.agent.account.model.Alert;
 
-import com.jujin.agent.account.AlertService;
+import com.jujin.agent.account.service.AlertService;
 import com.jujin.agent.market.client.FundFlowClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.Announcement;

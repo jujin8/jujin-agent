@@ -1,7 +1,7 @@
 package com.jujin.agent.cloud.adapter.market;
 
 
-import com.jujin.agent.market.client.IndexCatalog;
+import com.jujin.agent.market.model.IndexCatalog;
 import com.jujin.agent.market.model.GlobalQuote;
 import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.market.port.StockCatalogPort;

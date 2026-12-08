@@ -295,7 +295,7 @@ final class CapabilityWiring {
         // 用户定时任务：存储/触发在 app 侧，能力只认接口（abilities 不依赖 app）
         b.bind(com.jujin.agent.scheduler.ScheduleStore.class)
             .to(com.jujin.agent.scheduler.ScheduleStore.class);
-        b.bind(com.jujin.agent.scheduler.ScheduleStorePort.class)
+        b.bind(com.jujin.agent.scheduler.port.ScheduleStorePort.class)
             .to(com.jujin.agent.scheduler.ScheduleStore.class);
         b.bind(com.jujin.agent.scheduler.ScheduleService.class)
             .to(com.jujin.agent.scheduler.ScheduleService.class);

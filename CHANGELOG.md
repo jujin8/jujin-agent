@@ -47,6 +47,9 @@
 - engine-session 增加 InMemorySessionRepository 领域单测（事件幂等/seq 续接/live 派生/
   消息归档/队列恢复/清理）；local-http/local-adapters/local-storage/engine-session 纳入覆盖率棘轮；
 - 修正覆盖率门：engine 模块统一使用 local-app aggregate，避免本地集成测试被漏算。
+- engine-http-handlers 按 analysis/market/metrics/content/profile/runtime/ledger 拆包；
+- engine account/ledger/scheduler 完成 model/port/service 分层，market/quant/cloud 入口包收敛；
+  main source exact split package 降至 0。
 - BFF external contract 增补 `GET /bff/v1/sessions/{id}/events` SSE；
 - WebUI 接入 HostProfile 动态 apiBase、登录页、Bearer/401 refresh、capability 路由过滤
   与 cloud fetch-stream SSE；前端 67 tests / build 通过。

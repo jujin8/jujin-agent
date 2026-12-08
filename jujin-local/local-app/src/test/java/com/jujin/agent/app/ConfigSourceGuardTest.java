@@ -50,7 +50,7 @@ class ConfigSourceGuardTest {
         // 运维 CLI：启动早期解析 cloud home/data 路径，不参与 Agent 业务配置链。
         "jujin-cloud/cloud-ops/src/main/java/com/jujin/agent/cloud/ops/CloudDerivedRebuildApp.java",
         // 应用唯一 config provider
-        "jujin-engine/engine-config/src/main/java/com/jujin/agent/app/AgentConfigLoader.java",
+        "jujin-engine/engine-config/src/main/java/com/jujin/agent/config/AgentConfigLoader.java",
         // jar 新鲜度 + 布局探针（启动前）
         "jujin-local/local-app/src/main/java/com/jujin/agent/local/AgentApp.java",
         // 启动期配置的唯一读取点

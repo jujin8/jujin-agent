@@ -1,6 +1,6 @@
 package com.jujin.agent.local.http.settings;
 
-import com.jujin.agent.app.AgentConfigLoader;
+import com.jujin.agent.config.AgentConfigLoader;
 import com.jujin.agent.config.AtomicFile;
 import com.jujin.agent.storage.secret.AccountSecretKeys;
 import com.jujin.agent.storage.secret.AccountSecretRepository;

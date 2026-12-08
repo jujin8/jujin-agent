@@ -1,5 +1,6 @@
 package com.jujin.agent.ledger;
 
+import com.jujin.agent.ledger.model.LedgerModels;
 import com.jujin.agent.storage.port.WriteGate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

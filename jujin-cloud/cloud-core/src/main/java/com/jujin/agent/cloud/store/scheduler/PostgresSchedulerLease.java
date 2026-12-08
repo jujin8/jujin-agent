@@ -2,7 +2,7 @@ package com.jujin.agent.cloud.store.scheduler;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
 
-import com.jujin.agent.scheduler.SchedulerLeasePort;
+import com.jujin.agent.scheduler.port.SchedulerLeasePort;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.ioc.annotation.Inject;
 

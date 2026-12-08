@@ -1,6 +1,6 @@
 package com.jujin.agent.http.support;
 
-import com.jujin.agent.account.AccountDirectoryPort;
+import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.freeway.ioc.annotation.Inject;

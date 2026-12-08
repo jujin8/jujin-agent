@@ -1,6 +1,6 @@
 package com.jujin.agent.http.handler;
 
-import com.jujin.agent.account.AccountDirectoryPort;
+import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.harness.question.PendingQuestions;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.runtime.identity.RequestAccount;

@@ -77,7 +77,7 @@ class LedgerBackfillTest {
     }
 
     private static LedgerBackfill backfill(AttributionStore ledger, KlineStore klines) {
-        return new LedgerBackfill(ledger, klines, List.<com.jujin.agent.quant.contract.StrategyMetadata>of(momentum()));
+        return new LedgerBackfill(ledger, klines, List.<com.jujin.agent.quant.port.StrategyMetadata>of(momentum()));
     }
 
     private static void recordDecision(AttributionStore ledger, String ticker, String strategy) {

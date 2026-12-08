@@ -1,8 +1,8 @@
 package com.jujin.agent.watch;
 
-import com.jujin.agent.account.AccountDirectoryPort;
-import com.jujin.agent.account.AlertService;
-import com.jujin.agent.account.WatchlistPort;
+import com.jujin.agent.account.port.AccountDirectoryPort;
+import com.jujin.agent.account.service.AlertService;
+import com.jujin.agent.account.port.WatchlistPort;
 import com.jujin.agent.market.client.CninfoClient;
 import com.jujin.agent.market.client.FundFlowClient;
 import com.jujin.agent.market.port.LatestQuotePort;

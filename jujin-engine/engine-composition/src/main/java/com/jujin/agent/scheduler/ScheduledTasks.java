@@ -83,7 +83,7 @@ public final class ScheduledTasks {
             // **按账户分别回填**：账本是账户私有数据（各自的库），
             // 跨账户聚合会把"别人的准确率"算进你的统计。
             var backfill = c.get(com.jujin.agent.judgment.LedgerBackfill.class);
-            for (var account : c.get(com.jujin.agent.account.AccountDirectoryPort.class).list()) {
+            for (var account : c.get(com.jujin.agent.account.port.AccountDirectoryPort.class).list()) {
                 var summary = backfill.run(account.accountId(), java.time.LocalDate.now());
                 if (summary.filled() + summary.skippedNoData() > 0) {
                     LOG.info("[collect] ledger backfill({}): filled={} noData={} notMature={}",
@@ -142,7 +142,7 @@ public final class ScheduledTasks {
     /** content-audit — 账户内容索引与对象正文的一致性检查；有 issue 才告警。 */
     public static void auditContentIndex(Container c) {
         step("content-audit", "accounts", () -> {
-            var accountIds = c.get(com.jujin.agent.account.AccountDirectoryPort.class).list()
+            var accountIds = c.get(com.jujin.agent.account.port.AccountDirectoryPort.class).list()
                 .stream().map(a -> a.accountId()).toList();
             boolean repairSafe = Boolean.parseBoolean(c.get(
                 com.jujin.freeway.ioc.symbol.SymbolSource.class)
@@ -246,7 +246,7 @@ public final class ScheduledTasks {
             var cutoff = java.time.Instant.now().minus(java.time.Duration.ofDays(days));
             var audit = c.get(com.jujin.agent.command.CommandAuditStore.class);
             long deleted = 0;
-            for (var account : c.get(com.jujin.agent.account.AccountDirectoryPort.class).list()) {
+            for (var account : c.get(com.jujin.agent.account.port.AccountDirectoryPort.class).list()) {
                 deleted += audit.purgeOlderThan(account.accountId(), cutoff);
             }
             if (deleted > 0) {

@@ -134,10 +134,10 @@ artifactId  runtime
 > WebUI 保持 local-only；BFF 只对外提供 API/SSE/Meta 契约。若未来出现独立域名的
 > 浏览器客户端，再单独评估 BFF CORS allowlist 与 token 策略。
 
-1. 仍有精确 package 跨模块共享；其中 engine 内部 account/app/ledger/market-client/
-   quant-contract/scheduler 与 cloud 入口类需要明确层规则。
-   `cloud-core/store` 已收敛为根目录仅 `CloudDatabase`，业务实现拆入
-   object/session/job/scheduler/market/account/diagnosis 子包。
+1. main source 的 exact split package 已清零：account/ledger/scheduler 的 model/port/service
+   分层、market/model、quant/port、cloud 各入口和 engine-http-handlers 的
+   analysis/market/metrics/content/profile/runtime/ledger 域均已完成。
+   `cloud-core/store` 根目录仅保留 `CloudDatabase`。
 2. 覆盖率棘轮已覆盖 engine-session、local-http、local-adapters、local-storage；
    local-app aggregate 修正为所有 engine 模块的有效补充。engine-http-handlers 仍只有
    少数纯映射测试，后续按 handler 域继续补。

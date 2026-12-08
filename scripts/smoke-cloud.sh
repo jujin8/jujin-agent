@@ -43,7 +43,7 @@ MVN_ARGS=(-q)
 if [ "${MVN_OFFLINE:-1}" = "1" ]; then MVN_ARGS+=(-o); fi
 echo "▶ cloud agent smoke :$PORT"
 (cd "$ROOT" && mvn "${MVN_ARGS[@]}" -pl jujin-cloud/cloud-http exec:java \
-    -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
+    -Dexec.mainClass=com.jujin.agent.cloud.http.CloudApp \
     -Dfreeway.http.server.port="$PORT") > "$LOG" 2>&1 &
 PID=$!
 

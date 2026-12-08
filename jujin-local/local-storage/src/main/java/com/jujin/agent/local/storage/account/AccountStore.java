@@ -1,6 +1,6 @@
 package com.jujin.agent.local.storage.account;
 
-import com.jujin.agent.account.AccountDirectoryPort;
+import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.config.AtomicFile;
 
 import com.jujin.agent.config.StoreFormat;

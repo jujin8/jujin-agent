@@ -51,8 +51,8 @@ mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=com.jujin.agent.local.A
 bash scripts/smoke-agent.sh                      # 真实进程冒烟（local）
 bash scripts/smoke-cloud.sh                      # 真实进程冒烟（cloud，需 PostgreSQL）
 bash scripts/smoke-nginx.sh                      # 生产 Nginx 配置冒烟
-mvn -pl jujin-cloud/cloud-http exec:java -Dexec.mainClass=com.jujin.agent.cloud.CloudApp       # cloud API 入口
-mvn -pl jujin-cloud/cloud-runner exec:java -Dexec.mainClass=com.jujin.agent.cloud.CloudRunnerApp # cloud runner
+mvn -pl jujin-cloud/cloud-http exec:java -Dexec.mainClass=com.jujin.agent.cloud.http.CloudApp       # cloud API 入口
+mvn -pl jujin-cloud/cloud-runner exec:java -Dexec.mainClass=com.jujin.agent.cloud.runner.CloudRunnerApp # cloud runner
 bin/jujin.sh start|stop|status          # 开发后端管理
 bin/jujin-agent.sh start|stop|status      # 生产 uber-jar
 cd jujin-webui && npm run dev    # 前端 :3000

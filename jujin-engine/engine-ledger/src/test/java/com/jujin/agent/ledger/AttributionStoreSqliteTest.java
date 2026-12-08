@@ -1,7 +1,7 @@
 package com.jujin.agent.ledger;
 
-import com.jujin.agent.ledger.LedgerModels.RecordedDecision;
-import com.jujin.agent.ledger.LedgerModels.RoleContext;
+import com.jujin.agent.ledger.model.LedgerModels.RecordedDecision;
+import com.jujin.agent.ledger.model.LedgerModels.RoleContext;
 import com.jujin.agent.storage.port.Decision;
 import com.jujin.agent.storage.port.NodeRun;
 import com.jujin.agent.storage.port.RoleOpinion;

@@ -2,7 +2,7 @@ package com.jujin.agent.abilities.market;
 
 import com.jujin.agent.local.storage.account.FileAlertStore;
 
-import com.jujin.agent.account.AlertService;
+import com.jujin.agent.account.service.AlertService;
 import com.jujin.agent.market.model.GlobalQuote;
 import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.runtime.core.ToolStatus;

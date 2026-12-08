@@ -1,6 +1,6 @@
 package com.jujin.agent.local;
 
-import com.jujin.agent.account.AccountDirectoryPort;
+import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.app.SharedAppModule;
 import com.jujin.agent.runtime.config.HostProfile;
 import com.jujin.agent.local.storage.account.AccountStore;

@@ -68,7 +68,7 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
 
 
     /** 归因账本（可空：无 DB 的场景 —— CLI 工具/单测 —— 只跳过账本写入）。 */
-    private final com.jujin.agent.ledger.AttributionStorePort attribution;
+    private final com.jujin.agent.ledger.port.AttributionStorePort attribution;
 
     /** 无归因存储的便捷构造（工具/单测）：账本写入被跳过，其余行为不变。 */
     public FileDiagnosisStore(Path baseDir) {
@@ -76,7 +76,7 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
     }
 
     public FileDiagnosisStore(@Inject("homeDir") Path baseDir,
-                            @Inject com.jujin.agent.ledger.AttributionStorePort attribution,
+                            @Inject com.jujin.agent.ledger.port.AttributionStorePort attribution,
                             java.time.Clock clock) {
         this.attribution = attribution;
         this.clock = clock;

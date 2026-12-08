@@ -4,7 +4,7 @@ import com.jujin.agent.cloud.adapter.market.CloudDerivedDataRefresher;
 import com.jujin.agent.cloud.adapter.market.CloudStockCatalog;
 import com.jujin.agent.cloud.adapter.market.CloudStockClassification;
 
-import com.jujin.agent.cloud.CloudStartup;
+import com.jujin.agent.cloud.config.CloudStartup;
 
 
 import com.jujin.agent.cloud.store.market.AdjFactorPointCache;

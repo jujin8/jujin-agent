@@ -4,7 +4,7 @@ import com.jujin.agent.config.AtomicFile;
 
 import com.jujin.agent.config.DataUtils;
 
-import com.jujin.agent.market.client.IndexCatalog;
+import com.jujin.agent.market.model.IndexCatalog;
 import com.jujin.agent.market.port.StockCatalogPort;
 
 import com.jujin.agent.config.StoreFormat;

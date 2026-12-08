@@ -6,17 +6,17 @@ import com.jujin.agent.cloud.adapter.auth.CloudAccountDirectory;
 import com.jujin.agent.cloud.adapter.auth.CloudAuthFilter;
 
 
-import com.jujin.agent.account.AccountDirectoryPort;
-import com.jujin.agent.account.WatchlistPort;
+import com.jujin.agent.account.port.AccountDirectoryPort;
+import com.jujin.agent.account.port.WatchlistPort;
 import com.jujin.agent.quant.portfolio.PortfolioPort;
 import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.agent.storage.memory.AgentMemoryPort;
 import com.jujin.agent.storage.memory.AgentMemoryStore;
 import com.jujin.agent.account.profile.UserProfilePort;
 import com.jujin.agent.session.SessionStorePort;
-import com.jujin.agent.scheduler.ScheduleStorePort;
-import com.jujin.agent.scheduler.SchedulerJobPort;
-import com.jujin.agent.scheduler.SchedulerLeasePort;
+import com.jujin.agent.scheduler.port.ScheduleStorePort;
+import com.jujin.agent.scheduler.port.SchedulerJobPort;
+import com.jujin.agent.scheduler.port.SchedulerLeasePort;
 import com.jujin.agent.runtime.run.RunJobDispatch;
 import com.jujin.agent.runtime.run.RunJobSubmissionPort;
 import com.jujin.agent.runtime.run.RunStore;
@@ -31,7 +31,7 @@ import com.jujin.agent.harness.loop.TurnQueue;
 import com.jujin.agent.harness.loop.SteerMailbox;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.ledger.AttributionStore;
-import com.jujin.agent.ledger.AttributionStorePort;
+import com.jujin.agent.ledger.port.AttributionStorePort;
 import com.jujin.agent.storage.port.AccountDatabasePort;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.cloud.store.account.PostgresMemoryRepository;
@@ -210,9 +210,9 @@ public final class AgentCloudModule implements ModuleEx {
             .to(com.jujin.agent.cloud.store.diagnosis.PostgresNodeDetailStore.class).primary();
         binder.bind(com.jujin.agent.assess.store.DiagnosisMemoryStore.class).id("postgres")
             .to(com.jujin.agent.cloud.store.diagnosis.PostgresDiagnosisMemoryStore.class).primary();
-        binder.bind(com.jujin.agent.account.AlertService.class)
-            .to(com.jujin.agent.account.AlertService.class);
-        binder.bind(com.jujin.agent.account.AlertStorePort.class).id("postgres")
+        binder.bind(com.jujin.agent.account.service.AlertService.class)
+            .to(com.jujin.agent.account.service.AlertService.class);
+        binder.bind(com.jujin.agent.account.port.AlertStorePort.class).id("postgres")
             .to(com.jujin.agent.cloud.store.account.PostgresAlertStore.class).primary();
         binder.bind(com.jujin.agent.cloud.store.object.PostgresObjectStorage.class)
             .to(com.jujin.agent.cloud.store.object.PostgresObjectStorage.class);

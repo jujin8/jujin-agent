@@ -2,7 +2,7 @@ package com.jujin.agent.cloud.store.account;
 
 import com.jujin.agent.cloud.store.CloudDatabase;
 
-import com.jujin.agent.account.AccountDirectoryPort;
+import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.runtime.identity.RequestAccount;
 import com.jujin.agent.runtime.identity.RequestContext;
 import com.jujin.agent.storage.AccountContext;

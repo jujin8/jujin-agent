@@ -84,14 +84,14 @@ cd /Users/dzb/Projects/jujin-agent
 export FREEWAY_DATA_WARMUP_SKIP=true
 # 调度默认 auto：两个副本自动选主，只有 leader 启动基础设施任务
 mvn -o -pl jujin-cloud/cloud-http exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.http.CloudApp \
   -Dfreeway.http.server.port=18082 \
   > /tmp/jujin-multi/agent-a.log 2>&1 &
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:18082/healthz && break; sleep 1; done
 
 # 同样默认 auto；standby 每 10s 尝试接管
 mvn -o -pl jujin-cloud/cloud-http exec:java \
-  -Dexec.mainClass=com.jujin.agent.cloud.CloudApp \
+  -Dexec.mainClass=com.jujin.agent.cloud.http.CloudApp \
   -Dfreeway.http.server.port=18092 \
   > /tmp/jujin-multi/agent-b.log 2>&1 &
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:18092/healthz && break; sleep 1; done
@@ -224,8 +224,8 @@ curl -sN -m 3 \
 
 ```bash
 nginx -p /tmp/jujin-multi/nginx -c nginx.conf -s quit
-pkill -f 'com.jujin.agent.cloud.CloudApp'
-pkill -f 'com.jujin.agent.cloud.CloudRunnerApp'
+pkill -f 'com.jujin.agent.cloud.http.CloudApp'
+pkill -f 'com.jujin.agent.cloud.runner.CloudRunnerApp'
 pkill -f 'jujin-bff/target/jujin-bff-0.1.12.jar'
 rm -rf /tmp/jujin-multi
 ```

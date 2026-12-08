@@ -1,6 +1,6 @@
 package com.jujin.agent.cloud.ops;
 
-import com.jujin.agent.cloud.CloudStartup;
+import com.jujin.agent.cloud.config.CloudStartup;
 
 
 import com.jujin.agent.cloud.store.market.CloudBarPartitionMigrator;

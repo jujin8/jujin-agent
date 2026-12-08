@@ -6,13 +6,13 @@ import com.jujin.agent.local.market.gateway.MarketDataGatewayImpl;
 
 import com.jujin.agent.market.source.MarketDataFeed;
 
-import com.jujin.agent.account.AlertService;
+import com.jujin.agent.account.service.AlertService;
 
 import com.jujin.agent.local.market.index.StockInfoEnricher;
 
 import com.jujin.agent.local.market.index.StockInfoIndex;
 
-import com.jujin.agent.account.WatchlistPort;
+import com.jujin.agent.account.port.WatchlistPort;
 import com.jujin.agent.local.storage.account.WatchlistStore;
 
 import com.jujin.agent.local.storage.account.AccountStore;
@@ -165,7 +165,7 @@ final class StorageWiring {
         b.bind(com.jujin.agent.storage.port.ValuationSnapshotPort.class)
             .to(c -> c.get(com.jujin.agent.local.market.service.ValuationSnapshotService.class));
         b.bind(AlertService.class).to(AlertService.class);
-        b.bind(com.jujin.agent.account.AlertStorePort.class)
+        b.bind(com.jujin.agent.account.port.AlertStorePort.class)
             .to(com.jujin.agent.local.storage.account.FileAlertStore.class);
         b.bind(MarketDataFeed.class).to(MarketDataFeed.class);
         // 行情写库唯一入口：归一化 + CN-only + KlineStore 写入
