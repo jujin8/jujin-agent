@@ -137,7 +137,7 @@ describe('cloud host profile', () => {
     sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
     capabilities: ['chat'],
     limits: { maxDiagnosisCodes: 5 },
-    server: { version: '0.1.12' },
+    server: { version: '0.2.0' },
   } as any
 
   it('maps legacy /api paths onto the host apiBase', () => {

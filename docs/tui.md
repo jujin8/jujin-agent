@@ -1,6 +1,6 @@
 # jujin-agent TUI 使用说明
 
-> 当前版本：`0.1.12`。入口是 `bin/tui.sh`（Linux/macOS）/ `bin/tui.bat`（Windows），
+> 当前版本：`0.2.0`。入口是 `bin/tui.sh`（Linux/macOS）/ `bin/tui.bat`（Windows），
 > 实际启动的是 `jujin-local-cli` 的终端 TUI。
 
 TUI 通过 HTTP 连接 agent，订阅同一条会话事件流；Web、TUI 和定时任务共用后端状态。

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Jujin BFF external app API",
-    "version": "0.1.12",
+    "version": "0.2.0",
     "description": "External multi-account BFF contract. BFF owns user login, refresh-token rotation, user JWT verification, rate limiting, streaming SSE proxy, and billing query adaptation."
   },
   "components": {

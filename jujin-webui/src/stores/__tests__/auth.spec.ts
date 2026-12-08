@@ -17,7 +17,7 @@ const cloudProfile = {
   sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
   capabilities: ['chat', 'wallet'],
   limits: { maxDiagnosisCodes: 5 },
-  server: { version: '0.1.12' },
+  server: { version: '0.2.0' },
 } as any
 
 beforeEach(() => {

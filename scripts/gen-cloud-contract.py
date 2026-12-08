@@ -52,7 +52,7 @@ def build() -> dict:
         "openapi": "3.1.0",
         "info": {
             "title": "jujin-cloud internal API",
-            "version": "0.1.12",
+            "version": "0.2.0",
             "description": "由 CloudClientHttpModule + CloudInternalHttpModule 的真实 Route 声明生成。"
             "路径和方法是代码事实；schema 当前为通用模型，按域补 DTO 后继续收紧。",
         },

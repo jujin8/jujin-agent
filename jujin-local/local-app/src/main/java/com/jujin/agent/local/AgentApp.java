@@ -144,7 +144,7 @@ public final class AgentApp {
                 com.jujin.agent.config.StoragePaths.home(),
                 com.jujin.agent.config.StoragePaths.data(),
                 com.jujin.agent.config.StoragePaths.app(),
-                "0.1.12");
+                "0.2.0");
         } catch (RuntimeException e) {
             LOG.warn("目录布局迁移跳过: {}", e.getMessage());
         }

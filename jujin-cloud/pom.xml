@@ -11,7 +11,7 @@
 
     <groupId>com.jujin8.freeway</groupId>
     <artifactId>jujin-cloud</artifactId>
-    <version>0.1.12</version>
+    <version>0.2.0</version>
     <packaging>pom</packaging>
     <name>jujin-cloud</name>
     <description>Cloud application host: internal API, worker, PostgreSQL and object storage</description>

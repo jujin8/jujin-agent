@@ -11,7 +11,7 @@ describe('host profile discovery helpers', () => {
       sse: { events: '/api/sessions/{id}/events', auth: 'none' },
       capabilities: ['chat'],
       limits: { maxDiagnosisCodes: 5 },
-      server: { version: '0.1.12' },
+      server: { version: '0.2.0' },
     }
     expect(hostApiUrl(profile, 'chat')).toBe('/api/chat')
     expect(hostApiUrl(profile, '/healthz')).toBe('/healthz')
@@ -32,7 +32,7 @@ describe('host profile discovery helpers', () => {
       sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
       capabilities: ['chat', 'wallet'],
       limits: { maxDiagnosisCodes: 5 },
-      server: { version: '0.1.12' },
+      server: { version: '0.2.0' },
     }
     expect(hostApiUrl(profile, 'wallet')).toBe('/bff/v1/wallet')
   })

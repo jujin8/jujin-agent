@@ -1,14 +1,25 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-12-07 | jujin-agent v0.1.12
+> 最后更新: 2026-12-08 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
+
+## v0.2.0 架构重构基线（2026-12-08）
+
+- Maven / WebUI / 契约 / 文档版本统一升级到 `0.2.0`；
+- 完成 engine/local/cloud/bff 四层架构收敛，main source split package 清零；
+- cloud-core/store 按 object/session/job/scheduler/market/account/diagnosis 拆域；
+- engine account/ledger/scheduler/market/quant/cloud 入口完成 model/port/service 归位；
+- engine-http-handlers 按 analysis/market/metrics/content/profile/runtime/ledger 分包；
+- 新增 `scripts/check-split-packages.py`，把 main source split package 零容忍纳入 verify；
+- 清理重复测试资产、修复旧 storage.db 守卫、归档已完成审计文档；
+- 全量 clean coverage verify、WebUI build、契约和文档守卫通过。
 
 ## 职责边界清理与契约重建（2026-12-07）
 
 - 清理 48 个源码空目录；Phase 0/旧架构/历史审计文档迁入 `docs/archive/`，
   当前 README、AGENTS、engine/local/cloud README 与运行手册改为实际路径；
 - contracts 拆为 local-app / cloud-internal / external-app 三份：
-  Cloud 105 条 `/internal/v1/*` route 与 BFF 16 条 external operation 均由真实
+  Cloud 105 条 `/internal/v1/*` route 与 BFF 18 条 external operation 均由真实
   Route/BffRoutes 校验，`check-contracts.py` 绑入 verify；
 - 内部依赖守卫重写为 `scripts/check-deps.py`：动态发现 33 个叶子模块，按精确 FQN
   校验直接依赖、main/test scope 与死依赖；
@@ -36,7 +47,7 @@
 - cloud 新增 `ObjectRecommendationStore`、`PostgresSectorHistory`、
   `ObjectEventBackfillStateStore`，对应端口不再落 in-memory/空默认；
 - local-http 与 BFF 新增公开 `GET /meta` HostProfile 发现端点；local 路由 161/152、
-  external-app 17 operations，OpenAPI 快照与契约已同步；
+  external-app 18 operations，OpenAPI 快照与契约已同步；
 - WebUI 新增 `bff-generated.ts`、HostProfile helper 和 `check:bff-api-types`，
   external-app contract 漂移进入 build 检查；
 - cloud-core 发布 PostgresTestSupport test-jar，删除 cloud-ops/cloud-runner 重复实现。

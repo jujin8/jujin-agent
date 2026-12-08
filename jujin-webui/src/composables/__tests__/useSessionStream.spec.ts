@@ -284,7 +284,7 @@ describe('cloud fetch SSE', () => {
       sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
       capabilities: ['chat'],
       limits: { maxDiagnosisCodes: 5 },
-      server: { version: '0.1.12' },
+      server: { version: '0.2.0' },
     } as any)
     const frame = 'event: agent\n' + 'data: ' + JSON.stringify({
       v: 1, seq: 7, type: 'model_delta', at: Date.now(),

@@ -14,7 +14,7 @@
 
     <groupId>com.jujin8.freeway</groupId>
     <artifactId>jujin-engine</artifactId>
-    <version>0.1.12</version>
+    <version>0.2.0</version>
     <packaging>pom</packaging>
     <name>jujin-engine</name>
     <description>Embeddable agent engine library: no application lifecycle, no local/cloud dependency</description>
