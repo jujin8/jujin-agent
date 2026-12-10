@@ -133,6 +133,14 @@ artifactId  runtime
 
 1. engine 文件 store / host path 注入已清零；后续只做 cloud parity 与测试归位。
 
+### D14 缓存验证（2026-12-10）
+
+- 真实 `momentum` 回测 `2026-06-15..2026-07-10`：空缓存冷跑 52.7s、命中缓存热跑 5.9s，
+  `metrics/records/trades` 逐字段相等；4 JVM × 100 轮 × 500 条多进程压测通过。
+- 仍有一个缓存命中率问题：`dataFingerprint()` 读 SQLite 文件 mtime，WAL checkpoint
+  后会误失效一次；逻辑数据版本（或数据导入完成标记）尚未落地。详见
+  `docs/d14-validation-2026-12-10.md`。
+
 ### 后续 backlog（不在本次重构范围）
 
 > 边界决策：**cloud 是后台 server，不托管 WebUI，也不做 cloud 侧静态站点**。

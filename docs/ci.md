@@ -80,6 +80,15 @@ bash scripts/smoke-nginx.sh
 三个脚本都不调用真实 LLM，不读写真实账户/行情数据：临时 `JJ_HOME/JJ_DATA`，
 默认端口 18080/18082/18081/18443（可用 `SMOKE_*` 覆盖）。
 
+D14 缓存多进程压测（手动，4 个独立 JVM；普通 CI 不做）：
+
+```bash
+bash scripts/check-d14-cache.sh
+```
+
+真实回测 A/B 的口径、耗时和发现的问题见
+[`docs/d14-validation-2026-12-10.md`](d14-validation-2026-12-10.md)。
+
 ## `cloud-e2e.yml` 的 Secrets
 
 在 GitHub 仓库 Settings → Secrets and variables → Actions 配置：

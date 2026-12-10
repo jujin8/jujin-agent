@@ -3,6 +3,16 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## D14 评分缓存真实 A/B 与多进程压测（2026-12-10）
+
+- 真实 `momentum` 回测（2026-06-15..2026-07-10）空缓存冷跑 **52.7s**、命中评分缓存
+  热跑 **5.9s**，`metrics/records/trades` 逐字段一致；冷跑 14 笔交易，热跑直接复用
+  4713/4714/4718 只股票的三个评分文件。
+- 新增手动多进程压测：4 个独立 JVM × 100 轮 `saveToDisk/loadFromDisk` × 500 条评分，
+  验证原子替换下读者不会看到半截 JSONL、最终文件完整且 `.tmp` 被清理。
+- 发现 `dataFingerprint()` 的 mtime 口径会在 SQLite WAL checkpoint 后误失效一次；
+  正确性不受影响，但命中率/跨机复制会受影响，已记录后续改为逻辑数据版本。
+
 ## 分析师组合化收口（2026-12-10）
 
 - 删除 `AnalystBase` 模板基类与 `AnalystPreSearch` 中间层：7 个分析师不再继承，
