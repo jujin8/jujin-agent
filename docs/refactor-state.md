@@ -77,6 +77,10 @@ jujin-bff    -> contracts/HTTP only
 - 分析师模板收口：删除 `AnalystBase` / `AnalystPreSearch`；`AnalystHooks` 只声明
   角色数据/LLM hooks，`AnalystSupport` 组合 `AnalystRuntime` 执行 analyze/ask，
   7 个分析师与测试桩全部改为组合；`AnalystData` 保留无状态数据工具。
+- D14 评分缓存完成真实验证与收口：缓存键改为逻辑数据版本（local 因子表统计 /
+  cloud active ingest），真实 A/B 冷 67.4s、热 7.5s、touch 后 8.9s 且结果一致；
+  4 JVM 多进程压测通过；新增真实 WAL checkpoint 回归。详见
+  `docs/d14-validation-2026-12-10.md`。
 
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 
@@ -127,21 +131,11 @@ artifactId  runtime
 - 新依赖先加到 POM，再加白名单，否则守卫会拒绝未登记依赖；
 - 内部 `jujin-*` 依赖由 `check-deps.py` 负责，不要再写进该白名单。
 
-## 6. 剩余债务（按优先级）
+## 6. 剩余事项
 
 ### P1（已完成）
 
 1. engine 文件 store / host path 注入已清零；后续只做 cloud parity 与测试归位。
-
-### D14 缓存验证（2026-12-10）
-
-- 真实 `momentum` 回测 `2026-06-15..2026-07-10`：逻辑数据版本修复后冷跑 67.4s、
-  紧接热跑 7.5s，`touch` 数据文件后仍 8.9s 命中；`metrics/records/trades` 逐字段相等；
-  4 JVM × 100 轮 × 500 条多进程压测通过。
-- 缓存键不再读 SQLite 文件 mtime：local 用因子/技术指标表行数 + 最新 as-of +
-  `MAX(computed_at)` + 归档行数，cloud 用 active ingest；缓存格式升到 `v4`。
-  回归测试覆盖“同内容仅 mtime 变化仍命中”和“逻辑版本变化必须失效”。详见
-  `docs/d14-validation-2026-12-10.md`。
 
 ### 后续 backlog（不在本次重构范围）
 

@@ -225,20 +225,28 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
             var row = db.query("""
                 SELECT
                   (SELECT COUNT(*) FROM precomputed_factors) AS legacy_factors,
+                  (SELECT MAX(as_of) FROM precomputed_factors) AS legacy_factors_asof,
                   (SELECT MAX(computed_at) FROM precomputed_factors) AS legacy_factors_at,
                   (SELECT COUNT(*) FROM tech_indicators) AS legacy_tech,
+                  (SELECT MAX(as_of) FROM tech_indicators) AS legacy_tech_asof,
                   (SELECT MAX(computed_at) FROM tech_indicators) AS legacy_tech_at,
                   (SELECT COUNT(*) FROM precomputed_factors_v2) AS factors,
+                  (SELECT MAX(as_of) FROM precomputed_factors_v2) AS factors_asof,
                   (SELECT MAX(computed_at) FROM precomputed_factors_v2) AS factors_at,
                   (SELECT COUNT(*) FROM tech_indicators_v2) AS tech,
+                  (SELECT MAX(as_of) FROM tech_indicators_v2) AS tech_asof,
                   (SELECT MAX(computed_at) FROM tech_indicators_v2) AS tech_at
                 """).one(Row.class).orElse(null);
             if (row == null) return "v" + DATA_VERSION + ":empty:archive=" + archived;
             return "v" + DATA_VERSION
-                + ":f=" + row.asLong("factors") + "@" + row.asString("factors_at")
-                + ":lf=" + row.asLong("legacy_factors") + "@" + row.asString("legacy_factors_at")
-                + ":t=" + row.asLong("tech") + "@" + row.asString("tech_at")
-                + ":lt=" + row.asLong("legacy_tech") + "@" + row.asString("legacy_tech_at")
+                + ":f=" + row.asLong("factors") + "@" + row.asString("factors_asof")
+                + "#" + row.asString("factors_at")
+                + ":lf=" + row.asLong("legacy_factors") + "@" + row.asString("legacy_factors_asof")
+                + "#" + row.asString("legacy_factors_at")
+                + ":t=" + row.asLong("tech") + "@" + row.asString("tech_asof")
+                + "#" + row.asString("tech_at")
+                + ":lt=" + row.asLong("legacy_tech") + "@" + row.asString("legacy_tech_asof")
+                + "#" + row.asString("legacy_tech_at")
                 + ":archive=" + archived;
         } catch (RuntimeException e) {
             return "v" + DATA_VERSION + ":unavailable:archive=" + archived;
