@@ -426,5 +426,5 @@ Offset  Size   Type     Field         说明
 | `DataCollector` | K线定时采集 | `data/db/` |
 | `SectorCollector` | 板块定时采集 | `data/db/` |
 | `MarketDataGateway` | 数据门面，组装 StockInfo + Enricher + Quote | `data/` |
-| `AnalystBase` | 分析师模板方法（含 protected dataSpecs()） | `analyst/analyst/` |
+| `AnalystHooks` / `AnalystSupport` | 分析师数据/LLM hooks 与组合执行壳（`dataSpecs()` 在 hooks 中） | `assess/analyst/` |
 | `DataSpec` | 数据规格记录(topic, freshness, minItems, allowFetch) | `data-model/spi/` |

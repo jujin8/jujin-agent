@@ -14,6 +14,7 @@ import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.market.spi.DataSpec;
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicDataResolver;
+import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -21,7 +22,20 @@ import java.util.*;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.StockInfo;
 
-public final class AnalystHotMoney extends AnalystPreSearch {
+public final class AnalystHotMoney implements Analyst, AnalystHooks {
+
+    private final AnalystSupport support;
+    private final PreSearchSupport preSearch;
+
+    @Override public void analyze(FlowContext ctx) { support.analyze(ctx); }
+    @Override public String ask(FlowContext ctx, String question) { return support.ask(ctx, question); }
+    @Override public String summary() { return support.summary(); }
+    @Override public String sentiment() { return support.sentiment(); }
+    @Override public int confidence() { return support.confidence(); }
+
+    @Override public JsonObject callLlm(String context, String name, Market market) throws Exception {
+        return preSearch.call(this, support, context, name, market);
+    }
 
     private static final org.slf4j.Logger HOT_LOG =
         org.slf4j.LoggerFactory.getLogger(AnalystHotMoney.class);
@@ -38,16 +52,17 @@ public final class AnalystHotMoney extends AnalystPreSearch {
     public AnalystHotMoney(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter,
                            com.jujin.agent.market.client.FundFlowClient fundFlowClient,
                            com.jujin.agent.market.client.MarginClient marginClient) {
-        super(fastLlm, memories, searchRouter);
+        this.support = new AnalystSupport(this, fastLlm, memories, null);
+        this.preSearch = new PreSearchSupport(searchRouter);
         this.fundFlowClient = fundFlowClient;
         this.marginClient = marginClient;
     }
 
     @Override public String role() { return AnalystRole.HOT_MONEY; }
 
-    @Override protected String skipMessage(Market m) { return "游资/资金监控框架当前仅适用A股市场，" + m + "市场跳过"; }
+    @Override public String skipMessage(Market m) { return "游资/资金监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 
-    @Override protected List<DataSpec> dataSpecs() {
+    @Override public List<DataSpec> dataSpecs() {
         return List.of(
             DataSpec.of(DataTopic.FUND_FLOW, DataSpec.Freshness.INTRADAY),
             // 两融：北向停披后杠杆资金的唯一结构化口径。DAILY 而非 INTRADAY —
@@ -59,30 +74,30 @@ public final class AnalystHotMoney extends AnalystPreSearch {
 
     @Override
     @SuppressWarnings("unchecked")
-    protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+    public String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<TopicDataResolver>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var context = new StringBuilder(
-            identity != null ? anchor(identity, info) : anchor(name, code));
+            identity != null ? AnalystData.anchor(identity, info) : AnalystData.anchor(name, code));
 
-        var flowItems = filterByCode(
-            requireStore(session, store).query(session, dataSpecs().get(0)), code);
+        var flowItems = AnalystData.filterByCode(
+            AnalystData.requireStore(session, store).query(session, dataSpecs().get(0)), code);
         if (!flowItems.isEmpty()) {
             context.append("=== 资金流向 (结构化数据) ===\n");
-            for (var item : budget(flowItems))
-                context.append(formatItem(item)).append("\n\n");
+            for (var item : AnalystData.budget(flowItems))
+                context.append(AnalystData.formatItem(item)).append("\n\n");
         }
 
         // 两融（get(1)）— 杠杆资金的唯一结构化口径，紧邻资金流向呈现
-        var marginItems = filterByCode(
-            requireStore(session, store).query(session, dataSpecs().get(1)), code);
+        var marginItems = AnalystData.filterByCode(
+            AnalystData.requireStore(session, store).query(session, dataSpecs().get(1)), code);
         if (!marginItems.isEmpty()) {
             context.append("=== 融资融券 (结构化数据) ===\n");
-            for (var item : budget(marginItems))
-                context.append(formatItem(item)).append("\n\n");
+            for (var item : AnalystData.budget(marginItems))
+                context.append(AnalystData.formatItem(item)).append("\n\n");
         }
 
         // **在线兜底**：诊断是"看当下"，而这两张缓存表可能根本没采过。
@@ -99,10 +114,10 @@ public final class AnalystHotMoney extends AnalystPreSearch {
             }
         }
 
-        var newsItems = filterByCode(
-            requireStore(session, store).query(session, dataSpecs().get(2)), code);
-        var ctxItems2 = filterByCode(
-            requireStore(session, store).query(session, dataSpecs().get(3)), code);
+        var newsItems = AnalystData.filterByCode(
+            AnalystData.requireStore(session, store).query(session, dataSpecs().get(2)), code);
+        var ctxItems2 = AnalystData.filterByCode(
+            AnalystData.requireStore(session, store).query(session, dataSpecs().get(3)), code);
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems2);
@@ -111,9 +126,9 @@ public final class AnalystHotMoney extends AnalystPreSearch {
             // 预算：条数 + 单条长度。
             // 上一轮我漏了这一段（只改了前两段），结果 600519 的 SIGNALS/NEWS 原样灌入，
             // 单节点 prompt 到 **130k tokens**（同票其他分析师 4k）—— 而它同样没被"测试"抓到，
-            // 因为预算测试只测了 budget()/formatItem() 本身，没测"每个分析师是否都用了它们"。
-            budget(combined).stream()
-                .map(AnalystBase::formatItem)
+            // 因为预算测试只测了 AnalystData.budget()/AnalystData.formatItem() 本身，没测"每个分析师是否都用了它们"。
+            AnalystData.budget(combined).stream()
+                .map(AnalystData::formatItem)
                 .forEach(t -> context.append(t).append("\n\n"));
         }
 
@@ -166,9 +181,9 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         return sb.toString();
     }
 
-    @Override protected String preSearchQuery1() { return "龙虎榜 主力资金 游资 融资融券 成交量"; }
-    @Override protected String preSearchQuery2() { return "资金流向 板块轮动 主力净流入 两融余额"; }
+    @Override public String preSearchQuery1() { return "龙虎榜 主力资金 游资 融资融券 成交量"; }
+    @Override public String preSearchQuery2() { return "资金流向 板块轮动 主力净流入 两融余额"; }
 
-    @Override protected int maxAttempts() { return 2; }
-    @Override protected String failMessage() { return "游资分析暂不可用"; }
+    @Override public int maxAttempts() { return 2; }
+    @Override public String failMessage() { return "游资分析暂不可用"; }
 }

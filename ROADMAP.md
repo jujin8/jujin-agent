@@ -19,7 +19,7 @@
 - `TopicDataResolver` — cache-or-fetch 本地优先数据层，封装 KlineStore/NewsCache/FundamentalsCache/FundFlowCache + DataFeed
 - 6 分析师 + CatalystHunter 迁移到 `store.query()` 拉取模式（MarketAnalyst 直接使用预计算 TechnicalSummary，不走 DataFeed）
 - 移除 `fetchAllTopics()` / `topicCache` 旧推送式管线
-- `DataItem.stockCode` — 跨股数据身份标识 + `AnalystBase.filterByCode()` 防御过滤
+- `DataItem.stockCode` — 跨股数据身份标识 + `AnalystData.filterByCode()` 防御过滤
 - 风格感知搜索缓存（momentum 10min / quant 8min / garp 20min / value 30min）
 - `DataCollector` 三层采集体系（watchlist + 全市场，全量 + 陈旧增量），200ms 限流，ST 自动过滤
 - 多周期 K 线（WEEKLY_KLINE / MONTHLY_KLINE DataTopic + KlineStore Period 后缀 + MarketAnalyst 周线共振）

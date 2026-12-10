@@ -68,7 +68,7 @@
 
 模式 B: Cache-or-Fetch (缓存优先)
 ─────────────────────────────────
-触发: Analyst.dataSpecs() 声明需求 → TopicDataResolver 自动解析
+触发: 分析师的 AnalystHooks.dataSpecs() 声明需求 → buildContext 调 TopicDataResolver 解析
 路径: 
   1. DataSession 缓存中有? → 直接返回
   2. 本地 JSONL 文件有且未过期? → 读文件返回
@@ -148,10 +148,10 @@ Analyst 请求数据 (通过 DataSpec)
 
 ### 3.2 DataSpec 数据契约
 
-每个 Analyst 通过 `dataSpecs()` 声明数据需求：
+每个分析师通过 `AnalystHooks.dataSpecs()` 声明数据需求，并在自己的 `buildContext` 里调用 `TopicDataResolver.query`：
 
 ```java
-// 声明式数据契约
+// 声明式数据契约（AnalystHooks 的 hook）
 List<DataSpec> dataSpecs() {
     return List.of(
         DataSpec.of(DataTopic.FINANCIALS, Freshness.FUNDAMENTAL),
@@ -504,11 +504,16 @@ interface Analyst extends DagNode {
     // summary(), sentiment() 继承自 DagNode
 }
 
-// 数据契约声明在抽象基类 (AnalystBase.java)
-abstract class AnalystBase implements Analyst {
-    protected List<DataSpec> dataSpecs();    // 子类重写以声明数据需求
-    protected int maxAttempts();             // LLM 重试次数 (默认 1)
+// 数据/LLM hooks（AnalystHooks.java）由分析师实现
+interface AnalystHooks {
+    List<DataSpec> dataSpecs();              // 本角色声明数据需求
+    int maxAttempts();                       // LLM 重试次数 (默认 1)
+    String buildContext(FlowContext ctx, String code, String name, Market market);
+    JsonObject callLlm(String context, String name, Market market) throws Exception;
 }
+
+// AnalystSupport.java 组合 hooks + AnalystRuntime，不靠继承
+final class AnalystSupport implements Analyst { ... }
 ```
 
 ### 10.4 TopicDataResolver (数据中介)

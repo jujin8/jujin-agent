@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.agent;
 
-import com.jujin.agent.assess.analyst.AnalystBase;
+import com.jujin.agent.assess.analyst.Analyst;
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.assess.core.NodeOutput;
 import com.jujin.agent.llm.LlmClient;
@@ -32,36 +32,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class AgentDiagnosisTest {
 
     /** 一个"能跑完"的假分析师：analyze 写结论，ask 回一句话。 */
-    private static final class FakeAnalyst extends AnalystBase {
+    private static final class FakeAnalyst implements Analyst {
         final AtomicInteger analyzed = new AtomicInteger();
         final AtomicInteger asked = new AtomicInteger();
-
-        FakeAnalyst() {
-            super(new LlmClient() {
-                @Override public JsonObject chatStructured(String s, String u) {
-                    return JsonUtils.parseObject(
-                        "{\"llm_sentiment\":\"bullish\",\"llm_confidence\":72,"
-                            + "\"llm_summary\":\"估值有安全边际，等回踩\"}");
-                }
-                @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
-                    return JsonUtils.parseObject("{}");
-                }
-            }, null);
-        }
 
         @Override public String role() { return "analyst_technical"; }
         @Override public String label() { return "技术面"; }
 
-        @Override protected String buildContext(FlowContext ctx, String code, String name, Market m) {
-            return "";
-        }
-        @Override protected JsonObject callLlm(String context, String name, Market market) {
+        @Override public void analyze(FlowContext ctx) {
             analyzed.incrementAndGet();
-            return JsonUtils.parseObject(
-                "{\"llm_sentiment\":\"bullish\",\"llm_confidence\":72,"
-                    + "\"llm_summary\":\"估值有安全边际，等回踩\"}");
+            ctx.put(KEY.summary("analyst_technical"), "估值有安全边际，等回踩");
+            ctx.put(KEY.sentiment("analyst_technical"), "bullish");
+            ctx.put(KEY.confidence("analyst_technical"), 72);
         }
-        @Override protected String failMessage() { return "不可用"; }
+
+        @Override public String summary() { return "估值有安全边际，等回踩"; }
+
         @Override public String ask(FlowContext ctx, String question) {
             asked.incrementAndGet();
             return "技术面答：" + question;

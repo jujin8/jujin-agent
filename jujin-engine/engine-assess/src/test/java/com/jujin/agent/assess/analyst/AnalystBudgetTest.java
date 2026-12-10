@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class AnalystBudgetTest {
 
     /** 调用一开始就挂住，直到被取消打断。 */
-    private static final class HangingAnalyst extends AnalystBase {
+    private static final class HangingAnalyst extends TestAnalyst {
         final CountDownLatch entered = new CountDownLatch(1);
         final CountDownLatch interrupted = new CountDownLatch(1);
 
@@ -43,16 +43,16 @@ class AnalystBudgetTest {
                 @Override public JsonObject chatTurn(List<Map<String, Object>> m, List<Tool> t) {
                     return JsonUtils.parseObject("{}");
                 }
-            }, null);
+            });
         }
 
         @Override public String role() { return "probe"; }
         @Override public String label() { return "探针"; }
-        @Override protected int budgetSeconds() { return 1; }
-        @Override protected String buildContext(FlowContext ctx, String code, String name, Market m) {
+        @Override public int budgetSeconds() { return 1; }
+        @Override public String buildContext(FlowContext ctx, String code, String name, Market m) {
             return "";
         }
-        @Override protected JsonObject callLlm(String context, String name, Market market) throws Exception {
+        @Override public JsonObject callLlm(String context, String name, Market market) throws Exception {
             entered.countDown();
             try {
                 Thread.sleep(60_000);                 // 模拟"连接挂住，一直不返回"
@@ -62,7 +62,7 @@ class AnalystBudgetTest {
             }
             return JsonUtils.parseObject("{}");
         }
-        @Override protected String failMessage() { return "探针不可用"; }
+        @Override public String failMessage() { return "探针不可用"; }
     }
 
     @Test

@@ -3,6 +3,19 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 分析师组合化收口（2026-12-10）
+
+- 删除 `AnalystBase` 模板基类与 `AnalystPreSearch` 中间层：7 个分析师不再继承，
+  改为实现 `AnalystHooks`（角色数据/LLM hooks），由 `AnalystSupport` 组合
+  `AnalystRuntime` 执行 analyze/ask。执行状态、预算/重试、模型指纹仍然只在运行时，
+  但不再通过模板方法或基类字段泄漏到分析师实例。
+- `AnalystData` 承接无状态数据/输出工具（`filterByCode`、`budget`、`formatItem`、
+  `anchor`、`stylePreface`、`transientError` 等）；`PreSearchSupport` 承接预搜索，
+  不再需要“继承获得 callLlm”。
+- 测试桩同步改为组合（`TestAnalyst` / 直接的 `Analyst` 假实现），
+  `AnalystBudgetTest`、`RefusalRetryTest`、`AnalystModelKeyTest`、`AgentDiagnosisTest`
+  仍覆盖预算超时、拒答、模型键与 agent 咨询语义。
+
 ## cloud 启动依赖、重写回答作废与接地舍入（2026-12-10）
 
 - **cloud 依赖了本地 SQLite（真实缺陷）**：`freeway-db` 用

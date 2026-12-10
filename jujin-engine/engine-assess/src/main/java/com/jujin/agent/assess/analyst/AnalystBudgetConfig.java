@@ -6,7 +6,7 @@ import com.jujin.freeway.ioc.symbol.SymbolSpec;
 /**
  * 分析师 LLM 预算的运行时配置 —— **唯一允许的静态全局业务配置**。
  *
- * <p>为什么是静态：预算在每次 LLM 调用前都要读（热路径），而 {@link AnalystBase}
+ * <p>为什么是静态：预算在每次 LLM 调用前都要读（热路径），而 {@link AnalystRuntime}
  * 有 7 个子类、由容器按类型注入；把 {@link SymbolSource} 再穿透到每个子类只会让
  * 构造器更重、测试更碎。按 2026-11-18 审计的口径，静态全局资源必须
  * **由容器启动钩子初始化**，key 解析走同一条 {@link SymbolSource} 链

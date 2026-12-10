@@ -15,23 +15,23 @@ class TransientErrorTest {
 
     @Test
     void rateLimitAndServerErrorsAreTransient() {
-        assertTrue(AnalystBase.transientError("LLM API error 429: {\"error\":\"rate limit\"}"));
-        assertTrue(AnalystBase.transientError("LLM API error 503: service unavailable"));
-        assertTrue(AnalystBase.transientError("request timed out"));
-        assertTrue(AnalystBase.transientError(
+        assertTrue(AnalystData.transientError("LLM API error 429: {\"error\":\"rate limit\"}"));
+        assertTrue(AnalystData.transientError("LLM API error 503: service unavailable"));
+        assertTrue(AnalystData.transientError("request timed out"));
+        assertTrue(AnalystData.transientError(
             "LLM request deadline exceeded (150s) — stale connection?"));
-        assertTrue(AnalystBase.transientError("Connection reset by peer"));
-        assertTrue(AnalystBase.transientError(
+        assertTrue(AnalystData.transientError("Connection reset by peer"));
+        assertTrue(AnalystData.transientError(
             "LLM returned empty body (HTTP 200, 0 bytes) — 代理/网关截断或上游异常"));
     }
 
     /** 拒答、解析失败、401 这些不该退避：等多久都不会变，退避只会让诊断更慢。 */
     @Test
     void refusalsAndBadInputsAreNotTransient() {
-        assertFalse(AnalystBase.transientError(
+        assertFalse(AnalystData.transientError(
             "模型拒答（供应商内容策略）：The request was rejected because it was considered high risk"));
-        assertFalse(AnalystBase.transientError("LLM API error 401: invalid api key"));
-        assertFalse(AnalystBase.transientError("parseJsonSafely both attempts failed"));
-        assertFalse(AnalystBase.transientError(null));
+        assertFalse(AnalystData.transientError("LLM API error 401: invalid api key"));
+        assertFalse(AnalystData.transientError("parseJsonSafely both attempts failed"));
+        assertFalse(AnalystData.transientError(null));
     }
 }

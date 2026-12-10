@@ -60,19 +60,19 @@ public final class CatalystHunter {
         LocalDate asOf = ctx.getAs(KEY.BACKTEST_DATE);
         if (asOf == null) asOf = java.time.LocalDate.now();
         PromptSections.add(sections, "stock",
-            (identity != null ? AnalystBase.anchor(identity, info)
-                              : AnalystBase.anchor(name, code))
+            (identity != null ? AnalystData.anchor(identity, info)
+                              : AnalystData.anchor(name, code))
             + "当前日期: " + asOf + "。请据此判断哪些财报已发布、哪些尚未发布。");
         // Pass latest fundamentals data so LLM can see actual report dates
         var session = ci.dataSession();
         var store = ci.dataStore();
-        var fundItems = AnalystBase.filterByCode(AnalystBase.requireStore(session, store)
+        var fundItems = AnalystData.filterByCode(AnalystData.requireStore(session, store)
             .query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code);
         if (!fundItems.isEmpty()) {
             var fundamentals = new StringBuilder("=== 最新财报数据 ===\n");
             // 同样按预算：财报 item 是整篇报表正文，原样拼会爆（同 hot_money 那个 130k 的坑）
-            for (var item : AnalystBase.budget(fundItems)) {
-                fundamentals.append(AnalystBase.formatItem(item)).append('\n');
+            for (var item : AnalystData.budget(fundItems)) {
+                fundamentals.append(AnalystData.formatItem(item)).append('\n');
             }
             PromptSections.add(sections, "fundamentals", fundamentals.toString());
         }

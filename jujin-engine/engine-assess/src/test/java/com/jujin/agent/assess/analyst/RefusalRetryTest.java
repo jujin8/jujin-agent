@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RefusalRetryTest {
 
     /** 只做一件事：每次调用都抛拒答，并计数。 */
-    private static final class RefusingAnalyst extends AnalystBase {
+    private static final class RefusingAnalyst extends TestAnalyst {
         private final AtomicInteger calls = new AtomicInteger();
 
         RefusingAnalyst() { super(new LlmClient() {
@@ -33,19 +33,19 @@ class RefusalRetryTest {
                                                  java.util.List<Tool> tools) {
                 return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
             }
-        }, null); }
+        }); }
 
         @Override public String role() { return "probe"; }
         @Override public String label() { return "探针"; }
-        @Override protected int maxAttempts() { return 2; }
-        @Override protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+        @Override public int maxAttempts() { return 2; }
+        @Override public String buildContext(FlowContext ctx, String code, String name, Market market) {
             return "";
         }
-        @Override protected JsonObject callLlm(String context, String name, Market market) {
+        @Override public JsonObject callLlm(String context, String name, Market market) {
             calls.incrementAndGet();
             throw new LlmRefusalException("The request was rejected because it was considered high risk");
         }
-        @Override protected String failMessage() { return "探针不可用"; }
+        @Override public String failMessage() { return "探针不可用"; }
     }
 
     @Test

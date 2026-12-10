@@ -25,20 +25,28 @@ import java.util.*;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.StockInfo;
 
-public final class AnalystPolicy extends AnalystBase {
+public final class AnalystPolicy implements Analyst, AnalystHooks {
+
+    private final AnalystSupport support;
+
+    @Override public void analyze(FlowContext ctx) { support.analyze(ctx); }
+    @Override public String ask(FlowContext ctx, String question) { return support.ask(ctx, question); }
+    @Override public String summary() { return support.summary(); }
+    @Override public String sentiment() { return support.sentiment(); }
+    @Override public int confidence() { return support.confidence(); }
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalystPolicy.class);
 
     @Inject
     public AnalystPolicy(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
-        super(fastLlm, memories, playbook);
+        this.support = new AnalystSupport(this, fastLlm, memories, playbook);
     }
 
     @Override public String role() { return AnalystRole.POLICY; }
 
-    @Override protected String skipMessage(Market m) { return "政策分析框架当前仅适用A股市场，" + m + "市场跳过"; }
+    @Override public String skipMessage(Market m) { return "政策分析框架当前仅适用A股市场，" + m + "市场跳过"; }
 
-    @Override protected List<DataSpec> dataSpecs() {
+    @Override public List<DataSpec> dataSpecs() {
         return List.of(
             DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.NEWS_CYCLE),
             DataSpec.of(DataTopic.INDUSTRY, DataSpec.Freshness.NEWS_CYCLE));
@@ -46,23 +54,23 @@ public final class AnalystPolicy extends AnalystBase {
 
     @Override
     @SuppressWarnings("unchecked")
-    protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+    public String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<TopicDataResolver>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
-        var newsItems = filterByCode(
-            requireStore(session, store).query(session, dataSpecs().get(0)), code);
-        var ctxItems = filterByCode(
-            requireStore(session, store).query(session, dataSpecs().get(1)), code);
+        var newsItems = AnalystData.filterByCode(
+            AnalystData.requireStore(session, store).query(session, dataSpecs().get(0)), code);
+        var ctxItems = AnalystData.filterByCode(
+            AnalystData.requireStore(session, store).query(session, dataSpecs().get(1)), code);
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems);
-        var context = identity != null ? anchor(identity, info) : anchor(name, code);
+        var context = identity != null ? AnalystData.anchor(identity, info) : AnalystData.anchor(name, code);
         if (!combined.isEmpty()) {
-            context += budget(combined).stream()
-                .map(AnalystBase::formatItem)
+            context += AnalystData.budget(combined).stream()
+                .map(AnalystData::formatItem)
                 .collect(java.util.stream.Collectors.joining("\n\n"));
         }
         context += "\n\n[你的任务是从政策角度分析，评估宏观/监管/产业政策影响。使用五层框架：宏观→监管→产业→地方→国际。"
@@ -71,10 +79,10 @@ public final class AnalystPolicy extends AnalystBase {
     }
 
     @Override
-    protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(systemPrompt(market), context);
+    public JsonObject callLlm(String context, String name, Market market) throws Exception {
+        return support.llm().chatStructured(support.systemPrompt(market), context);
     }
 
-    @Override protected int maxAttempts() { return 2; }
-    @Override protected String failMessage() { return "政策分析暂不可用"; }
+    @Override public int maxAttempts() { return 2; }
+    @Override public String failMessage() { return "政策分析暂不可用"; }
 }

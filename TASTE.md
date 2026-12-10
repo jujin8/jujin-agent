@@ -82,7 +82,6 @@ metadata/权重/工厂。基类已删除；确认只有 `AiguPlugin` 一个生�
 
 本次只处理 aigu 链路上新增/遗留的基类复用，没有为了“统一”去重写所有既有继承：
 
-- `AnalystBase` / `AnalystPreSearch` 的节点模板；
 - `MarketQuoteHandlers` 的 `QuoteBase` / `KLineBase` 等市场差异；
 - `LlmClientDefault` 的 Fast/Deep/Thinking 子类。
 

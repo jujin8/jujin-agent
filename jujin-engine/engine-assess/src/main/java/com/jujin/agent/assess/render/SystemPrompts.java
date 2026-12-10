@@ -11,7 +11,7 @@ import java.util.List;
  *
  * <h2>为什么必须收成一处</h2>
  * 收口前实测：同一段输出纪律（{@link PromptRules#JSON_OUT}）在 9 个类里各拼一次，
- * 14 处系统提示词中<b>只有 {@code AnalystBase} 那 1 处把纪律块放在最前</b>，其余 13 处都是
+ * 14 处系统提示词中<b>只有 分析师节点那 1 处把纪律块放在最前</b>，其余 13 处都是
  * {@code 正文 + JSON_OUT}。DeepSeek/GLM 用的是 exact-prefix 缓存，正文一开头就分叉，
  * 公共前缀长度 ≈ 0 —— 分析师节点当初只有 1–7% 命中率（后来单独修过），
  * debate / observer / manager / plan / trader / pm 一直没人修，仍在低位。

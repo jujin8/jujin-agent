@@ -18,7 +18,7 @@ import java.util.Map;
  * 两者的变更理由完全不同（措辞 vs 取数与计算），却被迫一起编译、一起评审。
  *
  * <p>搬出来之后：{@code assess.analyst} 只剩"这个角色取什么数据、怎么算"，
- * 措辞在这里；{@code AnalystBase} 按 {@link #forRole} 取正文，
+ * 措辞在这里；{@code AnalystSupport} 按 {@link #forRole} 取正文，
  * 再由 {@link SystemPrompts#system} 拼上输出纪律。构建期断言
  * （`check-packages.sh` ⑪）要求 `assess/analyst` 里不再出现提示词正文。
  *

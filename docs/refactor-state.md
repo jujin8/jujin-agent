@@ -1,6 +1,6 @@
 # 重构状态与架构基线
 
-> 更新于 2026-12-08。**架构重构已完成**；历史阶段日志在
+> 更新于 2026-12-10。**架构重构已完成**；历史阶段日志在
 > `docs/archive/refactor-state-through-2026-12.md` 与更早的
 > `docs/archive/refactor-state-history.md`。本文件只记录当前事实与后续 backlog，
 > 结构性改名/拆包已冻结。
@@ -74,6 +74,10 @@ jujin-bff    -> contracts/HTTP only
 - `engine-testkit` 现被 cloud-core 与 local-adapters 用于共享 repository contract。
 - `SessionStore` 已拆 `SessionRepository`：engine 保留事件流/三态/queue 语义，
   local-adapters 提供 JSONL/meta/queue 文件实现；engine 路径注入已清零。
+- 分析师模板收口：删除 `AnalystBase` / `AnalystPreSearch`；`AnalystHooks` 只声明
+  角色数据/LLM hooks，`AnalystSupport` 组合 `AnalystRuntime` 执行 analyze/ask，
+  7 个分析师与测试桩全部改为组合；`AnalystData` 保留无状态数据工具。
+
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 
 ## 3. 五道守卫

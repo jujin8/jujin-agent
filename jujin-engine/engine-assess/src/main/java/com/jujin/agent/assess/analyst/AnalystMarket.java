@@ -19,23 +19,31 @@ import java.util.List;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.StockInfo;
 
-public final class AnalystMarket extends AnalystBase {
+public final class AnalystMarket implements Analyst, AnalystHooks {
+
+    private final AnalystSupport support;
+
+    @Override public void analyze(FlowContext ctx) { support.analyze(ctx); }
+    @Override public String ask(FlowContext ctx, String question) { return support.ask(ctx, question); }
+    @Override public String summary() { return support.summary(); }
+    @Override public String sentiment() { return support.sentiment(); }
+    @Override public int confidence() { return support.confidence(); }
 
     @Inject
     public AnalystMarket(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
-        super(fastLlm, memories, playbook);
+        this.support = new AnalystSupport(this, fastLlm, memories, playbook);
     }
 
     @Override public String role() { return AnalystRole.TECHNICAL; }
 
-    @Override protected int maxAttempts() { return 2; }
+    @Override public int maxAttempts() { return 2; }
 
     @Override
     @SuppressWarnings("unchecked")
-    protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+    public String buildContext(FlowContext ctx, String code, String name, Market market) {
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
-        var anchorText = identity != null ? anchor(identity, info) : anchor(name, code);
+        var anchorText = identity != null ? AnalystData.anchor(identity, info) : AnalystData.anchor(name, code);
 
         var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
         var ws = ctx.<TechnicalSummary.WeeklySummary>getAs(KEY.WEEKLY_SUMMARY);
@@ -56,9 +64,9 @@ public final class AnalystMarket extends AnalystBase {
     }
 
     @Override
-    protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(systemPrompt(market), context);
+    public JsonObject callLlm(String context, String name, Market market) throws Exception {
+        return support.llm().chatStructured(support.systemPrompt(market), context);
     }
 
-    @Override protected String failMessage() { return "技术分析失败(重试后仍失败)"; }
+    @Override public String failMessage() { return "技术分析失败(重试后仍失败)"; }
 }

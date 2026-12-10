@@ -77,7 +77,7 @@ public final class DebateBullBear {
         String conflicts = ctx.<String>getAs(KEY.THESIS_CONFLICTS);
         var sections = new ArrayList<PromptSection>();
         PromptSections.add(sections, "style",
-            com.jujin.agent.assess.analyst.AnalystBase.stylePreface(ctx));
+            com.jujin.agent.assess.analyst.AnalystData.stylePreface(ctx));
         PromptSections.add(sections, "memory", memCtx);
         if (conflicts != null && !conflicts.isBlank() && !"[]".equals(conflicts.strip())) {
             PromptSections.add(sections, "conflicts",

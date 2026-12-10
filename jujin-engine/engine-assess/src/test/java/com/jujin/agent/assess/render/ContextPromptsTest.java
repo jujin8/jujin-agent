@@ -1,6 +1,6 @@
 package com.jujin.agent.assess.render;
 
-import com.jujin.agent.assess.analyst.AnalystBase;
+import com.jujin.agent.assess.analyst.AnalystData;
 import com.jujin.agent.assess.contract.ManagerInput;
 import com.jujin.agent.assess.contract.PlanInput;
 import com.jujin.agent.assess.contract.TraderInput;
@@ -16,7 +16,7 @@ class ContextPromptsTest {
     @Test
     void analystStyleTemplateIsARealSection() {
         FlowContext ctx = FlowContext.of().put(KEY.INVEST_STYLE_CTX, "value-style");
-        String text = AnalystBase.stylePreface(ctx);
+        String text = AnalystData.stylePreface(ctx);
         assertTrue(text.contains("当前投资流派"), text);
         assertTrue(text.contains("value-style"), text);
     }

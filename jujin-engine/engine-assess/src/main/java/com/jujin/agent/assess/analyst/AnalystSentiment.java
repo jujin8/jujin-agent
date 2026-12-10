@@ -15,22 +15,37 @@ import com.jujin.agent.storage.model.DataTopic;
 import com.jujin.agent.market.spi.DataSpec;
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicDataResolver;
+import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.Comparator;
 import java.util.List;
 
-public final class AnalystSentiment extends AnalystPreSearch {
+public final class AnalystSentiment implements Analyst, AnalystHooks {
+
+    private final AnalystSupport support;
+    private final PreSearchSupport preSearch;
+
+    @Override public void analyze(FlowContext ctx) { support.analyze(ctx); }
+    @Override public String ask(FlowContext ctx, String question) { return support.ask(ctx, question); }
+    @Override public String summary() { return support.summary(); }
+    @Override public String sentiment() { return support.sentiment(); }
+    @Override public int confidence() { return support.confidence(); }
+
+    @Override public JsonObject callLlm(String context, String name, Market market) throws Exception {
+        return preSearch.call(this, support, context, name, market);
+    }
 
     @Inject
     public AnalystSentiment(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter) {
-        super(fastLlm, memories, searchRouter);
+        this.support = new AnalystSupport(this, fastLlm, memories, null);
+        this.preSearch = new PreSearchSupport(searchRouter);
     }
 
     @Override public String role() { return AnalystRole.SENTIMENT; }
 
-    @Override protected List<DataSpec> dataSpecs() {
+    @Override public List<DataSpec> dataSpecs() {
         return List.of(
             DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.DAILY),
             DataSpec.of(DataTopic.SENTIMENT, DataSpec.Freshness.DAILY));
@@ -38,36 +53,36 @@ public final class AnalystSentiment extends AnalystPreSearch {
 
     @Override
     @SuppressWarnings("unchecked")
-    protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+    public String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<TopicDataResolver>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var context = new StringBuilder(
-            identity != null ? anchor(identity, info) : anchor(name, code));
+            identity != null ? AnalystData.anchor(identity, info) : AnalystData.anchor(name, code));
 
-        List<DataItem> rawNews = requireStore(session, store)
+        List<DataItem> rawNews = AnalystData.requireStore(session, store)
             .query(session, dataSpecs().get(0));
-        var newsItems = filterByCode(rawNews, code)
+        var newsItems = AnalystData.filterByCode(rawNews, code)
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         if (!newsItems.isEmpty()) {
             context.append("=== 正规媒体报道 (较高可信度) ===\n");
-            for (var item : budget(newsItems))
+            for (var item : AnalystData.budget(newsItems))
                 context.append("[来源:").append(item.source())
                     .append(" cred:").append(item.credibility()).append("/10]\n")
-                    .append(truncate(item.content(), MAX_ITEM_CONTENT_CHARS)).append("\n\n");
+                    .append(AnalystData.truncate(item.content(), AnalystData.MAX_ITEM_CONTENT_CHARS)).append("\n\n");
         }
 
-        List<DataItem> rawSent = requireStore(session, store)
+        List<DataItem> rawSent = AnalystData.requireStore(session, store)
             .query(session, dataSpecs().get(1));
-        var sentItems = filterByCode(rawSent, code);
+        var sentItems = AnalystData.filterByCode(rawSent, code);
         if (!sentItems.isEmpty()) {
             context.append("=== 社区帖子 (较低可信度，仅供参考情绪倾向) ===\n");
-            for (var item : budget(sentItems))
+            for (var item : AnalystData.budget(sentItems))
                 context.append("[来源:").append(item.source())
                     .append(" cred:").append(item.credibility()).append("/10]\n")
-                    .append(truncate(item.content(), MAX_ITEM_CONTENT_CHARS)).append("\n\n");
+                    .append(AnalystData.truncate(item.content(), AnalystData.MAX_ITEM_CONTENT_CHARS)).append("\n\n");
         }
 
         int newsCount = newsItems.size(), sentCount = sentItems.size();
@@ -81,9 +96,9 @@ public final class AnalystSentiment extends AnalystPreSearch {
         return context.toString();
     }
 
-    @Override protected String preSearchQuery1() { return "散户情绪 看多 看空 市场情绪"; }
-    @Override protected String preSearchQuery2() { return "股吧 雪球 热门讨论 舆情"; }
+    @Override public String preSearchQuery1() { return "散户情绪 看多 看空 市场情绪"; }
+    @Override public String preSearchQuery2() { return "股吧 雪球 热门讨论 舆情"; }
 
-    @Override protected int maxAttempts() { return 2; }
-    @Override protected String failMessage() { return "情绪分析暂不可用"; }
+    @Override public int maxAttempts() { return 2; }
+    @Override public String failMessage() { return "情绪分析暂不可用"; }
 }

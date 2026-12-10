@@ -26,20 +26,34 @@ import java.util.List;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.StockInfo;
 
-public final class AnalystFundamentals extends AnalystPreSearch {
+public final class AnalystFundamentals implements Analyst, AnalystHooks {
+
+    private final AnalystSupport support;
+    private final PreSearchSupport preSearch;
+
+    @Override public void analyze(FlowContext ctx) { support.analyze(ctx); }
+    @Override public String ask(FlowContext ctx, String question) { return support.ask(ctx, question); }
+    @Override public String summary() { return support.summary(); }
+    @Override public String sentiment() { return support.sentiment(); }
+    @Override public int confidence() { return support.confidence(); }
+
+    @Override public JsonObject callLlm(String context, String name, Market market) throws Exception {
+        return preSearch.call(this, support, context, name, market);
+    }
 
     private final FundamentalPort finDataStore;
 
     @Inject
     public AnalystFundamentals(LlmClient fastLlm, DiagnosisMemories memories, SearchRouter searchRouter,
                                 FundamentalPort finDataStore) {
-        super(fastLlm, memories, searchRouter);
+        this.support = new AnalystSupport(this, fastLlm, memories, null);
+        this.preSearch = new PreSearchSupport(searchRouter);
         this.finDataStore = finDataStore;
     }
 
     @Override public String role() { return AnalystRole.FUNDAMENTALS; }
 
-    @Override protected List<DataSpec> dataSpecs() {
+    @Override public List<DataSpec> dataSpecs() {
         return List.of(
             DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL),
             DataSpec.of(DataTopic.INDUSTRY, DataSpec.Freshness.NEWS_CYCLE));
@@ -47,14 +61,14 @@ public final class AnalystFundamentals extends AnalystPreSearch {
 
     @Override
     @SuppressWarnings("unchecked")
-    protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+    public String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<TopicDataResolver>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var context = new StringBuilder(
-            identity != null ? anchor(identity, info) : anchor(name, code));
+            identity != null ? AnalystData.anchor(identity, info) : AnalystData.anchor(name, code));
 
         var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
         if (ts != null)
@@ -78,36 +92,36 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             ctx.put(KEY.STRUCTURED_FINANCIALS, structured);
         }
 
-        var finItems = filterByCode(
-            requireStore(session, store).query(session, dataSpecs().get(0)), code);
+        var finItems = AnalystData.filterByCode(
+            AnalystData.requireStore(session, store).query(session, dataSpecs().get(0)), code);
         if (!finItems.isEmpty()) {
             context.append("=== 基本面数据 ===\n");
-            for (var item : budget(finItems))
-                context.append(formatItem(item)).append("\n\n");
+            for (var item : AnalystData.budget(finItems))
+                context.append(AnalystData.formatItem(item)).append("\n\n");
         }
 
-        var ctxItems = filterByCode(
-            requireStore(session, store).query(session, dataSpecs().get(1)), code);
+        var ctxItems = AnalystData.filterByCode(
+            AnalystData.requireStore(session, store).query(session, dataSpecs().get(1)), code);
         if (!ctxItems.isEmpty()) {
             context.append("=== 行业/市场环境 ===\n");
-            for (var item : budget(ctxItems))
-                context.append(formatItem(item)).append("\n\n");
+            for (var item : AnalystData.budget(ctxItems))
+                context.append(AnalystData.formatItem(item)).append("\n\n");
         }
 
         return context.toString();
     }
 
     @Override
-    protected String preSearchQuery1() {
-        if ("momentum".equals(currentInvestStyle())) return "催化剂 业绩超预期 行业变化";
-        if ("garp".equals(currentInvestStyle())) return "行业趋势 竞争格局 财报";
+    public String preSearchQuery1() {
+        if ("momentum".equals(support.currentInvestStyle())) return "催化剂 业绩超预期 行业变化";
+        if ("garp".equals(support.currentInvestStyle())) return "行业趋势 竞争格局 财报";
         return "估值 安全边际 护城河 管理层 股东回报";  // value
     }
 
     @Override
-    protected String preSearchQuery2() {
-        if ("momentum".equals(currentInvestStyle())) return "盈利预警 重组 政策变动";
-        if ("garp".equals(currentInvestStyle())) return "盈利预测 EPS增速 PEG 营收增长";
+    public String preSearchQuery2() {
+        if ("momentum".equals(support.currentInvestStyle())) return "盈利预警 重组 政策变动";
+        if ("garp".equals(support.currentInvestStyle())) return "盈利预测 EPS增速 PEG 营收增长";
         return "内在价值 DCF 可比估值 价值回归 催化剂";  // value
     }
 
@@ -171,6 +185,6 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
     }
 
-    @Override protected int maxAttempts() { return 3; }
-    @Override protected String failMessage() { return "基本面分析暂不可用"; }
+    @Override public int maxAttempts() { return 3; }
+    @Override public String failMessage() { return "基本面分析暂不可用"; }
 }

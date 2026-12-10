@@ -18,7 +18,7 @@
 | PM 上下文 | `PmPrompt.build` + `PromptSections` | 每次诊断 | 行情、财务、论点、记忆、计划、交易、辩论摘要 |
 | 计划/交易上下文 | `PlanPrompt` / `TraderPrompt` + `PromptSections` | 每次诊断 | 行情、估值、辩论、计划参数、下游观察块 |
 | 经理上下文 | `ManagerPrompt.synthesisInput` + `PromptSections` | 每次诊断 | 记忆、财务、风格、权重表、七份报告 |
-| 分析师/辩论上下文 | `AnalystBase.contextFor` / `Debate*` / `CatalystHunter` / `AssumptionExtractor` + `PromptSections` | 每次诊断 | 数据正文、记忆、心法、流派、辩论历史 |
+| 分析师/辩论上下文 | `AnalystRuntime.contextFor` / `Debate*` / `CatalystHunter` / `AssumptionExtractor` + `PromptSections` | 每次诊断 | 数据正文、记忆、心法、流派、辩论历史 |
 | 对话摘要上下文 | `ContextDigest.userPrompt` + `PromptSections` | 每次压缩 | 上一版摘要、待压缩片段、输出要求 |
 | 片段装配 | `runtime.prompt.PromptSection/PromptSections` | — | 固定前缀 + 按 order 排序的片段 |
 | Markdown 读取 | `runtime.prompt.PromptMarkdown` | — | classpath 资源读取、占位符替换、缺失/fail-fast |
@@ -28,7 +28,7 @@
 `SystemPrompts.user` 把纪律块放在用户消息之后。所有 JSON 系统提示词的角色正文，以及
 追问/简报/复盘等用户消息正文，都从 `prompts/*.md` 读取；这些顺序由 `PromptSections`
 统一处理，不是排版偏好，而是 exact-prefix 缓存的前提。`PmPrompt`、`PlanPrompt`、
-`TraderPrompt`、`ManagerPrompt.synthesisInput`、`AnalystBase.contextFor`、辩论/催化/
+`TraderPrompt`、`ManagerPrompt.synthesisInput`、`AnalystRuntime.contextFor`、辩论/催化/
 假设节点和 `ContextDigest.userPrompt` 的上下文数据也都先构造 `PromptSection`，
 再由同一个 `PromptSections.assemble` 输出。
 
@@ -45,7 +45,7 @@ Cindy 的 `SystemPromptSection {name, order, text}` + `assembleSystemPromptSecti
 3. **唯一装配点**：`SystemPrompts.system/user` 负责所有 JSON 系统提示词的
    rules/body/caps 顺序；`PromptSections` 是 `SystemPrompts`、`ChatPrompt`、
    `PmPrompt`、`PlanPrompt`、`TraderPrompt`、`ManagerPrompt.synthesisInput`、
-   `AnalystBase`、辩论/催化/假设节点和 `ContextDigest` 共用的有序片段装配器；
+   `AnalystRuntime`、辩论/催化/假设节点和 `ContextDigest` 共用的有序片段装配器；
    角色正文和用户消息正文不能各自拼纪律块。
 4. **形状/前缀测试**：`SystemPromptsTest` 覆盖全部系统提示词 builder，
    `ChatPromptTest` 锁静态前缀，`PromptSectionsTest` 锁排序/trim/空段，
@@ -74,7 +74,7 @@ runtime:  context-digest-system.md
 动态变量通过 `{{name}}` 占位符传入 `PromptMarkdown.load(..., Map)`；模板里未替换的
 占位符直接失败。变量值允许包含 `{{...}}`（复盘/报告里可能出现），不会被误判成模板
 占位符。`PmPrompt`、`PlanPrompt`、`TraderPrompt`、`ManagerPrompt.synthesisInput`、
-`AnalystBase.contextFor`、辩论/催化/假设节点和 `ContextDigest.userPrompt` 的段落
+`AnalystRuntime.contextFor`、辩论/催化/假设节点和 `ContextDigest.userPrompt` 的段落
 由 `PromptSection` 描述、`PromptSections.assemble` 输出；PM 的段落字符数仍单独统计。
 分析师的 `buildContext` 等仍返回原始数据视图，但只作为一个 `data` section 进入装配，
 不再在外层用字符串拼接；它们不承担输出纪律或最终排版。

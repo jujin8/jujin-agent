@@ -16,7 +16,7 @@ class QualityGuardPolicyTest {
         for (var a : RoleCatalog.STANDARD.analysts()) {
             NodeOutput.put(ctx, a.id(), "有效分析".repeat(60), "neutral");
         }
-        // AnalystBase 在拒答/重试耗尽后写的降级文本
+        // 当前分析师运行时在拒答/重试耗尽后写的降级文本
         NodeOutput.put(ctx, "analyst_policy", "政策分析暂不可用", "neutral");
 
         var snapshot = new QualityGuard().assess(ctx, RoleCatalog.STANDARD.analystRoster(), "600519");

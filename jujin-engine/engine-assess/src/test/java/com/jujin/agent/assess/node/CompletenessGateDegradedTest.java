@@ -23,7 +23,7 @@ class CompletenessGateDegradedTest {
         var ctx = FlowContext.of();
         ctx.put(KEY.CODE, "600519");
         ctx.put(KEY.MODE, "light");
-        // 政策分析师被拒答：AnalystBase 会写这个锚点
+        // 政策分析师被拒答：当前分析师运行时（AnalystSupport）会写这个锚点
         ctx.put(KEY.error(com.jujin.agent.assess.core.AnalystRole.POLICY),
             "模型拒答（供应商内容策略）：The request was rejected because it was considered high risk");
 

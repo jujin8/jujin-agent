@@ -22,17 +22,17 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class AnalystModelKeyTest {
 
-    private static final class Probe extends AnalystBase {
-        Probe(LlmClient llm) { super(llm, null); }
+    private static final class Probe extends TestAnalyst {
+        Probe(LlmClient llm) { super(llm); }
         @Override public String role() { return "probe"; }
         @Override public String label() { return "探针"; }
-        @Override protected String buildContext(FlowContext ctx, String code, String name, Market m) {
+        @Override public String buildContext(FlowContext ctx, String code, String name, Market m) {
             return "";
         }
-        @Override protected JsonObject callLlm(String context, String name, Market market) {
+        @Override public JsonObject callLlm(String context, String name, Market market) {
             return JsonUtils.parseObject("{}");
         }
-        @Override protected String failMessage() { return "不可用"; }
+        @Override public String failMessage() { return "不可用"; }
     }
 
     private static LlmClient llm(String model, String provider) {

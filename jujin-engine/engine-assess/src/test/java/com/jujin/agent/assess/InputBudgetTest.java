@@ -1,6 +1,6 @@
 package com.jujin.agent.assess;
 
-import com.jujin.agent.assess.analyst.AnalystBase;
+import com.jujin.agent.assess.analyst.AnalystData;
 import com.jujin.agent.storage.model.DataItem;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +27,7 @@ class InputBudgetTest {
     void capsItemCount() {
         var items = new ArrayList<DataItem>();
         for (int i = 0; i < 40; i++) items.add(item("src" + i, 5, "内容" + i));
-        assertEquals(AnalystBase.MAX_ITEMS_PER_ANALYST, AnalystBase.budget(items).size());
+        assertEquals(AnalystData.MAX_ITEMS_PER_ANALYST, AnalystData.budget(items).size());
     }
 
     /** **按可信度优先**保留 —— 而不是按到达顺序（否则会砍掉官方公告留住转载）。 */
@@ -38,7 +38,7 @@ class InputBudgetTest {
         items.add(item("官方公告", 10, "重要内容"));
         items.add(item("主流媒体", 8, "次重要"));
 
-        var kept = AnalystBase.budget(items);
+        var kept = AnalystData.budget(items);
         assertTrue(kept.stream().anyMatch(i -> i.credibility() == 10),
             "最高可信度必须被保留");
         assertTrue(kept.stream().anyMatch(i -> i.credibility() == 8));
@@ -49,7 +49,7 @@ class InputBudgetTest {
     @Test
     void truncatesLongContentWithMarker() {
         var longText = "甲".repeat(2000);
-        String out = AnalystBase.formatItem(item("公告", 9, longText));
+        String out = AnalystData.formatItem(item("公告", 9, longText));
         assertTrue(out.length() < 2000, "必须截断");
         assertTrue(out.contains("…"), "要留省略号，否则读的人以为原文就这么短");
         assertTrue(out.contains("cred:9/10"), "元信息不能被截掉");
@@ -58,15 +58,15 @@ class InputBudgetTest {
     /** 短内容原样保留（不要给正常数据加噪音）。 */
     @Test
     void shortContentUntouched() {
-        String out = AnalystBase.formatItem(item("公告", 9, "短消息"));
+        String out = AnalystData.formatItem(item("公告", 9, "短消息"));
         assertTrue(out.endsWith("短消息"));
         assertFalse(out.contains("…"));
     }
 
     @Test
     void emptyIsSafe() {
-        assertEquals(List.of(), AnalystBase.budget(null));
-        assertEquals(List.of(), AnalystBase.budget(List.of()));
-        assertEquals("", AnalystBase.formatItem(null));
+        assertEquals(List.of(), AnalystData.budget(null));
+        assertEquals(List.of(), AnalystData.budget(List.of()));
+        assertEquals("", AnalystData.formatItem(null));
     }
 }

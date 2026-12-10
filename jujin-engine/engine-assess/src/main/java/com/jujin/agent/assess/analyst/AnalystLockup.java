@@ -23,18 +23,26 @@ import java.util.List;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.StockInfo;
 
-public final class AnalystLockup extends AnalystBase {
+public final class AnalystLockup implements Analyst, AnalystHooks {
+
+    private final AnalystSupport support;
+
+    @Override public void analyze(FlowContext ctx) { support.analyze(ctx); }
+    @Override public String ask(FlowContext ctx, String question) { return support.ask(ctx, question); }
+    @Override public String summary() { return support.summary(); }
+    @Override public String sentiment() { return support.sentiment(); }
+    @Override public int confidence() { return support.confidence(); }
 
     @Inject
     public AnalystLockup(LlmClient fastLlm, DiagnosisMemories memories, PlaybookPort playbook) {
-        super(fastLlm, memories, playbook);
+        this.support = new AnalystSupport(this, fastLlm, memories, playbook);
     }
 
     @Override public String role() { return AnalystRole.LOCKUP; }
 
-    @Override protected String skipMessage(Market m) { return "解禁/减持监控框架当前仅适用A股市场，" + m + "市场跳过"; }
+    @Override public String skipMessage(Market m) { return "解禁/减持监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 
-    @Override protected List<DataSpec> dataSpecs() {
+    @Override public List<DataSpec> dataSpecs() {
         return List.of(
             DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.NEWS_CYCLE),
             DataSpec.of(DataTopic.POLICY, DataSpec.Freshness.NEWS_CYCLE));
@@ -42,34 +50,34 @@ public final class AnalystLockup extends AnalystBase {
 
     @Override
     @SuppressWarnings("unchecked")
-    protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+    public String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<TopicDataResolver>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var context = new StringBuilder(
-            identity != null ? anchor(identity, info) : anchor(name, code));
+            identity != null ? AnalystData.anchor(identity, info) : AnalystData.anchor(name, code));
 
         // NEWS data
         List<DataItem> newsItems;
-        newsItems = filterByCode(requireStore(session, store)
+        newsItems = AnalystData.filterByCode(AnalystData.requireStore(session, store)
             .query(session, dataSpecs().get(0)), code);
         if (!newsItems.isEmpty()) {
             // 预算：条数 + 单条长度（解禁公告常是整篇正文，实测该节点曾达 28.7k tokens）
-            budget(newsItems).stream()
-                .map(AnalystBase::formatItem)
+            AnalystData.budget(newsItems).stream()
+                .map(AnalystData::formatItem)
                 .forEach(s -> context.append(s).append("\n\n"));
         }
 
         // POLICY data (巨潮资讯公告 — 解禁/减持/质押)
         List<DataItem> policyItems;
-        policyItems = filterByCode(requireStore(session, store)
+        policyItems = AnalystData.filterByCode(AnalystData.requireStore(session, store)
             .query(session, dataSpecs().get(1)), code);
         if (!policyItems.isEmpty()) {
             context.append("=== 巨潮资讯官方公告 (含减持/解禁/质押信息) ===\n");
-            budget(policyItems).stream()
-                .map(AnalystBase::formatItem)
+            AnalystData.budget(policyItems).stream()
+                .map(AnalystData::formatItem)
                 .forEach(s -> context.append(s).append("\n\n"));
         }
 
@@ -80,10 +88,10 @@ public final class AnalystLockup extends AnalystBase {
     }
 
     @Override
-    protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(systemPrompt(market), context);
+    public JsonObject callLlm(String context, String name, Market market) throws Exception {
+        return support.llm().chatStructured(support.systemPrompt(market), context);
     }
 
-    @Override protected int maxAttempts() { return 2; }
-    @Override protected String failMessage() { return "解禁分析暂不可用"; }
+    @Override public int maxAttempts() { return 2; }
+    @Override public String failMessage() { return "解禁分析暂不可用"; }
 }

@@ -62,7 +62,7 @@ public final class DebateRisk {
 
         var sections = new ArrayList<PromptSection>();
         PromptSections.add(sections, "style",
-            com.jujin.agent.assess.analyst.AnalystBase.stylePreface(ctx));
+            com.jujin.agent.assess.analyst.AnalystData.stylePreface(ctx));
         PromptSections.add(sections, "memory", memCtx);
         String riskMetrics = ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, "");
         PromptSections.addHeading(sections, "风险量化指标", riskMetrics);
