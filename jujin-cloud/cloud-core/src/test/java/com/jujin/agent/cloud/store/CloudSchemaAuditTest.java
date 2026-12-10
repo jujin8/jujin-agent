@@ -58,7 +58,7 @@ class CloudSchemaAuditTest {
     }
 
     private boolean indexExists(String name) {
-        return db.db().query("SELECT 1 AS present FROM pg_indexes WHERE schemaname='public' "
+        return db.db().query("SELECT 1 AS present FROM pg_indexes WHERE schemaname=current_schema() "
                 + "AND indexname=?", name).one(com.jujin.freeway.db.Row.class).isPresent();
     }
 }
