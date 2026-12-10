@@ -205,6 +205,46 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     public WriteMode writeMode() { return writeMode; }
     public FactorArchive archive() { return archive; }
 
+    /**
+     * 因子库的**逻辑数据版本**：行数 + 最新日期 + computed_at，而不是文件 mtime。
+     *
+     * <p>SQLite 在 WAL checkpoint / 复制时会改 mtime，即使数据完全没变；用它做评分缓存键
+     * 会让刚写好的缓存无谓失效（D14 实测一次）。这里只读逻辑统计，读操作不会改数据。
+     * v2 与旧 JSON 表都计入，归档按清单行数计入；任一部分不可读时返回可用部分，
+     * 不让缓存键因为一次查询失败变成随机值。
+     */
+    @Override
+    public String dataVersion() {
+        long archived = 0;
+        try {
+            archived = archive == null ? 0 : archive.totalFactorRows();
+        } catch (RuntimeException ignored) {
+            archived = -1;   // 归档清单异常：保留一个可区分的稳定标记，不伪装成 0
+        }
+        try {
+            var row = db.query("""
+                SELECT
+                  (SELECT COUNT(*) FROM precomputed_factors) AS legacy_factors,
+                  (SELECT MAX(computed_at) FROM precomputed_factors) AS legacy_factors_at,
+                  (SELECT COUNT(*) FROM tech_indicators) AS legacy_tech,
+                  (SELECT MAX(computed_at) FROM tech_indicators) AS legacy_tech_at,
+                  (SELECT COUNT(*) FROM precomputed_factors_v2) AS factors,
+                  (SELECT MAX(computed_at) FROM precomputed_factors_v2) AS factors_at,
+                  (SELECT COUNT(*) FROM tech_indicators_v2) AS tech,
+                  (SELECT MAX(computed_at) FROM tech_indicators_v2) AS tech_at
+                """).one(Row.class).orElse(null);
+            if (row == null) return "v" + DATA_VERSION + ":empty:archive=" + archived;
+            return "v" + DATA_VERSION
+                + ":f=" + row.asLong("factors") + "@" + row.asString("factors_at")
+                + ":lf=" + row.asLong("legacy_factors") + "@" + row.asString("legacy_factors_at")
+                + ":t=" + row.asLong("tech") + "@" + row.asString("tech_at")
+                + ":lt=" + row.asLong("legacy_tech") + "@" + row.asString("legacy_tech_at")
+                + ":archive=" + archived;
+        } catch (RuntimeException e) {
+            return "v" + DATA_VERSION + ":unavailable:archive=" + archived;
+        }
+    }
+
     private boolean archiveReadable() {
         return archive.enabled() && readMode != ReadMode.JSON;
     }

@@ -104,6 +104,49 @@ public final class PostgresFactorStore implements FactorStorePort, FactorMainten
                 String.valueOf(r.asLocalDate("max_d")))).orElse(new Stats(0, null, null));
     }
 
+    /**
+     * cloud 的逻辑数据版本：staging/promote 账本里的 active ingest 标识。
+     *
+     * <p>同一份数据重新导入会产生新的 ingestId；读取/checkpoint 不会改变它，因此
+     * 比文件 mtime 更适合做评分缓存键。归档数据集也纳入，避免历史年份换版后复用旧分。
+     */
+    @Override
+    public String dataVersion() {
+        return "v" + DATA_VERSION
+            + ":f=" + (versions.active(FACTOR_DATASET).isPresent()
+                ? activeVersion(FACTOR_DATASET) : "legacy:" + legacyVersion("cloud_factor"))
+            + ":t=" + (versions.active(TECH_DATASET).isPresent()
+                ? activeVersion(TECH_DATASET) : "legacy:" + legacyVersion("cloud_tech"))
+            + ":a=" + archiveVersions();
+    }
+
+    private String activeVersion(String dataset) {
+        return versions.active(dataset)
+            .map(a -> a.ingestId() + "@" + a.dataVersion())
+            .orElse("none");
+    }
+
+    /** 没有 active ingest 时读 legacy 表的逻辑统计；不要退回 mtime。 */
+    private String legacyVersion(String table) {
+        try {
+            var row = db.query("SELECT COUNT(*) AS n, MAX(computed_at) AS at FROM " + table)
+                .one(Row.class).orElse(null);
+            if (row == null) return "empty";
+            return row.asLong("n") + "@" + row.asString("at");
+        } catch (RuntimeException e) {
+            return "unavailable";
+        }
+    }
+
+    private String archiveVersions() {
+        var parts = new java.util.ArrayList<String>();
+        for (String dataset : versions.datasets(ARCHIVE_PREFIX)) {
+            parts.add(dataset + "=" + activeVersion(dataset));
+        }
+        java.util.Collections.sort(parts);
+        return String.join(",", parts);
+    }
+
     @Override
     public Map<String, Map<String, Double>> getAllFactorsForDate(LocalDate asOf) {
         var ingest = active(FACTOR_DATASET);

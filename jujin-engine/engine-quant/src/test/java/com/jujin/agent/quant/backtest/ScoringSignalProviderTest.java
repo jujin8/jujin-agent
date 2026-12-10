@@ -5,11 +5,11 @@ import com.jujin.agent.storage.Market;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.contract.StrategyDef;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -89,30 +89,21 @@ class ScoringSignalProviderTest {
     }
 
     /**
-     * 数据指纹必须跟着**真实数据文件**变。
+     * 数据指纹跟着**逻辑数据版本**变化，而不是文件 mtime。
      *
-     * <p>旧实现读 {@code market/kline/**}、{@code store/fundamentals.mv.db} 的 mtime，
-     * 而这些路径在五库分家后已不存在 —— 指纹恒为常量，K 线/复权/财报/因子怎么变都不会
-     * 让评分缓存失效（2026-11-09 财报深度修复正是"DATA_VERSION 不变但因子值变"的例子）。
+     * <p>同一因子内容（相同 logical version）无论文件被 checkpoint、复制还是 touch，
+     * 都必须得到同一个指纹；数据版本或板块热度变化才失效。
      */
     @Test
-    void dataFingerprintTracksDatabaseFiles(@TempDir Path dir) throws Exception {
-        var dbs = List.of("quote.db", "factor.db", "reference.db");   // 四库布局
-        for (var db : dbs) Files.writeString(dir.resolve(db), "x");
-
-        var base = ScoringSignalProvider.dataFingerprint(dir, "sector-a");
-        assertEquals(base, ScoringSignalProvider.dataFingerprint(dir, "sector-a"),
+    void dataFingerprintTracksLogicalDataVersion() {
+        var base = ScoringSignalProvider.dataFingerprint("factor-v1", "sector-a");
+        assertEquals(base, ScoringSignalProvider.dataFingerprint("factor-v1", "sector-a"),
             "同数据必须同指纹（否则缓存永远失效）");
 
-        assertNotEquals(base, ScoringSignalProvider.dataFingerprint(dir, "sector-b"),
+        assertNotEquals(base, ScoringSignalProvider.dataFingerprint("factor-v2", "sector-a"),
+            "因子数据版本变了，指纹必须变");
+        assertNotEquals(base, ScoringSignalProvider.dataFingerprint("factor-v1", "sector-b"),
             "板块快照变了，指纹必须变");
-
-        // 重算因子：只有 factor.db 变动（DATA_VERSION 可以不变）
-        Files.setLastModifiedTime(dir.resolve("factor.db"),
-            java.nio.file.attribute.FileTime.fromMillis(
-                Files.getLastModifiedTime(dir.resolve("factor.db")).toMillis() + 10_000));
-        assertNotEquals(base, ScoringSignalProvider.dataFingerprint(dir, "sector-a"),
-            "重算因子后指纹必须变，否则会复用旧评分");
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -35,13 +35,7 @@ class ScoringSignalProviderCacheMultiProcessTest {
     @Test
     void concurrentProcessesNeverSeePartialJsonl(@TempDir Path tmp) throws Exception {
         Path home = tmp.resolve("home");
-        Path data = tmp.resolve("data");
         Files.createDirectories(home);
-        Files.createDirectories(data);
-        // dataFingerprint 只取 mtime；这里给三个稳定文件，避免依赖真实数据根。
-        for (String db : List.of("quote.db", "factor.db", "reference.db")) {
-            Files.writeString(data.resolve(db), "stress");
-        }
 
         var javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         var cp = System.getProperty("surefire.test.class.path",
@@ -54,7 +48,6 @@ class ScoringSignalProviderCacheMultiProcessTest {
                 .directory(tmp.toFile())
                 .redirectErrorStream(true);
             pb.environment().put("JJ_HOME", home.toString());
-            pb.environment().put("JJ_DATA", data.toString());
             processes.add(pb.start());
         }
 

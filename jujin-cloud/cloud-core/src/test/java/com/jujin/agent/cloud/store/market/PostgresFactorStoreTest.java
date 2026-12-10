@@ -47,9 +47,11 @@ class PostgresFactorStoreTest {
     @Test
     void factorsTechAndAvailableDatesRoundTrip() {
         var date = LocalDate.of(2026, 11, 3);
+        var before = store.dataVersion();
         store.upsertFactorsBatch(List.of(
             new FactorRow("600519", date, Map.of("VALUE", 88.5, "MOMENTUM", 70.0), 2),
             new FactorRow("000001", date, Map.of("VALUE", 60.0), 1)));
+        assertNotEquals(before, store.dataVersion(), "写入 legacy 因子后逻辑版本必须变化");
         store.upsertTechBatch(List.of(
             new TechRow("600519", date, "{\"RSI\":66.2,\"MACD\":1.4}")));
 

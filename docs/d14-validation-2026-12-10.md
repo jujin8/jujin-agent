@@ -2,11 +2,12 @@
 
 > 目的：验证 `ScoringSignalProvider` 的磁盘评分缓存**不改变回测结果**，并测出
 > 冷/热缓存差异；同时用独立 JVM 压测同一缓存文件的原子写/读。
-> 本轮只增加验证测试与本文档，未改生产缓存逻辑。
+> 本轮同时把 D14 的缓存键从文件 mtime 改为**逻辑数据版本**，并补上
+> “同内容、仅 mtime 变化仍命中”的回归测试。
 
 ## 1. 环境与口径
 
-- 代码基线：`9bc5d05a`（Analyst 组合化收口后）
+- 代码基线：`9bc5d05a` + D14 逻辑数据版本修复（本报告对应工作树）
 - local 单机版，`JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data`，
   `JJ_HOME` 使用临时目录（账户/config 从本机复制，不污染真实 home）。
 - 数据：`precomputed_factors_v2` 覆盖 2025-01-02 至 2026-12-07；
@@ -19,13 +20,13 @@ curl -X POST \
   'http://127.0.0.1:18098/api/backtest/run?strategy=momentum&start=2026-06-15&end=2026-07-10&capital=1000000&topN=10'
 ```
 
-## 2. 真实回测 A/B
+## 2. 真实回测 A/B（逻辑数据版本）
 
-| 运行 | 缓存状态 | runId | 耗时 | 总收益 | 交易笔数 | 日记录 | realtime fallback |
-|---|---|---|---:|---:|---:|---:|---|
-| 冷跑 | 空（首次计算） | `btmxhjymaf3` | **52.7s** | -21.09% | 14 | 19 | 用 |
-| 第二次 | **未命中**（mtime 变化，见 §4） | `btmxhjzw004` | 58.8s | -21.09% | 14 | 19 | 用 |
-| 热跑 | 3 个评分文件全部命中 | `btmxhk3fhk5` | **5.9s** | -21.09% | 14 | 19 | 否（直接复用缓存） |
+| 运行 | 缓存状态 | runId | 耗时 | 总收益 | 交易笔数 | 日记录 |
+|---|---|---|---:|---:|---:|---:|
+| 冷跑 | 空（首次计算） | `btmxhkkpe41` | **67.4s** | -21.09% | 14 | 19 |
+| 热跑 | 3 个评分文件全部命中 | `btmxhkm78i2` | **7.5s** | -21.09% | 14 | 19 |
+| 热跑（touch 数据文件后） | 3 个评分文件仍全部命中 | `btmxhkmfdi3` | **8.9s** | -21.09% | 14 | 19 |
 
 热跑日志：
 
@@ -33,17 +34,18 @@ curl -X POST \
 磁盘缓存命中: 4713 只股票 @2026-06-15
 磁盘缓存命中: 4714 只股票 @2026-06-29
 磁盘缓存命中: 4718 只股票 @2026-07-10
-Backtest done ... elapsed=5918ms 收益=-21.09%
+Backtest done ... elapsed=7485ms 收益=-21.09%
 ```
 
-对比结果：三次的 `metrics`、`records`、`trades` **逐字段相等**；
-冷跑与热跑都产生 14 笔交易、19 条日记录。热跑把 52.7s 降到 5.9s（约 -89%）。
+第三轮在运行前执行了 `touch quote.db factor.db reference.db`；文件 mtime 改变后
+仍然命中，证明缓存键不再依赖 mtime。
 
-结果摘要的 SHA-256 前缀（三次一致）：`metrics=dfab615c0d582329`、
+三次的 `metrics`、`records`、`trades` **逐字段相等**；都产生 14 笔交易、19 条日记录。
+结果摘要哈希（三次一致）：`metrics=dfab615c0d582329`、
 `records=716ffbe35389024a`、`trades=b2df0d4cc64a226d`。
 
-> 说明：这组"A/B"是**空缓存冷跑 vs 命中缓存热跑**；缓存只改变评分取得路径，
-> 没有改变选股/交易/收益结果。
+> 冷跑从修复前的 52.7s 变为 67.4s，包含首次 `dataVersion()` 的因子统计查询；
+> 热跑仍约 7–9s，修复后的第一次重复运行即可命中（修复前需要等 checkpoint 后）。
 
 ## 3. 多进程压测
 
@@ -71,27 +73,32 @@ D14_STRESS=true mvn -o -pl jujin-engine/engine-quant -am \
 
 结果：**1 test passed**（4 进程并发写/读，无半截 JSONL、无临时文件残留）。
 
-## 4. 发现：mtime 指纹会在 WAL checkpoint 后误失效
+## 4. 修复：逻辑数据版本
 
-第一次热跑（`btmxhjzw004`）没有命中缓存，日志显示重新评分。原因不是缓存文件损坏，
-而是 `dataFingerprint()` 用 `quote.db/factor.db/reference.db` 的**文件 mtime**：
+- `FactorStorePort` 新增 `dataVersion()`：默认返回语义版本，生产实现覆盖。
+- local `PrecomputedFactorStore`：用 `precomputed_factors(_v2)` / `tech_indicators(_v2)`
+  的**行数 + 最新 as-of + MAX(computed_at)**，再加归档行数；读取不改变数据。
+- cloud `PostgresFactorStore`：用 `cloud_data_version` 的 active ingestId/dataVersion，
+  归档数据集也纳入。
+- `ScoringSignalProvider` 的缓存键改为 `逻辑数据版本 + 板块签名`，缓存格式升到 `v4`；
+  不再读 `quote.db/factor.db/reference.db` 的 mtime。
 
-- 冷跑期间 SQLite 的 WAL 达到阈值后 checkpoint 到主库，`quote.db` 的 mtime 变化；
-- 下一次回测算出的缓存版本不同，于是找不到刚写下的三个文件；
-- checkpoint 完成、mtime 稳定后，第三次运行才命中（`btmxhk3fhk5`）。
+回归测试：
 
-影响：**正确性不受影响**（最多多算一次），但每次数据 WAL checkpoint 后会出现
-一次无谓的冷跑；跨机器复制数据也会因为 mtime 不同而直接失去缓存。
+- `ScoringSignalProviderCacheTest#sameLogicalContentHitsAfterMtimeChanges`：
+  写入缓存后只改数据文件 mtime，第二个 provider 仍必须命中；
+- `ScoringSignalProviderCacheTest#logicalVersionChangeInvalidatesCache`：
+  逻辑版本变化必须换 key、不能复用旧评分；
+- `FactorCompactStoreTest#dataVersionTracksLogicalRowsNotMtime`：
+  local 逻辑版本随写入变化，仅改 mtime 不变。
 
-后续建议（未在本轮改动）：
-
-1. 用逻辑数据版本替代 mtime：例如 `factor.db` 的 `MAX(as_of)/MAX(computed_at)`、
-   数据导入完成标记，或 SQLite change counter + WAL 状态的稳定组合；
-2. 让数据采集/预计算完成后显式写一个 `data-version` 标记，缓存键只读它；
-3. 补一条"checkpoint 后同内容仍命中"的回归测试。
+修复前现象（历史记录）：最初实现读公开库 mtime，SQLite WAL checkpoint 会改变
+`quote.db` 的 mtime，导致冷跑后的第一次热跑未命中（52.7s → 58.8s）；当时正确性不受影响。
+现在已由上面的逻辑版本取代。
 
 ## 5. 复现与清理
 
 - 服务启动后跑两次相同请求即可看到冷/热差异；清空
   `<JJ_HOME>/outputs/batch/cache/*.jsonl` 可重新冷跑。
+- 第三轮前执行 `touch` 数据文件可复现“同内容仍命中”。
 - 真实 A/B 用的临时 `JJ_HOME` 已停止服务；缓存与结果未写入仓库。

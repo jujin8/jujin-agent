@@ -19,6 +19,17 @@ public interface FactorStorePort {
      */
     int DATA_VERSION = 6;
 
+    /**
+     * 因子数据的**逻辑版本** —— 评分磁盘缓存的数据依赖键。
+     *
+     * <p>默认只返回语义版本，供轻量测试/未来实现兜底；生产实现应覆盖为
+     * "当前因子内容"的稳定摘要（行数 + 最新 as-of + computed_at），
+     * **不要使用文件 mtime**：SQLite WAL checkpoint、复制文件都会改变 mtime，
+     * 即使内容没变，导致缓存被无谓地判为失效。
+     */
+    default String dataVersion() {
+        return "semantic-" + DATA_VERSION;
+    }
 
     /** 某日全市场的因子横截面（code → 因子名 → 值）。 */
     Map<String, Map<String, Double>> getAllFactorsForDate(LocalDate asOf);

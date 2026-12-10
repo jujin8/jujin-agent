@@ -97,7 +97,7 @@ public class ScoringSignalProvider implements SignalProvider {
 
     private String scoreCacheVersion() {
         if (scoreCacheVersion == null) {
-            scoreCacheVersion = "v3-" + Integer.toHexString(weightsHash())
+            scoreCacheVersion = "v4-" + Integer.toHexString(weightsHash())
                 + "-d" + FactorStorePort.DATA_VERSION
                 + "-f" + dataFingerprint();
         }
@@ -105,50 +105,34 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     /**
-     * 因子数据依赖指纹 —— 板块签名 + **公开库文件 mtime**（SHA-256 截断，短串避免文件名过长）。
+     * 因子数据依赖指纹 —— 板块签名 + **因子存储的逻辑数据版本**（SHA-256 截断）。
      *
-     * <h3>为什么改成看库文件</h3>
-     * 旧实现读的是 {@code market/kline/**}、{@code market/kline/adj}、{@code store/fundamentals.mv.db}
-     * 的 mtime —— 这些路径在 2026-11-06 五库分家后**已经不存在**（实查 {@code data/market/}
-     * 只剩 {@code stocks.jsonl}）。于是指纹恒为常量：K 线/复权/财报怎么变都不会让评分缓存失效。
+     * <p>不再读公开库文件的 mtime。SQLite 在 WAL checkpoint、跨机器复制/备份后
+     * 即使内容没变也会改 mtime；用它做缓存键会让刚写好的评分缓存无谓失效
+     * （D14 真实回测里冷跑后第一次热跑就因此未命中）。现在取
+     * {@link FactorStorePort#dataVersion()}：行数 + 最新 as-of + computed_at（local）
+     * 或 active ingest（cloud），读取不改变数据，复制内容相同的库会得到相同版本。
      *
-     * <p>现在直接取三个公开库（quote/reference/factor）的 mtime。其中 {@code factor.db} 必须包含：重算因子可以在
-     * {@code DATA_VERSION} 不变的情况下改变数值（2026-11-09 财报深度修复就是如此），
-     * 不纳入就会静默复用旧评分。
-     *
-     * <p>生产入口通过 {@code ScoringSignalProviderFactory} 调用 {@link #withAppDir}，
-     * 磁盘评分缓存已启用；指纹保证同一份数据复用、数据或权重一变就失效。
+     * <p>板块热度仍是独立输入，必须继续计入；生产入口通过
+     * {@code ScoringSignalProviderFactory} 调用 {@link #withAppDir} 启用磁盘缓存。
      */
     private String dataFingerprint() {
         String sector = sectorHeatService == null ? "" : sectorHeatService.sectorSignature();
-        return dataFingerprint(com.jujin.agent.config.StoragePaths.data(), sector);
+        String factorVersion = precomputedStore == null ? "none" : precomputedStore.dataVersion();
+        return dataFingerprint(factorVersion, sector);
     }
 
-    /** 指纹计算本体（测试可见：dataDir 由调用方给，避免依赖全局 StoragePaths）。 */
-    static String dataFingerprint(java.nio.file.Path dataDir, String sectorSignature) {
-        var sb = new StringBuilder(sectorSignature == null ? "" : sectorSignature);
-        for (var db : DATA_DBS) {
-            sb.append('|').append(db).append('=').append(fileMtime(dataDir.resolve(db)));
-        }
+    /** 指纹计算本体（测试可见：不依赖全局路径，也不读 mtime）。 */
+    static String dataFingerprint(String factorVersion, String sectorSignature) {
+        String input = (factorVersion == null ? "none" : factorVersion)
+            + "|sector=" + (sectorSignature == null ? "" : sectorSignature);
         try {
             var md = java.security.MessageDigest.getInstance("SHA-256");
-            var digest = md.digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var digest = md.digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             return java.util.HexFormat.of().formatHex(digest).substring(0, 16);
         } catch (Exception e) {
-            return Integer.toHexString(sb.toString().hashCode());
+            return Integer.toHexString(input.hashCode());
         }
-    }
-
-    /** 计入指纹的公开库（顺序固定，保证同数据同指纹）。 */
-    private static final java.util.List<String> DATA_DBS = java.util.List.of(
-        com.jujin.agent.config.StoragePaths.DB_QUOTE,       // bars + adj_factor + 指数行
-        com.jujin.agent.config.StoragePaths.DB_FACTOR,      // 预计算因子/技术指标
-        com.jujin.agent.config.StoragePaths.DB_REFERENCE);  // 财报 + 新闻/公告 + 估值/两融/…（四库布局）
-
-    /** 单文件修改时间（毫秒），不存在返回 0。 */
-    private static long fileMtime(java.nio.file.Path file) {
-        try { return java.nio.file.Files.getLastModifiedTime(file).toMillis(); }
-        catch (Exception e) { return 0; }
     }
 
     /** 缓存文件是否按策略隔离（value 的行业标准化排序无法从原始分数重建，必须隔离）。 */
@@ -507,7 +491,7 @@ public class ScoringSignalProvider implements SignalProvider {
     }
 
     /** 从文件名提取版本标识（版本串本身含 '-'，必须按前缀剥离，不能 lastIndexOf）。
-     * scores-2026-09-06-aigu-v3-1a2b-d6-f0123456.jsonl → v3-1a2b-d6-f0123456 */
+     * scores-2026-09-06-aigu-v4-1a2b-d6-f0123456.jsonl → v4-1a2b-d6-f0123456 */
     private static final java.util.regex.Pattern SCORE_FILE_PATTERN =
         java.util.regex.Pattern.compile("^scores-\\d{4}-\\d{2}-\\d{2}-(?:[A-Za-z]+-)?(.+)\\.jsonl$");
 

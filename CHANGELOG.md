@@ -3,6 +3,18 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## D14 缓存键改为逻辑数据版本（2026-12-10）
+
+- `FactorStorePort` 新增 `dataVersion()`：local `PrecomputedFactorStore` 用
+  因子/技术指标表行数 + 最新 as-of + `MAX(computed_at)` + 归档行数；cloud
+  `PostgresFactorStore` 用 active ingestId/dataVersion。`ScoringSignalProvider`
+  的缓存键改为 `逻辑数据版本 + 板块签名`，缓存格式升到 `v4`，不再读公开库 mtime。
+- 真实回测验证：冷跑 `btmxhkkpe41` 67.4s，紧接热跑 `btmxhkm78i2` 7.5s；
+  运行前 `touch quote.db/factor.db/reference.db` 后 `btmxhkmfdi3` 仍 8.9s 命中，
+  三次 `metrics/records/trades` 逐字段一致。
+- 回归测试：`sameLogicalContentHitsAfterMtimeChanges`、`logicalVersionChangeInvalidatesCache`、
+  `dataVersionTracksLogicalRowsNotMtime`。
+
 ## D14 评分缓存真实 A/B 与多进程压测（2026-12-10）
 
 - 真实 `momentum` 回测（2026-06-15..2026-07-10）空缓存冷跑 **52.7s**、命中评分缓存
@@ -10,8 +22,8 @@
   4713/4714/4718 只股票的三个评分文件。
 - 新增手动多进程压测：4 个独立 JVM × 100 轮 `saveToDisk/loadFromDisk` × 500 条评分，
   验证原子替换下读者不会看到半截 JSONL、最终文件完整且 `.tmp` 被清理。
-- 发现 `dataFingerprint()` 的 mtime 口径会在 SQLite WAL checkpoint 后误失效一次；
-  正确性不受影响，但命中率/跨机复制会受影响，已记录后续改为逻辑数据版本。
+- 当时发现 `dataFingerprint()` 的 mtime 口径会在 SQLite WAL checkpoint 后误失效一次；
+  后续已改为逻辑数据版本（见上方“D14 缓存键改为逻辑数据版本”）。
 
 ## 分析师组合化收口（2026-12-10）
 

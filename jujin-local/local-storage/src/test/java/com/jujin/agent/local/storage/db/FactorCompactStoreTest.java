@@ -8,6 +8,7 @@ import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
@@ -60,6 +61,26 @@ class FactorCompactStoreTest {
                 "auto 必须读 v2，且未知因子名经 catalog 自动追加");
             assertEquals(1, auto.getAllFactorsForDate(D1).size());
             assertEquals(factors, auto.getAllFactorsForDate(D1).get("600519"));
+        } finally {
+            db.close();
+        }
+    }
+
+    @Test
+    void dataVersionTracksLogicalRowsNotMtime(@TempDir Path dir) throws Exception {
+        var db = factorDb(dir);
+        try {
+            var store = new PrecomputedFactorStore(db);
+            var empty = store.dataVersion();
+            store.upsertFactorsBatch(List.of(new FactorRow("600519", D1,
+                Map.of("RSI", 42.0), 1)));
+            var after = store.dataVersion();
+            assertNotEquals(empty, after, "写入因子后逻辑版本必须变化");
+
+            Files.setLastModifiedTime(dir.resolve("factor.db"),
+                java.nio.file.attribute.FileTime.fromMillis(
+                    Files.getLastModifiedTime(dir.resolve("factor.db")).toMillis() + 60_000L));
+            assertEquals(after, store.dataVersion(), "仅 mtime 变化不能改变逻辑版本");
         } finally {
             db.close();
         }
