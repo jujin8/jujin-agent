@@ -51,6 +51,55 @@ class TuiTurnGateTest {
             "缺失 turnId 的旧数据/轮次外事件保持兼容");
     }
 
+    /** 回放旧历史里的 AWAITING_USER 不能提前收口；只有提交之后的审批才算上一轮挂起。 */
+    @Test
+    void ignoresHistoricalAwaitingUserBeforeSubmit() {
+        var gate = new TuiTurnStream.TurnGate("再看一下", QUEUED_AT);
+        var oldAwaiting = frame("turn_state", QUEUED_AT - 60_000,
+            Map.of("state", "AWAITING_USER", "awaitingTools", java.util.List.of("add_to_watchlist")));
+        var recentAwaiting = frame("turn_state", QUEUED_AT + 100,
+            Map.of("state", "AWAITING_USER", "awaitingTools", java.util.List.of("web_search")));
+
+        assertFalse(TuiTurnStream.stopsForApprovalBeforeStart(gate, oldAwaiting),
+            "历史回放里的旧审批不能触发收口");
+        assertTrue(TuiTurnStream.stopsForApprovalBeforeStart(gate, recentAwaiting),
+            "提交之后上一轮挂起应交给审批流程");
+        assertFalse(gate.active(), "仅检查不能改变开闸状态");
+    }
+
+    @Test
+    void activeGateDoesNotStopForApprovalBeforeStart() {
+        var gate = new TuiTurnStream.TurnGate("继续", QUEUED_AT);
+        assertTrue(gate.accept(message("user", "继续", QUEUED_AT + 100)));
+        var awaiting = frame("turn_state", QUEUED_AT + 200,
+            Map.of("state", "AWAITING_USER", "awaitingTools", java.util.List.of("web_search")));
+        assertFalse(TuiTurnStream.stopsForApprovalBeforeStart(gate, awaiting),
+            "开闸后由 turn_state 主流程处理 AWAITING_USER");
+    }
+
+    /**
+     * 开闸后，回放里的旧帧即使没有 turnId 也不能渲染。
+     *
+     * <p>断线重连/从 seq 0 回放时，历史正文和旧的 finished 都没有 turnId；
+     * 只按“没有 turnId 就兼容”会把旧助手自我介绍当成这一轮的回答，并提前收工。
+     */
+    @Test
+    void activeGateIgnoresBlankTurnIdFramesBeforeSubmit() {
+        var gate = new TuiTurnStream.TurnGate("宁德时代现在可以建仓么？", QUEUED_AT);
+        assertTrue(gate.accept(message("user", "宁德时代现在可以建仓么？",
+            QUEUED_AT + 100, "t_now")));
+
+        assertFalse(gate.accept(message("assistant", "我是一个 A 股投资分析助手…",
+            QUEUED_AT - 60_000, null)), "旧历史正文不能当成这一轮");
+        assertFalse(gate.accept(frame("finished", QUEUED_AT - 60_000,
+            Map.of("turns", 1))), "旧 finished 不能结束这一轮");
+        assertFalse(gate.accept(message("assistant", "没有时间戳的旧历史",
+            0, null)), "没有 at 的旧帧仍要靠 seq 开闸下界挡住");
+
+        assertTrue(gate.accept(message("assistant", "本轮回答",
+            QUEUED_AT + 200, null)), "本轮没有 turnId 的事件仍要兼容");
+    }
+
     @Test
     void ignoresUserMessageWithDifferentTextOrBeforeQueuedAt() {
         var gate = new TuiTurnStream.TurnGate("继续", QUEUED_AT);

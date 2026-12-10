@@ -45,10 +45,10 @@ final class TuiQueueFollow {
         boolean hadQueued = (before != null && before.queued() > 0) || queued > 0;
         if (!running && !hadQueued) return;
 
-        long after = before == null ? 0 : before.lastSeq();
+        long after = before == null ? owner.eventCursor(sid) : before.lastSeq();
         if (before == null) {
-            // 旧服务端没有 lastSeq：从 0 订阅，但过滤掉继续之前的事件。
-            after = 0;
+            // 旧服务端没有 lastSeq：用 TUI 自己的游标；没有游标才从 0 回放并按时钟过滤。
+            after = owner.eventCursor(sid);
         }
         followQueue(sid, after, startedAt, t, reader);
     }
@@ -93,7 +93,8 @@ final class TuiQueueFollow {
         var markdown = new MarkdownRenderer(mdWidth, TuiMain.ansiColors(t));
         try {
             var options = new SessionEventClient.Options(
-                after, 2, 500, seq -> { }, () -> !following.get());
+                after, 2, 500,
+                seq -> owner.noteEventSeq(sessionId, seq), () -> !following.get());
             owner.events().stream(owner.account(), sessionId, options, frame -> {
                 // 旧服务端没有 lastSeq 时从 0 回放：跳过继续之前的历史。
                 // 有 lastSeq 时服务端只给新事件，不做这个基于时钟的过滤。

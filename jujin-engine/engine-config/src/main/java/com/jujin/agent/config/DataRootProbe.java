@@ -17,16 +17,16 @@ import java.util.function.Function;
  * 所以就出现了这个探查器（{@link StoragePaths#data()} 自己只认 {@code JJ_DATA} 与默认值，
  * "哪个才算数据根"的判断集中在这里）。
  *
- * <h2>探查顺序（env 优先，这是刻意的）</h2>
+ * <h2>探查顺序（有数据优先，env 只是首选目标）</h2>
  * <ol>
- *   <li>{@code JJ_DATA} 显式指定 —— 设了就一定生效，不看别的候选</li>
- *   <li>程序根下的 {@code data/} —— 自包含部署的标准位置</li>
- *   <li>都没有 → 在 程序根下的 {@code data/} 上初始化</li>
+ *   <li>{@code JJ_DATA} 已初始化 —— 用 env 根</li>
+ *   <li>env 根空/不存在，程序根下的 {@code data/} 已初始化 —— 回退 app 根并告警</li>
+ *   <li>两处都没有数据 —— 用显式 {@code JJ_DATA} 做首次初始化；没设则用 app 根</li>
  * </ol>
  *
- * <p><b>为什么 env 排在最前</b>：任何按"目录已存在"来决定的做法，都会被一次历史启动
- * 建出来的空目录骗过去（{@code ensureRoots()} 曾经无条件建 程序根下的 {@code data/}），
- * 于是 18G 真实数据"看不见"并触发重采。现在双保险：env 永远赢，且"存在"要按内容判定。
+ * <p><b>为什么不能只看目录是否存在</b>：一次历史启动建出来的空目录会让 18G 真实数据
+ * "看不见"并触发重采。所以"是不是数据根"按内容判定；env 根也必须先证明自己有数据，
+ * 空 env 不能挡住已初始化的 app 数据。
  *
  * <p><b>为什么没有"私有根下的 data"这个候选</b>：公开数据可重建、私有数据不可丢，
  * 把前者嵌进后者会让"备份 {@code ~/.jujin-agent}"拖上十七 GB 的 {@code factor.db}（实测），
@@ -90,7 +90,12 @@ public final class DataRootProbe {
              * 本次按 {@code JJ_DATA} 走，app 里那份**没有**被用 —— 这件事必须说出来，
              * 否则用户会对着一个不生效的数据目录排查半天。
              */
-            DATA_ROOT_IGNORED;
+            DATA_ROOT_IGNORED,
+            /**
+             * {@code JJ_DATA} 指向的目录没有数据（不存在或空壳），而程序根下的 data 已初始化。
+             * 本次回退到 app data；不能继续使用空 env 目录，否则真实数据会被重新采集。
+             */
+            DATA_ROOT_ENV_EMPTY;
 
             /** 是否必须中止启动。 */
             public boolean fatal() {
@@ -205,10 +210,12 @@ public final class DataRootProbe {
      *
      * <h3>规则（默认自包含，显式指定优先）</h3>
      * <ol>
-     *   <li>{@code JJ_DATA} 显式设置 → 用它。它代表"人明确说了数据在哪"，
-     *       不该被一个历史遗留目录静默盖掉（项目里 {@code config.json} 与 env 的优先级同理）。</li>
-     *   <li>没设 → 程序根下的 {@code data/} 已初始化就用它（装好即用的自包含形态）</li>
-     *   <li>也没有 → 在 程序根下的 {@code data/} 上初始化</li>
+     *   <li>{@code JJ_DATA} 已初始化 → 用它；它代表"人明确说了数据在哪"，
+     *       不该被一个历史遗留目录静默盖掉。</li>
+     *   <li>{@code JJ_DATA} 指向空目录/不存在，但程序根下的 {@code data/} 已初始化
+     *       → 回退 app data，并把这件事告警出来。</li>
+     *   <li>两处都没有数据 → 用显式 {@code JJ_DATA} 作为首次初始化目标；
+     *       没设 {@code JJ_DATA} 才在程序根下的 {@code data/} 初始化。</li>
      * </ol>
      *
      * <h3>为什么必须区分"目录存在"和"已初始化"</h3>
@@ -224,13 +231,27 @@ public final class DataRootProbe {
         String v = expand(env.apply(ENV_DATA), userHome);
         if (v != null) {
             Path p = RootResolution.data(env, userHome, app);   // 同一份展开规则（~ 等）
+            boolean envInitialized = isInitialized(p);
+            if (envInitialized) {
+                if (appInitialized && !p.equals(appData)) {
+                    problems.add(new Problem(Problem.Kind.DATA_ROOT_IGNORED,
+                        appData + " 也是已初始化的数据根，但本次按 " + ENV_DATA + " 用 " + p
+                            + " —— app 里那份不会被读也不会被写"));
+                }
+                return new Resolved<>(p, StorageLayout.DataSource.ENV);
+            }
+            // env 目录没数据：先看 app data，避免空 env 把真实数据重新采集。
+            if (appInitialized) {
+                problems.add(new Problem(Problem.Kind.DATA_ROOT_ENV_EMPTY,
+                    ENV_DATA + " 指向 " + p + "，但该目录"
+                        + (Files.exists(p) ? "没有数据" : "不存在")
+                        + " —— 本次改用已初始化的 " + appData
+                        + "；如确实要用 env 根，请先把数据放进去或显式迁移"));
+                return new Resolved<>(appData, StorageLayout.DataSource.APP_DATA);
+            }
             if (!Files.exists(p)) {
                 problems.add(new Problem(Problem.Kind.DATA_ROOT_MISSING,
                     ENV_DATA + " 指向 " + p + "，该目录尚不存在 —— 首次启动会初始化"));
-            } else if (appInitialized && !p.equals(appData)) {
-                problems.add(new Problem(Problem.Kind.DATA_ROOT_IGNORED,
-                    appData + " 也是已初始化的数据根，但本次按 " + ENV_DATA + " 用 " + p
-                        + " —— app 里那份不会被读也不会被写"));
             }
             return new Resolved<>(p, StorageLayout.DataSource.ENV);
         }

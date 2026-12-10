@@ -46,9 +46,10 @@ final class TuiBusyInput {
                 return true;
             }
             case "/continue" -> {
-                continueQueue(t);
-                t.writer().println("▶ 已继续发送（队列恢复）");
-                t.writer().flush();
+                if (continueQueue(t) >= 0) {
+                    t.writer().println("▶ 已继续发送（队列恢复）");
+                    t.writer().flush();
+                }
                 return true;
             }
             default -> {
@@ -151,7 +152,8 @@ final class TuiBusyInput {
                 t.writer().println("⚠ 排队已满，这条没发出去");
             } else if (resp.statusCode() / 100 != 2) {
                 owner.dropGate(gate);
-                t.writer().println("✗ 提交失败：HTTP " + resp.statusCode());
+                t.writer().println(TuiTurnStream.submitFailureText(
+                    resp.statusCode(), resp.body(), owner.base()));
             } else {
                 // 竞态下服务端可能已经把它当成新一轮开始；保留 gate 等事件。
                 t.writer().println("✓ 已提交");

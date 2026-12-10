@@ -119,6 +119,17 @@ class DiagnosisRunServiceTest {
         assertTrue(done.error().contains("没有风险"), done.error());
     }
 
+    /** agent 运行器未装配时必须明确拒绝，不能落一个永远跑不动的 run。 */
+    @Test
+    void agentSubmissionWithoutRunnerFailsExplicitly(@TempDir Path home) {
+        var store = runs(home);
+        var service = new DiagnosisRunService(new FakePort(sample(), null), store,
+            new com.jujin.agent.runtime.run.RunCancellations());
+        assertThrows(IllegalStateException.class,
+            () -> service.submitAgent("local", "600519", Market.CN, null, null));
+        assertTrue(store.nonTerminal().isEmpty(), "未装配时不应留下 run");
+    }
+
     @Test
     void runCarriesKindAndAccount(@TempDir Path home) throws Exception {
         var store = runs(home);

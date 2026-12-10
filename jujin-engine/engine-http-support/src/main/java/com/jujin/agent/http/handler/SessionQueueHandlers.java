@@ -79,6 +79,16 @@ public final class SessionQueueHandlers {
             String sessionId = pathVar(ctx, "id");
             if (sessionId == null || sessionId.isBlank()) throw badRequest("缺少会话 id");
             int queued = turns.resumeQueue(requestAccounts.require(), sessionId, false);
+            if (queued < 0) {
+                // 队列已解除暂停，但 async 池没有可用执行槽；不能回 202 让客户端以为在跑。
+                ctx.sendJson(429, Map.of(
+                    "sessionId", sessionId,
+                    "continued", false,
+                    "queued", 0,
+                    "error", "队列已恢复，但当前并发已满，暂未启动；请稍后重试 /continue",
+                    "retryable", true));
+                return;
+            }
             ctx.sendJson(202, new com.jujin.agent.http.dto.SessionViews.Continued(
                 sessionId, true, queued));
         }

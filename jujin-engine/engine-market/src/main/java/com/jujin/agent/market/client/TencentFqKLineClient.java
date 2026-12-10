@@ -48,12 +48,34 @@ public final class TencentFqKLineClient {
     private static final int PAGE = 700;
     private static final Logger LOG = LoggerFactory.getLogger(TencentFqKLineClient.class);
 
-    /** 腾讯 kline 仅返回 OHLCV 6 列，无成交额 → amount 用 volume×VWAP 估算（流动性判断够用）。
-     *  腾讯 volume 单位为手（1手=100股），须 ×100 换算为股再乘均价。 */
+    /**
+     * 腾讯 kline 仅返回 OHLCV 6 列，无成交额 → 个股 amount 用 volume×VWAP 估算
+     * （流动性判断够用）。腾讯个股 volume 单位为手（1手=100股），须 ×100 换算为股再乘均价。
+     *
+     * <p><b>指数不能套这个公式</b>：指数 K 线的 volume 是市场成交量（股），
+     * 而 OHLC 是指数点位，不是成交价；点位×成交量不是成交额。指数历史成交额
+     * 因此返回 0（不可用），快照成交额走腾讯报价字段。
+     */
     public record TencentFqKLine(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
-                                 BigDecimal close, long volume) implements KLineBar {
+                                 BigDecimal close, long volume, boolean index) implements KLineBar {
+        public TencentFqKLine(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
+                              BigDecimal close, long volume) {
+            this(date, open, high, low, close, volume, false);
+        }
+
+        /**
+         * 本地 bars 的成交量统一为**手**。腾讯个股 volume 本身就是手；
+         * 指数 volume 是市场成交量（股），读取时必须 ÷100，否则指数行的
+         * “手”会比真实值大 100 倍。
+         */
+        @Override
+        public long volume() {
+            return index ? volume / 100 : volume;
+        }
+
         @Override
         public BigDecimal amount() {
+            if (index) return BigDecimal.ZERO;
             BigDecimal vwap = open.add(high).add(low).add(close).divide(BigDecimal.valueOf(4));
             return vwap.multiply(BigDecimal.valueOf(volume * 100));
         }
@@ -64,13 +86,13 @@ public final class TencentFqKLineClient {
     /** 前复权（现有调用，历史连续价）。 */
     public List<TencentFqKLine> fetch(String code, Market market, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
-        return fetchPaged(TickerNormalizer.qualified(code), "qfq", start, end, false);
+        return fetchPaged(TickerNormalizer.qualified(code), "qfq", start, end, false, false);
     }
 
     /** 不复权真实价（方案 A 存储源）。 */
     public List<TencentFqKLine> fetchRaw(String code, Market market, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
-        return fetchPaged(TickerNormalizer.qualified(code), "day", start, end, false);
+        return fetchPaged(TickerNormalizer.qualified(code), "day", start, end, false, false);
     }
 
     /**
@@ -83,7 +105,7 @@ public final class TencentFqKLineClient {
     public List<TencentFqKLine> fetchRawStrict(String code, Market market,
                                                LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
-        return fetchPaged(TickerNormalizer.qualified(code), "day", start, end, true);
+        return fetchPaged(TickerNormalizer.qualified(code), "day", start, end, true, false);
     }
 
     /**
@@ -93,19 +115,19 @@ public final class TencentFqKLineClient {
      */
     public List<TencentFqKLine> fetchIndexDaily(String symbol, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
-        return fetchPaged(symbol, "day", start, end, false);
+        return fetchPaged(symbol, "day", start, end, false, true);
     }
 
 
 
     private List<TencentFqKLine> fetchPaged(String symbol, String mode, LocalDate start, LocalDate end,
-                                            boolean strict)
+                                            boolean strict, boolean index)
             throws IOException, InterruptedException {
         Map<LocalDate, TencentFqKLine> byDate = new LinkedHashMap<>();
         LocalDate windowEnd = end;
         int guard = 0;
         while (windowEnd != null && !windowEnd.isBefore(start) && guard++ < 60) {
-            var page = fetchWindow(symbol, mode, start, windowEnd, strict);
+            var page = fetchWindow(symbol, mode, start, windowEnd, strict, index);
             if (page.isEmpty()) break;
             for (var k : page) byDate.put(k.date(), k);
             LocalDate earliest = page.get(0).date();
@@ -118,7 +140,7 @@ public final class TencentFqKLineClient {
     }
 
     private List<TencentFqKLine> fetchWindow(String symbol, String mode, LocalDate start, LocalDate end,
-                                             boolean strict)
+                                             boolean strict, boolean index)
             throws IOException, InterruptedException {
         boolean fqMode = "qfq".equals(mode) || "hfq".equals(mode);
         String url = fqMode ? FQ_URL : KLINE_URL;
@@ -138,11 +160,11 @@ public final class TencentFqKLineClient {
             }
             return List.of();
         }
-        return parse(resp.body(), symbol, mode);
+        return parse(resp.body(), symbol, mode, index);
     }
 
     /** 腾讯 kline 返回列序: [date, open, close, high, low, volume]。 */
-    private List<TencentFqKLine> parse(String body, String symbol, String mode) {
+    private List<TencentFqKLine> parse(String body, String symbol, String mode, boolean index) {
         JsonObject root = JsonUtils.parseObject(body);
         if (root == null) return List.of();
         Integer code = root.getInt("code");
@@ -169,7 +191,8 @@ public final class TencentFqKLineClient {
                     new BigDecimal(r.getString(3)),
                     new BigDecimal(r.getString(4)),
                     new BigDecimal(r.getString(2)),
-                    (long) Double.parseDouble(r.getString(5))
+                    (long) Double.parseDouble(r.getString(5)),
+                    index
                 ));
             } catch (Exception e) {
                 LOG.warn("TencentFqKLine parse row failed: {}", e.getMessage());

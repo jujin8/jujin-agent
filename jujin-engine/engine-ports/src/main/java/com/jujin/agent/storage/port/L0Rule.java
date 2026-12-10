@@ -22,6 +22,8 @@ public enum L0Rule {
         "成交量/成交额隐含单位异常"),
     VOLUME_WITHOUT_AMOUNT("行情: 有量无额", Group.BARS,
         "有成交量但没有成交额"),
+    INDEX_AMOUNT_UNAVAILABLE("行情: 指数成交额不可用", Group.BARS,
+        "指数 K 线没有真实成交额，amt 必须为 0"),
     MISSING_LATEST_STOCK_BARS("行情: 最新交易日无个股日线", Group.COMPLETENESS,
         "最新交易日只有指数/非日线，没有个股日线"),
     ADJ_NON_POSITIVE("复权: 非正因子", Group.ADJUSTMENT,

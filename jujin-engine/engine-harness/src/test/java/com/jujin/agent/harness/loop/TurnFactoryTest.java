@@ -51,6 +51,10 @@ class TurnFactoryTest {
         return new ToolSpec(name, "写操作", null, Sensitivity.WRITE, null);
     }
 
+    private static ToolSpec networkTool(String name) {
+        return new ToolSpec(name, "联网取数", null, Sensitivity.NETWORK, null);
+    }
+
     /** 客户端没有审批界面（hitl=false）→ 写操作保持放行（本地单用户默认）。 */
     @Test
     void withoutHitlWritesAreAllowed(@TempDir Path dir) {
@@ -77,6 +81,27 @@ class TurnFactoryTest {
         assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK,
             factory.policyFor(ACC, SID, true).decide(writeTool("add_to_watchlist")),
             "授权是按工具粒度的，不影响其它写工具");
+    }
+
+    /**
+     * 只读联网取数默认放行；其它联网工具仍要确认。
+     *
+     * <p>本地数据不全时，agent 应能自己 web_search/web_fetch 补最新公开信息，
+     * 不能每一步都等用户点允许。
+     */
+    @Test
+    void withHitlAllowsReadOnlyWebToolsByDefault(@TempDir Path dir) {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var factory = factory(store, new ApprovalGrants());
+
+        for (String name : List.of("web_search", "web_fetch", "search_news")) {
+            assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ALLOW,
+                factory.policyFor(ACC, SID, true).decide(networkTool(name)),
+                name + " 是只读联网取数，默认放行");
+        }
+        assertEquals(com.jujin.agent.runtime.tool.ToolGate.Decision.ASK,
+            factory.policyFor(ACC, SID, true).decide(networkTool("get_fund_flow")),
+            "其它 NETWORK 工具仍按 confirmWrites 询问");
     }
 
     /** 成功消息带 stop/kind/usable，历史 API 能据此判断是否可作为上下文。 */

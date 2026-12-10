@@ -1,5 +1,6 @@
 package com.jujin.agent.scheduler;
 
+import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.scheduler.port.ScheduleStorePort;
 import com.jujin.agent.abilities.automation.AutomationAbility;
 import com.jujin.agent.scheduler.ScheduleStore;
@@ -11,7 +12,9 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 工具面与存储之间的适配层：把 `AutomationAbility.Schedules` 的实现放在 app 侧。
@@ -24,16 +27,27 @@ public final class ScheduleService implements AutomationAbility.Schedules {
 
     private final ScheduleStorePort store;
     private final SessionStorePort sessions;
+    private final ScheduleRunner runner;
+    private final AccountDirectoryPort accounts;
+    /** 手动运行去重：账户 + 任务 id，避免同一任务并发跑两份。 */
+    private final Set<String> running = ConcurrentHashMap.newKeySet();
 
     /** 测试/无会话存储场景：不归档会话。 */
     public ScheduleService(ScheduleStorePort store) {
-        this(store, null);
+        this(store, null, null, null);
+    }
+
+    public ScheduleService(ScheduleStorePort store, SessionStorePort sessions) {
+        this(store, sessions, null, null);
     }
 
     @Inject
-    public ScheduleService(ScheduleStorePort store, SessionStorePort sessions) {
+    public ScheduleService(ScheduleStorePort store, SessionStorePort sessions,
+                           ScheduleRunner runner, AccountDirectoryPort accounts) {
         this.store = store;
         this.sessions = sessions;
+        this.runner = runner;
+        this.accounts = accounts;
     }
 
     @Override
@@ -106,6 +120,44 @@ public final class ScheduleService implements AutomationAbility.Schedules {
         long next = ScheduleStore.nextFireAt(s.cron(), System.currentTimeMillis());
         if (next <= 0) return false;
         return store.setPaused(accountId, id, false, next);
+    }
+
+    /**
+     * 手动触发一次任务：异步执行，不改变 cron 下次触发时间。
+     *
+     * <p>与 HTTP `/api/schedules/{id}/run` 共用这一份实现，工具和 TUI 不再各自维护
+     * “正在运行”的判重集合。
+     */
+    @Override
+    public RunResult run(String accountId, String id) {
+        if (store == null) return new RunResult(RunOutcome.UNSUPPORTED, "定时任务存储未装配。");
+        var schedule = store.get(accountId, id);
+        if (schedule == null) {
+            return new RunResult(RunOutcome.NOT_FOUND, "没有这个定时任务：" + id);
+        }
+        if (runner == null || accounts == null) {
+            return new RunResult(RunOutcome.UNSUPPORTED, "当前调度实现不支持手动运行。");
+        }
+        var account = accounts.find(accountId).orElse(null);
+        if (account == null) {
+            return new RunResult(RunOutcome.ACCOUNT_MISSING, "账户不存在：" + accountId);
+        }
+        String key = accountId + ":" + id;
+        if (!running.add(key)) {
+            return new RunResult(RunOutcome.BUSY, "任务已在手动运行：" + id);
+        }
+        Thread.ofVirtual().name("schedule-manual-" + id).start(() -> {
+            try {
+                runner.fire(account, schedule, "manual");
+            } catch (RuntimeException e) {
+                // runner 已写 last_error / run 记录；这里只负责释放去重闸。
+                LOG.warn("[schedule] 手动运行失败 {}: {}", id, e.getMessage());
+            } finally {
+                running.remove(key);
+            }
+        });
+        return new RunResult(RunOutcome.STARTED,
+            "已提交手动运行：" + id + "（结果写入任务运行历史，不改变下次 cron）");
     }
 
 }

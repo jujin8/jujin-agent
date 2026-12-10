@@ -68,32 +68,54 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     /** 诊断历史的只读端口；为 null 时历史工具明确报未装配，不影响诊断本身。 */
     private final DiagnosisStorePort history;
 
+    /** agent 模式额外给 PM 的联网工具；null 时只用内置工具。 */
+    private final com.jujin.agent.abilities.web.WebAbility web;
+
+    /** agent 模式只在 local 运行；cloud 由运维/长任务系统负责。 */
+    private final com.jujin.agent.runtime.config.HostProfile host;
+
     @Inject
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
                             com.jujin.agent.ledger.port.AttributionStorePort attribution,
                             DiagnosisRunService runs,
-                            DiagnosisStorePort history) {
+                            DiagnosisStorePort history,
+                            com.jujin.agent.abilities.web.WebAbility web,
+                            com.jujin.agent.runtime.config.HostProfile host) {
         this.graph = port;
         this.attribution = attribution;
         this.runs = runs;
         this.history = history;
+        this.web = web;
+        this.host = host == null ? com.jujin.agent.runtime.config.HostProfile.local() : host;
+    }
+
+    /** 无历史存储（测试/离线）：get_diagnosis_history 明确报未装配。 */
+    public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
+                            com.jujin.agent.ledger.port.AttributionStorePort attribution,
+                            DiagnosisRunService runs,
+                            DiagnosisStorePort history) {
+        this(port, attribution, runs, history, null,
+            com.jujin.agent.runtime.config.HostProfile.local());
     }
 
     /** 无历史存储（测试/离线）：get_diagnosis_history 明确报未装配。 */
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
                             com.jujin.agent.ledger.port.AttributionStorePort attribution,
                             DiagnosisRunService runs) {
-        this(port, attribution, runs, null);
+        this(port, attribution, runs, null, null,
+            com.jujin.agent.runtime.config.HostProfile.local());
     }
 
     /** 无 run 服务（测试/离线）：full 退回同步，并在输出里明说。 */
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port,
                             com.jujin.agent.ledger.port.AttributionStorePort attribution) {
-        this(port, attribution, null, null);
+        this(port, attribution, null, null, null,
+            com.jujin.agent.runtime.config.HostProfile.local());
     }
 
     public DiagnosisAbility(com.jujin.agent.assess.engine.DiagnosisPort port) {
-        this(port, null, null, null);
+        this(port, null, null, null, null,
+            com.jujin.agent.runtime.config.HostProfile.local());
     }
 
     // ── Ability（能力层）────────────────────────────────────
@@ -104,14 +126,21 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
 
     @Override public java.util.List<Tool> toolsFor(com.jujin.agent.runtime.tool.AbilityContext ctx) {
         var base = new java.util.ArrayList<Tool>();
-        base.add(deepDiagnosis(com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx), com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx), ctx.events()));
+        base.add(deepDiagnosis(com.jujin.agent.abilities.support.AbilityContexts.accountOf(ctx),
+            com.jujin.agent.abilities.support.AbilityContexts.marketOf(ctx), ctx.events(), ctx));
         base.add(diagnosisTiming(ctx));
         base.add(diagnosisHistory(ctx));
         return java.util.List.copyOf(base);
     }
 
     Tool deepDiagnosis(AccountContext account, Market market) {
-        return deepDiagnosis(account, market, com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP);
+        return deepDiagnosis(account, market,
+            com.jujin.agent.runtime.tool.AbilityContext.EventSink.NOOP, null);
+    }
+
+    Tool deepDiagnosis(AccountContext account, Market market,
+                       com.jujin.agent.runtime.tool.AbilityContext.EventSink events) {
+        return deepDiagnosis(account, market, events, null);
     }
 
     /**
@@ -119,11 +148,12 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
      *
      * <p>旧路的进度靠前端订阅一条独立 SSE（`/api/analysis/{code}/stream`），
      * 于是"进度"只有网页端能看到，TUI 看不到。现在把 {@code DiagnosisEvent} 翻译成
-     * 通用进度事件（{@code diagnosis_node}）交给上下文出口，
+     * 通用进度事件（`diagnosis_node`）交给上下文出口，
      * 任何客户端都从**同一条会话事件流**看到它。
      */
     Tool deepDiagnosis(AccountContext account, Market market,
-                       com.jujin.agent.runtime.tool.AbilityContext.EventSink events) {
+                       com.jujin.agent.runtime.tool.AbilityContext.EventSink events,
+                       com.jujin.agent.runtime.tool.AbilityContext abilityCtx) {
         return new Tool() {
             @Override public String name() { return "deep_diagnosis"; }
             @Override public String description() {
@@ -133,18 +163,24 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                     + "\n- depth=light（默认）：21 节点 / 12 次 LLM 调用 / 数十秒 —— 日常跟踪、持仓体检先用它"
                     + "\n- depth=full：39 节点 / 27 次调用（含牛熊与风险辩论）/ 2–5 分钟 —— 只在用户明确要"
                     + "「深挖」「仔细分析」，或 light 结论存疑时用"
-                    + "\n  **full 不在这里等结果**：它提交一次 run 并立刻返回 runId，之后用 get_task_status 查。"
+                    + "\n- depth=agent：PM 自主决定问哪些分析师/是否联网，轮次不固定、成本最高；"
+                    + "只支持 1 只代码，**不查缓存、不写诊断历史**（过程不可复现）"
+                    + "\n  **full/agent 都不在这里等结果**：提交一次 run 并立刻返回 runId，之后用 get_task_status 查。"
                     + "\n\n一次最多 " + MAX_CODES_PER_CALL + " 只。要先缩小范围请用 screen_stocks(codes=...) / portfolio_risk。";
             }
-            @Override public String whenToUse() { return "要回答「这票值不值得买」；先 light（便宜），存疑再 full"; }
+            @Override public String whenToUse() {
+                return "要回答「这票值不值得买」；先 light（便宜），存疑再 full；"
+                    + "只有用户明确要「让步进/PM 自己深挖」且接受更贵更慢时才用 agent";
+            }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "codes", Map.of("type", "string",
                         "description", "股票代码，多个用逗号分隔（最多 " + MAX_CODES_PER_CALL + " 只）"),
                     "depth", Map.of("type", "string",
-                        "description", "light（默认，便宜快）或 full（最全，慢且贵）",
-                        "enum", List.of("light", "full")),
+                        "description", "light（默认，便宜快）、full（固定 DAG 深挖）"
+                            + "或 agent（PM 自主选择，1 只、最贵、异步）",
+                        "enum", List.of("light", "full", "agent")),
                     "style", Map.of("type", "string",
                         "description", "投资风格覆盖（可选，如 value/momentum/garp/aigu/pullback；不传用账户画像）")),
                     "required", List.of("codes"));
@@ -174,10 +210,11 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                 }
                 String depth = String.valueOf(args.getOrDefault("depth", "light")).trim().toLowerCase();
                 boolean full = depth.equals("full");
+                boolean agent = depth.equals("agent");
                 String style = args.get("style") == null ? null : String.valueOf(args.get("style")).trim();
 
                 var sb = new StringBuilder();
-                sb.append("诊断结果（").append(full ? "full 深挖" : "light 快扫")
+                sb.append("诊断结果（").append(agent ? "agent 探索" : full ? "full 深挖" : "light 快扫")
                     .append("，账户 ").append(account.accountName()).append("）\n");
 
                 int succeeded = 0;
@@ -188,6 +225,44 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
                     long t0 = System.currentTimeMillis();
                     try {
                         var listener = progressListener(code, events);
+                        if (agent) {
+                            if (codes.size() > 1) {
+                                failed++;
+                                sb.append("agent 模式一次只支持 1 只代码；请先缩小到单只，"
+                                    + "或改用 depth=light/full 批量。\n");
+                                continue;
+                            }
+                            if (runs == null) {
+                                failed++;
+                                sb.append("agent 档需要 run 服务，但当前未装配（部署问题）。\n");
+                                continue;
+                            }
+                            if (!host.isLocal()) {
+                                failed++;
+                                sb.append("agent 模式只在 local 版可用；cloud 请用 depth=full。\n");
+                                continue;
+                            }
+                            try {
+                                var run = runs.submitAgent(account.accountId(), code, market, style,
+                                    web == null || abilityCtx == null ? null
+                                        : (registry, ledger) -> registry.registerAll(
+                                            web.toolsFor(abilityCtx, ledger)));
+                                succeeded++;
+                                sb.append("已提交 agent 诊断：runId=").append(run.id().value())
+                                  .append("（").append(code).append("）\n")
+                                  .append("本轮不等待结果 —— 用 get_task_status(runId=")
+                                  .append(run.id().value()).append(") 查进度与结论；")
+                                  .append("需要全文时用 get_task_result(runId=")
+                                  .append(run.id().value()).append(", offset=0, maxChars=4000) 分页取。\n")
+                                  .append("agent 过程不查/不写诊断缓存，也不落诊断历史表。\n");
+                            } catch (RuntimeException e) {
+                                failed++;
+                                sb.append("agent 诊断提交失败：")
+                                  .append(e.getMessage() == null
+                                      ? e.getClass().getSimpleName() : e.getMessage()).append('\n');
+                            }
+                            continue;
+                        }
                         if (full) {
                             // 深挖**只能**走 run：不占这一轮，多只各有自己的 runId。
                             // 没有 run 服务时明确拒绝，而不是退回同步 —— 退回同步等于把

@@ -21,6 +21,15 @@ public sealed interface AgentEvent {
         }
     }
 
+    /**
+     * 本轮先前已经流出的正文作废。
+     *
+     * <p>只在"回答缺证据、循环强制补一轮工具后重写结论"时发：那段文字已经推给客户端，
+     * 但它引用的是上一轮上下文里的数字，不能作为最终答案留在界面上。客户端收到后
+     * 应清空当前气泡正文，继续接收后续 delta；不清空就会出现两段并列的结论。
+     */
+    record AnswerRetracted(int turn, String reason) implements AgentEvent {}
+
     /** 开始执行一个工具调用。 */
     record ToolStarted(int turn, String toolCallId, String toolName) implements AgentEvent {}
 

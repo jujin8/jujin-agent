@@ -47,6 +47,9 @@ public final class TuiRenderer {
                 return t == null || t.isEmpty() ? NOTHING : inline(t);   // 流式续写
             }
             case "model_responded" -> { return NOTHING; }   // 只要元信息，正文在 delta 里
+            case "answer_retracted" -> {
+                return line("…（系统校验：上一段回答缺少本轮工具证据，正在重写）");
+            }
             case "tool_started" -> {
                 String tool = strOr(data, "tool", "?");
                 return line("⚙ " + tool);

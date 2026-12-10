@@ -25,6 +25,8 @@ export interface SessionStreamHandlers {
   // ── 本轮正文/生命周期（可选：老调用方不关心也能不传） ──
   onTurnStarted?(data: any): void
   onDelta?(data: any): void
+  /** 本轮先前流出的正文作废（缺证据补工具后重写），调用方应清空当前气泡正文。 */
+  onRetract?(data: any): void
   onMessage?(data: any): void
   onFinished?(data: any): void
   onTurnState?(data: any): void
@@ -240,6 +242,12 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
         if (d.hasText === true) progress.status = '整理答案…'
         else if (Number(d.toolCalls) > 0) progress.status = '准备调用工具…'
         else progress.status = '模型返回中…'
+        break
+      }
+      case 'answer_retracted': {
+        // 已流出的正文不该留在界面上：清空后继续接收重写后的 delta。
+        progress.status = '补取证据后重写答案…'
+        handlers.onRetract?.(env.data || {})
         break
       }
       case 'model_delta': {

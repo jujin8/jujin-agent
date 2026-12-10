@@ -13,6 +13,7 @@ import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -40,16 +41,24 @@ public final class TrackRecordAbility implements Ability {
     private final LedgerStats stats;
     /** 产品命令适配器；测试/裁剪场景可为 null。 */
     private final CommandBus commands;
+    /** 待回填视图；测试/裁剪场景可为 null（工具会明确说明不可用）。 */
+    private final com.jujin.agent.judgment.LedgerBackfill backfill;
 
     @Inject
-    public TrackRecordAbility(LedgerStats stats, CommandBus commands) {
+    public TrackRecordAbility(LedgerStats stats, CommandBus commands,
+                              com.jujin.agent.judgment.LedgerBackfill backfill) {
         this.stats = stats;
         this.commands = commands;
+        this.backfill = backfill;
+    }
+
+    public TrackRecordAbility(LedgerStats stats, CommandBus commands) {
+        this(stats, commands, null);
     }
 
     /** 兼容旧测试：只暴露复盘工具。 */
     public TrackRecordAbility(LedgerStats stats) {
-        this(stats, null);
+        this(stats, null, null);
     }
 
     @Override public String id() { return "trackrecord"; }
@@ -103,7 +112,11 @@ public final class TrackRecordAbility implements Ability {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "strategy", Map.of("type", "string",
-                        "description", "只看某个策略（可选，如 momentum / value）")));
+                        "description", "只看某个策略（可选，如 momentum / value）"),
+                    "includePending", Map.of("type", "boolean",
+                        "description", "是否附上待回填决策清单（默认 false；只读，不触发回填）"),
+                    "pendingLimit", Map.of("type", "integer",
+                        "description", "待回填清单最多几条（默认 20，上限 100）")));
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public ToolResult invoke(Map<String, Object> args) throws Exception {
@@ -116,7 +129,8 @@ public final class TrackRecordAbility implements Ability {
                     return "还没有可复盘的数据。\n"
                         + "回填要等决策**到期**（按策略持仓周期：value 120 天 / garp 80 / "
                         + "aigu·pullback 60 / momentum 40 个交易日），所以新装的系统一开始一定是空的。\n"
-                        + "这不是「一条都没对」，是「还没有结算」。";
+                        + "这不是「一条都没对」，是「还没有结算」。"
+                        + pendingSection(actx, args);
                 }
 
                 String only = args.get("strategy") == null ? null
@@ -185,11 +199,69 @@ public final class TrackRecordAbility implements Ability {
                     sb.append("  差距大说明置信度这个数不可信，应下调它的权重。\n");
                 }
 
+                sb.append(pendingSection(actx, args));
                 sb.append("\n口径：方向命中 = BUY 后涨 / SELL 后跌（HOLD 不计入）；"
                     + "超额命中 = 跑赢策略基准。**两者分开看** —— 牛市里看多几乎必对，那不是能力。");
                 return sb.toString();
             }
+
+            /** 只读待回填清单；不触发回填，也不把未到期决策说成已结算。 */
+            private String pendingSection(AbilityContext actx, Map<String, Object> args) {
+                if (!truthy(args.get("includePending"))) return "";
+                if (backfill == null) {
+                    return "\n\n待回填视图不可用（回填服务未装配）。";
+                }
+                int limit = intArg(args.get("pendingLimit"), 20, 1, 100);
+                List<com.jujin.agent.judgment.LedgerBackfill.PendingView> pending;
+                try {
+                    pending = backfill.pendingView(actx.accountId(), LocalDate.now(), limit);
+                } catch (RuntimeException e) {
+                    return "\n\n待回填视图读取失败："
+                        + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                }
+                if (pending.isEmpty()) {
+                    return "\n\n待回填：暂无待回填决策（可能还没有诊断，或都还没到期）。";
+                }
+                var out = new StringBuilder("\n\n待回填（最多 ").append(limit).append(" 条）：\n");
+                int due = 0;
+                for (var p : pending) {
+                    if ("DUE".equals(p.maturity())) due++;
+                    out.append("  - ").append(p.asOf()).append(' ').append(p.ticker())
+                        .append(' ').append(p.strategy()).append(' ').append(p.decision())
+                        .append(" · 到期 ").append(p.dueDate());
+                    if (p.daysUntilDue() > 0) {
+                        out.append("（还有 ").append(p.daysUntilDue()).append(" 天）");
+                    } else if (p.daysUntilDue() < 0) {
+                        out.append("（已过 ").append(-p.daysUntilDue()).append(" 天）");
+                    } else {
+                        out.append("（今天）");
+                    }
+                    out.append(" · ").append(p.maturity());
+                    if (p.quality() != null && !p.quality().isBlank()) {
+                        out.append(" · 质量 ").append(p.quality());
+                    }
+                    out.append('\n');
+                }
+                out.append("共 ").append(pending.size()).append(" 条，其中到期 ").append(due)
+                    .append(" 条；到期后用 ledger_backfill 回填，未到期不能当作已结算。");
+                return out.toString();
+            }
         };
+    }
+
+    private static boolean truthy(Object value) {
+        if (value instanceof Boolean b) return b;
+        return value != null && "true".equalsIgnoreCase(String.valueOf(value).strip());
+    }
+
+    private static int intArg(Object value, int fallback, int min, int max) {
+        int v = fallback;
+        if (value instanceof Number n) v = n.intValue();
+        else if (value != null) {
+            try { v = Integer.parseInt(String.valueOf(value).strip()); }
+            catch (NumberFormatException ignored) { }
+        }
+        return Math.max(min, Math.min(max, v));
     }
 
     private static String pct(double v) {

@@ -228,6 +228,14 @@ const stream = useSessionStream({
     if (typeof data?.turnId === 'string') activeAssistant.turnId = data.turnId
     scheduleScroll()
   },
+  onRetract() {
+    // 缺证据重写：旧正文作废。清空气泡并允许后续 delta 继续流入
+    // （finalMessageReceived 只对上一段正文有效，忘了重置就会把重写的内容全丢掉）。
+    if (!activeAssistant) return
+    activeAssistant.content = ''
+    activeAssistant.streaming = true
+    finalMessageReceived = false
+  },
   onMessage(data) {
     const role = data?.role === 'user' ? 'user' : data?.role === 'assistant' ? 'assistant' : ''
     const turnId = typeof data?.turnId === 'string' ? data.turnId : undefined

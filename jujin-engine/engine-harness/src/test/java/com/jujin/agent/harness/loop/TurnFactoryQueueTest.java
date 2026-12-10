@@ -174,6 +174,82 @@ class TurnFactoryQueueTest {
         assertEquals(0, queue.size(key("s5")), "继续发送后队列应被跑空");
     }
 
+    /**
+     * 同步/单请求流占着会话租约时，异步提交必须排队而不是“受理后静默丢失”。
+     *
+     * <p>AsyncTurns 的 running 登记只覆盖异步入口；BFF 的 chat/stream 和同步
+     * `/api/chat` 只持有 TurnRunner 租约。旧逻辑会受理异步请求，随后 `turns.run`
+     * 拿到 BUSY 直接返回，既没写 user 消息也没进队列。
+     */
+    @Test
+    void submitWhileSyncTurnHoldsLeaseIsQueued(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var turns = new TurnRunner(store, new SessionHub(store));
+        var async = new AsyncTurns(turns);
+        var base = new TurnExecution(new AbilityCatalog(List.of()), null);
+        var queue = new TurnQueue();
+        var f = new TurnFactory(turns, async, base, new ApprovalGrants(), store, queue, 600_000);
+
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var sync = Thread.ofVirtual().start(() -> turns.run(ACC, "s-sync",
+            ctx -> {
+                started.countDown();
+                try { release.await(); } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return Boolean.TRUE;
+            }, null, null));
+
+        assertTrue(started.await(2, TimeUnit.SECONDS), "同步轮应已抢到租约");
+        var accepted = f.submitInteractive(AccountContext.local(), "s-sync", "异步消息", false);
+
+        assertTrue(accepted.accepted(), "忙时应受理为排队");
+        assertTrue(accepted.reason() != null && accepted.reason().startsWith("queued("),
+            "应明确是排队: " + accepted.reason());
+        assertEquals(1, queue.size(key("s-sync")), "消息应进入队列");
+        assertTrue(userMessages(store, "s-sync").isEmpty(),
+            "排队消息不能在真正执行前写 user 事件");
+
+        release.countDown();
+        sync.join(2000);
+    }
+
+    /**
+     * 待审批期间队列必须停住：上一轮还在等用户点头，不能把下一条当成新一轮跑。
+     */
+    @Test
+    void queuedTurnDoesNotRunWhileApprovalIsPending(@TempDir Path dir) {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        var turns = new TurnRunner(store, hub);
+        var async = new AsyncTurns(turns);
+        var queue = new TurnQueue();
+        var pending = new com.jujin.agent.harness.approval.PendingApprovals(store, hub);
+        var mailbox = new SteerMailbox();
+        var steers = new TurnSteerInbox(turns, queue, mailbox, pending,
+            (account, sessionId, text, hitl) -> AsyncTurns.Accepted.ok());
+        var bodyCalled = new java.util.concurrent.atomic.AtomicBoolean();
+        var drain = new TurnQueueDrain(turns, async, queue, steers, pending,
+            (account, message, hitl, ctx) -> {
+                bodyCalled.set(true);
+                return new TurnExecution.Result(null, false, "ABORTED", 1, 0, 0,
+                    List.of(), List.of(), null, null);
+            });
+
+        new com.jujin.agent.session.SessionRecorder(store, ACC, "s-hitl", null).progress(
+            "approval_requested", java.util.Map.of(
+                "approvalId", "a1",
+                "calls", List.of(java.util.Map.of(
+                    "callId", "c1", "tool", "save_report", "decision", "ASK"))));
+        queue.offer(new TurnQueue.Item(ACC, "s-hitl", "审批期间排队的消息", true));
+
+        drain.drain(AccountContext.local(), "s-hitl", true);
+
+        assertFalse(bodyCalled.get(), "HITL 待审批时不能执排队消息");
+        assertEquals(1, queue.size(key("s-hitl")), "消息应留在队列里等审批恢复");
+    }
+
     /** 跑完一轮后，排队的消息会被**同一个线程**接着跑掉。 */
     @Test
     void queuedTurnRunsAfterCurrentOneFinishes(@TempDir Path dir) throws Exception {

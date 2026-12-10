@@ -1,7 +1,132 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-12-08 | jujin-agent v0.2.0
+> 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
+
+## cloud 启动依赖、重写回答作废与接地舍入（2026-12-10）
+
+- **cloud 依赖了本地 SQLite（真实缺陷）**：`freeway-db` 用
+  `META-INF/services/com.jujin.freeway.ioc.ModuleEx` 声明 `DbModule`，classpath
+  自动发现把它带进 cloud 组合 —— 启动时按数据根建 `reference.db`，把 `sqlite-jdbc`
+  变成 cloud 的运行期依赖（缺驱动时 `CloudApp`/`CloudRunnerApp` 直接起不来）。
+  cloud 没有任何服务注入框架 `Database`（持久化全走 `CloudDatabase` 的 PG 连接池），
+  所以修复是**去掉 `CloudModules` 里的 `DbModule`，并让入口关闭自动发现**：
+  `CloudModules.app(...)` 统一 `autoDiscovery(false)`，`CloudApp`/`CloudRunnerApp`
+  与组合测试都走它；`cloud-core` 去掉 sqlite 驱动，`cloud-http`/`cloud-runner`
+  去掉不再使用的 `freeway-boot` 直接依赖（改由 cloud-core 提供）。验证：cloud
+  运行期 classpath 无 sqlite，启动后数据根为空、模块表里没有 `DbModule`，SSE 对话与
+  7 个工具正常。
+- **重写回答在客户端并排显示**：缺证据 → 强制补工具 → 重写结论这条路径上，
+  第一段正文已经推给客户端，而循环只是把它从 transcript 移除。云端实测一次回答
+  出现两段并列结论。修复：新增会话事件 `answer_retracted`（TEXT 组），
+  `AgentLoop` 在强制补工具前发出，`ChatStreamEncoder` 关块并转发
+  `answer_retracted`，Web/TUI 据此清空（终端打印分隔行，已打印内容无法擦除）；
+  `forcedFollowUpRetractsStreamedAnswerFirst` / `answerRetractionClosesBlockAndTellsClientToClear` 覆盖。
+- **接地误报（舍入）**：回答写「营收 4421 亿元」而工具给 4421.37 亿元被判成无出处。
+  现在整数写法可匹配证据里的同值小数（四舍五入/截断，小数部分 ≤0.5）；
+  比对改用文本集合而不是 240 项数值列表 —— 60 日 K 线会把数值上限撑满，
+  排在后面的新闻金额（6618.07 万元）就比不到了。
+
+## 会话事件顺序、TUI 回放与 local 管线修复（2026-12-09）
+
+- 根因一：`SessionHub` 先注册订阅者再回放历史，回放过程中产生的直播事件会先入队，
+  旧历史随后才到；客户端先看到新 turn 的 user 消息，再把旧正文/旧 finished 当成本轮。
+  修复：回放期间暂存直播事件，回放结束后按 seq 合并；重叠判断按**实际回放过的 seq 集合**，
+  不能用“≤ 回放最大 seq”，否则 seq 分配/落盘乱序时会静默丢事件；
+  `SessionHubTest` 覆盖“回放中插入新事件”和“较小 seq 的直播事件不丢”。
+- **seq 分配与落盘原子化**：`SessionStore.appendNext` 在同一临界区完成
+  seq 分配、构造、落盘、广播；`SessionRecorder` 全部事件改走该入口，
+  `SessionRecorderOrderTest` 覆盖双 recorder 并发写/广播顺序。此前
+  A 拿 100、B 拿 101、B 先写时，SSE 会先发 101，断线按 101 续传会永久漏掉 100。
+- 根因二：TUI 只在开闸前调用 `TurnGate.accept`，开闸后不再按 turnId/提交时间过滤。
+  修复：开闸后仍逐帧过滤，并增加开闸 seq 下界；`TuiReplayOrderTest` 覆盖
+  旧帧跟在新 user 消息之后的场景。
+- TUI `finished` 的 3 秒兜底线程增加 ask 流水号，旧轮兜底不能停掉下一轮；
+  状态栏把回填进度标为“回填 N%”，不再把“数据 0%”误当成行情覆盖度。
+- **HITL 与队列**：待审批期间 `TurnQueueDrain` 不再执行下一条排队消息
+  （审批恢复后由 `TurnFactory.drainAsync` 续跑）；同步/单请求流占着
+  `TurnRunner` 租约时，异步提交先入队而不是受理后静默丢失
+  （`submitWhileSyncTurnHoldsLeaseIsQueued` / `queuedTurnDoesNotRunWhileApprovalIsPending`）。
+- **过期证据告警去重**：`TurnExecution.withApprovals/withContextSource/withBilling`
+  共享同一个 `TurnFreshnessAlerts`，不再每轮新建导致同一 evidenceId 反复告警。
+- **指数 K 线单位**：腾讯指数 K 线的 volume 是市场成交量（股），OHLC 是指数点位，
+  “点位×成交量”不是成交额。`TencentFqKLine` 增加 `index` 标记，指数 amount 返回不可用；
+  `get_market_overview` / `get_price_history` 不再展示伪造的指数成交额，成交额改由
+  `get_daily_briefing` / 行情快照提供；`KlineReadPort.latestDateIndex` 让指数
+  最新日期读 `is_index=1` 行集（000001 不再借用平安银行日期）。
+  批量报价对 `SH600519` / `0700.HK` 等写法先规范化，避免取到了却报“缺少报价”。
+- **事件落盘失败不再被吞**：`SessionRepository.appendEvent` / `SessionStorePort.append`
+  返回持久化结果；`SessionStore.append` 失败时撤销 `seenSeq`、不刷新进度/元数据；
+  `appendNext` 失败不广播并抛出给 `SessionRecorder`（WARN，不拖垮对话）。
+  `SessionStoreAppendFailureTest` 覆盖失败后同 seq 可重试、未落盘事件不广播。
+- **队列 claim 并发**：同一会话已有未结凭证时 `TurnQueue.claim` 不再覆盖，
+  第二条留在队列；旧凭证只能在 `restore`/`clear` 后作废。`TurnQueueClaimTest` 覆盖。
+- **rewind 保留并修正 SSE 投影**：`eventsAfter` 现在走 `visibleEvents`，
+  `/rewind` 之后 SSE 回放不会再把被隐藏的消息推给客户端；rewind 仍保留
+  （Web 消息重问入口、TUI `/rewind`、cloud internal 契约都在用）。
+- **BFF 单请求流**：`ChatStreamQueue` 等 SSE 订阅成功后才启动 turn，
+  下游不消费时缓冲上限 1024 条并显式失败，避免无人消费时无限堆事件、跑完整轮。
+- **继续发送可反馈**：`/continue` 在 async 池无可用槽时返回 429（队列已恢复但未启动），
+  TUI 不再打印“已继续发送”；`TuiQueueFollow` 同样走该错误。
+- **TUI 事件游标**：每会话记录已消费的最大 seq，后续 ask 从游标续传，
+  不再每次从 seq 0 回放整段历史；`/use` 切换会话游标互不串。
+- **会话列表轻量摘要**：`SessionRepository.summary` 让列表页只统计行数、
+  文件 mtime 和最后一个 `turn_state`，不再为每个会话多次全量 JSON 解析；
+  `visible` 只读 meta，`awaitingSinceMs` 正常会话走摘要，只有 rewind 会话回落到
+  可见投影。
+- **审批恢复流可关闭**：`SessionEventClient.StreamControl` 关闭底层 HTTP body，
+  真正唤醒阻塞的 `readLine`；`TuiApprovalController` 在 2 秒超时/决策失败/响应为空时
+  关闭 follower，避免审批恢复流线程挂在空流上。`SessionEventClientControlTest` 覆盖。
+- **HealthCheck 双绑定 WARN**：应用自定义 `HealthCheck` 增加显式 `id("analysis")`，
+  类型注入仍由 `.primary()` 选中；BindingIndex 对带显式 id 的多绑定只记 INFO，
+  启动日志不再出现 “requires one .primary() or injection by id” WARN。
+- **指数成交量口径重导**：腾讯指数 K 线 volume 是股，本地 bars 约定手；
+  `TencentFqKLine` 对 index 行 `volume()/100`，新增 `V102__index_volume_lots.sql`
+  把历史 `is_index=1` 行 ÷100，并清零“点位×成交量”伪造成交额，写入
+  `app_meta.volume_unit=lot`。真实库已备份后迁移：31,790 行指数日线，
+  最新 000001=4,346,979 手；个股行不动。
+- **Cloud 指数同口径迁移**：新增 `cloud/V39__index_volume_lots.sql`，对
+  `cloud_bars` 所有 ingest 的 `is_index=1` 行做同样 ÷100/amt=0，并写
+  `cloud_data_meta.volume_unit=lot`；`QuoteSqliteImporter` 读取源 SQLite
+  `app_meta.volume_unit`，旧源按股归一、新源保持手。cloud L0 的成交量规则
+  改为只校验 `is_index=0`（指数无真实成交额）。真实 `jujin8` 已备份指数行
+  CSV 后迁移 31,769 行，active ingest 5666 最新 000001=5,388,907 手。
+- **指数 amt 校验**：新增共享 L0 规则 `INDEX_AMOUNT_UNAVAILABLE`，local/cloud
+  都要求 `is_index=1` 的 `amt=0`；`CloudDataAuditApp --repair-index-amount`
+  可重算并输出非零计数。真实 cloud 复算结果：31,769 行、`amount_nonzero=0`、
+  `repaired=0`；local 31,790 行同样全零。
+- **light 诊断被 full-only join 误判失败**：`mode_gate_1/3` 跳过的 full 分支中，
+  flow engine 会把 `post_debate_join` 等 inclusive join 记为 dead end；light 路径
+  已产出 PM 决策时，`AnalyseGraph` 忽略这些 inactive 分支的 dead end（full 模式
+  仍严格）。`AnalyseGraphDeadEndTest` 覆盖；否则对话工具会收到失败并只回
+  “稍后重试/补充画像”，而不是诊断结论。
+- **行情/估值口径收敛**：`get_quotes` 输出当前快照的 PE(TTM)（优先 TTM EPS）、
+  静态 PE、TTM EPS、总市值和数据时间；`get_fundamentals` 由前三季/半年报累计值
+  直接反推单季营收、净利、毛利率、净利率，避免把“只有累计数”误说成无法复核；`get_profile` 增加通用决策阈值（单票 10%、首笔 1/3、安全边际 30%、
+  单季毛利率失效线 19%、修复关注线 20%、税负转嫁 50%），并标明为策略默认值、不是行情/财报数据。`AgentLoop` 增加硬约束：最终回答出现止损/前低、策略阈值或单季财务数字而本轮缺
+  `get_price_history` / `get_profile` / `get_fundamentals` 时，强制补一轮工具提示，
+  让模型重写结论；`AgentLoopTest` 覆盖单工具与三工具批次。 `NumberGrounding` 现在允许由两个工具值精确差/比得到的百分比（如止损距离
+  2.5%、阈值距离 1.69%）；`get_profile` 增加政策口径（消费税 4%、出口退税取消），
+  `get_price_history` 的统计价格统一两位小数，避免格式化造成 grounding 误报。`get_valuation` 增加 percentile 结构化 sidecar；`get_fundamentals` 增加
+  revenueYoy/netProfitYoy/毛利率等结构化字段和单季反推；提示词要求本轮引用对应工具，
+  不再复用历史上下文。`get_price_history` 输出近 5/20/60 交易日收盘收益、
+  区间最高价/最高收盘、盘中/收盘最大回撤和当前回撤，并在最新日 K 与实时快照冲突时
+  用同日快照覆盖展示且保留 K 线原值说明。`get_valuation` 明确标注“总市值（估值日）”，
+  未分类个股提示不得套用其他板块中位数。`sector_trend` / `sector_overview` 把超额
+  标成“板块-全市场”，并提示对齐结束日。提示词同步禁止把估值日 PE/市值当现价、
+  把板块-全市场超额当个股-板块超额、或用最高价与某日低点手算回撤。
+- JLine 历史文件权限统一收成 `600`，启动时不再打印 "accessible by other users" WARN。
+- 已重建 `local_dist` 并以 `JJ_DATA=/Users/dzb/Projects/jujin-agent-data/data` 重启 8081 验证；
+  `engine-market` 的 `TencentFqKLineClientTest` 属 `network` 标签，本机外网不可达时
+  `mvn verify` 会失败，与本次改动无关。
+
+## Freeway 2.0.3 升级（2026-12-10）
+
+- 根 POM、engine/local/cloud 父 POM 与 `freeway.version` 从 2.0.1 升到 2.0.3；
+  README、AGENTS、部署文档同步。
+- 2.0.3 对现有 Route/RuntimeHook/Flow/Db/IoC 代码保持二进制兼容，无需改业务源码；
+  clean compile 与全量 `mvn verify`（排除 network 测试）通过。
+- local_dist 重新打包，运行时依赖树确认 `freeway-ioc/http/flow:2.0.3`，8081 健康检查通过。
 
 ## v0.2.0 架构重构基线（2026-12-08）
 

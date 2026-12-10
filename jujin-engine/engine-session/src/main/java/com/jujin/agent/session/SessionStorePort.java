@@ -3,6 +3,8 @@ package com.jujin.agent.session;
 import com.jujin.agent.runtime.event.EventProtocol;
 
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * 会话事件存储端口 —— 本地实现是 JSONL，云端实现可以是 Postgres/事件流。
@@ -37,12 +39,45 @@ public interface SessionStorePort {
 
     long nextSeq(String accountId, String sessionId);
 
-    void append(String accountId, String sessionId, EventProtocol.Envelope envelope);
+    /**
+     * 追加一条事件。
+     *
+     * @return true = 事件已持久化；false = 没有写成功（重复 seq 或底层失败）。
+     *         不能用 {@link #exists} 推断本次 append 成功。
+     */
+    boolean append(String accountId, String sessionId, EventProtocol.Envelope envelope);
+
+    /**
+     * 分配 seq、构造事件、落盘、广播 —— **在同一临界区**完成。
+     *
+     * <p>为什么不能拆成 {@code nextSeq()} + {@code append()}：并发写时
+     * A 拿到 100、B 拿到 101，B 先落盘/广播，客户端会先看到 101 再看到 100；
+     * 断线按 101 续传就会永久漏掉 100。本地实现覆写为同步原子操作；
+     * 云端实现可继承默认实现（跨副本仍需更细的租约/排序）。
+     *
+     * @param build     用分配到的 seq 构造事件
+     * @param broadcast 落盘后的广播（可为 null）
+     */
+    default EventProtocol.Envelope appendNext(String accountId, String sessionId,
+            Function<Long, EventProtocol.Envelope> build, Consumer<EventProtocol.Envelope> broadcast) {
+        var envelope = build.apply(nextSeq(accountId, sessionId));
+        if (!append(accountId, sessionId, envelope)) {
+            throw new IllegalStateException("会话事件落盘失败：session=" + sessionId
+                + " seq=" + envelope.seq());
+        }
+        if (broadcast != null) broadcast.accept(envelope);
+        return envelope;
+    }
 
     boolean compactIfNeeded(String accountId, String sessionId);
 
     List<EventProtocol.Envelope> events(String accountId, String sessionId);
 
+    /**
+     * 某个 seq 之后的**可见**事件（SSE 回放/断线续传）。
+     *
+     * <p>必须应用 rewind 投影；否则 `/rewind` 后的新连接会把被隐藏的消息重新推给客户端。
+     */
     List<EventProtocol.Envelope> eventsAfter(String accountId, String sessionId, long after);
 
     /**

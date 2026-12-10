@@ -25,10 +25,42 @@ final class TuiSetup {
 
     record Status(boolean available, boolean configured, String keySource,
                   String baseUrl, String fastModel, String deepModel,
-                  String attention, boolean setupRequired, int percent,
-                  String currentWindow) {
+                  String attention, String health, String healthDetail,
+                  boolean setupRequired, int percent, String currentWindow) {
         static Status unavailable() {
-            return new Status(false, false, "missing", "", "", "", "none", false, 0, null);
+            return new Status(false, false, "missing", "", "", "", "none",
+                "UNKNOWN", "", false, 0, null);
+        }
+
+        /** 配置字段是否齐全；key 缺失由 configured 单独表达。 */
+        boolean missingConfig() {
+            return baseUrl == null || baseUrl.isBlank()
+                || fastModel == null || fastModel.isBlank()
+                || deepModel == null || deepModel.isBlank();
+        }
+
+        /**
+         * 是否可对话：有 key、字段齐全，且网关探测为 READY/UNSUPPORTED。
+         *
+         * <p>`UNSUPPORTED` 表示 `/models` 不可用但网关可达（例如只支持 completion），
+         * 仍可视为就绪；真正的请求错误由聊天时的 401/限流返回。
+         */
+        boolean ready() {
+            return configured && !missingConfig()
+                && ("READY".equalsIgnoreCase(health) || "UNSUPPORTED".equalsIgnoreCase(health));
+        }
+
+        String healthLabel() {
+            return switch (health == null ? "UNKNOWN" : health.toUpperCase(Locale.ROOT)) {
+                case "READY" -> "网关可达";
+                case "UNSUPPORTED" -> "网关可达（未列出模型）";
+                case "INVALID_KEY" -> "API Key 无效";
+                case "INSUFFICIENT_BALANCE" -> "余额不足";
+                case "RATE_LIMITED" -> "被限流";
+                case "UNREACHABLE" -> "网关不可达";
+                case "MISSING_KEY" -> "缺少 API Key";
+                default -> "尚未探测";
+            };
         }
     }
 
@@ -46,16 +78,40 @@ final class TuiSetup {
         this.owner = owner;
     }
 
-    /** 首启提示：失败静默，不能挡在第一个提示符前。 */
+    /**
+     * 启动自检：先探测一次网关，再明确告诉用户"缺什么"或"已就绪"。
+     *
+     * <p>只在启动时做一次（最多等 6s），后续提示符走 20s 缓存；不能在每个提示符
+     * 都联网探测。网关可达即视为可对话；完整 fast/deep completion 验证仍是 /setup
+     * 的可选步骤，不再把“未验证”误报成“未就绪”。
+     */
     void printHint(Terminal t) {
-        Status s = status(false);
-        if (s == null || !s.available()) return;
+        t.writer().println("模型自检中…（首次探测网关，最多 6 秒）");
+        t.writer().flush();
+        Status s = status(true);
+        if (s == null) {
+            t.writer().println("模型自检未完成（读取 setup/status 失败）—— 可输入 /setup 检查");
+            t.writer().flush();
+            return;
+        }
+        if (!s.available()) return;
         if (!s.configured()) {
-            t.writer().println("模型未连接 —— 输入 /setup 完成首次配置"
-                + "（Web: " + owner.base() + "/setup）");
-        } else if (!"none".equals(s.attention())) {
-            t.writer().println("模型已配置（" + sourceLabel(s.keySource()) + "，"
-                + attentionLabel(s.attention()) + "）—— 可输入 /setup 检查");
+            t.writer().println("模型未就绪：缺少 API Key（网关 " + textOr(s.baseUrl(), "未配置")
+                + "，模型 " + textOr(s.fastModel(), "?") + "/" + textOr(s.deepModel(), "?")
+                + "）—— 输入 /setup 完成配置（Web: " + owner.base() + "/setup）");
+        } else if (s.missingConfig()) {
+            t.writer().println("模型未就绪：配置不完整（请检查 baseUrl / fastModel / deepModel）"
+                + "—— 输入 /setup 检查");
+        } else if (s.ready()) {
+            t.writer().println("模型就绪：" + sourceLabel(s.keySource()) + " · " + s.baseUrl()
+                + " · " + s.fastModel() + "/" + s.deepModel()
+                + "（" + s.healthLabel() + ("none".equals(s.attention())
+                    ? "，已完整验证" : "，未做完整验证") + "）");
+        } else {
+            t.writer().println("模型未就绪：" + s.healthLabel()
+                + (s.healthDetail() == null || s.healthDetail().isBlank()
+                    ? "" : "（" + s.healthDetail() + "）")
+                + " —— 输入 /setup 检查");
         }
         t.writer().flush();
     }
@@ -196,6 +252,7 @@ final class TuiSetup {
                 return null;
             }
             var llm = j.getObject("llm");
+            var health = llm == null ? null : llm.getObject("health");
             var data = j.getObject("data");
             var backfill = data == null ? null : data.getObject("backfill");
             s = new Status(
@@ -206,6 +263,8 @@ final class TuiSetup {
                 llm == null ? "" : nz(llm.getString("fastModel"), ""),
                 llm == null ? "" : nz(llm.getString("deepModel"), ""),
                 llm == null ? "none" : nz(llm.getString("attention"), "none"),
+                health == null ? "UNKNOWN" : nz(health.getString("status"), "UNKNOWN"),
+                health == null ? "" : nz(health.getString("detail"), ""),
                 Boolean.TRUE.equals(j.getBoolean("setupRequired")),
                 backfill == null ? 0 : integer(backfill, "percent"),
                 backfill == null ? null : backfill.getString("currentWindow"));
@@ -219,6 +278,10 @@ final class TuiSetup {
     void invalidateCache() {
         cached = null;
         cachedSet = false;
+    }
+
+    private static String textOr(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
     }
 
     private String prompt(Prompter prompter, String label, boolean secret) {

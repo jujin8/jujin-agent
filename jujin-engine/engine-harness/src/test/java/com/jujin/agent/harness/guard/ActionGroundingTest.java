@@ -109,6 +109,26 @@ class ActionGroundingTest {
             tool("schedule_cancel", "已取消任务 s1")).worthTelling());
     }
 
+    /** 手动运行定时任务：必须真的有 schedule_run，创建/列表不能背书。 */
+    @Test
+    void scheduleRunNeedsRunTool() {
+        assertTrue(ActionGrounding.check("已手动运行定时任务。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(checkWith("已手动运行定时任务。", ToolStatus.OK,
+            tool("schedule_create", "已创建定时任务")).worthTelling());
+        assertFalse(checkWith("已手动运行定时任务。", ToolStatus.OK,
+            tool("schedule_run", "已提交手动运行")).worthTelling());
+    }
+
+    /** 数据回填：查状态的工具不能给“已启动”背书，必须是 control 工具。 */
+    @Test
+    void dataBackfillControlNeedsControlTool() {
+        assertTrue(ActionGrounding.check("已启动数据回填。", NO_TOOLS, List.of()).worthTelling());
+        assertTrue(checkWith("已启动数据回填。", ToolStatus.OK,
+            tool("get_data_backfill", "数据回填：运行中 · 10%")).worthTelling());
+        assertFalse(checkWith("已启动数据回填。", ToolStatus.OK,
+            tool("control_data_backfill", "已启动数据回填。")).worthTelling());
+    }
+
     /** 报告：保存要 save_report；生成可以是 write_report 或 save_report。 */
     @Test
     void reportClaimsNeedReportTools() {

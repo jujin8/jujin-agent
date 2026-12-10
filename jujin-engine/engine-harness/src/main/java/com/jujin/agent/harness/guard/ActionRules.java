@@ -398,6 +398,14 @@ final class ActionRules {
                 + "|每周.{0,8}(任务|提醒)|每月.{0,8}(任务|提醒)).{0,6}(更新|修改|调整)"),
             "更新定时任务", Set.of("schedule_create", "schedule_cancel"), true),
         new ActionRule(Pattern.compile(
+            "(启动|开始|开启|恢复|暂停|停止|停掉|取消).{0,8}(数据回填|回填数据|历史数据|补数据)"
+                + "|(数据回填|回填数据).{0,6}(启动|开始|开启|恢复|暂停|停止|停掉|取消)"),
+            "控制数据回填", Set.of("control_data_backfill")),
+        new ActionRule(Pattern.compile(
+            "(手动|立即|马上|现在).{0,8}(运行|执行|跑|触发).{0,8}(定时任务|提醒|任务)"
+                + "|(运行|执行|跑|触发).{0,8}(定时任务|提醒).{0,6}(一次|现在|立即|马上)"),
+            "手动运行定时任务", Set.of("schedule_run")),
+        new ActionRule(Pattern.compile(
             "(更新|修改|调整|改写).{0,8}报告|报告.{0,8}(更新|修改|调整|改写)"),
             "更新报告", Set.of("write_report", "save_report")),
         new ActionRule(Pattern.compile(

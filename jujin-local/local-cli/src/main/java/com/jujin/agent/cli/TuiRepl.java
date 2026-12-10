@@ -10,6 +10,7 @@ import org.jline.terminal.TerminalBuilder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 
 /**
  * TUI 的 REPL —— 读一行、分发、再读下一行。
@@ -187,6 +188,12 @@ final class TuiRepl {
         Path p = Path.of(System.getProperty("user.home"), ".jujin-agent", "tui_history");
         try {
             Files.createDirectories(p.getParent());
+            if (!Files.exists(p)) Files.createFile(p);
+            // JLine 在文件权限对其他用户可读时会打 WARN（并污染启动首屏）。
+            // 历史里可能有持仓/账户信息，统一收成 600；非 POSIX 文件系统忽略。
+            try {
+                Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rw-------"));
+            } catch (UnsupportedOperationException ignored) { }
         } catch (IOException ignored) { }
         return p;
     }

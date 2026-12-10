@@ -95,8 +95,8 @@ public final class TurnExecution {
     private final AgentBilling billing;
     /** 当前 Agent 使用的模型名；价格表按它查价。 */
     private final String billingModel;
-    /** 过期证据告警（同一份旧证据只告警一次）。 */
-    private final TurnFreshnessAlerts freshness = new TurnFreshnessAlerts();
+    /** 过期证据告警（同一份旧证据只告警一次；withXxx 派生实例共享同一份）。 */
+    private final TurnFreshnessAlerts freshness;
     /** 循环结束后的接地/引用/事件/账单组装。 */
     private final TurnOutcomeAssembler assembler;
     /** 每轮开始前的工具表 / 系统提示 / 预算（构造期拿不到"今天的日期"）。 */
@@ -111,7 +111,7 @@ public final class TurnExecution {
         this(catalog, model, approvals, true,
             com.jujin.agent.runtime.context.ContextPolicy.DEFAULT.maxChars(), 16_384, 120_000,
             ChatContextSource.EMPTY, com.jujin.agent.harness.memory.TurnMemoryHook.NONE,
-            AgentBilling.none(), "");
+            AgentBilling.none(), "", new TurnFreshnessAlerts());
     }
 
     /**
@@ -191,7 +191,7 @@ public final class TurnExecution {
         public TurnExecution build() {
             return new TurnExecution(catalog, model, approvals, streaming,
                 configuredMaxChars, outputReserveTokens, toolTimeoutMs, contextSource,
-                memoryHook, billing, billingModel);
+                memoryHook, billing, billingModel, new TurnFreshnessAlerts());
         }
     }
 
@@ -199,7 +199,9 @@ public final class TurnExecution {
                      boolean streaming, int configuredMaxChars, int outputReserveTokens,
                      long toolTimeoutMs, ChatContextSource contextSource,
                      com.jujin.agent.harness.memory.TurnMemoryHook memoryHook,
-                     AgentBilling billing, String billingModel) {
+                     AgentBilling billing, String billingModel,
+                     TurnFreshnessAlerts freshness) {
+        this.freshness = freshness == null ? new TurnFreshnessAlerts() : freshness;
         this.memoryHook = memoryHook == null
             ? com.jujin.agent.harness.memory.TurnMemoryHook.NONE : memoryHook;
         this.billing = billing == null ? AgentBilling.none() : billing;
@@ -349,7 +351,7 @@ public final class TurnExecution {
     public TurnExecution withApprovals(ApprovalPolicy policy) {
         return new TurnExecution(catalog, model, policy, streaming,
             configuredMaxChars, outputReserveTokens, toolTimeoutMs, contextSource, memoryHook,
-            billing, billingModel);
+            billing, billingModel, freshness);
     }
 
     /**
@@ -360,14 +362,14 @@ public final class TurnExecution {
     public TurnExecution withContextSource(ChatContextSource source) {
         return new TurnExecution(catalog, model, approvals, streaming,
             configuredMaxChars, outputReserveTokens, toolTimeoutMs, source, memoryHook,
-            billing, billingModel);
+            billing, billingModel, freshness);
     }
 
     /** 装配层挂价格表；NONE = 不出账单。 */
     public TurnExecution withBilling(AgentBilling billing, String priceModel) {
         return new TurnExecution(catalog, model, approvals, streaming,
             configuredMaxChars, outputReserveTokens, toolTimeoutMs, contextSource, memoryHook,
-            billing, priceModel);
+            billing, priceModel, freshness);
     }
 
     /** 这一轮"在等用户答复"吗。 */

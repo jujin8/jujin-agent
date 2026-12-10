@@ -116,6 +116,8 @@ public final class SectorTrendService {
         sb.append("板块时间序列：").append(name).append("（").append(kind.label()).append("）\n");
         sb.append("区间：").append(history.startFor(actualDays)).append(" ~ ").append(end)
             .append("（").append(actualDays).append(" 个交易日）").append(dateNote).append('\n');
+        sb.append("对齐提示：板块窗口截至 ").append(end)
+            .append("；跨工具比较个股时，get_price_history 的 to 也应为同一天。\n");
         sb.append("成分 ").append(series.eligible()).append(" 只｜加权：").append(weightingUsed.label());
         if (capsFallback) sb.append("（市值数据不可用，已回退等权）");
         else if (weightingUsed == SectorAggregator.Weighting.MCAP) {
@@ -136,7 +138,9 @@ public final class SectorTrendService {
             var rank = ranks.get(w);
             if (rank != null) sb.append("（同类 ").append(rank.rank()).append('/').append(rank.count()).append("）");
             Double exc = series.windowExcess().get(w);
-            if (!neutralize && exc != null) sb.append(" 超额 ").append(SectorMetrics.pctSigned(exc));
+            if (!neutralize && exc != null) {
+                sb.append(" 超额(板块-全市场) ").append(SectorMetrics.pctSigned(exc));
+            }
         }
         sb.append('\n');
         sb.append("累计：板块 ").append(SectorMetrics.pctSigned(series.cumulative()));
@@ -144,7 +148,8 @@ public final class SectorTrendService {
             sb.append("（行业中性，不与全市场直接比较）");
         } else {
             sb.append("｜全市场 ").append(SectorMetrics.pctSigned(series.marketCumulative()))
-                .append("｜超额 ").append(SectorMetrics.pctSigned(series.cumulative() - series.marketCumulative()));
+                .append("｜超额(板块-全市场) ")
+                .append(SectorMetrics.pctSigned(series.cumulative() - series.marketCumulative()));
         }
         sb.append('\n');
         sb.append("逐日（最近 ").append(Math.min(limit, series.points().size())).append(" 个交易日）：\n");
@@ -162,7 +167,8 @@ public final class SectorTrendService {
         sb.append("\n说明：逐日收益为成分").append(weightingUsed.label()).append("聚合，收盘价、不复权、未计费用；")
             .append("累计净值以窗口首日=100；")
             .append(neutralize ? "行业中性=每只成分当日收益先减所属行业当日收益；" : "")
-            .append("多窗口由逐日序列派生，同类排名为同 kind 板块同窗口收益降序。");
+            .append("多窗口由逐日序列派生，同类排名为同 kind 板块同窗口收益降序。")
+            .append("超额=板块收益-全市场收益，不是个股相对板块；个股相对板块需另算。");
         return ToolResult.ok(sb.toString().trim());
     }
 

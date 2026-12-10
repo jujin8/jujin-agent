@@ -60,16 +60,64 @@ public final class FileSessionRepository implements SessionRepository {
         return out;
     }
 
-    @Override public void appendEvent(String accountId, String sessionId,
-                                      EventProtocol.Envelope envelope) {
+    @Override public boolean appendEvent(String accountId, String sessionId,
+                                         EventProtocol.Envelope envelope) {
         try {
             Path dir = sessionDir(accountId, sessionId);
             Files.createDirectories(dir);
             Files.writeString(dir.resolve(EVENTS_FILE), JsonUtils.toJson(envelope.toMap()) + "\n",
                 StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            return true;
         } catch (IOException e) {
-            LOG.warn("会话事件写入失败 session={}: {}", sessionId, e.getMessage());
+            // 返回 false，而不是让调用方把“文件存在”当作写成功。
+            LOG.error("会话事件写入失败 session={} seq={}: {}",
+                sessionId, envelope == null ? -1 : envelope.seq(), e.getMessage());
+            return false;
         }
+    }
+
+    @Override public Summary summary(String accountId, String sessionId) {
+        Path file = eventsFile(accountId, sessionId);
+        if (!Files.isRegularFile(file)) return Summary.empty();
+        int count = 0;
+        SessionStore.TurnState state = SessionStore.TurnState.IDLE;
+        long stateAt = -1;
+        boolean rewind = false;
+        try (var lines = Files.lines(file, StandardCharsets.UTF_8)) {
+            var it = lines.iterator();
+            while (it.hasNext()) {
+                String line = it.next();
+                if (line == null || line.isBlank()) continue;
+                count++;
+                // 只解析少量类型行：事件正文可能很大，不能为列表页逐行 JSON 解析。
+                if (line.contains("\"type\":\"message_rewind\"")) {
+                    rewind = true;
+                }
+                if (line.contains("\"type\":\"turn_state\"")) {
+                    try {
+                        var o = JsonUtils.parseObject(line);
+                        var d = o == null ? null : o.getObject("data");
+                        String s = d == null ? null : d.getString("state");
+                        if (s != null) {
+                            state = SessionStore.TurnState.valueOf(s.toUpperCase(java.util.Locale.ROOT));
+                            Long at = o.getLong("at");
+                            stateAt = at == null ? -1 : at;
+                        }
+                    } catch (RuntimeException ignored) {
+                        // 单条坏行不能拖垮会话列表；事件总数仍计入。
+                    }
+                }
+            }
+        } catch (IOException e) {
+            LOG.warn("会话摘要读取失败 session={}: {}", sessionId, e.getMessage());
+        }
+        long modified;
+        try {
+            modified = Files.getLastModifiedTime(file).toMillis();
+        } catch (IOException e) {
+            modified = 0;
+        }
+        return new Summary(count, java.time.Instant.ofEpochMilli(modified), state, stateAt, rewind);
     }
 
     @Override public long eventsSize(String accountId, String sessionId) {

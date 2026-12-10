@@ -2,6 +2,7 @@ package com.jujin.agent.abilities.automation;
 
 import com.jujin.agent.runtime.core.ToolStatus;
 import com.jujin.agent.runtime.core.Sensitivity;
+import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.tool.AbilityContext;
 import com.jujin.agent.runtime.tool.Tool;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ class AutomationAbilityTest {
         boolean pause = true;
         boolean resume = true;
         String seenAccountId;
+        RunResult run = new RunResult(RunOutcome.STARTED, "已提交手动运行：sch-1");
 
         @Override public String create(String accountId, String name, String prompt, String cron) {
             seenAccountId = accountId;
@@ -42,6 +44,10 @@ class AutomationAbilityTest {
         @Override public boolean resume(String accountId, String id) {
             seenAccountId = accountId;
             return resume;
+        }
+        @Override public RunResult run(String accountId, String id) {
+            seenAccountId = accountId;
+            return run;
         }
     }
 
@@ -123,6 +129,33 @@ class AutomationAbilityTest {
         assertTrue(ok.text().contains("schedule_set_enabled(enabled=true)"), "要告诉用户如何恢复: " + ok.text());
         assertEquals("local", fake.seenAccountId, "暂停必须用 AbilityContext 的账户");
         assertEquals(Sensitivity.WRITE, set.sensitivity(), "暂停改状态，必须进审批");
+    }
+
+    // ── schedule_run ─────────────────────────────────────────
+
+    @Test
+    void runMissingIdIsFailed() throws Exception {
+        var r = tools(new Fake()).get("schedule_run").invoke(Map.of());
+        assertEquals(ToolStatus.FAILED, r.status());
+    }
+
+    @Test
+    void runAcceptedIsOkAndRejectedIsFailed() throws Exception {
+        var fake = new Fake();
+        var run = tools(fake).get("schedule_run");
+
+        var ok = run.invoke(Map.of("id", "sch-1"));
+        assertEquals(ToolStatus.OK, ok.status(), ok.text());
+        assertTrue(ok.text().contains("已提交"), ok.text());
+        assertEquals("local", fake.seenAccountId, "手动运行必须用 AbilityContext 的账户");
+        assertEquals(Sensitivity.WRITE, run.sensitivity());
+        assertEquals(CostTier.HEAVY, run.costTier(), "会跑一轮完整分析，属于高成本");
+
+        fake.run = new AutomationAbility.Schedules.RunResult(
+            AutomationAbility.Schedules.RunOutcome.BUSY, "任务已在手动运行：sch-1");
+        var busy = run.invoke(Map.of("id", "sch-1"));
+        assertEquals(ToolStatus.FAILED, busy.status(), busy.text());
+        assertTrue(busy.text().contains("已在手动运行"), busy.text());
     }
 
     @Test

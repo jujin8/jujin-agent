@@ -44,6 +44,13 @@ public final class QuoteService implements LatestQuotePort {
         return quotes;
     }
 
+    @Override
+    public Map<String, GlobalQuote> latestBySymbols(List<String> symbols)
+            throws IOException, InterruptedException {
+        // 指数快照不计算个股 TTM PE（000001 这类代码与股票同码，不能按股票估值）。
+        return tencent.fetchBySymbols(symbols);
+    }
+
     /** Compute TTM PE from quarterly financial data (A-share only). */
     private GlobalQuote enrichTtm(GlobalQuote q) {
         if (q == null || q.curPrice() == null || q.market() != Market.CN) return q;

@@ -32,7 +32,7 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
   `deploy/multi-replica/README.md`。Nginx 配置唯一真源是
   `deploy/nginx/jujin.conf`；改入口/SSE/静态目录只改这一份，文档不复制配置正文。
 - **Freeway**：自研 IoC/HTTP/Boot，非 Spring。只改本仓，框架能力通过升级获取；
-  当前 `com.jujin8.freeway:*:2.0.1`。优先使用 `Route`、`RuntimeHook`、
+  当前 `com.jujin8.freeway:*:2.0.3`。优先使用 `Route`、`RuntimeHook`、
   `freeway-logging.properties` 等原生机制，不另造路由/启动框架。
 - **JDK 25+**。本机 `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home`，
   Maven 在 `~/tools/apache-maven-3.10.0/bin`。

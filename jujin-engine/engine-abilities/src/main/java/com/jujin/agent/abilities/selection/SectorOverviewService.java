@@ -228,7 +228,7 @@ public final class SectorOverviewService {
             sb.append("  ").append(w).append(" 日：").append(ctx.weighting().label()).append(" ").append(SectorMetrics.pctSigned(mean))
                 .append("｜中位 ").append(SectorMetrics.pctSigned(med));
             if (!ctx.neutralize() && Double.isFinite(market)) {
-                sb.append("｜超额 ").append(SectorMetrics.pctSigned(mean - market))
+                sb.append("｜超额(板块-全市场) ").append(SectorMetrics.pctSigned(mean - market))
                     .append("（全市场 ").append(SectorMetrics.pctSigned(market)).append("）");
             }
             sb.append('\n');
@@ -275,6 +275,7 @@ public final class SectorOverviewService {
         }
         sb.append("\n\n说明：板块为成分").append(ctx.weighting().label()).append("聚合，收益按收盘价、不复权、未计费用；")
             .append("涨跌分布按成分股最新日涨跌幅分桶；估值用估值分（越高越便宜）近似 PE/PB；")
+            .append("超额=板块收益-全市场收益，不是个股相对板块；")
             .append(ctx.neutralize() ? "行业中性=成分收益先减所属行业同窗口收益；" : "")
             .append("评分取分析日之前最近一份批量评分，避免未来函数。");
         return ToolResult.ok(sb.toString().trim());

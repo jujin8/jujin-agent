@@ -17,7 +17,6 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-http-handlers</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-http-support</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-llm</artifactId><version>${project.version}</version><scope>test</scope></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-boot</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>

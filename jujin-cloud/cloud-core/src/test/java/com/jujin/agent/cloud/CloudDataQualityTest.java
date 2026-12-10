@@ -63,6 +63,21 @@ class CloudDataQualityTest {
         assertTrue(report.summary().contains("L0 ✅"));
     }
 
+    /** 指数 K 线 amt 非 0：说明旧伪造成交额/旁路写入漏过了口径。 */
+    @Test
+    void nonzeroIndexAmountIsReported() {
+        seedClean();
+        new PostgresKlineWriter(db, versions).upsertIndex(
+            List.of(CloudTestBars.bar(D4, new BigDecimal("10"), new BigDecimal("12"),
+                new BigDecimal("9"), new BigDecimal("11"), 100, new BigDecimal("10.5"))),
+            "000001", Market.CN, KlinePeriod.DAILY);
+
+        var report = new CloudDataQuality(db, versions).quality();
+        assertFalse(report.ok(), report.summary());
+        assertTrue(report.violations().get("行情: 指数成交额不可用") > 0,
+            report.summary());
+    }
+
     @Test
     void badBarAndSectorChangeAreReported() {
         seedClean();

@@ -11,6 +11,7 @@ import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,7 +26,8 @@ public final class FilePortfolioRepository implements PortfolioRepository {
     private static final Logger LOG = LoggerFactory.getLogger(FilePortfolioRepository.class);
     private final Path baseDir;
 
-    public FilePortfolioRepository(Path baseDir) {
+    @Inject
+    public FilePortfolioRepository(@Inject("homeDir") Path baseDir) {
         this.baseDir = baseDir;
         migrateLegacyLayout();
     }

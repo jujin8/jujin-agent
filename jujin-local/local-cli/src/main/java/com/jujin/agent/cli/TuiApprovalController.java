@@ -162,12 +162,13 @@ final class TuiApprovalController {
             // 旧服务端/状态接口异常：至少保留同步决策，不能因此拒绝审批。
             return new DecisionStream(postDecision(t, sessionId, approvalId, callId, granted), null);
         }
-        final long afterSeq = status.lastSeq();
+        final long afterSeq = Math.max(status.lastSeq(), owner.eventCursor(sessionId));
         long startedAt = System.currentTimeMillis();
         var stop = new AtomicBoolean(false);
+        var control = new SessionEventClient.StreamControl();
         var view = new java.util.concurrent.atomic.AtomicReference<ResumeView>();
         Thread follower = Thread.ofVirtual().start(
-            () -> view.set(streamResume(sessionId, afterSeq, startedAt, t, stop)));
+            () -> view.set(streamResume(sessionId, afterSeq, startedAt, t, stop, control)));
         t.writer().println("⏳ 已提交恢复，订阅过程流…");
         t.writer().flush();
         DecisionResult response;
@@ -175,9 +176,13 @@ final class TuiApprovalController {
             response = postDecision(t, sessionId, approvalId, callId, granted);
         } catch (RuntimeException e) {
             stop.set(true);
+            control.close();
             throw e;
         }
-        if (response == null) stop.set(true);
+        if (response == null) {
+            stop.set(true);
+            control.close();
+        }
         try {
             // 正常恢复轮会以 turn_state IDLE 自行结束；先给它一点时间把最后的
             // 正文/账单事件读完，再强制收口。
@@ -187,7 +192,12 @@ final class TuiApprovalController {
         }
         if (follower.isAlive()) {
             stop.set(true);
+            // stop 只会在读到下一帧时生效；关闭 body 才能真正唤醒阻塞 readLine。
+            control.close();
             follower.interrupt();
+            try { follower.join(500); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         var v = view.get();
         if (response != null && response.text() != null && !response.text().isBlank()
@@ -200,7 +210,8 @@ final class TuiApprovalController {
 
     /** HITL resume 的事件流：只渲染过程与最终正文，退出/审批由调用方处理。 */
     private ResumeView streamResume(String sessionId, long after, long startedAt,
-                                    Terminal t, AtomicBoolean stop) {
+                                    Terminal t, AtomicBoolean stop,
+                                    SessionEventClient.StreamControl control) {
         final var awaiting = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
         final var sawText = new AtomicBoolean(false);
         final var deltaTurn = new java.util.concurrent.atomic.AtomicReference<String>("");
@@ -209,7 +220,8 @@ final class TuiApprovalController {
         var markdown = new MarkdownRenderer(mdWidth, TuiMain.ansiColors(t));
         try {
             var options = new SessionEventClient.Options(
-                after, 2, 500, seq -> { }, () -> stop.get());
+                after, 2, 500,
+                seq -> owner.noteEventSeq(sessionId, seq), () -> stop.get());
             owner.events().stream(owner.account(), sessionId, options, frame -> {
                 if (after == 0 && frame.at() > 0 && frame.at() < startedAt - 1000) return;
                 if ("message".equals(frame.type())) {
@@ -258,15 +270,16 @@ final class TuiApprovalController {
                     if (line.inline()) atLineStart.set(false);
                     t.writer().flush();
                 }
-            });
+            }, control);
         } catch (Exception e) {
-            if (!stop.get()) {
+            if (!stop.get() && (control == null || !control.isClosed())) {
                 String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 t.writer().println("✗ HITL 过程流中断：" + why);
                 t.writer().flush();
             }
         } finally {
             stop.set(true);
+            if (control != null) control.close();
         }
         return new ResumeView(sawText.get(), awaiting.get());
     }

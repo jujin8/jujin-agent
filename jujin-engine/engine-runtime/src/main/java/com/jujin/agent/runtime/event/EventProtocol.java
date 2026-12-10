@@ -56,6 +56,7 @@ public final class EventProtocol {
         return switch (e) {
             case AgentEvent.TurnStarted t -> SessionEventType.TURN_STARTED.type();
             case AgentEvent.ModelResponded m -> SessionEventType.MODEL_RESPONDED.type();
+            case AgentEvent.AnswerRetracted r -> SessionEventType.ANSWER_RETRACTED.type();
             case AgentEvent.ToolStarted s -> SessionEventType.TOOL_STARTED.type();
             case AgentEvent.ToolFinished f -> SessionEventType.TOOL_FINISHED.type();
             case AgentEvent.ToolLedgerEvent l -> SessionEventType.TOOL_LEDGER.type();
@@ -122,6 +123,10 @@ public final class EventProtocol {
                         d.put("citations", com.jujin.agent.runtime.core.AgentCitationRegistry
                             .toMaps(m.citations()));
                     }
+                }
+                case AgentEvent.AnswerRetracted r -> {
+                    d.put("turn", r.turn());
+                    d.put("reason", r.reason());
                 }
                 case AgentEvent.ToolStarted s -> {
                     d.put("turn", s.turn());

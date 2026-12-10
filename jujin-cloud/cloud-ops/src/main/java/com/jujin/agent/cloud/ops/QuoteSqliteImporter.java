@@ -81,6 +81,7 @@ public final class QuoteSqliteImporter {
         long ingestId = versions.begin(BARS, "quote.db:bars", checksum);
         long count = 0;
         LocalDate min = null, max = null;
+        boolean sourceLots = sourceVolumeLots(conn);
         try (var stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery("SELECT code, period, is_index, d, o, h, l, c, v, amt "
                  + "FROM bars")) {
@@ -89,9 +90,19 @@ public final class QuoteSqliteImporter {
                 int epochDay = rs.getInt("d");
                 if (epochDay <= 0) continue;
                 LocalDate date = LocalDate.ofEpochDay(epochDay);
+                int isIndex = rs.getInt("is_index");
+                long volume = rs.getLong("v");
+                double amount = rs.getDouble("amt");
+                if (isIndex == 1) {
+                    // 旧 local 库的指数 volume 是股；V102 之后的源库会在 app_meta
+                    // 标记 volume_unit=lot。没有标记时按旧股口径 ÷100。
+                    if (!sourceLots && volume >= 100) volume /= 100;
+                    // 指数成交额没有可靠来源，历史“点位×成交量”估算值一律清零。
+                    amount = 0;
+                }
                 batch.add(new Object[]{rs.getString("code"), "CN", rs.getString("period"),
-                    rs.getInt("is_index"), date, rs.getDouble("o"), rs.getDouble("h"),
-                    rs.getDouble("l"), rs.getDouble("c"), rs.getLong("v"), rs.getDouble("amt"),
+                    isIndex, date, rs.getDouble("o"), rs.getDouble("h"),
+                    rs.getDouble("l"), rs.getDouble("c"), volume, amount,
                     ingestId});
                 count++;
                 min = min == null || date.isBefore(min) ? date : min;
@@ -204,6 +215,22 @@ public final class QuoteSqliteImporter {
         if (!rows.isEmpty()) {
             db.batch(sql).rowsRaw(rows.toArray(Object[][]::new)).execute();
             rows.clear();
+        }
+    }
+
+    /**
+     * 源 SQLite 是否已经声明成交量=手。
+     *
+     * <p>V102 之后的新库有 {@code app_meta.volume_unit=lot}；旧库没有该表/标记，
+     * 指数行按股口径处理。只读源库，不修改它。
+     */
+    private static boolean sourceVolumeLots(Connection conn) {
+        try (var stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(
+                 "SELECT v FROM app_meta WHERE k = 'volume_unit' LIMIT 1")) {
+            return rs.next() && com.jujin.agent.storage.port.QuoteUnits.isLot(rs.getString(1));
+        } catch (Exception e) {
+            return false;
         }
     }
 

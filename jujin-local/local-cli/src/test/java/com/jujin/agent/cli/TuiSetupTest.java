@@ -33,20 +33,26 @@ class TuiSetupTest {
     }
 
     private static Stub stub(boolean testOk) throws Exception {
-        var saved = new AtomicInteger();
-        var putBody = new AtomicReference<>("");
-        var starts = new AtomicInteger();
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/api/setup/status", ex -> json(ex, 200, """
+        return stub(testOk, """
             {"available":true,"profile":"local","accountId":"local",
              "llm":{"configured":false,"keySource":"missing",
                "baseUrl":"https://api.deepseek.com/v1",
                "fastModel":"fast-1","deepModel":"deep-1",
-               "attention":"unverified"},
+               "attention":"unverified",
+               "health":{"status":"UNKNOWN","latencyMs":0,"detail":"尚未探测"}},
              "data":{"backfill":{"status":"idle","running":false,"percent":0},
                "quote":{"codes":0,"latest":null},"stockIndexCodes":0},
              "setupRequired":true,"nextStep":"CONFIGURE_LLM"}
-            """));
+            """);
+    }
+
+    private static Stub stub(boolean testOk, String statusJson) throws Exception {
+        var saved = new AtomicInteger();
+        var putBody = new AtomicReference<>("");
+        var starts = new AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/healthz", ex -> json(ex, 200, "{\"status\":\"ok\"}"));
+        server.createContext("/api/setup/status", ex -> json(ex, 200, statusJson));
         server.createContext("/api/setup/llm/test", ex -> json(ex, 200, testOk ? """
             {"ok":true,"message":"ok","checks":[
               {"tier":"fast","model":"fast-1","ok":true,"httpStatus":200,
@@ -145,6 +151,71 @@ class TuiSetupTest {
             main.setup().dataBackfill(t, "start");
 
             assertEquals(1, stub.backfillStarts().get());
+        }
+    }
+
+    private static String configuredStatus(String health, String attention) {
+        return """
+            {"available":true,"profile":"local","accountId":"local",
+             "llm":{"configured":true,"keySource":"account",
+               "baseUrl":"https://api.example.com/v1",
+               "fastModel":"fast-1","deepModel":"deep-1",
+               "attention":"%s",
+               "health":{"status":"%s","latencyMs":12,"detail":"probe"}},
+             "data":{"backfill":{"status":"idle","running":false,"percent":0},
+               "quote":{"codes":1,"latest":"2026-12-09"},"stockIndexCodes":1},
+             "setupRequired":false,"nextStep":"VERIFY_LLM"}
+            """.formatted(attention, health);
+    }
+
+    @Test
+    void startupHintSaysReadyWhenGatewayReadyEvenIfUnverified() throws Exception {
+        try (var stub = stub(true, configuredStatus("READY", "unverified"));
+             var out = new StringWriter(); var t = terminal(out)) {
+            new TuiMain(stub.base(), "local").setup().printHint(t);
+
+            String text = out.toString();
+            assertTrue(text.contains("模型就绪"), text);
+            assertFalse(text.contains("模型未就绪"), text);
+            assertTrue(text.contains("未做完整验证"), text);
+        }
+    }
+
+    @Test
+    void startupHintNamesMissingKey() throws Exception {
+        try (var stub = stub(true); var out = new StringWriter(); var t = terminal(out)) {
+            new TuiMain(stub.base(), "local").setup().printHint(t);
+
+            String text = out.toString();
+            assertTrue(text.contains("模型未就绪"), text);
+            assertTrue(text.contains("缺少 API Key"), text);
+            assertTrue(text.contains("/setup"), text);
+        }
+    }
+
+    @Test
+    void startupHintReportsInvalidKey() throws Exception {
+        try (var stub = stub(true, configuredStatus("INVALID_KEY", "invalid_key"));
+             var out = new StringWriter(); var t = terminal(out)) {
+            new TuiMain(stub.base(), "local").setup().printHint(t);
+
+            String text = out.toString();
+            assertTrue(text.contains("模型未就绪"), text);
+            assertTrue(text.contains("API Key 无效"), text);
+        }
+    }
+
+    @Test
+    void statusBarShowsReadyForHealthyUnverified() throws Exception {
+        try (var stub = stub(true, configuredStatus("READY", "unverified"));
+             var out = new StringWriter(); var t = terminal(out)) {
+            var main = new TuiMain(stub.base(), "local");
+            main.setup().printHint(t);
+            main.printStatus(t);
+
+            String text = out.toString();
+            assertTrue(text.contains("LLM ✓"), text);
+            assertFalse(text.contains("unverified"), text);
         }
     }
 

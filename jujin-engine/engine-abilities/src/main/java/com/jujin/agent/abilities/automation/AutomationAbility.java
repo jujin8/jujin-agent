@@ -29,6 +29,21 @@ public final class AutomationAbility implements Ability {
         default boolean resume(String accountId, String id) {
             return false;
         }
+
+        enum RunOutcome { STARTED, NOT_FOUND, ACCOUNT_MISSING, BUSY, UNSUPPORTED }
+
+        record RunResult(RunOutcome outcome, String message) {
+            public boolean accepted() { return outcome == RunOutcome.STARTED; }
+        }
+
+        /**
+         * 手动运行一次已有任务（异步）。默认不支持；ScheduleService 覆盖。
+         *
+         * <p>不改变 cron 下次触发时间，结果写入任务运行历史。
+         */
+        default RunResult run(String accountId, String id) {
+            return new RunResult(RunOutcome.UNSUPPORTED, "当前调度实现不支持手动运行。");
+        }
     }
 
     private final Schedules schedules;
@@ -50,7 +65,7 @@ public final class AutomationAbility implements Ability {
     @Override public List<Tool> toolsFor(AbilityContext ctx) {
         final String accountId = ctx.accountId();
         return List.of(createTool(accountId), listTool(accountId), cancelTool(accountId),
-            setEnabledTool(accountId));
+            setEnabledTool(accountId), runTool(accountId));
     }
 
     private Tool createTool(String accountId) {
@@ -185,6 +200,45 @@ public final class AutomationAbility implements Ability {
                         + "用 schedule_set_enabled(enabled=true) 恢复）");
                 }
                 return ToolResult.failed("没有这个任务或暂停失败：" + id + "（用 schedule_list 确认）。");
+            }
+        };
+    }
+
+    private Tool runTool(String accountId) {
+        return new Tool() {
+            @Override public String name() { return "schedule_run"; }
+            @Override public String description() {
+                return "手动运行一次已有定时任务（异步）：提交后立即返回，结果写入任务运行历史，"
+                    + "不改变 cron 的下次触发时间。"
+                    + "\n\n任务正在手动运行时会被拒绝（不会并发跑两份）；"
+                    + "不知道任务 id 先用 schedule_list。";
+            }
+            @Override public String whenToUse() {
+                return "用户说「现在就跑一次/立刻执行这个定时任务」时；不要拿它代替 schedule_create";
+            }
+            @Override public Map<String, Object> parametersSchema() {
+                return Map.of("type", "object", "properties", Map.of(
+                    "id", Map.of("type", "string", "description", "任务 id（从 schedule_list 拿）")),
+                    "required", List.of("id"));
+            }
+            @Override public Sensitivity sensitivity() { return Sensitivity.WRITE; }
+            @Override public com.jujin.agent.runtime.core.CostTier costTier() {
+                return com.jujin.agent.runtime.core.CostTier.HEAVY;
+            }
+
+            @Override public ToolResult invoke(Map<String, Object> args) {
+                String id = str(args.get("id"));
+                if (id.isBlank()) return ToolResult.failed("要给 id（先用 schedule_list 查）。");
+                Schedules.RunResult result;
+                try {
+                    result = schedules.run(accountId, id);
+                } catch (RuntimeException e) {
+                    return ToolResult.failed("手动运行失败："
+                        + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                }
+                if (result == null) return ToolResult.failed("调度实现没有返回结果。");
+                return result.accepted() ? ToolResult.ok(result.message())
+                    : ToolResult.failed(result.message());
             }
         };
     }

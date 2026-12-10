@@ -12,7 +12,7 @@ class L0RuleTest {
     @Test
     void catalogHasStableUniqueDisplayNamesAndGroups() {
         var rules = L0Rule.values();
-        assertEquals(12, rules.length);
+        assertEquals(13, rules.length);
         var names = new HashSet<String>();
         for (var rule : rules) {
             assertFalse(rule.displayName().isBlank(), rule.name());

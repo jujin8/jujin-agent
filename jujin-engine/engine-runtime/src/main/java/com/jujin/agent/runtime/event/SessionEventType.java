@@ -52,6 +52,14 @@ public enum SessionEventType {
     /** 模型正文增量（token 级流式）。 */
     MODEL_DELTA("model_delta", EventGroup.TEXT, Phase.DELTA),
 
+    /**
+     * 本轮先前流出的正文作废（缺证据 → 强制补工具 → 重写结论）。
+     *
+     * <p>客户端必须清空当前气泡正文再继续接收 delta，否则会出现两段并列结论。
+     * 事件流里保留原 delta 供审计，不物理删除。
+     */
+    ANSWER_RETRACTED("answer_retracted", EventGroup.TEXT, Phase.INFO),
+
     /** 用户补充已注入本轮上下文（循环在下一次模型调用前发出）。 */
     STEER_APPLIED("steer_applied", EventGroup.STEP, Phase.INFO),
 

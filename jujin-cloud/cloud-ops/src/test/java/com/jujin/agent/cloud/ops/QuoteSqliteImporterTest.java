@@ -59,6 +59,39 @@ class QuoteSqliteImporterTest {
     }
 
     @Test
+    void normalizesIndexVolumeFromLegacySharesOrLotsMarker() throws Exception {
+        LocalDate day = LocalDate.parse("2026-11-01");
+        Path legacy = temp.resolve("legacy-quote.db");
+        try (var conn = DriverManager.getConnection("jdbc:sqlite:" + legacy);
+             var stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE bars (code TEXT, period TEXT, is_index INTEGER, d INTEGER, "
+                + "o REAL, h REAL, l REAL, c REAL, v INTEGER, amt REAL, PRIMARY KEY(code,period,is_index,d))");
+            stmt.execute("INSERT INTO bars VALUES ('000001','D',1," + day.toEpochDay()
+                + ",3000,3010,2990,3000,10000,123)");
+        }
+        importer.importAndPromote(legacy, "legacy-shares");
+        var reader = new PostgresKlineStore(db, versions, new AdjFactorPointCache());
+        var legacyBar = reader.queryIndex("000001", Market.CN, KlinePeriod.DAILY, day, day).getFirst();
+        assertEquals(100L, legacyBar.volume(), "旧源指数 volume 是股，导入时须 ÷100");
+        assertEquals(0, legacyBar.amount().signum(), "指数伪造成交额应清零");
+
+        Path lots = temp.resolve("lots-quote.db");
+        try (var conn = DriverManager.getConnection("jdbc:sqlite:" + lots);
+             var stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE bars (code TEXT, period TEXT, is_index INTEGER, d INTEGER, "
+                + "o REAL, h REAL, l REAL, c REAL, v INTEGER, amt REAL, PRIMARY KEY(code,period,is_index,d))");
+            stmt.execute("CREATE TABLE app_meta (k TEXT PRIMARY KEY, v TEXT)");
+            stmt.execute("INSERT INTO app_meta VALUES ('volume_unit','lot')");
+            stmt.execute("INSERT INTO bars VALUES ('000001','D',1," + day.toEpochDay()
+                + ",3000,3010,2990,3000,10000,123)");
+        }
+        importer.importAndPromote(lots, "lots-source");
+        var lotsBar = reader.queryIndex("000001", Market.CN, KlinePeriod.DAILY, day, day).getFirst();
+        assertEquals(10_000L, lotsBar.volume(), "源库已标 lot 时不能再 ÷100");
+        assertEquals(0, lotsBar.amount().signum());
+    }
+
+    @Test
     void importsBarsFactorsAndUniverseAndReadsWithAdjustment() throws Exception {
         Path source = temp.resolve("quote.db");
         LocalDate d1 = LocalDate.parse("2026-10-31");

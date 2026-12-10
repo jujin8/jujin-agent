@@ -151,8 +151,9 @@ public final class EventsAbility implements Ability {
                     + "收益未计费用；没有足够未来行情的事件不计入统计。只支持 CN。";
             }
             @Override public String whenToUse() {
-                return "用户问「这只票最近有什么公告/新闻」时用 mode=timeline；"
-                    + "问「立案/分红/减持这些公告出来后涨跌如何」「事件后表现」时用 mode=impact";
+                return "用户问单只股票的公告+新闻时间线（mode=timeline），或某类公告后的收益表现"
+                    + "（mode=impact）时；跨股票/板块事件排行用 sector_event_research，"
+                    + "只搜关键词新闻用 search_news。";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public CostTier costTier() { return CostTier.FREE; }
@@ -276,7 +277,8 @@ public final class EventsAbility implements Ability {
                 return "本地事件数据覆盖度：公告/新闻的行数、覆盖股票数、日期范围，以及回填任务进度。";
             }
             @Override public String whenToUse() {
-                return "用户问「公告/新闻数据全不全/覆盖到哪」或准备做事件研究前先看覆盖时";
+                return "用户问「公告/新闻专项数据全不全/覆盖到哪」或准备做事件研究前先看覆盖时；"
+                    + "四库总体覆盖用 data_status，补事件用 refresh_events。";
             }
             @Override public Sensitivity sensitivity() { return Sensitivity.READ; }
             @Override public CostTier costTier() { return CostTier.FREE; }

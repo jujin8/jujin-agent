@@ -30,6 +30,8 @@
 
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>
+        <!-- 组合根给入口/测试提供统一的 FreewayApp（关闭自动发现），需要 boot 的 FreewayApp -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-boot</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-flow</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-cloud</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>

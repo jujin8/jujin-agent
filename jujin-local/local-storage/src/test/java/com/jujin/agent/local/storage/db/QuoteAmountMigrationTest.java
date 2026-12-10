@@ -139,6 +139,33 @@ class QuoteAmountMigrationTest {
         }
     }
 
+    /** V102：指数 volume 股→手、伪造成交额清零，并与 volume_unit=lot 同事务。 */
+    @Test
+    void indexVolumeMigratesSharesToLotsOnce(@TempDir Path tmp) {
+        long day = LocalDate.of(2024, 1, 2).toEpochDay();
+        try (var dbs = new PublicDatabases(symbols(), tmp)) {
+            var quote = dbs.db(StoragePaths.DB_QUOTE);
+            quote.query("INSERT INTO bars (code, period, is_index, d, o, h, l, c, v, amt) "
+                    + "VALUES ('000001', 'D', 1, :d, 3000, 3000, 3000, 3000, 434697901, 123)")
+                .bind("d", day).execute();
+            quote.query("DELETE FROM " + PublicDatabases.MIGRATION_TABLE
+                + " WHERE version LIKE '%102%'").execute();
+        }
+
+        try (var dbs = new PublicDatabases(symbols(), tmp)) {
+            var quote = dbs.db(StoragePaths.DB_QUOTE);
+            var row = quote.query("SELECT v, amt FROM bars WHERE code = '000001' AND is_index = 1")
+                .one(Row.class).orElseThrow();
+            assertEquals(4_346_979L, row.asLong("v"), "指数成交量应 ÷100 转为手");
+            assertEquals(0, BigDecimal.ZERO.compareTo(row.asBigDecimal("amt")),
+                "指数伪造成交额应清零");
+            assertEquals(QuoteUnits.LOT,
+                dbs.caliber(StoragePaths.DB_QUOTE, QuoteUnits.VOLUME_KEY));
+            assertEquals(0, PublicDatabases.migrate(quote, StoragePaths.DB_QUOTE),
+                "V102 只能执行一次");
+        }
+    }
+
     /**
      * 指数行不能参与量级抽样：指数的 amt/(v×点位)≈3e-5，被抽样会把万元口径误判成"成交量误用股"。
      */

@@ -115,8 +115,9 @@ public final class SessionStore implements SessionStorePort {
     /** `visible` —— 列表里该看见（默认 true，归档后 false）。 */
     @Override
     public boolean visible(String accountId, String sessionId) {
-        var meta = readMeta(accountId, sessionId);
-        return meta == null || meta.visible();
+        // 可见性只存 meta；这里不能再读整条事件流（state/sessions 会逐会话调用）。
+        var stored = repository.loadMeta(accountId, sessionId);
+        return stored == null || stored.visible();
     }
 
     /**
@@ -155,6 +156,12 @@ public final class SessionStore implements SessionStorePort {
      */
     @Override
     public long awaitingSinceMs(String accountId, String sessionId) {
+        var summary = repository.summary(accountId, sessionId);
+        if (!summary.hasRewind()) {
+            return summary.turnState() == TurnState.AWAITING_USER
+                ? summary.lastTurnStateAt() : -1;
+        }
+        // 只有 rewind 会话需要可见投影；正常会话走摘要，避免列表页全量解析。
         var all = visibleEvents(accountId, sessionId);
         for (int i = all.size() - 1; i >= 0; i--) {
             var e = all.get(i);
@@ -228,8 +235,8 @@ public final class SessionStore implements SessionStorePort {
      * （这是"回放式挂起-恢复"能成立的前提）。
      */
     @Override
-    public synchronized void append(String accountId, String sessionId,
-                                    EventProtocol.Envelope envelope) {
+    public synchronized boolean append(String accountId, String sessionId,
+                                       EventProtocol.Envelope envelope) {
         String key = accountId + "|" + sessionId;
         var seen = seenSeq.computeIfAbsent(key,
             k -> java.util.concurrent.ConcurrentHashMap.newKeySet());
@@ -239,9 +246,23 @@ public final class SessionStore implements SessionStorePort {
         }
         if (!seen.add(envelope.seq())) {
             LOG.debug("忽略重复事件 session={} seq={}", sessionId, envelope.seq());
-            return;
+            return false;
         }
-        repository.appendEvent(accountId, sessionId, envelope);
+        boolean persisted;
+        try {
+            persisted = repository.appendEvent(accountId, sessionId, envelope);
+        } catch (RuntimeException e) {
+            seen.remove(envelope.seq());
+            throw e;
+        }
+        if (!persisted) {
+            // 写失败不能留在 seen 里：否则进程内后续同号会被当成“已写”，
+            // 而磁盘上根本没有；也不能推进进度/元数据或广播。
+            seen.remove(envelope.seq());
+            LOG.warn("事件未落盘，已撤销去重标记 session={} seq={} type={}",
+                sessionId, envelope.seq(), envelope.type());
+            return false;
+        }
         // **唯一的进展刷新点**：所有事件都经过这里，规则集中在事件类型上，
         // 不散落在各个写入方 —— 散落就一定会漏，漏了就会误报"卡住"
         if (com.jujin.agent.runtime.event.SessionEventType
@@ -249,6 +270,7 @@ public final class SessionStore implements SessionStorePort {
             touchProgress(accountId, sessionId);
         }
         touchMeta(accountId, sessionId);
+        return true;
     }
 
     /** 读整条事件流（按 seq 升序；坏行跳过）。 */
@@ -301,10 +323,16 @@ public final class SessionStore implements SessionStorePort {
         return true;
     }
 
-    /** 只返回某个 seq 之后的事件（断线重连用）。 */
+    /**
+     * 只返回某个 seq 之后的**可见**事件（断线重连/SSE 回放用）。
+     *
+     * <p>必须经过 rewind 投影：否则 `/rewind` 之后的连接会把被截断的消息重新推给客户端，
+     * 而历史 API/模型上下文已经看不到它们，形成两套真相。
+     */
     @Override
     public List<EventProtocol.Envelope> eventsAfter(String accountId, String sessionId, long seq) {
-        return events(accountId, sessionId).stream().filter(e -> e.seq() > seq).toList();
+        return visibleEvents(accountId, sessionId).stream()
+            .filter(e -> e.seq() > seq).toList();
     }
 
     // ═══════════════════════════════════════════════════════
@@ -325,7 +353,9 @@ public final class SessionStore implements SessionStorePort {
 
     /** 同上，可指定心跳过期阈值（测试用小时值）。 */
     public TurnState turnState(String accountId, String sessionId, long staleAfterMs) {
-        TurnState stored = storedTurnState(accountId, sessionId);
+        var summary = repository.summary(accountId, sessionId);
+        TurnState stored = summary.hasRewind()
+            ? storedTurnState(accountId, sessionId) : summary.turnState();
         // RUNNING 是唯一需要校正的状态：IDLE/AWAITING_USER 本来就没有活动实体占着。
         if (stored == TurnState.RUNNING && !live(accountId, sessionId, staleAfterMs)) {
             return TurnState.INTERRUPTED;
@@ -335,6 +365,8 @@ public final class SessionStore implements SessionStorePort {
 
     /** 事件流里最后一条 turn_state（不做存活校正）。 */
     public TurnState storedTurnState(String accountId, String sessionId) {
+        var summary = repository.summary(accountId, sessionId);
+        if (!summary.hasRewind()) return summary.turnState();
         TurnState state = TurnState.IDLE;
         for (var e : visibleEvents(accountId, sessionId)) {
             if (!"turn_state".equals(e.type())) continue;
@@ -467,16 +499,23 @@ public final class SessionStore implements SessionStorePort {
     /** 读元信息（不存在返回 null）。 */
     public Meta readMeta(String accountId, String sessionId) {
         var stored = repository.loadMeta(accountId, sessionId);
-        if (stored == null && !repository.eventsExist(accountId, sessionId)) return null;
+        var summary = repository.summary(accountId, sessionId);
+        if (stored == null && summary.eventCount() == 0
+            && !repository.eventsExist(accountId, sessionId)) {
+            return null;
+        }
         boolean visible = stored == null || stored.visible();
         Instant updated = stored == null ? Instant.EPOCH : stored.updatedAt();
-        var events = events(accountId, sessionId);
-        if (!events.isEmpty()) {
-            var last = events.get(events.size() - 1);
-            if (last.at() > updated.toEpochMilli()) updated = Instant.ofEpochMilli(last.at());
+        if (summary.updatedAt().isAfter(updated)) updated = summary.updatedAt();
+
+        TurnState state = summary.hasRewind()
+            ? storedTurnState(accountId, sessionId) : summary.turnState();
+        if (state == TurnState.RUNNING
+            && !live(accountId, sessionId, LIVE_STALE_MS)) {
+            state = TurnState.INTERRUPTED;
         }
-        return new Meta(sessionId, null, updated, updated, visible,
-            turnState(accountId, sessionId), events.size());
+        return new Meta(sessionId, null, updated, updated, visible, state,
+            summary.eventCount());
     }
 
     /** 最近一次事件（恢复用）。 */
@@ -490,6 +529,26 @@ public final class SessionStore implements SessionStorePort {
     @Override
     public long currentSeq(String accountId, String sessionId) {
         return seqCounter(accountId, sessionId).get();
+    }
+
+    /**
+     * 本地实现把 **seq 分配 + 落盘 + 广播** 串成原子段。
+     *
+     * <p>否则两个线程可能先拿号后落盘（A=100、B=101、B 先写），
+     * SSE 直播顺序和断线游标都会错位。append 自身也是 synchronized，可重入。
+     */
+    @Override
+    public synchronized EventProtocol.Envelope appendNext(String accountId, String sessionId,
+            java.util.function.Function<Long, EventProtocol.Envelope> build,
+            java.util.function.Consumer<EventProtocol.Envelope> broadcast) {
+        var envelope = build.apply(nextSeq(accountId, sessionId));
+        if (!append(accountId, sessionId, envelope)) {
+            // 记录器会捕获并降级；这里必须让“没写成功”显式可见，不能假装广播了。
+            throw new IllegalStateException("会话事件落盘失败：session=" + sessionId
+                + " seq=" + envelope.seq() + " type=" + envelope.type());
+        }
+        if (broadcast != null) broadcast.accept(envelope);
+        return envelope;
     }
 
     private java.util.concurrent.atomic.AtomicLong seqCounter(String accountId, String sessionId) {

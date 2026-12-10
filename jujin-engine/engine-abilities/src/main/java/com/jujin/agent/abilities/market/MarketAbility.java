@@ -5,6 +5,7 @@ import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.StockIdentity;
+import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.market.port.LatestQuotePort;
 import com.jujin.agent.account.service.AlertService;
@@ -19,8 +20,12 @@ import com.jujin.agent.runtime.tool.Tool;
 import com.jujin.agent.runtime.tool.ToolResult;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -50,6 +55,30 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
     private final KlineReadPort klines;
     private final FundamentalPort fundamentals;
     private final AlertService alerts;
+
+    /**
+     * 最新一根日 K 用实时快照覆盖时使用的 bar。
+     *
+     * <p>本地日线源可能在收盘后仍停留在较早的快照；`get_quotes` 的
+     * Tencent 快照是同一交易日的最终价。只覆盖“今天”的最后一根，
+     * 并在输出里保留原 K 线值，历史序列不回溯改写。
+     */
+    private record QuoteBar(LocalDate date, BigDecimal open, BigDecimal high,
+                            BigDecimal low, BigDecimal close, long volume,
+                            BigDecimal amount) implements KLineBar {}
+
+    private record BarOverlay(KLineBar bar, BigDecimal originalClose,
+                              BigDecimal originalAmount, com.jujin.agent.market.model.GlobalQuote quote) {}
+
+    private record QuoteCheck(BarOverlay overlay,
+                              com.jujin.agent.market.model.GlobalQuote quote,
+                              boolean previousCloseOnly) {}
+
+    private record Drawdown(KLineBar peak, KLineBar trough, double pct) {}
+
+    private static final DateTimeFormatter QUOTE_TIME =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
     @Inject
     public MarketAbility(LatestQuotePort quotes, NewsClient news, StockCatalogPort index,
                          WatchlistPort watchlist, KlineReadPort klines,
@@ -92,23 +121,26 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
     // ── 行情 ────────────────────────────────────────────────
 
     Tool getQuotes(AccountContext account, com.jujin.agent.storage.Market market) {
-        return getQuotes(account, market, (codes, m) -> quotes.latestBatch(codes, m));
+        return getQuotes(account, market, this::fetchQuotes);
     }
 
     Tool getQuotes(AccountContext account, com.jujin.agent.storage.Market market, BatchQuotes batch) {
         return new Tool() {
             @Override public String name() { return "get_quotes"; }
             @Override public String description() {
-                return "查询股票最新行情（现价/涨跌幅/成交额/PE/PB）："
+                return "查询股票最新行情（现价/涨跌幅/成交额/PE(TTM)/PB/总市值）："
                     + "\n- 传 `code` 或只传一个代码：返回单只详情；"
                     + "\n- 传 `codes`：批量报价（最多 50 个，超出截断）；"
                     + "\n- 都不传：默认查当前账户、当前市场的自选。"
                     + "\n\n缺失报价会逐只列出（不用 0 代替）；整批取不到/限流/网络异常返回失败。"
-                    + "\n\n**PE/PB 边界**：这里是行情源的实时/快照字段；要历史分位、行业对比或估值走势，用 get_valuation。";
+                    + "\n\n**PE/市值口径**：PE(TTM) 用当前价/TTM EPS 计算；PB 和总市值是同一快照。"
+                    + "历史分位、行业中位数和估值日数据用 get_valuation，不要把估值日数字当实时值。"
+                    + "若要给止损价/前低，另调 get_price_history；本工具不提供历史低点。";
             }
             @Override public String whenToUse() {
                 return "用户问「现在多少钱/涨了没」「我的自选今天怎么样」「这几只现在什么价」时；"
-                    + "任何需要「当前价格」的判断都以它为准";
+                    + "单只/自选的当前快照以它为准。指数大盘用 get_market_overview，"
+                    + "完整收盘简报用 get_daily_briefing，历史序列用 get_price_history。";
             }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
                 return com.jujin.agent.runtime.core.Sensitivity.READ;
@@ -130,6 +162,8 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                 Object rawCodes = args.get("codes");
                 if (single != null && (rawCodes == null
                         || (rawCodes instanceof List<?> l && l.isEmpty()))) {
+                    var index = indexAlias(single);
+                    if (index != null) return renderIndexQuote(index);
                     return renderSingleQuote(market, single);
                 }
                 return renderWatchlistQuotes(account, market, batch, args);
@@ -144,13 +178,31 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         }
         var sb = new StringBuilder();
         sb.append(q.name() == null ? code : q.name()).append("（").append(q.code()).append("）\n");
+        appendQuoteTime(sb, q);
         sb.append("现价：").append(q.curPrice()).append("\n");
         if (q.changePctComputed() != null) sb.append("涨跌幅：").append(q.changePctComputed()).append("%\n");
         if (q.open() != null) sb.append("今开：").append(q.open()).append("  昨收：").append(q.lastClose()).append("\n");
         if (q.high() != null) sb.append("最高：").append(q.high()).append("  最低：").append(q.low()).append("\n");
         if (q.amount() != null) sb.append("成交额：").append(q.amount()).append(" 万元\n");
-        if (q.pe() != null) sb.append("PE：").append(q.pe()).append("  ");
-        if (q.pb() != null) sb.append("PB：").append(q.pb());
+        // PE(静) 是行情源字段；get_quotes 的估值口径优先用按 TTM EPS 计算的 peTtm。
+        if (q.peTtm() != null) {
+            sb.append("PE(TTM)：").append(num(q.peTtm()));
+            if (q.pe() != null && q.pe().compareTo(q.peTtm()) != 0) {
+                sb.append("  静态PE：").append(num(q.pe()));
+            }
+        } else if (q.pe() != null) {
+            sb.append("静态PE：").append(num(q.pe()));
+        }
+        if (q.pb() != null) sb.append("  PB：").append(num(q.pb()));
+        if (q.peTtm() != null && q.curPrice() != null && q.peTtm().signum() != 0) {
+            sb.append("\nTTM EPS：").append(num(q.curPrice().divide(q.peTtm(), 2,
+                java.math.RoundingMode.HALF_UP)));
+        }
+        if (q.totalValue() != null) {
+            sb.append("\n总市值：").append(num(q.totalValue())).append(" 亿");
+        } else if (q.marketCap() != null) {
+            sb.append("\n总市值：").append(num(q.marketCap())).append(" 亿");
+        }
         return ToolResult.ok(sb.toString().trim());
     }
 
@@ -164,7 +216,11 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                     + "\n\n**与 stock_event_research 的区别**：本工具按关键词跨股票搜索；"
                     + "要看单只股票的公告+新闻时间线或事件后收益，用 stock_event_research。";
             }
-            @Override public String whenToUse() { return "用户问「最近有什么消息/出什么事了」，或需要解释异动的原因"; }
+            @Override public String whenToUse() {
+                return "用户问跨股票的关键词财经新闻/公告（「最近有什么消息/出什么事了」）时；"
+                    + "单票公告+新闻时间线或事件后表现用 stock_event_research，"
+                    + "外部网页/政策用 web_search。";
+            }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
             @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
                 return com.jujin.agent.runtime.core.ToolFreshness.NEWS;
@@ -197,10 +253,13 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             @Override public String name() { return "get_price_history"; }
             @Override public String description() {
                 return "查询单只股票的历史 K 线（日/周/月）。默认前复权（qfq），可选原始价（raw）；"
-                    + "输出日期/OHLC/成交量(手)/成交额(万元)，并给出数据最新日期。只读。";
+                    + "输出日期/OHLC/成交量(手)/成交额(万元)，并给出数据最新日期、"
+                    + "近 5/20/60 交易日收益、区间最高价/最高收盘、盘中/收盘最大回撤和当前回撤。"
+                    + "最新一根日线若与同日 get_quotes 快照冲突，会明确标注并以快照覆盖展示。只读。";
             }
             @Override public String whenToUse() {
-                return "用户问「最近走势/历史价格/某段时间涨跌」或需要历史序列时；实时现价用 get_quotes";
+                return "用户问单只股票/ETF 的「最近走势/历史价格/某段时间涨跌」或需要历史序列时；"
+                    + "指数/大盘走势用 get_market_overview，实时现价用 get_quotes。";
             }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
                 return com.jujin.agent.runtime.core.Sensitivity.READ;
@@ -234,6 +293,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         var m = com.jujin.agent.storage.Market.detect(code);
         String invalid = invalidCode(code, m);
         if (invalid != null) return ToolResult.failed(invalid);
+        var index = indexAlias(code);
 
         KlinePeriod period = KlinePeriod.DAILY;
         String p = text(args.get("period"));
@@ -275,45 +335,276 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         }
         if (from.isAfter(to)) return ToolResult.failed("from 不能晚于 to。");
 
+        String queryCode = index == null ? code : index.localCode();
+        var queryMarket = index == null ? m : com.jujin.agent.storage.Market.CN;
         List<com.jujin.agent.storage.KLineBar> bars;
         try {
-            bars = qfq ? klines.query(code, m, period, from, to)
-                : klines.queryRaw(code, m, period, from, to);
+            bars = index != null ? klines.queryIndex(queryCode, queryMarket, period, from, to)
+                : qfq ? klines.query(queryCode, queryMarket, period, from, to)
+                : klines.queryRaw(queryCode, queryMarket, period, from, to);
         } catch (RuntimeException e) {
             return ToolResult.failed("读取 K 线失败：" + e.getMessage());
         }
-        var latest = klines.latestDate(code, m, period).orElse(null);
         if (bars == null || bars.isEmpty()) {
-            return ToolResult.ok(code + " 在 " + from + ".." + to + " 没有 K 线（可能停牌/未上市/区间无交易日）"
+            LocalDate latest = index == null
+                ? klines.latestDate(queryCode, queryMarket, period).orElse(null) : null;
+            return ToolResult.ok(displayCode(index, code)
+                + " 在 " + from + ".." + to + " 没有 K 线（可能停牌/未上市/区间无交易日）"
                 + (latest != null ? "；该标的现有数据最新到 " + latest : "") + note);
         }
-        var sorted = new ArrayList<>(bars);
-        sorted.sort(java.util.Comparator.comparing(com.jujin.agent.storage.KLineBar::date));
-        int total = sorted.size();
+        var allBars = new ArrayList<>(bars);
+        allBars.sort(java.util.Comparator.comparing(com.jujin.agent.storage.KLineBar::date));
+        QuoteCheck check = index == null && period == KlinePeriod.DAILY
+            ? latestQuoteCheck(queryCode, queryMarket, allBars) : null;
+        BarOverlay overlay = check == null ? null : check.overlay();
+        if (overlay != null) allBars.set(allBars.size() - 1, overlay.bar());
+        var statsBars = List.copyOf(allBars);
+
+        LocalDate latest = index == null
+            ? klines.latestDate(queryCode, queryMarket, period).orElse(null)
+            : allBars.get(allBars.size() - 1).date();
+        int total = allBars.size();
         boolean truncated = total > limit;
-        if (truncated) sorted = new ArrayList<>(sorted.subList(total - limit, total));
+        var sorted = truncated
+            ? new ArrayList<>(allBars.subList(total - limit, total)) : allBars;
 
         var sb = new StringBuilder();
-        sb.append(code).append("（").append(m).append("）").append(period.name())
-            .append(qfq ? " 前复权" : " 原始价").append("：").append(from).append("..").append(to)
+        sb.append(displayCode(index, code)).append("（").append(queryMarket).append("）")
+            .append(period.name())
+            .append(index != null ? " 指数（不复权）" : qfq ? " 前复权" : " 原始价")
+            .append("：").append(from).append("..").append(to)
             .append("，共 ").append(total).append(" 根")
             .append(truncated ? "；仅显示最近 " + limit + " 根" : "")
             .append(clampedLimit ? "（limit 超过 500 已截断）" : "")
             .append(note).append("\n");
         if (latest != null) sb.append("数据最新日期：").append(latest).append("\n");
+        if (overlay != null) {
+            var q = overlay.quote();
+            sb.append("⚠️ 最新日K与实时快照不一致：K线源 ")
+                .append(overlay.bar().date()).append(" 收").append(num(overlay.originalClose()))
+                .append("、").append(wanYi(overlay.originalAmount()))
+                .append("；实时快照 ").append(num(q.curPrice()))
+                .append("、").append(wanYi(q.amount()))
+                .append("。已用实时快照覆盖最新一根，K线历史保留原值。\n");
+        } else if (check != null && check.previousCloseOnly() && check.quote() != null
+            && check.quote().lastClose() != null
+            && statsBars.get(statsBars.size() - 1).close() != null
+            && check.quote().lastClose().compareTo(
+                statsBars.get(statsBars.size() - 1).close()) != 0) {
+            var last = statsBars.get(statsBars.size() - 1);
+            sb.append("⚠️ 上一交易日日线收盘 ").append(num(last.close()))
+                .append("（").append(last.date()).append("）与行情快照昨收 ")
+                .append(num(check.quote().lastClose()))
+                .append(" 不一致；历史统计按日线，当前价以 get_quotes 为准。\n");
+        }
+        appendHistoryStats(sb, statsBars);
         sb.append("日期        开      高      低      收      成交量(手)    成交额(万元)\n");
         var fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd");
         for (var b : sorted) {
             sb.append(b.date().format(fmt)).append("  ")
                 .append(num(b.open())).append("  ").append(num(b.high())).append("  ")
                 .append(num(b.low())).append("  ").append(num(b.close())).append("  ")
-                .append(b.volume()).append("  ").append(num(b.amount())).append('\n');
+                .append(b.volume()).append("  ")
+                .append(index == null ? num(b.amount()) : "-").append('\n');
+        }
+        if (index != null) {
+            sb.append("说明：指数 K 线源不提供真实成交额，成交额列以 - 表示；")
+                .append("当日成交额见 get_daily_briefing / 行情快照。");
         }
         return ToolResult.ok(sb.toString().trim());
     }
 
+    private static String displayCode(IndexAlias index, String raw) {
+        return index == null ? raw : index.name() + "（" + index.localCode() + "）";
+    }
+
     private static String num(java.math.BigDecimal v) {
         return v == null ? "-" : v.stripTrailingZeros().toPlainString();
+    }
+
+    private static String price2(java.math.BigDecimal v) {
+        return v == null ? "-" : String.format(Locale.ROOT, "%.2f", v.doubleValue());
+    }
+
+    /** 统一行情快照时间（Asia/Shanghai），避免把估值日/日线日混成当前。 */
+    private static void appendQuoteTime(StringBuilder sb,
+                                        com.jujin.agent.market.model.GlobalQuote q) {
+        if (q == null || q.timestamp() == null) return;
+        sb.append("数据时间：")
+            .append(QUOTE_TIME.format(q.timestamp().atZone(ZoneId.of("Asia/Shanghai"))))
+            .append("（Asia/Shanghai）\n");
+    }
+
+    /** 成交额（万元）转亿元，供日线/快照对照；缺失返回 —。 */
+    private static String wanYi(java.math.BigDecimal wan) {
+        return wan == null ? "—"
+            : String.format(Locale.ROOT, "%.2f亿", wan.doubleValue() / 10_000);
+    }
+
+    /**
+     * 最后一根日线与同日实时快照不一致时，用快照覆盖展示。
+     *
+     * <p>日线源在收盘后可能仍停留在较早的盘面，而同一天的 get_quotes
+     * 已经是最终快照。仅覆盖“今天”的最新一根；历史值不重写。取不到
+     * 快照、日期不同或数值一致时保持原 K 线。若快照已是次日（只有昨收），
+     * 返回 quote 供“上一交易日收盘对不上”的提示使用。
+     */
+    private QuoteCheck latestQuoteCheck(String code,
+                                        com.jujin.agent.storage.Market market,
+                                        List<KLineBar> bars) {
+        if (quotes == null || bars == null || bars.isEmpty()) return null;
+        var last = bars.get(bars.size() - 1);
+        // 只对最近几天的日线查询快照，避免历史查询无条件联网。
+        if (last.date().isBefore(LocalDate.now().minusDays(4))) return null;
+        try {
+            var q = quotes.latest(StockIdentity.of(code, market));
+            if (q == null || q.curPrice() == null) return null;
+            LocalDate quoteDate = q.timestamp() == null
+                ? LocalDate.now()
+                : q.timestamp().atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
+            if (quoteDate.isBefore(last.date())) return null;
+            if (!quoteDate.equals(last.date())) {
+                return new QuoteCheck(null, q, true);
+            }
+            boolean closeDiff = last.close() == null
+                || q.curPrice().compareTo(last.close()) != 0;
+            boolean amountDiff = q.amount() != null && (last.amount() == null
+                || q.amount().compareTo(last.amount()) != 0);
+            if (!closeDiff && !amountDiff) return new QuoteCheck(null, q, false);
+            var bar = new QuoteBar(last.date(),
+                q.open() != null ? q.open() : last.open(),
+                q.high() != null ? q.high() : last.high(),
+                q.low() != null ? q.low() : last.low(),
+                q.curPrice(),
+                q.volume() > 0 ? q.volume() : last.volume(),
+                q.amount() != null ? q.amount() : last.amount());
+            return new QuoteCheck(new BarOverlay(bar, last.close(), last.amount(), q), q, false);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 历史区间统计：精确交易日窗口 + 最高价/最高收盘，避免模型用错口径。 */
+    private static void appendHistoryStats(StringBuilder sb, List<KLineBar> bars) {
+        if (bars == null || bars.isEmpty()) return;
+        var last = bars.get(bars.size() - 1);
+        if (last.close() == null) return;
+        sb.append("统计（收盘价口径，截至 ").append(last.date()).append("）：\n  ");
+        int printed = 0;
+        for (int n : new int[]{5, 20, 60}) {
+            if (bars.size() <= n) continue;
+            var base = bars.get(bars.size() - 1 - n);
+            if (base.close() == null || base.close().signum() == 0) continue;
+            double ret = last.close().divide(base.close(), 8, java.math.RoundingMode.HALF_UP)
+                .doubleValue() - 1;
+            if (printed++ > 0) sb.append("｜");
+            sb.append("近").append(n).append("交易日 ")
+                .append(String.format(Locale.ROOT, "%+.1f%%", ret * 100))
+                .append("（").append(base.date()).append(" 收")
+                .append(num(base.close())).append("→").append(num(last.close())).append("）");
+        }
+        if (printed > 0) sb.append('\n');
+        KLineBar high = null, low = null, highClose = null;
+        for (var b : bars) {
+            if (b.high() != null && (high == null || b.high().compareTo(high.high()) > 0)) high = b;
+            if (b.low() != null && (low == null || b.low().compareTo(low.low()) < 0)) low = b;
+            if (b.close() != null
+                && (highClose == null || b.close().compareTo(highClose.close()) > 0)) {
+                highClose = b;
+            }
+        }
+        if (high != null) {
+            sb.append("  区间最高价 ").append(price2(high.high()))
+                .append("（").append(high.date()).append("）");
+        }
+        if (highClose != null) {
+            if (high != null) sb.append("｜");
+            sb.append("最高收盘 ").append(price2(highClose.close()))
+                .append("（").append(highClose.date()).append("）");
+        }
+        if (low != null) {
+            sb.append("｜区间最低价 ").append(price2(low.low()))
+                .append("（").append(low.date()).append("）");
+        }
+        sb.append('\n');
+
+        Drawdown intraday = maxDrawdown(bars, true);
+        Drawdown close = maxDrawdown(bars, false);
+        if (intraday != null || close != null) {
+            sb.append("  最大回撤：");
+            if (intraday != null) {
+                sb.append("盘中 ").append(pctSigned(intraday.pct()))
+                    .append("（").append(price2(intraday.peak().high()))
+                    .append("@").append(intraday.peak().date()).append("→")
+                    .append(price2(intraday.trough().low())).append("@")
+                    .append(intraday.trough().date()).append("）");
+            }
+            if (close != null) {
+                if (intraday != null) sb.append("｜");
+                sb.append("收盘 ").append(pctSigned(close.pct()))
+                    .append("（").append(price2(close.peak().close()))
+                    .append("@").append(close.peak().date()).append("→")
+                    .append(price2(close.trough().close())).append("@")
+                    .append(close.trough().date()).append("）");
+            }
+            sb.append('\n');
+        }
+        if (last.close() != null) {
+            sb.append("  当前收盘 ").append(num(last.close()))
+                .append("（").append(last.date()).append("）");
+            if (high != null && high.high() != null && high.high().signum() != 0) {
+                sb.append("｜较区间最高价 ")
+                    .append(pctSigned(last.close().doubleValue()
+                        / high.high().doubleValue() - 1));
+            }
+            if (highClose != null && highClose.close() != null
+                && highClose.close().signum() != 0) {
+                sb.append("｜较最高收盘 ")
+                    .append(pctSigned(last.close().doubleValue()
+                        / highClose.close().doubleValue() - 1));
+            }
+            sb.append('\n');
+        }
+    }
+
+    private static Drawdown maxDrawdown(List<KLineBar> bars, boolean intraday) {
+        KLineBar peak = null;
+        Drawdown worst = null;
+        for (var b : bars) {
+            if (intraday) {
+                if (b.high() != null && (peak == null
+                    || b.high().compareTo(peak.high()) > 0)) {
+                    peak = b;
+                }
+                if (peak != null && peak.high() != null && peak.high().signum() != 0
+                    && b.low() != null) {
+                    double dd = b.low().doubleValue() / peak.high().doubleValue() - 1;
+                    if (worst == null || dd < worst.pct()) {
+                        worst = new Drawdown(peak, b, dd);
+                    }
+                }
+            } else {
+                if (b.close() != null && (peak == null
+                    || b.close().compareTo(peak.close()) > 0)) {
+                    peak = b;
+                }
+                if (peak != null && peak.close() != null && peak.close().signum() != 0
+                    && b.close() != null) {
+                    double dd = b.close().doubleValue() / peak.close().doubleValue() - 1;
+                    if (worst == null || dd < worst.pct()) {
+                        worst = new Drawdown(peak, b, dd);
+                    }
+                }
+            }
+        }
+        return worst;
+    }
+
+    private static String pctSigned(double v) {
+        return String.format(Locale.ROOT, "%+.1f%%", v * 100);
     }
 
     // ── 财报 ────────────────────────────────────────────────
@@ -356,6 +647,9 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         var m = com.jujin.agent.storage.Market.detect(code);
         String invalid = invalidCode(code, m);
         if (invalid != null) return ToolResult.failed(invalid);
+        if (indexAlias(code) != null) {
+            return ToolResult.failed("指数没有财报数据；指数行情用 get_quotes / get_market_overview。");
+        }
         int quarters = args.get("quarters") instanceof Number n ? n.intValue() : 8;
         if (quarters < 1) return ToolResult.failed("quarters 必须 >= 1。");
         boolean clamped = quarters > 16;
@@ -385,6 +679,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         }
         var sb = new StringBuilder(code).append(" 最近 ").append(lines.size()).append(" 期财报")
             .append(clamped ? "（quarters 超过 16 已截断）" : "").append(note).append("\n");
+        var parsedRows = new ArrayList<JsonObject>();
         for (String line : lines) {
             JsonObject o;
             try {
@@ -393,6 +688,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                 continue;
             }
             if (o == null) continue;
+            parsedRows.add(o);
             String reportDate = o.getString("reportDate");
             String announce = o.getString("announceDate");
             sb.append("\n【").append(reportDate == null ? "未知" : reportDate)
@@ -410,9 +706,126 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             sb.append("总资产：").append(field(o, "totalAssets")).append("　净资产：")
                 .append(field(o, "totalEquity"));
         }
+        appendQuarterDerivations(sb, parsedRows);
+        appendFundamentalStructure(sb, parsedRows);
         sb.append("\n\n说明：源接口对空值以 0 填充（0 可能表示未披露，不能据此判断真实为 0）；"
-            + "period_type 由报告期月份推断。");
+            + "period_type 由报告期月份推断。累计毛利率可由营收加权反推单季，"
+            + "\n有 Q3 与半年报累计值时不要声称“本地数据无法独立复核”。");
         return ToolResult.ok(sb.toString());
+    }
+
+    /** 财报结构化 sidecar：让营收/净利同比等数字有稳定字段可引用。 */
+    private static void appendFundamentalStructure(StringBuilder sb, List<JsonObject> rows) {
+        JsonObject latest = null;
+        String latestDate = null;
+        for (var row : rows) {
+            String date = row.getString("reportDate");
+            if (date != null && (latestDate == null || date.compareTo(latestDate) > 0)) {
+                latest = row;
+                latestDate = date;
+            }
+        }
+        if (latest == null) return;
+        sb.append("\n结构化指标：{")
+            .append("\"latestReportDate\":\"").append(latestDate).append("\",")
+            .append("\"revenueYoy\":\"").append(pctField(latest, "revenueYoy")).append("\",")
+            .append("\"netProfitYoy\":\"").append(pctField(latest, "netProfitYoy")).append("\",")
+            .append("\"grossMargin\":\"").append(pctField(latest, "grossMargin")).append("\",")
+            .append("\"netMargin\":\"").append(pctField(latest, "netMargin")).append("\",")
+            .append("\"debtRatio\":\"").append(pctField(latest, "debtRatio")).append("\",")
+            .append("\"revenueYi\":\"").append(yi(number(latest, "revenue") == null ? 0 : number(latest, "revenue"))).append("\",")
+            .append("\"netProfitYi\":\"").append(yi(number(latest, "netProfit") == null ? 0 : number(latest, "netProfit"))).append("\",")
+            .append("\"grossMarginByPeriod\":{").append(grossMarginByPeriod(rows)).append("}")
+            .append("}");
+    }
+
+    private static String grossMarginByPeriod(List<JsonObject> rows) {
+        var out = new java.util.LinkedHashMap<String, String>();
+        for (var row : rows) {
+            String date = row.getString("reportDate");
+            if (date == null || date.length() < 7) continue;
+            String period = switch (date.substring(5, 7)) {
+                case "03" -> "Q1";
+                case "06" -> "H1";
+                case "09" -> "Q3";
+                case "12" -> "FY";
+                default -> null;
+            };
+            if (period == null) continue;
+            String gm = pctField(row, "grossMargin");
+            if (!"-".equals(gm)) out.put(date.substring(0, 4) + period, gm);
+        }
+        var sb = new StringBuilder();
+        for (var e : out.entrySet()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append('"').append(e.getKey()).append("\":\"").append(e.getValue()).append('"');
+        }
+        return sb.toString();
+    }
+
+    private static String pctField(JsonObject o, String key) {
+        String v = field(o, key);
+        if ("-".equals(v)) return "-";
+        try {
+            return String.format(Locale.ROOT, "%.2f%%", Double.parseDouble(v));
+        } catch (NumberFormatException e) {
+            return v;
+        }
+    }
+
+    /**
+     * 由累计报表反推单季：Q3 = 前三季累计 - 半年报累计。
+     *
+     * <p>本地财报接口只返回累计值，但这足以反推单季营收/净利/毛利率/净利率；
+     * 工具直接给出结果，避免模型把“只有累计数”误说成“无法独立复核”。
+     */
+    private static void appendQuarterDerivations(StringBuilder sb, List<JsonObject> rows) {
+        var byDate = new java.util.HashMap<String, JsonObject>();
+        for (var row : rows) {
+            String date = row.getString("reportDate");
+            if (date != null) byDate.put(date, row);
+        }
+        for (var e : byDate.entrySet()) {
+            String date = e.getKey();
+            if (!date.endsWith("-09-30")) continue;
+            String year = date.substring(0, 4);
+            var h1 = byDate.get(year + "-06-30");
+            if (h1 == null) continue;
+            Double rev9 = number(e.getValue(), "revenue");
+            Double rev6 = number(h1, "revenue");
+            Double np9 = number(e.getValue(), "netProfit");
+            Double np6 = number(h1, "netProfit");
+            Double gm9 = number(e.getValue(), "grossMargin");
+            Double gm6 = number(h1, "grossMargin");
+            if (rev9 == null || rev6 == null || np9 == null || np6 == null
+                || gm9 == null || gm6 == null || rev9 <= rev6) {
+                continue;
+            }
+            double rev = rev9 - rev6;
+            double np = np9 - np6;
+            if (rev <= 0) continue;
+            double gm = (rev9 * gm9 / 100 - rev6 * gm6 / 100) / rev * 100;
+            double nm = np / rev * 100;
+            sb.append("\n单季反推（").append(year).append("Q3，前三季累计−半年报）：")
+                .append("营收 ").append(yi(rev)).append(" 亿元")
+                .append("｜净利 ").append(yi(np)).append(" 亿元")
+                .append("｜毛利率 ").append(String.format(Locale.ROOT, "%.2f%%", gm))
+                .append("｜净利率 ").append(String.format(Locale.ROOT, "%.2f%%", nm));
+        }
+    }
+
+    private static Double number(JsonObject o, String key) {
+        Object v = o.get(key);
+        if (v == null) return null;
+        try {
+            return Double.parseDouble(String.valueOf(v).replace(",", ""));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String yi(double yuan) {
+        return String.format(Locale.ROOT, "%.2f", yuan / 1e8);
     }
 
     private static String field(JsonObject o, String key) {
@@ -567,24 +980,141 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         };
     }
 
+    // ── 指数代码别名 ─────────────────────────────────────────
+
+    /** 一个指数的本地代码、腾讯/市场限定符号与展示名。 */
+    private record IndexAlias(String localCode, String symbol, String name) { }
+
+    /**
+     * 指数别名 → 规范标识。
+     *
+     * <p>裸 {@code 000001} 不在这里：它是平安银行，不能因为“像指数”就改写；
+     * 指数必须带 sh/sz 前缀或交易所后缀。{@code 399001}/{@code 399006} 是
+     * 指数专用代码段，裸码也接受。
+     */
+    private static final Map<String, IndexAlias> INDEX_ALIASES = indexAliases();
+
+    private static Map<String, IndexAlias> indexAliases() {
+        var m = new LinkedHashMap<String, IndexAlias>();
+        addIndex(m, new IndexAlias("000001", "sh000001", "上证指数"),
+            "SH000001", "000001.SH", "000001.XSHG", "000001.SS");
+        addIndex(m, new IndexAlias("399001", "sz399001", "深证成指"),
+            "SZ399001", "399001.SZ", "399001.XSHE", "399001");
+        addIndex(m, new IndexAlias("399006", "sz399006", "创业板指"),
+            "SZ399006", "399006.SZ", "399006.XSHE", "399006");
+        addIndex(m, new IndexAlias("000300", "sh000300", "沪深300"),
+            "SH000300", "000300.SH", "000300.XSHG");
+        addIndex(m, new IndexAlias("000905", "sh000905", "中证500"),
+            "SH000905", "000905.SH", "000905.XSHG");
+        addIndex(m, new IndexAlias("000016", "sh000016", "上证50"),
+            "SH000016", "000016.SH", "000016.XSHG");
+        addIndex(m, new IndexAlias("000906", "sh000906", "中证800"),
+            "SH000906", "000906.SH", "000906.XSHG");
+        return Map.copyOf(m);
+    }
+
+    private static void addIndex(Map<String, IndexAlias> target, IndexAlias alias, String... keys) {
+        for (String key : keys) target.putIfAbsent(key, alias);
+    }
+
+    /** 识别显式指数代码；裸 000001 故意不识别（它是平安银行）。 */
+    private static IndexAlias indexAlias(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String key = raw.strip().toUpperCase(Locale.ROOT).replace(" ", "");
+        return INDEX_ALIASES.get(key);
+    }
+
+    /** 指数快照：市场限定符号直取，不按个股代码猜。 */
+    private ToolResult renderIndexQuote(IndexAlias index) throws Exception {
+        if (quotes == null) return ToolResult.failed("行情端口未注入（裁剪/测试场景）。");
+        Map<String, com.jujin.agent.market.model.GlobalQuote> fetched;
+        try {
+            fetched = quotes.latestBySymbols(List.of(index.symbol()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ToolResult.failed("取指数行情被中断；请稍后重试。");
+        } catch (Exception e) {
+            return ToolResult.failed("取指数行情失败（可能限流/网络异常）：" + e.getMessage());
+        }
+        var q = findIndexQuote(fetched, index);
+        if (q == null) return ToolResult.failed("未取到 " + index.name() + "（" + index.localCode()
+            + "）的指数快照；可稍后重试，或核对代码。");
+        return ToolResult.ok(formatQuote(index.name(), index.localCode(), q));
+    }
+
+    private Map<String, com.jujin.agent.market.model.GlobalQuote> fetchQuotes(
+            List<String> codes, com.jujin.agent.storage.Market market) throws Exception {
+        var regular = new ArrayList<String>();
+        var indexes = new LinkedHashMap<String, IndexAlias>();
+        for (String code : codes) {
+            var index = indexAlias(code);
+            if (index == null) regular.add(code);
+            else indexes.put(code, index);
+        }
+        var out = new LinkedHashMap<String, com.jujin.agent.market.model.GlobalQuote>();
+        if (!regular.isEmpty() && quotes != null) {
+            out.putAll(quotes.latestBatch(regular, market));
+        }
+        if (!indexes.isEmpty() && quotes != null) {
+            var symbols = indexes.values().stream().map(IndexAlias::symbol).distinct().toList();
+            var fetched = quotes.latestBySymbols(symbols);
+            for (var e : indexes.entrySet()) {
+                var q = findIndexQuote(fetched, e.getValue());
+                if (q != null) out.put(e.getKey(), q);
+            }
+        }
+        return out;
+    }
+
+    private static com.jujin.agent.market.model.GlobalQuote findIndexQuote(
+            Map<String, com.jujin.agent.market.model.GlobalQuote> fetched, IndexAlias index) {
+        if (fetched == null || fetched.isEmpty()) return null;
+        var q = fetched.get(index.localCode());
+        if (q != null) return q;
+        q = fetched.get(index.symbol());
+        if (q != null) return q;
+        for (var v : fetched.values()) {
+            if (v != null && index.localCode().equals(v.code())) return v;
+        }
+        return null;
+    }
+
+    private static String formatQuote(String name, String code,
+                                      com.jujin.agent.market.model.GlobalQuote q) {
+        var sb = new StringBuilder();
+        sb.append(name).append("（").append(code).append("）\n");
+        sb.append("现价：").append(num(q.curPrice())).append("\n");
+        if (q.changePctComputed() != null) {
+            sb.append("涨跌幅：").append(q.changePctComputed()).append("%\n");
+        }
+        if (q.open() != null) sb.append("今开：").append(num(q.open()))
+            .append("  昨收：").append(num(q.lastClose())).append("\n");
+        if (q.high() != null) sb.append("最高：").append(num(q.high()))
+            .append("  最低：").append(num(q.low())).append("\n");
+        if (q.amount() != null) sb.append("成交额：").append(num(q.amount())).append(" 万元\n");
+        return sb.toString().trim();
+    }
+
     // ── 大盘概览（只读本地指数 K 线） ─────────────────────────
 
-    /** {本地代码, 名称} —— 指数 K 线在 index 命名空间，与个股同码不冲突。 */
+    /** {本地代码, 名称, 市场限定符号} —— 指数 K 线在 index 命名空间，与个股同码不冲突。 */
     private static final List<String[]> OVERVIEW_INDEXES = List.of(
-        new String[]{"000001", "上证指数"},
-        new String[]{"399001", "深证成指"},
-        new String[]{"399006", "创业板指"});
+        new String[]{"000001", "上证指数", "sh000001"},
+        new String[]{"399001", "深证成指", "sz399001"},
+        new String[]{"399006", "创业板指", "sz399006"});
 
     Tool marketOverview() {
         return new Tool() {
             @Override public String name() { return "get_market_overview"; }
             @Override public String description() {
-                return "查大盘三大指数（上证/深证成指/创业板指）最近几个交易日的收盘、涨跌幅与成交额。"
-                    + "\n\n**只读本地 quote.db 指数 K 线，不发网络请求**；某指数本地没有数据时会明确标注"
-                    + "（缺失 ≠ 0）。实时单点行情用 get_quotes。";
+                return "查大盘三大指数（上证/深证成指/创业板指）最近几个交易日的收盘与涨跌幅。"
+                    + "\n\n**只读本地 quote.db 指数 K 线，不发网络请求**；指数 K 线源不提供真实成交额，"
+                    + "本工具不展示成交额。某指数本地没有数据时会明确标注（缺失 ≠ 0）。"
+                    + "实时单点行情/成交额用 get_quotes，收盘简报用 get_daily_briefing。";
             }
             @Override public String whenToUse() {
-                return "用户问「最近大盘怎么样/这几天指数走势」且不需要盘中实时价时";
+                return "用户问「最近大盘怎么样/这几天三大指数走势」且不需要盘中实时价时；"
+                    + "单只股票/自选用 get_quotes，完整收盘简报用 get_daily_briefing。";
             }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
                 return com.jujin.agent.runtime.core.Sensitivity.READ;
@@ -628,8 +1158,15 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             asOf = OVERVIEW_INDEXES.stream()
                 .map(ix -> {
                     try {
-                        return klines.latestDate(ix[0], com.jujin.agent.storage.Market.CN,
-                            KlinePeriod.DAILY).orElse(null);
+                        // 指数与个股同码（000001=平安银行/上证指数）：这里必须读
+                        // is_index=1 行集，否则拿个股日期代表指数会漏掉最新指数 K 线。
+                        var d = klines.latestDateIndex(ix[0],
+                            com.jujin.agent.storage.Market.CN, KlinePeriod.DAILY);
+                        if (d.isEmpty()) {
+                            d = klines.latestDate(ix[0],
+                                com.jujin.agent.storage.Market.CN, KlinePeriod.DAILY);
+                        }
+                        return d.orElse(null);
                     } catch (RuntimeException e) {
                         return null;
                     }
@@ -638,9 +1175,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                 .max(java.util.Comparator.naturalOrder())
                 .orElse(null);
             if (asOf == null) {
-                return ToolResult.failed("本地没有任何指数 K 线（"
-                    + String.join("/", OVERVIEW_INDEXES.stream().map(ix -> ix[0]).toList())
-                    + "）；请先 refresh_data 采集行情。");
+                return snapshotOverview(limit, note, clamped);
             }
         }
 
@@ -650,6 +1185,8 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         sb.append("大盘概览 · 截至 ").append(asOf)
             .append(" · 每指数最多 ").append(limit).append(" 个交易日")
             .append(clamped ? "（limit 超过 20 已截断）" : "").append(note).append("\n");
+        sb.append("说明：指数 K 线源不提供真实成交额，本视图不展示成交额；")
+            .append("当日成交额见 get_daily_briefing / 行情快照。\n");
         var missing = new ArrayList<String>();
         int shown = 0;
         for (String[] ix : OVERVIEW_INDEXES) {
@@ -681,23 +1218,77 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                                 .divide(prev, 4, java.math.RoundingMode.HALF_UP).doubleValue());
                     }
                 }
-                String amount = "-";
-                if (b.amount() != null && b.amount().signum() > 0) {
-                    amount = String.format(java.util.Locale.ROOT, "%.2f 亿",
-                        b.amount().doubleValue() / 1e4);
-                }
                 sb.append("  ").append(b.date()).append("  收盘 ").append(num(b.close()))
-                    .append("  涨跌 ").append(pct).append("  成交额 ").append(amount).append('\n');
+                    .append("  涨跌 ").append(pct).append('\n');
             }
         }
         if (shown == 0) {
-            return ToolResult.failed("截至 " + asOf + " 没有指数 K 线（本地缺：" + String.join("、", missing)
-                + "）；请先 refresh_data 采集行情。");
+            return ToolResult.failed("截至 " + asOf + " 没有指数 K 线（本地缺："
+                + String.join("、", missing)
+                + "）。不传 date 可回退当前指数快照；指数历史 K 线走每日采集链路"
+                + "（collectIndexes/定时任务），refresh_data 只刷个股行情、不含指数。");
         }
         if (!missing.isEmpty()) {
             sb.append("\n缺失：").append(String.join("、", missing))
                 .append(" —— 本地无该指数 K 线（未用 0 代替）");
         }
+        return ToolResult.ok(sb.toString().trim());
+    }
+
+    /**
+     * 本地没有指数 K 线时的回退：只给三大指数的**当前快照**，不伪装成历史序列。
+     *
+     * <p>指数必须按 sh/sz 前缀直取；裸 {@code 000001} 是平安银行，不能用于上证指数。
+     */
+    private ToolResult snapshotOverview(int limit, String note, boolean clamped) {
+        if (quotes == null) {
+            return ToolResult.failed("本地没有指数 K 线，且行情端口未注入，无法回退当前快照。");
+        }
+        Map<String, com.jujin.agent.market.model.GlobalQuote> fetched;
+        try {
+            fetched = quotes.latestBySymbols(
+                OVERVIEW_INDEXES.stream().map(ix -> ix[2]).toList());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ToolResult.failed("取指数当前快照被中断；请稍后重试。");
+        } catch (Exception e) {
+            return ToolResult.failed("本地没有指数 K 线，当前快照也取不到（可能限流/网络异常）："
+                + e.getMessage());
+        }
+        var sb = new StringBuilder("大盘概览 · 当前快照（本地无历史指数 K 线，无法回答连续走势）")
+            .append(note).append('\n');
+        if (clamped) sb.append("（limit 超过 20 已截断；快照模式下不按 limit 截断）\n");
+        var missing = new ArrayList<String>();
+        int shown = 0;
+        for (String[] ix : OVERVIEW_INDEXES) {
+            var q = findIndexQuote(fetched, new IndexAlias(ix[0], ix[2], ix[1]));
+            if (q == null) {
+                missing.add(ix[1] + "（" + ix[0] + "）");
+                continue;
+            }
+            shown++;
+            sb.append("- ").append(ix[1]).append("（").append(ix[0]).append("）")
+                .append("：现价 ").append(num(q.curPrice()));
+            if (q.changePctComputed() != null) {
+                sb.append("｜涨跌 ").append(String.format(java.util.Locale.ROOT, "%+.2f%%",
+                    q.changePctComputed().doubleValue()));
+            }
+            if (q.amount() != null) {
+                sb.append("｜成交额 ").append(String.format(java.util.Locale.ROOT, "%.1f 万",
+                    q.amount().doubleValue()));
+            }
+            sb.append('\n');
+        }
+        if (shown == 0) {
+            return ToolResult.failed("本地没有指数 K 线，当前快照也取不到（"
+                + String.join("、", missing) + "）；请稍后重试或检查网络。");
+        }
+        if (!missing.isEmpty()) {
+            sb.append("缺失：").append(String.join("、", missing))
+                .append(" —— 本地无该指数数据（未用 0 代替）\n");
+        }
+        sb.append("说明：这是当前快照，不是历史走势；要连续历史需补指数 K 线"
+            + "（走每日 collectIndexes/定时采集，refresh_data 不含指数）。");
         return ToolResult.ok(sb.toString().trim());
     }
 
@@ -746,8 +1337,16 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             if (!seen.add(c)) continue;
             var m = com.jujin.agent.storage.Market.detect(c);
             String err = invalidCode(c, m);
-            if (err != null) invalid.add(c);
-            else codes.add(c);
+            if (err != null) {
+                invalid.add(c);
+                continue;
+            }
+            // 报价源统一按规范化代码返回；用户写 SH600519 / 0700.HK 时
+            // 不先归一化会让 fetched.get(原始写法) 永远 miss，误报“缺少报价”。
+            String normalized = indexAlias(c) == null
+                ? com.jujin.agent.market.client.TickerNormalizer.normalize(c, m) : c;
+            if (normalized == null || normalized.isBlank()) invalid.add(c);
+            else codes.add(normalized);
         }
         if (codes.isEmpty()) {
             return ToolResult.failed("没有可查询的代码"
@@ -794,9 +1393,12 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             }
             sb.append("｜额 ").append(q.amount() == null ? "-"
                 : String.format(java.util.Locale.ROOT, "%.1f 万", q.amount().doubleValue()));
-            sb.append("｜PE ").append(q.pe() == null ? "-" : q.pe().stripTrailingZeros().toPlainString())
-                .append("｜PB ").append(q.pb() == null ? "-" : q.pb().stripTrailingZeros().toPlainString())
-                .append('\n');
+            BigDecimal pe = q.peTtm() != null ? q.peTtm() : q.pe();
+            sb.append("｜PE(TTM) ").append(pe == null ? "-" : pe.stripTrailingZeros().toPlainString())
+                .append("｜PB ").append(q.pb() == null ? "-" : q.pb().stripTrailingZeros().toPlainString());
+            BigDecimal cap = q.totalValue() != null ? q.totalValue() : q.marketCap();
+            if (cap != null) sb.append("｜市值 ").append(cap.stripTrailingZeros().toPlainString()).append(" 亿");
+            sb.append('\n');
         }
         if (!missing.isEmpty()) {
             sb.append("缺少报价：").append(String.join("、", missing)).append("（未用 0 代替）\n");
@@ -821,7 +1423,8 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                     + "也不编造开收盘时间。market 可选 CN/US/HK（默认当前上下文）。";
             }
             @Override public String whenToUse() {
-                return "用户问「今天开市吗/是不是交易日/下一个交易日几号」时";
+                return "用户问「今天开市吗/是不是交易日/下一个交易日几号」时；"
+                    + "只判交易日历，不代表行情涨跌；行情用 get_quotes / get_market_overview。";
             }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() {
                 return com.jujin.agent.runtime.core.Sensitivity.READ;

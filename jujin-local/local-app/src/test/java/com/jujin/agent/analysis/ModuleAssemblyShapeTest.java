@@ -99,22 +99,24 @@ class ModuleAssemblyShapeTest {
     @Test
     void contributionCountsArePinned() {
         try (var c = assemble()) {
-            // 17 = 行情/选股/资金/估值/事件/网络/文档/报告/诊断/组合/回测/画像/复盘/
-            //      数据运维/定时/记忆 + 系统状态。产品命令已并入 trackrecord（2026-11-30）。
+            // 20 = 行情/选股/资金/估值/事件/网络/文档/报告/诊断/组合/回测/画像/复盘/
+            //      数据运维/定时/记忆 + 系统状态 + 本地盯盘 + 本地数据回填 + 本地运行观测。
+            // 产品命令已并入 trackrecord（2026-11-30）。
             // 加能力必须同时改这里，否则"少一个工具"没人会发现。
-            assertEquals(17, c.extension(com.jujin.agent.runtime.tool.Ability.class).asMap().size(),
+            assertEquals(20, c.extension(com.jujin.agent.runtime.tool.Ability.class).asMap().size(),
                 "能力池数量变了 —— 分析/数据域各 *Wiring 是否有 contribute 漏掉？");
 
             var catalog = c.get(com.jujin.agent.harness.ability.AbilityCatalog.class);
             var specs = catalog.registryFor(
                 com.jujin.agent.runtime.tool.AbilityContext.local("CN")).specs();
-            assertEquals(70, specs.size(), "工具数变了 —— 检查归并/注册是否漏项");
+            assertEquals(77, specs.size(), "工具数变了 —— 检查归并/注册是否漏项");
             var names = specs.stream().map(com.jujin.agent.runtime.core.ToolSpec::name).toList();
             assertTrue(names.containsAll(java.util.List.of(
                 "stock_event_research", "sector_event_research", "aigu_signal_study",
                 "read_report", "read_document", "data_status", "schedule_set_enabled",
                 "list_strategies", "get_quotes", "get_task_status", "get_task_result",
-                "cancel_task")));
+                "cancel_task", "get_watch_status", "get_data_backfill", "control_data_backfill",
+                "schedule_run", "get_channel_pressure", "get_model_usage", "get_command_audit")));
             assertTrue(java.util.Collections.disjoint(names, java.util.List.of(
                 "stock_events", "event_impact", "sector_event_impact", "sector_event_ranking",
                 "list_reports", "list_inbox", "data_coverage", "data_update_status",

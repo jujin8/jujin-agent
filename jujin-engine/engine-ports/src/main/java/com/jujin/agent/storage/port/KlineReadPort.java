@@ -48,6 +48,17 @@ public interface KlineReadPort {
     /** 最新一根的日期。 */
     Optional<LocalDate> latestDate(String code, Market market, KlinePeriod period);
 
+    /**
+     * 指数最新一根的日期（is_index=1 行集）。
+     *
+     * <p>默认返回 empty：实现若把指数与个股分开存储（本地 SQLite），必须覆写；
+     * 消费方不能用个股 {@link #latestDate} 代表指数，否则指数有历史、个股没有时
+     * 会误判成“本地无指数数据”。
+     */
+    default Optional<LocalDate> latestDateIndex(String code, Market market, KlinePeriod period) {
+        return Optional.empty();
+    }
+
     /** 最早一根的日期。 */
     Optional<LocalDate> earliestDate(String code, Market market, KlinePeriod period);
 

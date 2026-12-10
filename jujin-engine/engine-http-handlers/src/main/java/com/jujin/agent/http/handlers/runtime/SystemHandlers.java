@@ -442,19 +442,12 @@ public final class SystemHandlers {
 
     /** 手动运行一次用户定时任务 —— `POST /api/schedules/{id}/run`。 */
     public static final class RunSchedule implements RouteHandler {
-        private final com.jujin.agent.scheduler.ScheduleRunner runner;
-        private final com.jujin.agent.scheduler.port.ScheduleStorePort store;
-        private final com.jujin.agent.account.port.AccountDirectoryPort accounts;
+        private final com.jujin.agent.scheduler.ScheduleService service;
         private final com.jujin.agent.http.support.RequestAccounts requestAccounts;
-        private final java.util.Set<String> running = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-        public RunSchedule(@Inject com.jujin.agent.scheduler.ScheduleRunner runner,
-                           @Inject com.jujin.agent.scheduler.port.ScheduleStorePort store,
-                           @Inject com.jujin.agent.account.port.AccountDirectoryPort accounts,
+        public RunSchedule(@Inject com.jujin.agent.scheduler.ScheduleService service,
                            @Inject com.jujin.agent.http.support.RequestAccounts requestAccounts) {
-            this.runner = runner;
-            this.store = store;
-            this.accounts = accounts;
+            this.service = service;
             this.requestAccounts = requestAccounts;
         }
 
@@ -462,32 +455,22 @@ public final class SystemHandlers {
             String id = pathVar(ctx, "id");
             if (id == null || id.isBlank()) throw badRequest("缺少 scheduleId");
             String accountId = requestAccounts.id();
-            var s = store.get(accountId, id);
-            if (s == null) {
-                ctx.sendJson(404, Map.of("error", "没有这个定时任务：" + id));
-                return;
-            }
-            var account = accounts.find(accountId).orElse(null);
-            if (account == null) {
-                ctx.sendJson(404, Map.of("error", "账户不存在：" + accountId));
-                return;
-            }
-            if (!running.add(id)) {
-                ctx.sendJson(409, new com.jujin.agent.http.dto.ScheduleViews.Started(
-                    id, false, null, "任务已在手动运行"));
-                return;
-            }
-            Thread.ofVirtual().name("schedule-manual-" + id).start(() -> {
-                try {
-                    runner.fire(account, s, "manual");
-                } catch (RuntimeException e) {
-                    // 失败已由 runner 写入 last_error / run 记录；这里只防线程泄漏
-                } finally {
-                    running.remove(id);
+            var result = service.run(accountId, id);
+            switch (result.outcome()) {
+                case NOT_FOUND, ACCOUNT_MISSING -> {
+                    ctx.sendJson(404, Map.of("error", result.message()));
+                    return;
                 }
-            });
-            ctx.sendJson(202, new com.jujin.agent.http.dto.ScheduleViews.Started(
-                id, true, null, "已提交手动运行；结果写入任务运行历史"));
+                case BUSY, UNSUPPORTED -> {
+                    ctx.sendJson(409, new com.jujin.agent.http.dto.ScheduleViews.Started(
+                        id, false, null, result.message()));
+                    return;
+                }
+                case STARTED -> {
+                    ctx.sendJson(202, new com.jujin.agent.http.dto.ScheduleViews.Started(
+                        id, true, null, result.message()));
+                }
+            }
         }
     }
 

@@ -44,12 +44,13 @@ public final class InMemorySessionRepository implements SessionRepository {
         return List.copyOf(data.events.getOrDefault(key(accountId, sessionId), List.of()));
     }
 
-    @Override public synchronized void appendEvent(String accountId, String sessionId,
-                                                   EventProtocol.Envelope event) {
+    @Override public synchronized boolean appendEvent(String accountId, String sessionId,
+                                                      EventProtocol.Envelope event) {
         var old = data.events.getOrDefault(key(accountId, sessionId), List.of());
         var next = new ArrayList<>(old);
         next.add(event);
         data.events.put(key(accountId, sessionId), List.copyOf(next));
+        return true;
     }
 
     @Override public long eventsSize(String accountId, String sessionId) {

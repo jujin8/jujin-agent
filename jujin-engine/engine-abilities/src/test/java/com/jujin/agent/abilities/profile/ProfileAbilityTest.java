@@ -139,6 +139,10 @@ class ProfileAbilityTest {
         String out = get(homeDir).invoke(Map.of()).text();
         assertTrue(out.contains("未设置投资画像"), out);
         assertTrue(out.contains("setup_profile"), "要指路: " + out);
+        assertTrue(out.contains("单季毛利率失效线：19%"), out);
+        assertTrue(out.contains("税负转嫁验证线：50%"), out);
+        assertTrue(out.contains("逆向安全边际下限：30%"), out);
+        assertTrue(out.contains("必须调用 get_price_history"), out);
     }
 
     /** 设置后 get_profile 回显。 */

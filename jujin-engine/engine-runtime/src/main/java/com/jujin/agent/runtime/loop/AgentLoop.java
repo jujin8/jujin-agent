@@ -10,6 +10,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import com.jujin.agent.runtime.tool.ToolGate;
 import com.jujin.agent.runtime.core.AgentEvent;
 import com.jujin.agent.runtime.context.ContextPolicy;
@@ -360,8 +362,85 @@ public final class AgentLoop {
         int contextAfter;
     }
 
+    /** 回答里出现止损/前低时，必须由本轮 get_price_history 提供区间低点。 */
+    private static final Pattern STOP_REFERENCE = Pattern.compile(
+        "止损|前低|区间最[低高]|(?:跌破|破)\\s*\\d");
+
+    /** 回答里出现仓位/安全边际/策略阈值时，必须由本轮 get_profile 提供默认口径。 */
+    private static final Pattern POLICY_REFERENCE = Pattern.compile(
+        "单票上限|首笔仓位|安全边际|毛利率失效线|修复关注线|税负转嫁|仓位上限"
+            + "|\\b(?:3\\.3|19|20|30|50)%|计划仓位的?\\s*1/3");
+
+    /** 回答里出现单季/毛利率/净利率/同比时，必须由本轮 get_fundamentals 提供数据。 */
+    private static final Pattern FUNDAMENTAL_REFERENCE = Pattern.compile(
+        "单季|毛利率|净利率|营收(?:同比|增速)|净利(?:同比|增速)|Q[1-4]");
+
     /** 一次工具调用的执行结果；并行批次按原调用顺序回放事件与台账。 */
     private record ToolExecution(ToolResult result, String error, long elapsedMs) { }
+
+    /**
+     * 回答里出现需要工具证据的数字/阈值，但本轮没有对应工具时，返回一条
+     * 强制补充消息；模型下一轮必须按要求调用工具。
+     */
+    private static String forcedHint(String answer, String userInput,
+                                     List<AgentMessage> transcript,
+                                     List<ToolRun> toolRuns,
+                                     ToolRegistry registry,
+                                     java.util.Set<String> alreadyForced) {
+        var missing = new ArrayList<String>();
+        String code = findCode(userInput);
+        if (code == null) {
+            for (int i = transcript.size() - 1; i >= 0 && code == null; i--) {
+                var m = transcript.get(i);
+                if (m == null || m.role() != AgentMessage.Role.ASSISTANT) continue;
+                for (var call : m.toolCalls()) {
+                    Object raw = call.args() == null ? null : call.args().get("code");
+                    code = findCode(raw == null ? null : String.valueOf(raw));
+                    if (code != null) break;
+                }
+            }
+        }
+        if (answer != null && STOP_REFERENCE.matcher(answer).find()
+            && !alreadyForced.contains("get_price_history")
+            && !succeeded(toolRuns, "get_price_history")
+            && registry.get("get_price_history") != null && code != null) {
+            missing.add("get_price_history(code=" + code + ")");
+        }
+        if (answer != null && POLICY_REFERENCE.matcher(answer).find()
+            && !alreadyForced.contains("get_profile")
+            && !succeeded(toolRuns, "get_profile")
+            && registry.get("get_profile") != null) {
+            missing.add("get_profile()");
+        }
+        if (answer != null && FUNDAMENTAL_REFERENCE.matcher(answer).find()
+            && !alreadyForced.contains("get_fundamentals")
+            && !succeeded(toolRuns, "get_fundamentals")
+            && registry.get("get_fundamentals") != null && code != null) {
+            missing.add("get_fundamentals(code=" + code + ")");
+        }
+        if (missing.isEmpty()) return null;
+        alreadyForced.addAll(missing.stream()
+            .map(x -> x.substring(0, x.indexOf('('))).toList());
+        return "[系统校验] 你的回答包含止损/前低、策略阈值或单季财务数字，但本轮缺少工具证据："
+            + String.join("、", missing)
+            + "。请先调用这些工具，引用其区间低点/结构化指标，再重新回答；"
+            + "不要复用历史上下文或外部媒体。";
+    }
+
+    private static boolean succeeded(List<ToolRun> runs, String tool) {
+        for (var run : runs) {
+            if (run != null && tool.equals(run.toolName()) && run.status() == ToolStatus.OK) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String findCode(String raw) {
+        if (raw == null) return null;
+        Matcher m = Pattern.compile("(?<!\\d)(\\d{6})(?!\\d)").matcher(raw);
+        return m.find() ? m.group(1) : null;
+    }
 
     /**
      * 循环本体。
@@ -391,6 +470,7 @@ public final class AgentLoop {
         String finalText = null;
         List<AgentCitation> finalCitations = List.of();
         StopReason stop = StopReason.MAX_TURNS;
+        var forcedTools = new java.util.HashSet<String>();
 
         for (int turn = 1; turn <= maxTurns; turn++) {
             // 上一轮工具刚跑完就有人按了停止 → 这一轮**不开**（连 turn_started 都不发，
@@ -489,14 +569,37 @@ public final class AgentLoop {
             }
 
             if (calls.isEmpty()) {
-                // 不再要工具 → 正常收尾
-                stop = StopReason.MODEL_DONE;
-                run.emit(new AgentEvent.Finished(stop, turn,
-                    counts.toolCalls, counts.toolFailures));
-                return new Outcome(finalText, stop, turn, counts.toolCalls, counts.toolFailures,
-                    List.copyOf(transcript), null, approvalsRequested,
-                    List.copyOf(approvalsAsked), List.copyOf(toolRuns), finalCitations,
-                    counts.contextBefore, counts.contextAfter, List.of());
+                // 最后一轮里出现需要工具证据的数字/阈值，却没有对应工具：
+                // 证据可能来自上一轮上下文。强制补一批工具，再让模型重写结论。
+                if (turn < maxTurns && finalText != null) {
+                    var hint = forcedHint(finalText, userInput, transcript,
+                        toolRuns, registry, forcedTools);
+                    if (hint != null) {
+                        if (!transcript.isEmpty()
+                            && transcript.get(transcript.size() - 1).role()
+                                == AgentMessage.Role.ASSISTANT
+                            && transcript.get(transcript.size() - 1).toolCalls().isEmpty()) {
+                            transcript.remove(transcript.size() - 1);
+                        }
+                        // 这段正文已经推给客户端了，但它引用的证据不在本轮；必须显式作废，
+                        // 否则客户端会把两段结论并排显示（旧结论 + 重写后的结论）。
+                        run.emit(new AgentEvent.AnswerRetracted(turn, "missing_evidence"));
+                        finalText = null;
+                        transcript.add(AgentMessage.user(hint));
+                        LOG.info("[agent] 回答含未取证数字/阈值，强制补一轮工具：{}", hint);
+                        continue;
+                    }
+                }
+                if (calls.isEmpty()) {
+                    // 不再要工具 → 正常收尾
+                    stop = StopReason.MODEL_DONE;
+                    run.emit(new AgentEvent.Finished(stop, turn,
+                        counts.toolCalls, counts.toolFailures));
+                    return new Outcome(finalText, stop, turn, counts.toolCalls, counts.toolFailures,
+                        List.copyOf(transcript), null, approvalsRequested,
+                        List.copyOf(approvalsAsked), List.copyOf(toolRuns), finalCitations,
+                        counts.contextBefore, counts.contextAfter, List.of());
+                }
             }
 
             if (calls.size() > maxToolCallsPerTurn) {

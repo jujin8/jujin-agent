@@ -94,13 +94,15 @@ class DataRootProbeTest {
 
     /** 两处都有数据 + 设了 JJ_DATA：按 env 走，但必须说清 app 里那份没被用。 */
     @Test
-    void warnsWhenAppDataHasDataButEnvPointsElsewhere(@TempDir Path tmp) throws Exception {
+    void warnsWhenEnvAndAppBothHaveData(@TempDir Path tmp) throws Exception {
         Path userHome = Files.createDirectories(tmp.resolve("home"));
         Path app = Files.createDirectories(tmp.resolve("app"));
         Path appData = Files.createDirectories(app.resolve("data"));
         Files.writeString(appData.resolve(DataRootProbe.MARKER),
             "layout=" + DataRootProbe.LAYOUT_VERSION + "\n");
         Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(outside.resolve(DataRootProbe.MARKER),
+            "layout=" + DataRootProbe.LAYOUT_VERSION + "\n");
 
         var f = probe(Map.of(DataRootProbe.ENV_DATA, outside.toString()), userHome, app);
 
@@ -109,6 +111,46 @@ class DataRootProbeTest {
                 p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_IGNORED),
             "两份数据并存时，被忽略的那份要说出来");
         assertFalse(f.fatal(), "只是提示，不阻止启动");
+    }
+
+    /**
+     * env 指向空目录，而 app data 已有数据 → 回退 app，不能拿空 env 重新初始化。
+     */
+    @Test
+    void emptyEnvFallsBackToInitialisedAppData(@TempDir Path tmp) throws Exception {
+        Path userHome = Files.createDirectories(tmp.resolve("home"));
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Path appData = Files.createDirectories(app.resolve("data"));
+        Files.writeString(appData.resolve(DataRootProbe.MARKER),
+            "layout=" + DataRootProbe.LAYOUT_VERSION + "\n");
+        Path outside = Files.createDirectories(tmp.resolve("outside"));  // 有目录、无数据
+
+        var f = probe(Map.of(DataRootProbe.ENV_DATA, outside.toString()), userHome, app);
+
+        assertEquals(appData, f.layout().data(), "空 env 不能挡住真实 app 数据");
+        assertEquals(StorageLayout.DataSource.APP_DATA, f.layout().dataSource());
+        assertTrue(f.problems().stream().anyMatch(
+                p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_ENV_EMPTY),
+            "回退 app 必须说明原因");
+        assertFalse(f.fatal());
+    }
+
+    /** env 连目录都还没有，app data 已有数据 → 同样回退 app。 */
+    @Test
+    void missingEnvFallsBackToInitialisedAppData(@TempDir Path tmp) throws Exception {
+        Path userHome = Files.createDirectories(tmp.resolve("home"));
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Path appData = Files.createDirectories(app.resolve("data"));
+        Files.writeString(appData.resolve(DataRootProbe.MARKER),
+            "layout=" + DataRootProbe.LAYOUT_VERSION + "\n");
+        Path outside = tmp.resolve("outside");  // 不存在
+
+        var f = probe(Map.of(DataRootProbe.ENV_DATA, outside.toString()), userHome, app);
+
+        assertEquals(appData, f.layout().data());
+        assertEquals(StorageLayout.DataSource.APP_DATA, f.layout().dataSource());
+        assertTrue(f.problems().stream().anyMatch(
+            p -> p.kind() == DataRootProbe.Problem.Kind.DATA_ROOT_ENV_EMPTY));
     }
 
     /** 只有库文件、没有 marker 的老数据根也算已初始化（别因为少个 marker 就当空壳）。 */

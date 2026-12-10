@@ -70,6 +70,33 @@ class ChatStreamEncoderTest {
         assertEquals("E1", json(out.size() - 2).getString("id"));
     }
 
+    /**
+     * 缺证据重写：已推出去的正文作废，客户端要收到显式 retract，
+     * 否则界面上会并排出现旧结论和重写后的结论。
+     */
+    @Test
+    void answerRetractionClosesBlockAndTellsClientToClear() {
+        encoder.start();
+        encoder.accept(env(1, "model_delta", Map.of("text", "旧结论")));
+        encoder.accept(env(2, "model_responded", Map.of()));
+        encoder.accept(env(3, "answer_retracted", Map.of("turn", 1, "reason", "missing_evidence")));
+        encoder.accept(env(4, "model_delta", Map.of("text", "新结论")));
+        encoder.accept(env(5, "model_responded", Map.of()));
+        encoder.finish(new TurnFactory.TurnOutcome("新结论", null, false, null,
+            false, "MODEL_DONE", List.of(), null, "t_1"));
+
+        int retractIndex = -1;
+        for (int i = 0; i < out.size(); i++) {
+            if ("answer_retracted".equals(out.get(i).event())) { retractIndex = i; break; }
+        }
+        assertTrue(retractIndex >= 0, out.stream().map(SseEvent::event).toList().toString());
+        assertEquals("missing_evidence", json(retractIndex).getString("reason"));
+        // 重写后的正文必须在新块里继续，不能和旧块混在一起
+        assertTrue(out.stream().filter(e -> "content_block_start".equals(e.event())).count() >= 2);
+        var turnEnd = json(out.size() - 1);
+        assertEquals("end_turn", turnEnd.getString("stopReason"));
+    }
+
     @Test
     void errorAfterPartialKeepsTextAndDoesNotFakeTurnEnd() {
         encoder.start();

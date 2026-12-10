@@ -11,9 +11,8 @@ import com.jujin.agent.cloud.runner.CloudJobRunner;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.agent.session.SessionModule;
-import com.jujin.freeway.boot.FreewayApp;
+import com.jujin.agent.cloud.module.CloudModules;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -88,7 +87,7 @@ class CloudEntryWiringTest {
         System.setProperty("agent.cloud.run-worker.enabled", "false");
         PostgresTestSupport.configure();
 
-        var app = FreewayApp.create(CloudRunnerApp.modules())
+        var app = CloudModules.app(CloudRunnerApp.modules())
             .config(AgentConfigLoader.load(CloudEntryWiringTest.class.getClassLoader()))
             .shutdownHook(false)
             .start();
@@ -126,7 +125,7 @@ class CloudEntryWiringTest {
         System.setProperty("agent.profile", "cloud");
         PostgresTestSupport.configure();
 
-        var app = FreewayApp.create(CloudApp.modules())
+        var app = CloudModules.app(CloudApp.modules())
             .config(AgentConfigLoader.load(CloudEntryWiringTest.class.getClassLoader()))
             .shutdownHook(false)
             .start();
@@ -188,7 +187,7 @@ class CloudEntryWiringTest {
         System.setProperty("agent.profile", "cloud");
         PostgresTestSupport.configure();
 
-        var app = FreewayApp.create(CloudApp.modules())
+        var app = CloudModules.app(CloudApp.modules())
             .config(AgentConfigLoader.load(CloudEntryWiringTest.class.getClassLoader()))
             .shutdownHook(false)
             .start();
@@ -221,7 +220,7 @@ class CloudEntryWiringTest {
         System.setProperty("agent.profile", "cloud");
         PostgresTestSupport.configure();
 
-        var app = FreewayApp.create(CloudApp.modules())
+        var app = CloudModules.app(CloudApp.modules())
             .config(AgentConfigLoader.load(CloudEntryWiringTest.class.getClassLoader()))
             .shutdownHook(false)
             .start();

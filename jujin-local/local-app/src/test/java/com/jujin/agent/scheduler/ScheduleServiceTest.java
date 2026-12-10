@@ -1,5 +1,6 @@
 package com.jujin.agent.scheduler;
 
+import com.jujin.agent.abilities.automation.AutomationAbility;
 import com.jujin.agent.session.SessionRecorder;
 import com.jujin.agent.local.adapters.session.FileSessionRepository;
 import com.jujin.agent.session.SessionStore;
@@ -29,6 +30,20 @@ class ScheduleServiceTest {
         assertTrue(sessions.exists(ACC, ScheduleRunner.sessionId("sch-1")), "归档不是物理删除");
         assertFalse(sessions.visible(ACC, ScheduleRunner.sessionId("sch-1")));
         assertEquals(1, sessions.messages(ACC, ScheduleRunner.sessionId("sch-1")).size());
+    }
+
+    @Test
+    void runReportsMissingTaskAndUnsupportedRuntime(@TempDir Path dir) {
+        var schedules = new ScheduleStore(new AccountDatabases(dir));
+        var service = new ScheduleService(schedules);
+
+        assertEquals(AutomationAbility.Schedules.RunOutcome.NOT_FOUND,
+            service.run(ACC, "missing").outcome());
+        schedules.create(ACC, "sch-run", "任务", "p", "0 9 * * *",
+            System.currentTimeMillis() + 60_000);
+        assertEquals(AutomationAbility.Schedules.RunOutcome.UNSUPPORTED,
+            service.run(ACC, "sch-run").outcome(),
+            "没有 runner/accounts 时必须明确不支持，不能假装已提交");
     }
 
     @Test

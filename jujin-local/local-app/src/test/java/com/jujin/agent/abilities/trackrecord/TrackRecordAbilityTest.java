@@ -2,6 +2,7 @@ package com.jujin.agent.abilities.trackrecord;
 
 import com.jujin.agent.storage.port.Decision;
 
+import com.jujin.agent.judgment.LedgerBackfill;
 import com.jujin.agent.judgment.LedgerStats;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.ledger.AttributionStore;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -59,6 +61,25 @@ class TrackRecordAbilityTest {
     private static Tool tool(AttributionStore store) {
         return new TrackRecordAbility(new LedgerStats(store))
             .toolsFor(AbilityContext.local("CN")).get(0);
+    }
+
+    /** includePending 只追加待回填清单，不触发回填；未到期不能当已结算。 */
+    @Test
+    void includePendingListsUnsettledDecisions(@TempDir Path homeDir) throws Exception {
+        var store = new AttributionStore(new com.jujin.agent.local.storage.db.AccountDatabases(homeDir));
+        LocalDate d = LocalDate.of(2024, 1, 2);
+        store.recordDecision("local", "CN:300750:value:" + d,
+            new Decision(d, "CN", "300750", "value", "value", "BUY", 20, 0.7),
+            "diagnosis", "OK", 7, "test seed");
+        var backfill = new LedgerBackfill(store, null, List.of());
+        var t = new TrackRecordAbility(new LedgerStats(store), null, backfill)
+            .toolsFor(AbilityContext.local("CN")).get(0);
+
+        String out = t.invoke(Map.of("includePending", true, "pendingLimit", 10)).text();
+        assertTrue(out.contains("待回填"), out);
+        assertTrue(out.contains("300750"), out);
+        assertTrue(out.contains("WAITING") || out.contains("DUE"), out);
+        assertFalse(out.contains("已结算决策"), "待回填不能伪装成已结算: " + out);
     }
 
     @Test

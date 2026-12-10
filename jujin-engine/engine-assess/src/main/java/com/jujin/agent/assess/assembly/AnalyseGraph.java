@@ -31,6 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
+import java.util.Set;
 import com.jujin.agent.market.event.DiagnosticContext;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.event.MetricEvent;
@@ -53,6 +54,17 @@ import com.jujin.agent.market.client.TickerResolver;
 public final class AnalyseGraph implements DiagnosisEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalyseGraph.class);
+
+    /**
+     * light 模式不会走 mode_gate_1/3 的 full 分支，但这些分支里的 inclusive
+     * join 会被 flow engine 的 dead-path 记账当成“永远到不齐”。这是图和
+     * {@code FlowEngine} 对“故意跳过整条分支”的语义差异，不是诊断失败：
+     * light 路径已经产出 plan/trader/pm 时，忽略这些 full-only join 的
+     * dead end；full 模式仍然严格要求所有 join 到齐。
+     */
+    private static final Set<String> LIGHT_INACTIVE_JOINS = Set.of(
+        "post_debate_join", "risk_join_0", "risk_join_1", "pre_pm_join");
+
     private final InvestStyle investStyle;
     private final DiagnosisMemories memories;
     private final EventBus eventBus;
@@ -131,6 +143,27 @@ public final class AnalyseGraph implements DiagnosisEngine {
         }
     }
 
+    /**
+     * light 模式下，full-only 分支的 join 会被 flow engine 记为 dead end。
+     * 只在 light 且 light 路径已经产出 PM 决策时容忍，避免掩盖真正的死路。
+     */
+    static boolean ignorableLightDeadEnd(String mode, FlowContext ctx, Throwable error) {
+        if (!"light".equals(mode) || ctx == null
+            || !(error instanceof com.jujin.freeway.flow.FlowException)) {
+            return false;
+        }
+        if (ctx.getAs(KEY.PM_DECISION) == null) return false;
+        String message = error.getMessage();
+        if (message == null) return false;
+        String marker = "dead end at node '";
+        int start = message.indexOf(marker);
+        if (start < 0) return false;
+        int from = start + marker.length();
+        int end = message.indexOf('\'', from);
+        if (end < 0) return false;
+        return LIGHT_INACTIVE_JOINS.contains(message.substring(from, end));
+    }
+
     /** 返回第一个关键节点失败的错误信息（无失败返回 null）。 */
     private static String firstNodeError(FlowContext ctx, String... nodes) {
         for (String n : nodes) {
@@ -202,18 +235,27 @@ public final class AnalyseGraph implements DiagnosisEngine {
                     LOG.debug("Diagnosis aborted for {}: client disconnected", code);
                     throw e instanceof RuntimeException re ? re : new IllegalStateException(e);
                 }
-                long durationMs = System.currentTimeMillis() - t0;
-                LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
-                if (eventBus != null) {
-                    eventBus.publishEvent(new NotifyEvent.DiagnosisFailed(code, e.getMessage()));
-                    eventBus.publishEvent(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
+                if (ignorableLightDeadEnd(mode, ctx, e)) {
+                    // The full-only branch was deliberately skipped by mode_gate_1/3.
+                    // Its joins never receive a real token; the light path already
+                    // produced plan/trader/pm, so this must not become a failed
+                    // diagnosis (which would make chat answer with a generic retry).
+                    LOG.warn("Ignoring inactive full-branch dead end in light diagnosis: {}",
+                        e.getMessage());
+                } else {
+                    long durationMs = System.currentTimeMillis() - t0;
+                    LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
+                    if (eventBus != null) {
+                        eventBus.publishEvent(new NotifyEvent.DiagnosisFailed(code, e.getMessage()));
+                        eventBus.publishEvent(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
+                    }
+                    // Send error SSE event before returning (avoid SSE disconnect)
+                    if (listener != null) {
+                        listener.onEvent(DiagnosisEvent.error("pm", "诊断失败",
+                            100, e.getMessage() != null ? e.getMessage() : "未知错误"));
+                    }
+                    return DiagnosisResult.failed(code, market.name(), e.getMessage());
                 }
-                // Send error SSE event before returning (avoid SSE disconnect)
-                if (listener != null) {
-                    listener.onEvent(DiagnosisEvent.error("pm", "诊断失败",
-                        100, e.getMessage() != null ? e.getMessage() : "未知错误"));
-                }
-                return DiagnosisResult.failed(code, market.name(), e.getMessage());
             }
             // ── 关键节点失败早退 ──
             // LlmNodeRunner 失败时写 error_{node} 并 ctx.stop()（eval 正常返回）。

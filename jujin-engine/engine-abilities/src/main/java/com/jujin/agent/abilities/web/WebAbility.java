@@ -258,7 +258,10 @@ public final class WebAbility implements com.jujin.agent.runtime.tool.Ability,
                     + "默认使用 DeepSeek 搜索（免费，结构化结果）；没有可用密钥时退回财经新闻源、"
                     + "再退回抓内置 Bing 搜索页（正文带噪声，会明确标注）。";
             }
-            @Override public String whenToUse() { return "需要外部最新信息但不知道具体 URL 时"; }
+            @Override public String whenToUse() {
+                return "本地新闻/公告不足，或需要外部公开网页/政策原文但不知道具体 URL 时；"
+                    + "已知 URL 用 web_fetch，个股公告优先 stock_event_research。";
+            }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.NETWORK; }
             @Override public com.jujin.agent.runtime.core.ToolFreshness freshness() {
                 return com.jujin.agent.runtime.core.ToolFreshness.NEWS;

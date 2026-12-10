@@ -118,7 +118,8 @@ public final class DataOpsAbility implements Ability {
                     + "\n\n**先看台账，再决定刷新或解释缺数据** —— 不要逐个数据源去试 fetch。";
             }
             @Override public String whenToUse() {
-                return "用户问「有哪些数据源 / 为什么没数据 / 数据从哪来」或准备刷新之前";
+                return "需要判断数据源注册顺序、凭证可用、熔断/路由或最近延迟，或准备刷新前看台账时；"
+                    + "单纯「有没有数据/数据到哪天」先用 data_status，不要用它代替覆盖度。";
             }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
@@ -242,8 +243,9 @@ public final class DataOpsAbility implements Ability {
                     + "因为各步耗时差两个数量级（预热 5 秒 vs 全市场 60 分钟），任何 ETA 都是编的。";
             }
             @Override public String whenToUse() {
-                return "想知道「数据够不够用」「为什么没数据」时用 coverage；"
-                    + "问「采集跑完了吗/卡住了吗/后台在干什么」时用 refresh";
+                return "数据够不够用/缺哪一类用 coverage；每日采集或刷新任务是否在跑/卡住用 refresh。"
+                    + "历史窗口回填用 get_data_backfill；公告/新闻专项用 event_coverage；"
+                    + "源注册/熔断/凭证用 data_sources。";
             }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(

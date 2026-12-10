@@ -275,7 +275,7 @@ public final class PostgresSessionStore implements SessionStorePort {
     }
 
     @Override
-    public void append(String accountId, String sessionId, EventProtocol.Envelope envelope) {
+    public boolean append(String accountId, String sessionId, EventProtocol.Envelope envelope) {
         String month = monthOf(envelope.at());
         synchronized (this) {
             ensurePartition(month);
@@ -286,7 +286,7 @@ public final class PostgresSessionStore implements SessionStorePort {
         boolean exists = db.query("SELECT COUNT(*) AS n FROM " + t
                 + " WHERE account_id = ? AND session_id = ? AND seq = ?",
                 accountId, sessionId, envelope.seq()).one(Long.class).orElse(0L) > 0;
-        if (exists) return;
+        if (exists) return true;
         try {
             db.execute("INSERT INTO " + t + "(account_id, session_id, seq, type, at, data) "
                     + "VALUES (?, ?, ?, ?, ?, ?)",
@@ -299,7 +299,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                     accountId, sessionId, envelope.seq()).one(Long.class).orElse(0L) == 0) {
                 throw e;
             }
-            return;
+            return true;
         }
         boolean progress = com.jujin.agent.runtime.event.SessionEventType
             .isProgressSignal(envelope.type(), envelope.data());
@@ -308,6 +308,7 @@ public final class PostgresSessionStore implements SessionStorePort {
                 + "WHERE account_id = ? AND session_id = ?",
             envelope.seq(), envelope.seq(), progress, System.currentTimeMillis(),
             System.currentTimeMillis(), accountId, sessionId);
+        return true;
     }
 
     @Override
@@ -329,7 +330,9 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     @Override
     public List<EventProtocol.Envelope> eventsAfter(String accountId, String sessionId, long after) {
-        return events(accountId, sessionId).stream().filter(e -> e.seq() > after).toList();
+        // 与历史/模型上下文同一条 rewind 投影，SSE 回放不能把被截断的消息重新推出去。
+        return visibleEvents(accountId, sessionId).stream()
+            .filter(e -> e.seq() > after).toList();
     }
 
     @Override

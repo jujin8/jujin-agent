@@ -1,8 +1,11 @@
 package com.jujin.agent.assess.run;
 
+import com.jujin.agent.assess.agent.AgentDiagnosis;
 import com.jujin.agent.assess.core.DiagnosisEvent;
 import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.engine.DiagnosisPort;
+import com.jujin.agent.runtime.evidence.EvidenceLedger;
+import com.jujin.agent.runtime.tool.ToolRegistry;
 import com.jujin.agent.runtime.run.RunHandle;
 import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunJobDispatch;
@@ -11,7 +14,6 @@ import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.object.ObjectStoragePort;
-import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,6 +44,8 @@ public final class DiagnosisRunService {
 
     /** run 的领域标识 —— runtime 不认识它，只是字符串。 */
     public static final String KIND = "diagnosis.full";
+    /** agent 模式（PM 自主选择节点）的 run 标识；与固定 DAG 的 full 分开。 */
+    public static final String KIND_AGENT = "diagnosis.agent";
 
     private final DiagnosisPort graph;
     private final RunStore runs;
@@ -54,6 +58,8 @@ public final class DiagnosisRunService {
     private final RunJobDispatch dispatcher;
     /** cloud 原子 run+queue 提交；local 返回空并回退到 inline。 */
     private final RunJobSubmissionPort submissions;
+    /** agent 模式执行器；延迟取，避免容器构造期拉入尚未发布完的 Analyst 扩展。 */
+    private final java.util.function.Supplier<AgentDiagnosis> agentSupplier;
 
     /** 单次 get_task_result 默认返回的字符数。 */
     public static final int DEFAULT_RESULT_PAGE_CHARS = 4_000;
@@ -61,17 +67,28 @@ public final class DiagnosisRunService {
     public static final int MAX_RESULT_PAGE_CHARS = 8_000;
     public static final String RESULT_BUCKET = "runs";
 
-    @Inject
+    /** 生产装配用：AgentDiagnosis 延迟到真正提交 agent 诊断时再取。 */
     public DiagnosisRunService(DiagnosisPort graph, RunStore runs,
                                com.jujin.agent.runtime.run.RunCancellations cancellations,
                                ObjectStoragePort objects, RunJobDispatch dispatcher,
-                               RunJobSubmissionPort submissions) {
+                               RunJobSubmissionPort submissions,
+                               java.util.function.Supplier<AgentDiagnosis> agentSupplier) {
         this.graph = graph;
         this.runs = runs;
         this.cancellations = cancellations;
         this.objects = objects;
         this.dispatcher = dispatcher == null ? RunJobDispatch.INLINE : dispatcher;
         this.submissions = submissions == null ? RunJobSubmissionPort.INLINE : submissions;
+        this.agentSupplier = agentSupplier;
+    }
+
+    /** 测试/显式注入：直接给已构造的 AgentDiagnosis。 */
+    public DiagnosisRunService(DiagnosisPort graph, RunStore runs,
+                               com.jujin.agent.runtime.run.RunCancellations cancellations,
+                               ObjectStoragePort objects, RunJobDispatch dispatcher,
+                               RunJobSubmissionPort submissions,
+                               AgentDiagnosis agent) {
+        this(graph, runs, cancellations, objects, dispatcher, submissions, () -> agent);
     }
 
     /** 测试/离线构造：不写全文，get_task_result 回退到 run.summary。 */
@@ -79,20 +96,20 @@ public final class DiagnosisRunService {
                                com.jujin.agent.runtime.run.RunCancellations cancellations,
                                ObjectStoragePort objects) {
         this(graph, runs, cancellations, objects, RunJobDispatch.INLINE,
-            RunJobSubmissionPort.INLINE);
+            RunJobSubmissionPort.INLINE, (java.util.function.Supplier<AgentDiagnosis>) null);
     }
 
     /** 显式 dispatcher 构造：主要供 dispatch 契约测试使用。 */
     public DiagnosisRunService(DiagnosisPort graph, RunStore runs,
                                com.jujin.agent.runtime.run.RunCancellations cancellations,
                                ObjectStoragePort objects, RunJobDispatch dispatcher) {
-        this(graph, runs, cancellations, objects, dispatcher, RunJobSubmissionPort.INLINE);
+        this(graph, runs, cancellations, objects, dispatcher, RunJobSubmissionPort.INLINE, (java.util.function.Supplier<AgentDiagnosis>) null);
     }
 
     public DiagnosisRunService(DiagnosisPort graph, RunStore runs,
                                com.jujin.agent.runtime.run.RunCancellations cancellations) {
         this(graph, runs, cancellations, null, RunJobDispatch.INLINE,
-            RunJobSubmissionPort.INLINE);
+            RunJobSubmissionPort.INLINE, (java.util.function.Supplier<AgentDiagnosis>) null);
     }
 
     /**
@@ -143,6 +160,68 @@ public final class DiagnosisRunService {
         Thread.ofVirtual().name("run-" + id.value())
             .start(() -> execute(id, accountId, code, targetMarket, style));
         return handle;
+    }
+
+    /**
+     * 提交一次 agent 模式诊断（PM 自主选择问谁）。**立即返回**；结果用同一个
+     * {@code get_task_status/get_task_result} 读取。
+     *
+     * <p>agent 模式不走 durable queue：它依赖本进程的 thinking 模型与联网工具，
+     * 目前只支持 local（由 DiagnosisAbility 的 HostProfile 闸住）。
+     */
+    public RunHandle submitAgent(String accountId, String code, Market market, String style,
+                                 java.util.function.BiConsumer<ToolRegistry, EvidenceLedger> extraTools) {
+        if (agentSupplier == null || agentSupplier.get() == null) {
+            throw new IllegalStateException("agent 模式诊断未装配（缺少 AgentDiagnosis）。");
+        }
+        var targetMarket = market == null ? Market.CN : market;
+        var handle = runs.create(KIND_AGENT, accountId, "Agent 诊断 " + code);
+        var id = handle.id();
+        if (cancellations != null) cancellations.arm(id);
+        Thread.ofVirtual().name("run-agent-" + id.value())
+            .start(() -> executeAgent(id, accountId, code, targetMarket, style, extraTools));
+        return handle;
+    }
+
+    private void executeAgent(RunId id, String accountId, String code, Market market, String style,
+                              java.util.function.BiConsumer<ToolRegistry, EvidenceLedger> extraTools) {
+        try {
+            executeAgentInner(id, accountId, code, market, style, extraTools);
+        } finally {
+            if (cancellations != null) cancellations.clear(id);
+        }
+    }
+
+    private void executeAgentInner(RunId id, String accountId, String code, Market market,
+                                   String style,
+                                   java.util.function.BiConsumer<ToolRegistry, EvidenceLedger> extraTools) {
+        long t0 = System.currentTimeMillis();
+        try {
+            runs.markRunning(id);
+            var agent = agentSupplier == null ? null : agentSupplier.get();
+            if (agent == null) throw new IllegalStateException("agent 模式诊断未装配");
+            DiagnosisResult r = agent.diagnose(accountId, code, market,
+                new RunListener(id, progressListener(id)), style, extraTools);
+            long elapsed = System.currentTimeMillis() - t0;
+            if (Thread.currentThread().isInterrupted()) {
+                finishIfActive(id, RunStatus.INTERRUPTED, null, "run 被中断（进程退出或主动停止）");
+                return;
+            }
+            if (r == null) {
+                finishIfActive(id, RunStatus.FAILED, null,
+                    "agent 诊断未返回结果（可能数据不足）—— 不算作「没有风险」");
+                return;
+            }
+            String full = DiagnosisFullReport.of(r, elapsed);
+            storeFullResult(accountId, id, full);
+            if (!finishIfActive(id, RunStatus.SUCCEEDED,
+                    DiagnosisSummary.of(r, elapsed), null)) {
+                deleteFullResult(accountId, id);
+            }
+        } catch (RuntimeException | Error e) {
+            LOG.warn("[run] agent 诊断失败 {}：{}", id, e.toString());
+            finishIfActive(id, RunStatus.FAILED, null, reasonOf(e));
+        }
     }
 
     /**

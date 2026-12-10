@@ -76,6 +76,68 @@ class SessionHubTest {
         assertTrue(c.snapshot().get(2).contains("finished"));
     }
 
+    /**
+     * 回放期间产生的新事件不能插到旧历史前面。
+     *
+     * <p>订阅先注册、回放后执行；如果直播和回放共用一条队列，新 turn 的 user
+     * 消息会先到，旧正文随后才到 —— 客户端会先开闸、再被旧历史污染。
+     */
+    @Test
+    void liveEventDuringReplayStaysAfterHistory(@TempDir Path dir) {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        for (int i = 1; i <= 3; i++) store.append(ACC, SID, env(i, "turn_started"));
+
+        var published = new java.util.concurrent.atomic.AtomicBoolean();
+        var c = new Collector() {
+            @Override public void onNext(SseEvent item) {
+                super.onNext(item);
+                if (published.compareAndSet(false, true)) {
+                    // 模拟回放第一条时另一线程刚好推送了新事件
+                    hub.publish(ACC, SID, env(100, "finished"));
+                }
+            }
+        };
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        var seqs = c.snapshot().stream().map(SessionHubTest::seqOf).toList();
+        assertEquals(List.of(1L, 2L, 3L, 100L), seqs,
+            "直播事件必须排在已回放的历史之后，实际: " + seqs);
+    }
+
+    private static long seqOf(String json) {
+        var m = java.util.regex.Pattern.compile("\"seq\":(\\d+)").matcher(json);
+        assertTrue(m.find(), json);
+        return Long.parseLong(m.group(1));
+    }
+
+    /**
+     * seq 分配与落盘不是原子的：回放里可能已有 2、3，而直播事件是更小的 1。
+     * 不能用“≤ 回放最大 seq”判重，否则 1 会被静默丢掉。
+     */
+    @Test
+    void lowerSeqLiveEventDuringReplayIsNotDropped(@TempDir Path dir) {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        store.append(ACC, SID, env(2, "turn_started"));
+        store.append(ACC, SID, env(3, "model_responded"));
+
+        var c = new Collector() {
+            @Override public void onNext(SseEvent item) {
+                super.onNext(item);
+                var data = item.data();
+                if (data.contains("\"seq\":2")) {
+                    hub.publish(ACC, SID, env(1, "tool_started"));
+                }
+            }
+        };
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        var seqs = c.snapshot().stream().map(SessionHubTest::seqOf).toList();
+        assertTrue(seqs.contains(1L), "较小 seq 的直播事件不能因为回放水位线被丢掉: " + seqs);
+        assertEquals(3, seqs.size(), "三条事件都应到达: " + seqs);
+    }
+
     /** 断线重连：只补 after 之后的，不重复推送。 */
     @Test
     void reconnectResumesAfterSeq(@TempDir Path dir) {

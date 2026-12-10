@@ -90,6 +90,11 @@ public final class ChatStreamHandlers {
 
                 Thread.ofVirtual().name("chat-stream-" + turnId).start(() -> {
                     try {
+                        if (!queue.awaitSubscriber(5_000)) {
+                            encoder.fail(new java.io.IOException(
+                                "SSE 客户端在 5 秒内未订阅，本轮未执行"));
+                            return;
+                        }
                         var outcome = turns.runInteractiveStreaming(
                             account, sid, message, false, encoder::accept, queue::isCancelled,
                             turnId);

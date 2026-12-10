@@ -21,6 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -137,6 +138,119 @@ class MarketDataToolsTest {
         assertTrue(result.text().contains("1500.00"), result.text());
     }
 
+    @Test
+    void quoteRendersTtmPeAndCurrentMarketCap() {
+        var expected = GlobalQuote.builder(StockIdentity.of("300750", Market.CN))
+            .name("宁德时代").curPrice(new BigDecimal("199.58"))
+            .open(new BigDecimal("199.00")).high(new BigDecimal("202.35"))
+            .low(new BigDecimal("197.66")).lastClose(new BigDecimal("201.25"))
+            .amount(new BigDecimal("791447")).volume(291950)
+            .pe(new BigDecimal("10.53")).peTtm(new BigDecimal("10.43"))
+            .pb(new BigDecimal("2.39")).totalValue(new BigDecimal("9338"))
+            .timestamp(Instant.parse("2026-12-09T12:00:00Z"))
+            .build();
+        var port = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return expected; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+        };
+        var r = registry(new MarketAbility(port, null, null, null))
+            .invoke("get_quotes", Map.of("code", "300750"));
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("PE(TTM)：10.43"), r.text());
+        assertTrue(r.text().contains("静态PE：10.53"), r.text());
+        assertTrue(r.text().contains("TTM EPS：19.14"), r.text());
+        assertTrue(r.text().contains("总市值：9338 亿"), r.text());
+        assertTrue(r.text().contains("数据时间：2026-12-09 20:00"), r.text());
+    }
+
+    @Test
+    void priceHistorySummarizesExactWindowsAndHighVsHighClose(@TempDir Path home) {
+        var k = new FakeKlines();
+        var start = LocalDate.of(2026, 1, 1);
+        var bars = new ArrayList<KLineBar>();
+        for (int i = 0; i < 70; i++) {
+            var d = start.plusDays(i);
+            var close = new BigDecimal(100 + i);
+            bars.add(new KlineStore.Bar(d, close, close.add(BigDecimal.TEN),
+                close.subtract(BigDecimal.TEN), close, 1000L, new BigDecimal("1000")));
+        }
+        k.bars = bars;
+        k.latest = bars.get(bars.size() - 1).date();
+
+        var r = registry(ability(k, new FakeFundamentals(),
+            new AlertService(new FileAlertStore(home))))
+            .invoke("get_price_history", Map.of("code", "600519", "limit", 5));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("近60交易日"), r.text());
+        assertTrue(r.text().contains("区间最高价"), r.text());
+        assertTrue(r.text().contains("最高收盘"), r.text());
+    }
+
+    @Test
+    void priceHistoryDrawdownUsesPeakBeforeTroughAndSeparatePriceBases(@TempDir Path home) {
+        var k = new FakeKlines();
+        var d1 = LocalDate.of(2026, 1, 2);
+        var d2 = LocalDate.of(2026, 1, 5);
+        var d3 = LocalDate.of(2026, 1, 6);
+        k.bars = List.of(
+            new KlineStore.Bar(d1, new BigDecimal("100"), new BigDecimal("110"),
+                new BigDecimal("99"), new BigDecimal("105"), 1000L, new BigDecimal("100")),
+            new KlineStore.Bar(d2, new BigDecimal("90"), new BigDecimal("100"),
+                new BigDecimal("90"), new BigDecimal("80"), 1000L, new BigDecimal("100")),
+            new KlineStore.Bar(d3, new BigDecimal("85"), new BigDecimal("95"),
+                new BigDecimal("85"), new BigDecimal("85"), 1000L, new BigDecimal("100")));
+        k.latest = d3;
+
+        var r = registry(ability(k, new FakeFundamentals(),
+            new AlertService(new FileAlertStore(home))))
+            .invoke("get_price_history", Map.of("code", "600519"));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("最大回撤：盘中 -22.7%"), r.text());
+        assertTrue(r.text().contains("收盘 -23.8%"), r.text());
+        assertTrue(r.text().contains("当前收盘 85"), r.text());
+        assertTrue(r.text().contains("较区间最高价 -22.7%"), r.text());
+        assertTrue(r.text().contains("较最高收盘 -19.0%"), r.text());
+    }
+
+    @Test
+    void priceHistoryOverlaysTodayBarWithQuoteSnapshot(@TempDir Path home) {
+        var today = LocalDate.now();
+        var k = new FakeKlines();
+        k.bars = List.of(
+            new KlineStore.Bar(today.minusDays(1), new BigDecimal("201.25"),
+                new BigDecimal("202"), new BigDecimal("201"), new BigDecimal("201.25"),
+                1000L, new BigDecimal("100")),
+            new KlineStore.Bar(today, new BigDecimal("199"), new BigDecimal("202.28"),
+                new BigDecimal("197.66"), new BigDecimal("201.45"), 291950L,
+                new BigDecimal("584381.9")));
+        k.latest = today;
+        var q = GlobalQuote.builder(StockIdentity.of("300750", Market.CN))
+            .name("宁德时代").curPrice(new BigDecimal("199.58"))
+            .open(new BigDecimal("199.00")).high(new BigDecimal("202.35"))
+            .low(new BigDecimal("197.66")).amount(new BigDecimal("791447"))
+            .volume(291950).timestamp(Instant.now()).build();
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return q; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+        };
+        var ability = new MarketAbility(quotes, null, null, null, k,
+            new FakeFundamentals(), new AlertService(new FileAlertStore(home)));
+        var r = registry(ability).invoke("get_price_history",
+            Map.of("code", "300750", "from", today.minusDays(1).toString(),
+                "to", today.toString()));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("已用实时快照覆盖"), r.text());
+        assertTrue(r.text().contains("199.58"), r.text());
+        assertTrue(r.text().contains("79.14亿"), r.text());
+    }
+
     private static KLineBar indexBar(LocalDate date, String close, String amountWan) {
         return new KlineStore.Bar(date, new BigDecimal(close), new BigDecimal(close),
             new BigDecimal(close), new BigDecimal(close), 1000L, new BigDecimal(amountWan));
@@ -211,7 +325,8 @@ class MarketDataToolsTest {
         assertEquals(ToolStatus.OK, r.status(), r.text());
         assertTrue(r.text().contains("仅显示最近 2 根"), r.text());
         assertTrue(r.text().contains("2026-11-20"), r.text());
-        assertFalse(r.text().contains("2026-11-16"), "被截掉的最早几根不应出现: " + r.text());
+        assertFalse(r.text().contains("\n2026-11-16"),
+            "被截掉的最早几根不应出现在明细表: " + r.text());
 
         var clamped = reg.invoke("get_price_history", Map.of("code", "600519", "limit", 600));
         assertEquals(ToolStatus.OK, clamped.status(), clamped.text());
@@ -269,9 +384,30 @@ class MarketDataToolsTest {
         assertTrue(r.text().contains("123.4"), r.text());
         assertTrue(r.text().contains("ROE：12.3%"), r.text());
         assertTrue(r.text().contains("营收同比：9.9%"), r.text());
+        assertTrue(r.text().contains("\"revenueYoy\":\"9.90%\""), r.text());
         assertTrue(r.text().contains("0 可能表示未披露"), "必须说明 0 不等于真实为 0: " + r.text());
         assertEquals(4, f.lastMaxQuarters);
         assertEquals(90, f.lastLag, "披露滞后口径由工具固定为 90 天");
+    }
+
+    @Test
+    void fundamentalsDerivesSingleQuarterFromCumulativeRows(@TempDir Path home) {
+        var f = new FakeFundamentals();
+        f.rows = List.of(
+            "{\"reportDate\":\"2026-09-30\",\"revenue\":12000000000,\"netProfit\":3000000000,"
+                + "\"grossMargin\":40,\"netMargin\":25}",
+            "{\"reportDate\":\"2026-06-30\",\"revenue\":8000000000,\"netProfit\":2000000000,"
+                + "\"grossMargin\":30,\"netMargin\":25}");
+
+        var r = registry(ability(new FakeKlines(), f, new AlertService(new FileAlertStore(home))))
+            .invoke("get_fundamentals", Map.of("code", "600519", "quarters", 4));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("单季反推（2026Q3"), r.text());
+        assertTrue(r.text().contains("营收 40.00 亿元"), r.text());
+        assertTrue(r.text().contains("净利 10.00 亿元"), r.text());
+        assertTrue(r.text().contains("毛利率 60.00%"), r.text());
+        assertTrue(r.text().contains("净利率 25.00%"), r.text());
     }
 
     @Test
@@ -409,7 +545,9 @@ class MarketDataToolsTest {
         assertTrue(r.text().contains("截至 2026-11-20"), r.text());
         assertTrue(r.text().contains("收盘 3060"), r.text());
         assertTrue(r.text().contains("涨跌 +0.99%"), r.text());
-        assertTrue(r.text().contains("成交额 0.52 亿"), r.text());
+        assertFalse(r.text().contains("成交额 0.52 亿"),
+            "指数 K 线源没有真实成交额，不能把 bar.amount 当成交额展示: " + r.text());
+        assertTrue(r.text().contains("不展示成交额"), r.text());
         assertTrue(r.text().indexOf("2026-11-20") < r.text().indexOf("2026-11-18"),
             "最近一天应排在最前: " + r.text());
         assertFalse(r.text().contains("缺失："), r.text());
@@ -428,6 +566,79 @@ class MarketDataToolsTest {
         assertTrue(r.text().contains("缺失：上证指数（000001）"), r.text());
         assertTrue(r.text().contains("缺失：") && r.text().contains("创业板指（399006）"), r.text());
         assertTrue(r.text().contains("未用 0 代替"), r.text());
+    }
+
+    @Test
+    void marketOverviewFallsBackToCurrentIndexSnapshot(@TempDir Path home) {
+        var k = new FakeKlines();   // 没有本地指数 K 线
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return null; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+            @Override public Map<String, GlobalQuote> latestBySymbols(List<String> symbols) {
+                return Map.of(
+                    "000001", GlobalQuote.builder(StockIdentity.of("000001", Market.CN))
+                        .name("上证指数").curPrice(new BigDecimal("3600.62")).build(),
+                    "399001", GlobalQuote.builder(StockIdentity.of("399001", Market.CN))
+                        .name("深证成指").curPrice(new BigDecimal("10599.24")).build(),
+                    "399006", GlobalQuote.builder(StockIdentity.of("399006", Market.CN))
+                        .name("创业板指").curPrice(new BigDecimal("2301.07")).build());
+            }
+        };
+        var ability = new MarketAbility(quotes, null, null, null, k,
+            new FakeFundamentals(), new AlertService(new FileAlertStore(home)));
+        var r = registry(ability).invoke("get_market_overview", Map.of());
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("当前快照"), r.text());
+        assertTrue(r.text().contains("上证指数"), r.text());
+        assertTrue(r.text().contains("3600.62"), r.text());
+        assertTrue(r.text().contains("不是历史走势"), r.text());
+    }
+
+    @Test
+    void quoteAliasRoutesIndexThroughSymbolSnapshot(@TempDir Path home) {
+        var quote = GlobalQuote.builder(StockIdentity.of("000001", Market.CN))
+            .name("上证指数").curPrice(new BigDecimal("3600.62")).build();
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) {
+                return GlobalQuote.builder(stock).name("平安银行")
+                    .curPrice(new BigDecimal("12.13")).build();
+            }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+            @Override public Map<String, GlobalQuote> latestBySymbols(List<String> symbols) {
+                return Map.of("000001", quote);
+            }
+        };
+        var ability = new MarketAbility(quotes, null, null, null, new FakeKlines(),
+            new FakeFundamentals(), new AlertService(new FileAlertStore(home)));
+
+        var r = registry(ability).invoke("get_quotes", Map.of("code", "SH000001"));
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("上证指数"), r.text());
+        assertFalse(r.text().contains("平安银行"), r.text());
+
+        var batch = registry(ability).invoke("get_quotes",
+            Map.of("codes", List.of("sh000001", "399001")));
+        assertEquals(ToolStatus.OK, batch.status(), batch.text());
+        assertTrue(batch.text().contains("上证指数"), batch.text());
+    }
+
+    @Test
+    void priceHistoryAliasUsesIndexNamespace(@TempDir Path home) {
+        var k = new FakeKlines();
+        k.indexBars.put("000001", List.of(indexBar(LocalDate.of(2026, 11, 20), "3600.62", "5000")));
+        var ability = new MarketAbility(null, null, null, null, k,
+            new FakeFundamentals(), new AlertService(new FileAlertStore(home)));
+
+        var r = registry(ability).invoke("get_price_history",
+            Map.of("code", "000001.SH", "from", "2026-11-01", "to", "2026-11-20"));
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("上证指数"), r.text());
+        assertTrue(r.text().contains("3600.62"), r.text());
     }
 
     @Test

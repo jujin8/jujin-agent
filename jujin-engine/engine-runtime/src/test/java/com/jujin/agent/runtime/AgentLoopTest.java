@@ -81,6 +81,90 @@ class AgentLoopTest {
         assertEquals(0, outcome.toolCalls());
     }
 
+    /** 回答出现止损/前低但没有本轮 get_price_history：强制补一轮工具再收尾。 */
+    @Test
+    void forcesPriceHistoryForStopReferenceWithoutCurrentToolRun() {
+        var reg = new ToolRegistry().register(echo("get_price_history"));
+        var model = new ScriptedModel()
+            .then(AgentReply.finalText("收盘破 197.66 元止损"))
+            .then(AgentReply.calls(AgentReply.call("c1", "get_price_history",
+                Map.of("code", "300750"))))
+            .then(AgentReply.finalText("已补查 197.66 元"));
+
+        var outcome = new AgentLoop().run(model, reg, "300750 怎么止损？");
+
+        assertTrue(outcome.normal());
+        assertEquals(3, outcome.turns());
+        assertEquals(1, outcome.toolCalls());
+        assertEquals("已补查 197.66 元", outcome.finalText());
+        var secondHistory = model.seen.get(1);
+        assertTrue(secondHistory.stream().anyMatch(m -> m.role() == AgentMessage.Role.USER
+            && m.text().contains("get_price_history")), secondHistory.toString());
+        var thirdHistory = model.seen.get(2);
+        assertTrue(thirdHistory.stream().anyMatch(m -> m.role() == AgentMessage.Role.TOOL
+            && "get_price_history".equals(m.toolName())), thirdHistory.toString());
+    }
+
+    /**
+     * 强制补工具时必须先作废已流出的正文。
+     *
+     * <p>不发作废事件，客户端会把"补查前的结论"和"补查后的结论"并排显示 ——
+     * 云端实测出现过两段完整回答，用户不知道该信哪段。
+     */
+    @Test
+    void forcedFollowUpRetractsStreamedAnswerFirst() {
+        var reg = new ToolRegistry().register(echo("get_price_history"));
+        var model = new ScriptedModel()
+            .then(AgentReply.finalText("收盘破 197.66 元止损"))
+            .then(AgentReply.calls(AgentReply.call("c1", "get_price_history",
+                Map.of("code", "300750"))))
+            .then(AgentReply.finalText("已补查 197.66 元"));
+
+        var events = new ArrayList<AgentEvent>();
+        var outcome = new AgentLoop(5, 5, events::add).run(model, reg, "300750 怎么止损？");
+
+        assertTrue(outcome.normal());
+        var retract = -1;
+        var toolAfter = -1;
+        for (int i = 0; i < events.size(); i++) {
+            if (retract < 0 && events.get(i) instanceof AgentEvent.AnswerRetracted) retract = i;
+            if (retract >= 0 && events.get(i) instanceof AgentEvent.ToolStarted) {
+                toolAfter = i;
+                break;
+            }
+        }
+        assertTrue(retract >= 0, "缺证据重写必须先作废旧正文：" + events);
+        assertTrue(toolAfter > retract, "作废要发生在补工具之前：" + events);
+        assertEquals("missing_evidence", ((AgentEvent.AnswerRetracted) events.get(retract)).reason());
+    }
+
+    /** 回答同时含止损、策略阈值、单季财务数字：三类工具一次补齐。 */
+    @Test
+    void forcesAllMissingEvidenceToolsInOneBatch() {
+        var reg = new ToolRegistry()
+            .register(echo("get_price_history"))
+            .register(echo("get_profile"))
+            .register(echo("get_fundamentals"));
+        var model = new ScriptedModel()
+            .then(AgentReply.finalText("单季毛利率 20.69%，仓位 20%，跌破 197.66 止损"))
+            .then(AgentReply.calls(
+                AgentReply.call("h1", "get_price_history", Map.of("code", "300750")),
+                AgentReply.call("p1", "get_profile", Map.of()),
+                AgentReply.call("f1", "get_fundamentals", Map.of("code", "300750"))))
+            .then(AgentReply.finalText("已用工具补查"));
+
+        var outcome = new AgentLoop().run(model, reg, "300750 怎么止损？");
+
+        assertTrue(outcome.normal());
+        assertEquals(3, outcome.toolCalls());
+        assertEquals("已用工具补查", outcome.finalText());
+        var secondHistory = model.seen.get(1);
+        assertTrue(secondHistory.stream().anyMatch(m -> m.role() == AgentMessage.Role.USER
+            && m.text().contains("get_price_history")
+            && m.text().contains("get_profile")
+            && m.text().contains("get_fundamentals")), secondHistory.toString());
+    }
+
     /** 链式：模型看完工具结果再决定下一个 —— 这就是"控制流在模型里"。 */
     @Test
     void toolResultsAreFedBack_andModelChainsNextStep() {

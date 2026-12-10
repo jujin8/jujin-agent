@@ -3,7 +3,6 @@ package com.jujin.agent.cloud.runner;
 import com.jujin.agent.cloud.module.CloudModules;
 import com.jujin.agent.cloud.config.CloudStartup;
 import com.jujin.agent.config.AgentConfigLoader;
-import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.ioc.ModuleEx;
 
 /**
@@ -27,7 +26,7 @@ public final class CloudRunnerApp {
     public static void main(String[] args) throws Exception {
         CloudStartup.prepare();
 
-        var app = FreewayApp.create(modules())
+        var app = CloudModules.app(modules())
             .config(AgentConfigLoader.load(CloudRunnerApp.class.getClassLoader(), args))
             .start();
 

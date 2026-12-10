@@ -86,7 +86,7 @@ public final class TurnFactory {
         this.steers = new TurnSteerInbox(turns, this.queue, mailboxInstance,
             this.pendingApprovals, this::submitInteractive);
         this.drain = new TurnQueueDrain(turns, asyncTurns, this.queue, this.steers,
-            this::runBody);
+            this.pendingApprovals, this::runBody);
         this.interactive = new TurnInteractive(this);
     }
 
@@ -279,6 +279,24 @@ public final class TurnFactory {
         return drain.resume(account, sessionId, hitl);
     }
 
+    /**
+     * 在**后台**把该会话队列跑空；没有队列/已暂停/审批未决时不动。
+     *
+     * <p>用于同步轮次或审批恢复结束后补跑排队消息 —— 不能让调用方
+     * 为排队的消息再等一整轮，也不能在审批未决时抢先执行。
+     */
+    public void drainAsync(AccountContext account, String sessionId, boolean hitl) {
+        if (account == null || sessionId == null || sessionId.isBlank()) return;
+        var key = SessionKey.of(account.accountId(), sessionId);
+        if (queue.size(key) == 0 || queue.isPaused(key)) return;
+        if (pendingApprovals.pending(account.accountId(), sessionId).isPresent()) return;
+        var accepted = asyncTurns.submit(account.accountId(), sessionId, ctx -> Boolean.TRUE,
+            null, null, () -> drain.drain(account, sessionId, hitl));
+        if (!accepted.accepted()) {
+            LOG.debug("排队消息暂未续跑 session={}: {}", sessionId, accepted.reason());
+        }
+    }
+
     public boolean isQueuePaused(String accountId, String sessionId) {
         return drain.paused(accountId, sessionId);
     }
@@ -322,12 +340,22 @@ public final class TurnFactory {
      * 由它继续，顺序不会乱。
      */
 
-    /** 交互式审批策略：客户端声明能处理审批（hitl）才收紧为"写操作要问"。 */
+    /**
+     * 只读联网取数工具：默认放行。
+     *
+     * <p>它们只是“把问题发给外部搜索引擎/网页”，不写本地状态；如果也走审批，
+     * “本地数据不全 → 查一下最新消息”会变成每步都要点允许，agent 无法自主补数据。
+     * 其余 NETWORK 工具（可能带用户数据或触发额外外部动作）仍按 confirmWrites 询问。
+     */
+    private static final java.util.Set<String> READ_ONLY_NETWORK_TOOLS = java.util.Set.of(
+        "web_search", "web_fetch", "search_news");
+
+    /** 交互式审批策略：客户端声明能处理审批（hitl）才收紧为“写操作要问”。 */
     ApprovalPolicy policyFor(String accountId, String sessionId, boolean hitl) {
         if (!hitl) return baseTurn.approvals();
         var key = SessionKey.of(accountId, sessionId);
         return ApprovalPolicy.withGrants(ApprovalPolicy.confirmWrites(),
-            tool -> grants.isGranted(key, tool));
+            tool -> READ_ONLY_NETWORK_TOOLS.contains(tool) || grants.isGranted(key, tool));
     }
 
     TurnExecution.Result runBody(AccountContext account, String message, boolean hitl,

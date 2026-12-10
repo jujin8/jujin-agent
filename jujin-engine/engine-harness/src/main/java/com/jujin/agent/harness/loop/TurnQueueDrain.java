@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 final class TurnQueueDrain {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(TurnQueueDrain.class);
+
     /** 执行一条排队消息的 body（由 TurnFactory 提供，复用它的审批策略与工具装配）。 */
     @FunctionalInterface
     interface BodyRunner {
@@ -26,14 +29,18 @@ final class TurnQueueDrain {
     private final AsyncTurns asyncTurns;
     private final TurnQueue queue;
     private final TurnSteerInbox steers;
+    private final com.jujin.agent.harness.approval.PendingApprovals pending;
     private final BodyRunner body;
 
     TurnQueueDrain(TurnRunner turns, AsyncTurns asyncTurns, TurnQueue queue,
-                   TurnSteerInbox steers, BodyRunner body) {
+                   TurnSteerInbox steers,
+                   com.jujin.agent.harness.approval.PendingApprovals pending,
+                   BodyRunner body) {
         this.turns = turns;
         this.asyncTurns = asyncTurns;
         this.queue = queue;
         this.steers = steers;
+        this.pending = pending;
         this.body = body;
     }
 
@@ -54,8 +61,17 @@ final class TurnQueueDrain {
         if (n == 0) return 0;
         // 借一次异步提交把 drain 跑起来：body 什么都不做，真正的活在 afterTurn 里。
         // 这样它仍然走同一把会话闸，和其它轮次互斥。
-        asyncTurns.submit(account.accountId(), sessionId, ctx -> Boolean.TRUE,
+        var accepted = asyncTurns.submit(account.accountId(), sessionId, ctx -> Boolean.TRUE,
             null, null, () -> drain(account, sessionId, hitl));
+        if (!accepted.accepted()) {
+            if (accepted.kind() == AsyncTurns.Accepted.Kind.SESSION_BUSY) {
+                // 正在跑的轮次结束后会走 afterTurn/drainAsync，队列不会被遗忘。
+                return n;
+            }
+            LOG.warn("[queue] 继续发送未能启动 session={} reason={}", sessionId,
+                accepted.reason());
+            return -1;
+        }
         return n;
     }
 
@@ -85,16 +101,26 @@ final class TurnQueueDrain {
     void drain(AccountContext account, String sessionId, boolean baselineHitl) {
         var key = SessionKey.of(account.accountId(), sessionId);
         while (true) {
+            // HITL 待审批期间**不能**把队列里的下一条当成新一轮跑：
+            // 用户还没对上一轮的工具点头，两个 turn 同时存在会破坏审批语义。
+            // 队列保留，审批恢复后由 TurnFactory.drainAsync 再跑。
+            if (pending != null
+                && pending.pending(account.accountId(), sessionId).isPresent()) {
+                return;
+            }
             var claim = queue.claim(key);
             if (claim == null) return;
             var next = claim.item();
             var recorder = turns.recorderFor(account.accountId(), sessionId);
             var ref = new AtomicReference<TurnExecution.Result>();
-            boolean consumed = false;
+            var consumed = new java.util.concurrent.atomic.AtomicBoolean();
             boolean settled = false;
             try {
                 var turn = turns.run(next.accountId(), sessionId,
                     ctx -> {
+                        // 一旦进入 body 就算被消费：即使随后抛异常也不能再排队，
+                        // 否则可能把已经产生副作用的输入重跑一遍。
+                        consumed.set(true);
                         // 同上：抢闸失败时不能留下一条“已入队但没跑”的 user 消息。
                         // 插话转来的条目在投递当时就写过 user 事件，不能写第二遍。
                         if (!next.alreadyWritten()) {
@@ -112,12 +138,10 @@ final class TurnQueueDrain {
                     settled = true;
                     return;
                 }
-                // 一旦真正进入 body，这条输入就算被消费；业务失败不自动重跑（避免重复副作用）。
-                consumed = true;
                 steers.settle(account, sessionId, turn.stoppedByUser());
                 writeAssistant(recorder, ref.get(), turn.turnId());
             } finally {
-                if (!settled) queue.settle(claim, consumed);
+                if (!settled) queue.settle(claim, consumed.get());
             }
         }
     }

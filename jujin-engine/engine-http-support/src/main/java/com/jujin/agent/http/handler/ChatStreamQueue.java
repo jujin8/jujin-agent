@@ -19,9 +19,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 final class ChatStreamQueue implements Flow.Publisher<SseEvent> {
 
+    /** 下游不消费时的缓冲上限；超过就显式失败，不能无限吃内存。 */
+    private static final int MAX_BUFFERED = 1024;
+
     private final ConcurrentLinkedQueue<SseEvent> queue = new ConcurrentLinkedQueue<>();
     private final Runnable onCancel;
     private final AtomicBoolean cancelNotified = new AtomicBoolean();
+    private final java.util.concurrent.CountDownLatch subscribed =
+        new java.util.concurrent.CountDownLatch(1);
     private final Object lock = new Object();
 
     private Flow.Subscriber<? super SseEvent> subscriber;
@@ -43,11 +48,29 @@ final class ChatStreamQueue implements Flow.Publisher<SseEvent> {
         }
     }
 
+    /**
+     * 等 SSE 真正订阅上再开始跑 turn。返回 false 表示超时/已取消。
+     *
+     * <p>`ChatStreamHandlers` 先起执行线程、再 `ctx.sse()`；如果连接在订阅前就失败，
+     * 旧逻辑仍会把整轮跑完并把事件堆在无人消费的队列里。
+     */
+    boolean awaitSubscriber(long timeoutMs) throws InterruptedException {
+        return subscribed.await(Math.max(1, timeoutMs), java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
     /** 执行线程入队；不阻塞，也不改变 TurnRunner 的写盘顺序。 */
     void offer(SseEvent event) {
         if (event == null) return;
         synchronized (lock) {
             if (completed || terminated || cancelled) return;
+            if (queue.size() >= MAX_BUFFERED) {
+                // 下游不消费（慢客户端/连接已死）：保留前 1024 条，显式报错并停止增长。
+                failure = new IllegalStateException(
+                    "SSE 事件消费过慢，缓冲超过 " + MAX_BUFFERED + " 条");
+                completed = true;
+                drainLocked();
+                return;
+            }
             queue.add(event);
             drainLocked();
         }
@@ -80,6 +103,7 @@ final class ChatStreamQueue implements Flow.Publisher<SseEvent> {
                 throw new IllegalStateException("chat stream 只允许一个订阅者");
             }
             subscriber = next;
+            subscribed.countDown();
             next.onSubscribe(new Flow.Subscription() {
                 @Override
                 public void request(long n) {
@@ -106,6 +130,7 @@ final class ChatStreamQueue implements Flow.Publisher<SseEvent> {
             if (cancelled) return;
             cancelled = true;
             queue.clear();
+            subscribed.countDown();   // 唤醒等待订阅的执行线程
             notify = cancelNotified.compareAndSet(false, true);
         }
         if (notify) onCancel.run();

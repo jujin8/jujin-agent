@@ -21,8 +21,19 @@ public final class QuoteUnits {
     /** 万元口径标记值。 */
     public static final String WAN = "wan";
 
+    /** 成交量口径标记（bars.v 统一为手）。 */
+    public static final String VOLUME_KEY = "volume_unit";
+
+    /** 手口径标记值（V102 起；个股本来就是手，指数由股 ÷100）。 */
+    public static final String LOT = "lot";
+
     /** 是否已确认万元口径（缺失/其它值一律 false —— 不确定就不能当万元用）。 */
     public static boolean isWan(String marker) {
         return WAN.equals(marker);
+    }
+
+    /** 是否已确认“成交量=手”口径。 */
+    public static boolean isLot(String marker) {
+        return LOT.equals(marker);
     }
 }

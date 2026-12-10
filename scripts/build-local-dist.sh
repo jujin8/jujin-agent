@@ -145,11 +145,11 @@ data_initialized() {
     return 1
 }
 
-# 公开数据根优先级（升级不丢数据）：
-#   a) 显式 JJ_DATA
-#   b) 安装目录/data（已初始化）—— 新布局的标准位置
-#   c) ~/.jujin-agent/data（已初始化）—— 旧发行包的数据根，升级后继续可见
-#   d) 安装目录/data —— 新安装，首次启动由服务初始化
+# 公开数据根优先级（先看有没有数据，再看位置）：
+#   a) 显式 JJ_DATA 且已初始化
+#   b) JJ_DATA 空/不存在 → 安装目录/data（已初始化）
+#   c) JJ_DATA 空/不存在 → ~/.jujin-agent/data（已初始化，旧发行包）
+#   d) 两处都空 → 显式 JJ_DATA（首次初始化）；没设 → 安装目录/data
 #
 # 注意：这里用全局变量而不是 `DATA_ROOT="$(resolve_data_root)"` —— 命令替换是子 shell，
 # 来源变量带不回来，后续就无法告诉用户"这次用的是哪个数据根、为什么"。
@@ -157,7 +157,16 @@ DATA_ROOT=""
 DATA_ROOT_SOURCE=""
 resolve_data_root() {
     if [ -n "${JJ_DATA:-}" ]; then
-        DATA_ROOT="$JJ_DATA"; DATA_ROOT_SOURCE="JJ_DATA"; return 0
+        if data_initialized "$JJ_DATA"; then
+            DATA_ROOT="$JJ_DATA"; DATA_ROOT_SOURCE="JJ_DATA"; return 0
+        fi
+        if data_initialized "$DIST_DIR/data"; then
+            DATA_ROOT="$DIST_DIR/data"; DATA_ROOT_SOURCE="install_env_empty"; return 0
+        fi
+        if data_initialized "$DATA_DIR/data"; then
+            DATA_ROOT="$DATA_DIR/data"; DATA_ROOT_SOURCE="legacy_env_empty"; return 0
+        fi
+        DATA_ROOT="$JJ_DATA"; DATA_ROOT_SOURCE="JJ_DATA_FIRST"; return 0
     fi
     if data_initialized "$DIST_DIR/data"; then
         DATA_ROOT="$DIST_DIR/data"; DATA_ROOT_SOURCE="install"; return 0
@@ -171,15 +180,20 @@ resolve_data_root
 # 显式 JJ_DATA 原样保留；只有兜底路径才由启动器补上安装目录/data。
 export JJ_DATA="$DATA_ROOT"
 
-# 把"用了哪个数据根、为什么"说清楚 —— 空 data/ 时显式 JJ_DATA 仍然生效，不该被静默吞掉。
+# 把"用了哪个数据根、为什么"说清楚 —— 空 env/空 app 不能静默遮住真实数据。
 data_hint() {
     case "$DATA_ROOT_SOURCE" in
         JJ_DATA)
-            if data_initialized "$DIST_DIR/data"; then
-                echo "数据根: ${DATA_ROOT}（显式 JJ_DATA 优先）"
-            else
-                echo "数据根: ${DATA_ROOT}（来自 JJ_DATA；安装目录 data 为空，按 JJ_DATA 使用）"
-            fi
+            echo "数据根: ${DATA_ROOT}（显式 JJ_DATA，已初始化）"
+            ;;
+        install_env_empty)
+            echo "数据根: ${DATA_ROOT}（JJ_DATA 未初始化，回退安装目录 data）"
+            ;;
+        legacy_env_empty)
+            echo "数据根: ${DATA_ROOT}（JJ_DATA 未初始化，回退旧发行包数据根）"
+            ;;
+        JJ_DATA_FIRST)
+            echo "数据根: ${DATA_ROOT}（来自 JJ_DATA；安装目录 data 为空，按 JJ_DATA 使用）"
             ;;
         install)
             echo "数据根: ${DATA_ROOT}（安装目录 data）"

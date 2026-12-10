@@ -32,9 +32,20 @@ final class TuiCommands {
         String data = "";
         var s = owner.setup().status(false);
         if (s != null && s.available()) {
-            llm = !s.configured() ? "LLM ✗"
-                : "none".equals(s.attention()) ? "LLM ✓" : "LLM !（" + s.attention() + "）";
-            data = " · 数据 " + s.percent() + "%";
+            if (!s.configured()) {
+                llm = "LLM ✗（缺 API Key）";
+            } else if (s.missingConfig()) {
+                llm = "LLM !（配置不完整）";
+            } else if (s.ready()) {
+                llm = "LLM ✓";
+            } else if (!"UNKNOWN".equalsIgnoreCase(s.health())) {
+                llm = "LLM !（" + s.healthLabel() + "）";
+            } else {
+                llm = "LLM ?（" + s.healthLabel() + "）";
+            }
+            // percent 是**回填进度**，不是行情覆盖度；写“数据”会让已有数据的
+            // 会话显示成“数据 0%”。只读的 data_coverage 才有覆盖度口径。
+            data = " · 回填 " + s.percent() + "%";
         } else {
             // cloud/旧后端没有 setup 接口：保留用量兜底。
             try {

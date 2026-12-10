@@ -38,9 +38,11 @@ public final class TencentQuoteAdapter implements SourceAdapter {
         sb.append(q.name()).append(" (").append(q.code()).append(") ")
           .append(q.curPrice()).append(" ").append(q.market().name()).append("\n");
         if (q.changePctComputed() != null) sb.append("涨跌: ").append(q.changePctComputed()).append("%\n");
-        if (q.pe() != null) sb.append("PE: ").append(q.pe()).append("\n");
+        if (q.peTtm() != null) sb.append("PE(TTM): ").append(q.peTtm()).append("\n");
+        else if (q.pe() != null) sb.append("PE: ").append(q.pe()).append("\n");
         if (q.pb() != null) sb.append("PB: ").append(q.pb()).append("\n");
-        if (q.marketCap() != null) sb.append("市值: ").append(q.marketCap()).append("\n");
+        if (q.totalValue() != null) sb.append("总市值: ").append(q.totalValue()).append(" 亿\n");
+        else if (q.marketCap() != null) sb.append("市值: ").append(q.marketCap()).append("\n");
         if (q.high52w() != null) sb.append("52周: ").append(q.low52w()).append("-").append(q.high52w()).append("\n");
         return sb.toString();
     }

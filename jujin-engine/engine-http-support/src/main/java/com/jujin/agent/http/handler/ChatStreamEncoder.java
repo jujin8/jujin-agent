@@ -79,6 +79,17 @@ final class ChatStreamEncoder {
                 if (raw != null) citations = com.jujin.agent.runtime.core.AgentCitationRegistry
                     .fromMaps(raw);
             }
+            case "answer_retracted" -> {
+                // 已推给客户端的正文作废（缺证据 → 补工具 → 重写结论）：
+                // 关掉当前块并显式告知客户端清空，随后用新的块继续流。
+                closeBlock();
+                textStreamed = false;
+                var data = new LinkedHashMap<String, Object>();
+                data.put("index", blockIndex);
+                Object reason = envelope.data().get("reason");
+                if (reason != null) data.put("reason", reason);
+                emit("answer_retracted", data);
+            }
             case "tool_started" -> {
                 closeBlock();
                 var data = new LinkedHashMap<String, Object>();

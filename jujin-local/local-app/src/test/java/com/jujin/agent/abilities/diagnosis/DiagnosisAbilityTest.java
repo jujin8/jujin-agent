@@ -112,6 +112,32 @@ class DiagnosisAbilityTest {
         }
     }
 
+    /** agent 档：没有 run 服务明确拒绝；多只明确拒绝；未装配 AgentDiagnosis 也不假成功。 */
+    @Test
+    void agentWithoutRunServiceOrWithMultipleCodes_isExplicitlyRejected(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception {
+        var g = new FakePort();
+        var noRun = reg(g).invoke("deep_diagnosis", Map.of("codes", "600519", "depth", "agent"));
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, noRun.status());
+        assertTrue(noRun.text().contains("run 服务"), noRun.text());
+
+        var store = new com.jujin.agent.local.storage.db.FileRunStore(home, java.time.Clock.systemUTC());
+        var runs = new DiagnosisRunService(g, store, new com.jujin.agent.runtime.run.RunCancellations());
+        var reg = new ToolRegistry();
+        reg.registerAll(new DiagnosisAbility(g, null, runs)
+            .toolsFor(com.jujin.agent.runtime.tool.AbilityContext.local("CN")));
+        var multi = reg.invoke("deep_diagnosis",
+            Map.of("codes", "600519,000858", "depth", "agent"));
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, multi.status());
+        assertTrue(multi.text().contains("只支持 1 只"), multi.text());
+
+        var missingAgent = reg.invoke("deep_diagnosis",
+            Map.of("codes", "600519", "depth", "agent"));
+        assertEquals(com.jujin.agent.runtime.core.ToolStatus.FAILED, missingAgent.status());
+        assertTrue(missingAgent.text().contains("未装配"), missingAgent.text());
+        assertTrue(g.calls.isEmpty(), "agent 模式不能退回同步诊断");
+    }
+
     /** 没有 run 服务时：**明确拒绝**，而不是悄悄退回同步（那会把"占用本轮"藏起来）。 */
     @Test
     void fullWithoutRunService_isExplicitlyRejected() {
@@ -274,7 +300,8 @@ class DiagnosisAbilityTest {
         var props = (Map<String, Object>) spec.parametersSchema().get("properties");
         @SuppressWarnings("unchecked")
         var depth = (Map<String, Object>) props.get("depth");
-        assertEquals(List.of("light", "full"), depth.get("enum"));
+        assertEquals(List.of("light", "full", "agent"), depth.get("enum"));
         assertTrue(spec.description().contains("27"), "说明里要写清 full 的调用成本: " + spec.description());
+        assertTrue(spec.description().contains("agent"), "要说明 agent 档的边界: " + spec.description());
     }
 }

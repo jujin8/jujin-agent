@@ -68,6 +68,14 @@ public final class TuiMain {
     private final AtomicBoolean streaming = new AtomicBoolean(false);
     /** 当前会话 id —— /stop、/continue 与 Ctrl+C 都要用它，而它们不在 ask() 的作用域里。 */
     private volatile String currentSession;
+    /**
+     * 每会话已消费到的最大事件 seq。
+     *
+     * <p>TUI 不需要每次 ask 都从 seq 0 回放整段历史；只要从上次订阅结束的位置续传。
+     * 游标按 session 分开，`/use` 切会话时不会串。
+     */
+    private final java.util.Map<String, java.util.concurrent.atomic.AtomicLong> eventCursors =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     TuiMain(String base, String account) {
         this(base, account, "main");
@@ -208,19 +216,24 @@ public final class TuiMain {
         turnStream.ask(message, t, reader, depth);
     }
 
-    /** 处理审批；旧服务端路径仍保留自动重发，但独立问题必须继续处理。 */
+    /**
+     * 处理审批。
+     *
+     * <p>待审批批次读不到时**不重发原消息**：那会把同一条 user 输入再建成一轮，
+     * 产生重复审批并撞上 409。此时明确提示版本/接口问题，让用户用
+     * {@code /approvals} 查看或稍后重试。
+     */
     void handleApprovals(String message, String sessionId, Terminal t,
                                  LineReader reader, int depth, List<String> awaiting) {
         var pending = approvals.getPendingApproval(sessionId);
         if (pending == null) {
-            // 旧服务端/没有 pending 事件时保留旧授权路径，至少能继续。
-            if (depth >= 2) return;
-            String tool = awaiting.get(0);
-            t.writer().println("⏸ 需要你确认：模型要调用 " + tool + "（本次**未执行**）");
+            t.writer().println("✗ 无法读取待审批批次（服务端未返回 pending 信息）。");
+            if (!awaiting.isEmpty()) {
+                t.writer().println("  待审批工具：" + String.join("、", awaiting));
+            }
+            t.writer().println("  本次不会自动重发消息；请确认 Agent 与 TUI 版本一致，"
+                + "或输入 /approvals 查看后再试。");
             t.writer().flush();
-            boolean allow = askYesNo(reader, "允许执行 " + tool + "？(y/N) ");
-            approvals.postApproval(t, sessionId, tool, allow);
-            if (allow) ask(message, t, reader, depth + 1);
             return;
         }
         int total = pending.calls().size();
@@ -402,6 +415,21 @@ public final class TuiMain {
     void setCurrentSession(String sessionId) {
         currentSession = sessionId;
         completer.addSession(sessionId);
+    }
+
+    /** 已消费到的最大事件 seq（新会话从 0 开始）。 */
+    long eventCursor(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return 0;
+        var c = eventCursors.get(sessionId);
+        return c == null ? 0 : c.get();
+    }
+
+    /** 记录事件流游标；只前进不后退。 */
+    void noteEventSeq(String sessionId, long seq) {
+        if (sessionId == null || sessionId.isBlank() || seq <= 0) return;
+        eventCursors.computeIfAbsent(sessionId,
+            k -> new java.util.concurrent.atomic.AtomicLong())
+            .accumulateAndGet(seq, Math::max);
     }
 
     boolean streaming() {

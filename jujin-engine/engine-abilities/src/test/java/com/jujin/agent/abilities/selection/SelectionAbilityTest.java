@@ -385,6 +385,7 @@ class SelectionAbilityTest {
         assertTrue(r.text().contains("同类"), r.text());
         assertTrue(r.text().contains("逐日（最近 5 个交易日）"), r.text());
         assertTrue(r.text().contains("累计"), r.text());
+        assertTrue(r.text().contains("超额(板块-全市场)"), r.text());
 
         var industryNeutral = tool.invoke(Map.of("kind", "industry", "name", "银行",
             "days", 20, "neutralize", "industry"));

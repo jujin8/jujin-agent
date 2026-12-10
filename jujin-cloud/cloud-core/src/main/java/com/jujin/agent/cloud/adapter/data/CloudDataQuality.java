@@ -38,13 +38,19 @@ public final class CloudDataQuality implements DataQualityPort {
         new Rule(L0Rule.WEEKEND_ROW,
             "SELECT COUNT(*) AS n FROM cloud_bars WHERE ingest_id = ? "
                 + "AND EXTRACT(ISODOW FROM d) IN (6, 7)"),
+        // 只校验个股：指数成交额不可用（V39 起 amt=0 是正常状态）。
         new Rule(L0Rule.VOLUME_UNIT,
-            "SELECT COUNT(*) AS n FROM cloud_bars WHERE ingest_id = ? "
+            "SELECT COUNT(*) AS n FROM cloud_bars WHERE ingest_id = ? AND is_index = 0 "
                 + "AND v > 0 AND amt > 0 AND (h + l) > 0 "
                 + "AND ((amt * 10000) / (v * ((h + l) / 2)) < 10 "
                 + "  OR (amt * 10000) / (v * ((h + l) / 2)) > 1000)"),
         new Rule(L0Rule.VOLUME_WITHOUT_AMOUNT,
-            "SELECT COUNT(*) AS n FROM cloud_bars WHERE ingest_id = ? AND v > 0 AND amt <= 0"));
+            "SELECT COUNT(*) AS n FROM cloud_bars WHERE ingest_id = ? AND is_index = 0 "
+                + "AND v > 0 AND amt <= 0"),
+        // 指数没有真实成交额；V39 后应为 0。这里兜住任何重新写回非零伪值的路径。
+        new Rule(L0Rule.INDEX_AMOUNT_UNAVAILABLE,
+            "SELECT COUNT(*) AS n FROM cloud_bars WHERE ingest_id = ? AND is_index = 1 "
+                + "AND amt <> 0"));
 
     private static final List<Rule> ADJ_RULES = List.of(
         new Rule(L0Rule.ADJ_NON_POSITIVE,

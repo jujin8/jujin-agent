@@ -110,7 +110,8 @@ public final class SectorValuationView {
             sb.append("\nPE：全部成分亏损或无有效 PE，无法排序。\n");
         }
         sb.append("\n说明：PE≤0 的亏损公司不参与中位数/区间；市值为总市值（非自由流通）；")
-            .append("行业/概念归属来自本地 stock_info.jsonl。");
+            .append("行业/概念归属来自本地 stock_info.jsonl。板块中位数只适用于该板块成分，")
+            .append("不能直接套到未分类个股；个股对比用 get_valuation。");
         return ToolResult.ok(sb.toString().trim());
     }
 

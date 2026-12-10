@@ -51,6 +51,7 @@ class ValuationAbilityTest {
         assertTrue(r.text().contains("PE 中位 25.00"), r.text());
         assertTrue(r.text().contains("PE 折价 20.0%"), r.text());
         assertTrue(r.text().contains("总市值"), r.text());
+        assertTrue(r.text().contains("\"percentile\":{\"pe\":\"33%\""), r.text());
     }
 
     @Test

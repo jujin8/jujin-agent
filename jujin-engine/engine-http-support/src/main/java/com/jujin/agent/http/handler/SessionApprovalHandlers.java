@@ -129,6 +129,8 @@ public final class SessionApprovalHandlers {
                 return;
             }
             approvals.markResumed(account.accountId(), sessionId, approvalId);
+            // 审批期间队列被有意挂起；恢复完成后再在后台续跑，不能把响应线程占住。
+            turns.drainAsync(account, sessionId, true);
             var out = new LinkedHashMap<String, Object>();
             out.put("sessionId", sessionId);
             out.put("resumed", true);

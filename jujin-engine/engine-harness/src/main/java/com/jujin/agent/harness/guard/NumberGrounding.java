@@ -99,6 +99,16 @@ public final class NumberGrounding {
         if (userMessage != null && !userMessage.isBlank()) {
             for (String t : KeyFacts.tokens(userMessage, 200)) known.add(normalize(t));
         }
+        var knownValues = new ArrayList<Double>();
+        for (String e : evidence) {
+            if (e == null || e.isBlank()) continue;
+            for (String t : KeyFacts.tokens(e, EVIDENCE_TOKENS)) {
+                double v = value(t);
+                if (Double.isFinite(v)) knownValues.add(v);
+                if (knownValues.size() >= 240) break;
+            }
+            if (knownValues.size() >= 240) break;
+        }
 
         var answerTokens = KeyFacts.tokens(answer, ANSWER_TOKENS);
         var missing = new ArrayList<String>();
@@ -109,6 +119,12 @@ public final class NumberGrounding {
             if (isYear(raw)) continue;              // 2026 这种年份不是数据点
             if (isDate(raw)) continue;              // 日期是口径，不是行情数据（见 isDate）
             if (isTrivial(raw)) continue;            // 1.00 / 100% 这类结构性数字
+            // 百分比可能是两个工具值的差/比（止损距离、安全边际、回撤差）；
+            // 只在有精确配对时放行，避免把所有推算都当有源。
+            if ((raw.endsWith("%") || Math.abs(value(raw)) <= 100)
+                && derivedPercent(raw, knownValues)) continue;
+            // 整数写法可能只是证据值少写了小数位（营收 4421 亿 ↔ 4421.37 亿）。
+            if (roundedFrom(raw, known)) continue;
             missing.add(raw);
         }
         return new Result(missing, answerTokens.size(), false);
@@ -156,6 +172,63 @@ public final class NumberGrounding {
      *
      * <p>"1,444.99" 与 "1444.99" 是同一个数，但字面不等 —— 不归一化会把正确回答判成可疑。
      */
+    /**
+     * 两个已知值的差/比能否解释这个百分比。
+     *
+     * <p>例：202.74 与 197.66 可解释 2.50%（止损距离）；20.69 与 19
+     * 可解释 1.69%（距策略失效线）。容差 0.02，避免把无关数值凑上。
+     */
+    static boolean derivedPercent(String raw, List<Double> known) {
+        double target = Math.abs(value(raw));
+        if (!Double.isFinite(target)) return false;
+        int n = Math.min(known.size(), 240);
+        for (int i = 0; i < n; i++) {
+            double a = Math.abs(known.get(i));
+            if (!Double.isFinite(a)) continue;
+            for (int j = i + 1; j < n; j++) {
+                double b = Math.abs(known.get(j));
+                if (!Double.isFinite(b)) continue;
+                if (close(target, Math.abs(a - b))) return true;
+                if (b > 0 && close(target, Math.abs(a / b - 1) * 100)) return true;
+                if (a > 0 && close(target, Math.abs(b / a - 1) * 100)) return true;
+                if (b > 0 && close(target, Math.abs((a - b) / b) * 100)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean close(double target, double candidate) {
+        return Double.isFinite(candidate) && Math.abs(target - candidate) <= 0.02;
+    }
+
+    /**
+     * 答案里的整数是不是证据值的舍入写法。
+     *
+     * <p>回答说"营收 4421 亿元"而工具给的是 4421.37 亿元 —— 同一个数据点，只是少写了
+     * 小数位。前几轮把工具输出修到两位小数后，模型习惯按"亿元/元"取整，若不认这种写法，
+     * 每轮都会多一条误报。
+     *
+     * <p>只在答案本身**没有小数**时生效：带小数的数字必须逐字对上，避免把编出来的
+     * "精确值"当成舍入放行。比对用**文本集合**而不是数值列表 —— 数值列表有 240 项上限
+     * （控制两两配对的开销），长证据（新闻 + 60 日 K 线）很容易把它撑满，
+     * 后面的金额就比不到了（实测漏掉新闻里的 6618.07 万元）。
+     */
+    static boolean roundedFrom(String raw, Set<String> known) {
+        String t = normalize(raw).replace("%", "");
+        if (t.contains(".") || t.length() < 2) return false; // 个位数太容易撞上
+        for (String k : known) {
+            if (k == null || !k.startsWith(t + ".")) continue;
+            String fraction = k.substring(t.length() + 1);
+            try {
+                // 只认四舍五入/截断（小数部分 < 0.5），"6616" 对 "6618.07" 仍然算无出处
+                if (Double.parseDouble("0." + fraction) <= 0.5) return true;
+            } catch (NumberFormatException ignored) {
+                // 不是纯数字后缀（千分位残留等），跳过
+            }
+        }
+        return false;
+    }
+
     static String normalize(String token) {
         if (token == null) return "";
         return token.strip()

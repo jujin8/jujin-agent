@@ -178,6 +178,12 @@ public final class KlineStore implements com.jujin.agent.storage.port.KlineReadP
         return barsOrThrow().latest(code, market, period.code(), false);
     }
 
+    /** 指数行集的最新日期 —— 指数与个股同码（如 000001）时必须走这里。 */
+    @Override
+    public Optional<LocalDate> latestDateIndex(String code, Market market, KlinePeriod period) {
+        return barsOrThrow().latest(code, market, period.code(), true);
+    }
+
 
     /** 获取某股票 K 线记录数（仅读文件大小，不加载数据）。 */
     public int recordCount(String code, Market market, KlinePeriod period) {

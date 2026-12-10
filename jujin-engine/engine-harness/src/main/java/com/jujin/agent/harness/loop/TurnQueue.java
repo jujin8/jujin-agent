@@ -127,6 +127,10 @@ public final class TurnQueue {
     public Claim claim(SessionKey key) {
         if (key == null) return null;
         synchronized (this) {
+            // 同一会话已有未结凭证：不能再取一条。旧实现会直接覆盖 claims，
+            // 前一个 drain 的 settle 因此返回 false、它手里的条目静默丢失。
+            // 队列里的条目留给当前/下一轮 drain；旧凭证由它的 finally 结清。
+            if (claims.containsKey(key)) return null;
             Item item = backend.poll(key);
             if (item == null) return null;
             var c = new Claim(item, claimGeneration.incrementAndGet(), key);

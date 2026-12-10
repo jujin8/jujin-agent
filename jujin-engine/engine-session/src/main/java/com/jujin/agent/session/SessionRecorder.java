@@ -83,15 +83,14 @@ public final class SessionRecorder {
     public Consumer<AgentEvent> sink() {
         return event -> {
             try {
-                long s = store.nextSeq(accountId, sessionId);
-                var envelope = new EventProtocol.Envelope(
-                    EventProtocol.VERSION, s, EventProtocol.typeOf(event),
-                    System.currentTimeMillis(), withTurnId(EventProtocol.dataOf(event)));
-                store.append(accountId, sessionId, envelope);
+                store.appendNext(accountId, sessionId,
+                    s -> new EventProtocol.Envelope(
+                        EventProtocol.VERSION, s, EventProtocol.typeOf(event),
+                        System.currentTimeMillis(), withTurnId(EventProtocol.dataOf(event))),
+                    onAppend);
                 store.heartbeat(accountId, sessionId);
-                if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
             } catch (RuntimeException e) {
-                LOG.debug("会话记录失败（不影响对话）: {}", e.getMessage());
+                LOG.warn("会话记录失败（不影响对话，但事件缺失）: {}", e.getMessage());
             }
         };
     }
@@ -169,14 +168,13 @@ public final class SessionRecorder {
      */
     public void progress(String type, java.util.Map<String, Object> data) {
         try {
-            long s = store.nextSeq(accountId, sessionId);
-            var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, type,
-                System.currentTimeMillis(), withTurnId(data));
-            store.append(accountId, sessionId, envelope);
+            store.appendNext(accountId, sessionId,
+                s -> new EventProtocol.Envelope(EventProtocol.VERSION, s, type,
+                    System.currentTimeMillis(), withTurnId(data)),
+                onAppend);
             store.heartbeat(accountId, sessionId);
-            if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
         } catch (RuntimeException e) {
-            LOG.debug("进度事件写入失败（不影响任务）: {}", e.getMessage());
+            LOG.warn("进度事件写入失败（不影响任务，但事件缺失）: {}", e.getMessage());
         }
     }
 
@@ -217,7 +215,6 @@ public final class SessionRecorder {
                         java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
                         String stop, String kind, boolean usable, String explicitTurnId) {
         try {
-            long s = store.nextSeq(accountId, sessionId);
             var data = new java.util.LinkedHashMap<String, Object>();
             data.put("role", role == null ? "" : role);
             data.put("text", text == null ? "" : text);
@@ -228,12 +225,12 @@ public final class SessionRecorder {
             if (stop != null && !stop.isBlank()) data.put("stop", stop);
             if (kind != null && !kind.isBlank()) data.put("kind", kind);
             if (!usable) data.put("usable", false);
-            var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, "message",
-                System.currentTimeMillis(), withTurnId(data, explicitTurnId));
-            store.append(accountId, sessionId, envelope);
-            if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
+            store.appendNext(accountId, sessionId,
+                s -> new EventProtocol.Envelope(EventProtocol.VERSION, s, "message",
+                    System.currentTimeMillis(), withTurnId(data, explicitTurnId)),
+                onAppend);
         } catch (RuntimeException e) {
-            LOG.debug("消息写入失败: {}", e.getMessage());
+            LOG.warn("消息写入失败（事件缺失）: {}", e.getMessage());
         }
     }
 
@@ -280,14 +277,13 @@ public final class SessionRecorder {
     private void progressWithTurn(String type, java.util.Map<String, Object> data,
                                   String explicitTurnId) {
         try {
-            long s = store.nextSeq(accountId, sessionId);
-            var envelope = new EventProtocol.Envelope(EventProtocol.VERSION, s, type,
-                System.currentTimeMillis(), withTurnId(data, explicitTurnId));
-            store.append(accountId, sessionId, envelope);
+            store.appendNext(accountId, sessionId,
+                s -> new EventProtocol.Envelope(EventProtocol.VERSION, s, type,
+                    System.currentTimeMillis(), withTurnId(data, explicitTurnId)),
+                onAppend);
             store.heartbeat(accountId, sessionId);
-            if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
         } catch (RuntimeException e) {
-            LOG.debug("进度事件写入失败（不影响任务）: {}", e.getMessage());
+            LOG.warn("进度事件写入失败（不影响任务，但事件缺失）: {}", e.getMessage());
         }
     }
 
@@ -314,22 +310,21 @@ public final class SessionRecorder {
     /** 带附加字段的状态事件（如挂起时的待批准工具清单）。 */
     private void setState(SessionStore.TurnState state, java.util.Map<String, Object> extra) {
         try {
-            long s = store.nextSeq(accountId, sessionId);
             var data = new java.util.LinkedHashMap<String, Object>();
             data.put("state", state.name());
             if (extra != null) data.putAll(extra);
-            var envelope = new EventProtocol.Envelope(
-                EventProtocol.VERSION, s, "turn_state", System.currentTimeMillis(),
-                withTurnId(data));
-            store.append(accountId, sessionId, envelope);
-            if (store.exists(accountId, sessionId)) onAppend.accept(envelope);
+            store.appendNext(accountId, sessionId,
+                s -> new EventProtocol.Envelope(
+                    EventProtocol.VERSION, s, "turn_state", System.currentTimeMillis(),
+                    withTurnId(data)),
+                onAppend);
             if (state == SessionStore.TurnState.IDLE) {
                 store.markDead(accountId, sessionId);      // 收尾即不活跃
             } else {
                 store.heartbeat(accountId, sessionId);
             }
         } catch (RuntimeException e) {
-            LOG.debug("turn 状态写入失败: {}", e.getMessage());
+            LOG.warn("turn 状态写入失败（状态可能不同步）: {}", e.getMessage());
         }
     }
 }

@@ -10,6 +10,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,11 +59,19 @@ public final class SessionHub {
                 k -> ConcurrentHashMap.newKeySet()).add(sub);
             subscriber.onSubscribe(sub);
 
-            // 先回放历史再直播 —— 同一条缓冲，天然保序。
-            // 订阅者通常在 onSubscribe 里就 request 了，所以回放会立刻下发。
-            for (var e : store.eventsAfter(accountId, sessionId, after)) {
-                if (SessionEventType.isInternal(e.type())) continue;
-                sub.push(e);
+            // 先回放历史再直播。**不能直接让直播事件和回放抢同一条队列**：
+            // 订阅注册在前，回放期间产生的直播事件会先入队，旧历史随后才追上来，
+            // 客户端就会先看到新 turnId、再看到旧正文（实测 TUI 把旧回答当成新一轮）。
+            // 因此回放期间把直播事件暂存，回放结束后按 seq 合并。
+            try {
+                var history = store.eventsAfter(accountId, sessionId, after);
+                for (var e : history) {
+                    if (SessionEventType.isInternal(e.type())) continue;
+                    sub.replay(e);
+                }
+            } finally {
+                // 即使历史读取异常，也要解除“回放中”，否则直播事件会一直被暂存。
+                sub.finishReplay();
             }
         };
     }
@@ -72,7 +81,7 @@ public final class SessionHub {
         var set = subscribers.get(key(accountId, sessionId));
         if (set == null || set.isEmpty()) return;
         if (SessionEventType.isInternal(envelope.type())) return;
-        for (var sub : set) sub.push(envelope);
+        for (var sub : set) sub.live(envelope);
     }
 
     /** 当前订阅者数（观测/测试）。 */
@@ -113,6 +122,12 @@ public final class SessionHub {
         private final java.util.concurrent.atomic.AtomicLong demand =
             new java.util.concurrent.atomic.AtomicLong();
         private volatile long lastSeq;
+        /** 回放期间先留住直播事件，回放结束再按 seq 合并；否则旧历史会排到新事件后面。 */
+        private final Object replayLock = new Object();
+        private boolean replaying = true;
+        /** 回放过的 seq。不能用“seq ≤ 最大值”判重：seq 分配和落盘不是原子的，可能先写大号。 */
+        private final java.util.Set<Long> replayedSeqs = new java.util.HashSet<>();
+        private final ArrayList<EventProtocol.Envelope> pendingLive = new ArrayList<>();
 
         Sub(String accountId, String sessionId, Flow.Subscriber<? super SseEvent> downstream) {
             this.accountId = accountId;
@@ -120,8 +135,42 @@ public final class SessionHub {
             this.downstream = downstream;
         }
 
+        /** 回放事件：历史本身已按 seq 升序，直接入队。 */
+        void replay(EventProtocol.Envelope e) {
+            synchronized (replayLock) {
+                replayedSeqs.add(e.seq());
+            }
+            push(e);
+        }
+
+        /** 直播事件：回放尚未结束时先暂存，避免插到旧历史前面。 */
+        void live(EventProtocol.Envelope e) {
+            synchronized (replayLock) {
+                if (replaying) {
+                    pendingLive.add(e);
+                    return;
+                }
+            }
+            push(e);
+        }
+
+        /** 回放结束：合并暂存的直播事件；与回放重叠的 seq 跳过。 */
+        void finishReplay() {
+            synchronized (replayLock) {
+                replaying = false;
+                pendingLive.sort(java.util.Comparator.comparingLong(EventProtocol.Envelope::seq));
+                for (var e : pendingLive) {
+                    // 只跳过**确实已经回放过**的同 seq；不能按水位线丢，
+                    // 否则 seq 分配/落盘乱序时会静默少一条事件。
+                    if (!replayedSeqs.contains(e.seq())) push(e);
+                }
+                pendingLive.clear();
+                replayedSeqs.clear();
+            }
+        }
+
         /**
-         * 入队（回放与直播同一条缓冲，天然保序）。
+         * 入队（回放事件直接入队；直播事件在回放结束后才走这里）。
          *
          * <p>**尊重 request(n)**：下游没请求就不发。这不是礼节，是必需的 ——
          * `SseEmitter` 会按需请求；如果我们无视需求猛推，事件会堆在它内部，

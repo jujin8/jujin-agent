@@ -611,7 +611,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             @Override public String description() {
                 return "看当前账户的**组合层面**风险：集中度、行业暴露、两两相关性、历史最大回撤。"
                     + "用户问「我这几只票风险大吗」「我的钱是不是押在一个方向上」时用。"
-                    + "这是组合视角；单只票的深挖请用 diagnose。";
+                    + "这是组合视角；单只票的深挖请用 deep_diagnosis，多持仓逐票体检用 holding_review。";
             }
             @Override public String whenToUse() { return "用户问「我这几只票风险大吗/是不是押在一个方向」"; }
             @Override public com.jujin.agent.runtime.core.Sensitivity sensitivity() { return com.jujin.agent.runtime.core.Sensitivity.READ; }
@@ -852,7 +852,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             sb.append("\n注：以下持仓取不到实时行情，按成本价估算市值 —— ")
                 .append(String.join("、", estimated)).append('\n');
         }
-        sb.append("\n如需深挖单只票，用 diagnose；如需调整，用 portfolio_plan（后续提供）。");
+        sb.append("\n如需深挖单只票，用 deep_diagnosis；多持仓逐票体检用 holding_review。");
         return sb.toString();
     }
 }

@@ -171,18 +171,24 @@ public final class ValuationAbility implements Ability {
             .append("｜PB ").append(fmt(latest.pbMrq(), 2))
             .append("｜PS ").append(fmt(latest.psTtm(), 2))
             .append("｜PCF ").append(fmt(latest.pcfOcfTtm(), 2)).append('\n');
-        sb.append("总市值 ").append(yi(latest.totalMcap())).append(" 亿\n");
+        sb.append("总市值（估值日） ").append(yi(latest.totalMcap())).append(" 亿\n");
 
+        String pePct = "—";
+        String pbPct = "—";
+        String psPct = "—";
         if (history != null && !history.isEmpty()) {
             var pe = ValuationStats.positive(history.stream().map(ValuationRecord::peTtm).toList());
             var pb = ValuationStats.positive(history.stream().map(ValuationRecord::pbMrq).toList());
             var ps = ValuationStats.positive(history.stream().map(ValuationRecord::psTtm).toList());
+            pePct = percentile(pe, latest.peTtm());
+            pbPct = percentile(pb, latest.pbMrq());
+            psPct = percentile(ps, latest.psTtm());
             sb.append("历史分位（").append(history.get(0).date()).append(" ~ ")
                 .append(history.get(history.size() - 1).date()).append("，")
                 .append(history.size()).append(" 个样本）：")
-                .append("PE ").append(percentile(pe, latest.peTtm()))
-                .append("｜PB ").append(percentile(pb, latest.pbMrq()))
-                .append("｜PS ").append(percentile(ps, latest.psTtm()))
+                .append("PE ").append(pePct)
+                .append("｜PB ").append(pbPct)
+                .append("｜PS ").append(psPct)
                 .append('\n');
         } else {
             sb.append("历史分位：本地没有足够历史（估值分位不可用）。\n");
@@ -190,7 +196,8 @@ public final class ValuationAbility implements Ability {
 
         String industry = industryOf(code);
         if (industry == null || industry.isBlank()) {
-            sb.append("行业：未分类，无法做行业估值对比。\n");
+            // 不能把别的板块中位数套到未分类个股上；这正是“21% 折价”类误算的来源。
+            sb.append("行业：未分类，无法做行业估值对比（不要用其他板块中位数代替本股行业）。\n");
         } else if (snapshot == null) {
             sb.append("行业（").append(industry).append("）：该日期没有全市场估值快照，无法对比。\n");
         } else {
@@ -211,7 +218,21 @@ public final class ValuationAbility implements Ability {
         }
 
         sb.append("\n说明：PE≤0 视为亏损，不参与分位/中位数；市值为总市值（非自由流通）；")
-            .append("分位按本地可用历史计算，不等于 3/5 年分位。");
+            .append("分位按本地可用历史计算，不等于 3/5 年分位。")
+            .append("本工具是估值日快照；实时 PE/总市值用 get_quotes。");
+        sb.append("\n结构化指标：{")
+            .append("\"asOf\":\"").append(usedDate).append("\",")
+            .append("\"percentile\":{\"pe\":\"").append(pePct)
+            .append("\",\"pb\":\"").append(pbPct)
+            .append("\",\"ps\":\"").append(psPct).append("\"},")
+            .append("\"peTtm\":").append(jsonNum(latest.peTtm())).append(',')
+            .append("\"pbMrq\":").append(jsonNum(latest.pbMrq())).append(',')
+            .append("\"psTtm\":").append(jsonNum(latest.psTtm())).append(',')
+            .append("\"totalMcapYi\":").append(jsonNum(latest.totalMcap() == null
+                ? null : latest.totalMcap().divide(BigDecimal.valueOf(100_000_000),
+                    2, java.math.RoundingMode.HALF_UP))).append(',')
+            .append("\"historySamples\":").append(history == null ? 0 : history.size())
+            .append("}");
         return ToolResult.ok(sb.toString().trim());
     }
 
@@ -267,6 +288,11 @@ public final class ValuationAbility implements Ability {
     private static String yi(BigDecimal v) {
         if (v == null) return "—";
         return String.format(Locale.ROOT, "%,.1f", v.doubleValue() / 1e8);
+    }
+
+    private static String jsonNum(BigDecimal v) {
+        if (v == null) return "null";
+        return v.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
     }
 
     private static String numOrDash(Double v) {

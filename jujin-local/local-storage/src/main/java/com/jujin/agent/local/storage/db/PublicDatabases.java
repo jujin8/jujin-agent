@@ -251,6 +251,22 @@ public final class PublicDatabases implements AutoCloseable, com.jujin.agent.sto
                 + "不要用旧版本继续写库");
         }
 
+        // 指数成交量单独自证：V102 之前是“股”，之后统一为手。
+        String volumeMarker = metaValue(db, QuoteUnits.VOLUME_KEY);
+        long indexRows = 0;
+        try {
+            indexRows = scalarLong(db, "SELECT COUNT(*) AS n FROM bars WHERE is_index = 1");
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("quote 成交量口径校验失败：无法读取指数行（"
+                + e.getMessage() + "）", e);
+        }
+        if (indexRows > 0 && !QuoteUnits.isLot(volumeMarker)) {
+            throw new IllegalStateException("quote 指数成交量口径未确认：is_index=1 有 "
+                + indexRows + " 行，但 app_meta." + QuoteUnits.VOLUME_KEY + "="
+                + volumeMarker + "（期望 " + QuoteUnits.LOT + "）。V102（股→手）可能未提交；"
+                + "请检查磁盘空间/文件锁后重启，不要用旧版本继续写库");
+        }
+
         var ratios = sampleAmountRatios(db);
         if (ratios.size() < 5) {
             LOG.warn("[db] quote 成交额抽样不足（{} 行可用），跳过量级校验", ratios.size());

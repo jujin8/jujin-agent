@@ -149,6 +149,8 @@ resolve_root() {
     printf '%s' "$out"
 }
 
+mkdir -p "$TMP/explicit-data"
+printf 'layout=1\n' > "$TMP/explicit-data/.jujin-data-root"
 EXPLICIT_ROOT="$(resolve_root env JJ_HOME="$JJ_HOME" JJ_DATA="$TMP/explicit-data" "$START")"
 [ "$EXPLICIT_ROOT" = "$TMP/explicit-data" ] \
     || fail "显式 JJ_DATA 未被优先使用（解析出 ${EXPLICIT_ROOT}）"
@@ -188,10 +190,10 @@ done
 [ -f "$EXPLICIT_DATA/quote.db" ] || fail "显式 JJ_DATA 未生效（$EXPLICIT_DATA 未生成 quote.db）"
 [ ! -f "$LEGACY/dist/data/quote.db" ] || fail "安装目录 data 不该被写入（显式 JJ_DATA 未优先）"
 [ ! -e "$LEGACY/dist/bin/data" ] || fail "数据写进了安装目录 bin/data"
-grep -qF "数据根: ${EXPLICIT_DATA}（来自 JJ_DATA；安装目录 data 为空，按 JJ_DATA 使用）" \
+grep -qF "数据根: ${EXPLICIT_DATA}（显式 JJ_DATA，已初始化）" \
     "$TMP/explicit-start.log" || fail "启动输出没有说明数据根来自 JJ_DATA"
 JJ_HOME="$EXPLICIT_HOME" JJ_DATA="$EXPLICIT_DATA" "$EXPLICIT_START" status 2>&1 \
-    | grep -qF "数据根: ${EXPLICIT_DATA}（来自 JJ_DATA；安装目录 data 为空，按 JJ_DATA 使用）" \
+    | grep -qF "数据根: ${EXPLICIT_DATA}（显式 JJ_DATA，已初始化）" \
     || fail "status 没有显示数据根来源"
 JJ_HOME="$EXPLICIT_HOME" JJ_DATA="$EXPLICIT_DATA" "$EXPLICIT_START" stop >/dev/null
 EXTRA_START=""

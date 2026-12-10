@@ -30,4 +30,15 @@ public interface LatestQuotePort {
     /** 同一市场的一批最新报价，返回 code → quote。 */
     Map<String, GlobalQuote> latestBatch(List<String> codes, Market market)
         throws IOException, InterruptedException;
+
+    /**
+     * 按**市场限定符号**取快照，主要用于指数（如 {@code sh000001}/{@code sz399001}）。
+     *
+     * <p>裸 {@code 000001} 在深市是平安银行、沪市才是上证指数；指数必须显式给前缀。
+     * 其他市场/实现不提供时返回空，调用方应给出明确失败，而不是静默当成个股。
+     */
+    default Map<String, GlobalQuote> latestBySymbols(List<String> symbols)
+        throws IOException, InterruptedException {
+        return Map.of();
+    }
 }

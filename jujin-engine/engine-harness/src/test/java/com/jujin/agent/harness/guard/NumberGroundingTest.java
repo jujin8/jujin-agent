@@ -66,6 +66,55 @@ class NumberGroundingTest {
         assertTrue(r.clean(), r.ungrounded().toString());
     }
 
+    /** 百分比若等于两个工具值的差/比，算有源（止损距离、阈值距离）。 */
+    @Test
+    void derivedPercentFromToolValuesIsGrounded() {
+        var r = NumberGrounding.check(
+            "止损距离 2.5%，距失效线 1.69%。",
+            List.of("现价 202.74 最低 197.66 毛利率 20.69% 失效线 19%"), "");
+        assertTrue(r.clean(), r.ungrounded().toString());
+    }
+
+    /**
+     * 整数写法是证据值的舍入，不算编造。
+     *
+     * <p>实测：工具给「营收 4421.37 亿元」，回答写「营收 4421 亿元」，
+     * 旧逻辑按字面比对判成无出处 —— 典型的误报。
+     */
+    @Test
+    void integerRoundedFromToolValueIsGrounded() {
+        var r = NumberGrounding.check(
+            "前三季营收 4421 亿元，净利 645 亿元。",
+            List.of("营收Yi 4421.37 净利Yi 645.30 毛利率 22.72%"), "");
+        assertTrue(r.clean(), r.ungrounded().toString());
+    }
+
+    /**
+     * 长证据里的舍入值也要认。
+     *
+     * <p>实测：60 日 K 线 + 新闻正文会把「数值列表」的 240 项上限撑满，
+     * 排在新闻末尾的「大宗交易 6618.07 万元」就比不到了，回答写「6618 万元」被误报。
+     */
+    @Test
+    void integerRoundedFromTrailingEvidenceIsGrounded() {
+        var noise = new StringBuilder();
+        for (int i = 0; i < 300; i++) noise.append("2026-11-").append(i % 28 + 1)
+            .append(" 收 ").append(200 + i % 50).append('.').append(i % 100)
+            .append(" 成交额 ").append(1000 + i * 7).append(".25\n");
+        noise.append("大宗交易成交金额6618.07万元，机构专用席位买入。");
+        var r = NumberGrounding.check(
+            "12-09 机构席位买入 6618 万元。", List.of(noise.toString()), "");
+        assertTrue(r.clean(), r.ungrounded().toString());
+    }
+
+    /** 带小数的数字仍必须逐字对上，不能用舍入规则放行编造的精确值。 */
+    @Test
+    void fabricatedDecimalIsStillCaught() {
+        var r = NumberGrounding.check(
+            "营收 4421.63 亿元。", List.of("营收Yi 4421.37"), "");
+        assertFalse(r.clean(), "带小数的偏差值不该被当成舍入");
+    }
+
     /** 单个百分比多半是推算，不打扰；两个以上才提示。 */
     @Test
     void singlePercentIsNotWorthTelling() {

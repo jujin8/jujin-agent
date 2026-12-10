@@ -593,7 +593,8 @@ public final class SelectionAbility implements Ability {
                     + "\n\n**加权/中性**：weighting=mcap 按总市值加权；neutralize=industry 只对概念生效，"
                     + "逐日先减所属行业收益，衡量概念相对行业的超额。"
                     + "\n\n**口径**：收益用 daily_universe 收盘价（不复权），累计净值首日=100；"
-                    + "多窗口从逐日序列派生，不是另一套数据。只支持 CN。";
+                    + "多窗口从逐日序列派生，不是另一套数据。"
+                    + "输出中的“超额(板块-全市场)”不是个股相对板块，不能混用。只支持 CN。";
             }
             @Override public String whenToUse() {
                 return "用户问「这个板块最近走势如何/连续几周强弱」「画一下板块强度曲线」时；"

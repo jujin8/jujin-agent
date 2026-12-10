@@ -129,8 +129,11 @@ final class AnalystWiring {
                 c.get(com.jujin.agent.llm.LlmSettingsSource.class)));
 
         // ── LLM health check (aggregated at /health) ─────────
-        // 就绪态每次探测从容器级联现算（含运行时补 key，无需重启；旧实现 bind 期快照）
-        b.bind(com.jujin.freeway.http.filter.HealthCheck.class).to(c ->
+        // 就绪态每次探测从容器级联现算（含运行时补 key，无需重启；旧实现 bind 期快照）。
+        // 框架 HttpModule 已有一个无 id 的默认 HealthCheck；这里显式 id("analysis")
+        // + primary()，类型注入仍选中本实现，而 BindingIndex 不会再把它当
+        // “两个匿名绑定”报 WARN（框架对带显式 id 的多绑定只记 INFO）。
+        b.bind(com.jujin.freeway.http.filter.HealthCheck.class).id("analysis").to(c ->
             new AnalysisHealthCheck(c.get(com.jujin.freeway.ioc.symbol.SymbolSource.class))).primary();
         b.bind(com.jujin.agent.llm.LlmHealthProbe.class).to(
             com.jujin.agent.llm.LlmHealthProbe.class);

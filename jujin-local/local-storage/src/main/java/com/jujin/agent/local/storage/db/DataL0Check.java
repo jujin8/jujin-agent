@@ -61,11 +61,15 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
             "SELECT COUNT(*) FROM bars WHERE strftime('%w', date(d*86400,'unixepoch')) IN ('0','6')"),
         // 量以「手」计、成交额以「万元」计：amt_万元×10000 / (v_手×均价) ≈ 100。
         // 落在 10~1000 之外说明单位或成交额有问题（旧版只按元计算，迁移到万元后会全表误报）。
+        // 只校验个股：指数没有可靠成交额，V102 起 amt=0 是正常状态，
+        // 不能把 3 万行指数当成“有量无额”的坏数据。
         new Rule(L0Rule.VOLUME_UNIT, StoragePaths.DB_QUOTE,
-            "SELECT COUNT(*) FROM bars WHERE v>0 AND amt>0 AND (h+l)>0 "
+            "SELECT COUNT(*) FROM bars WHERE is_index = 0 AND v>0 AND amt>0 AND (h+l)>0 "
                 + "AND ((amt*10000)/(v*((h+l)/2)) < 10 OR (amt*10000)/(v*((h+l)/2)) > 1000)"),
         new Rule(L0Rule.VOLUME_WITHOUT_AMOUNT, StoragePaths.DB_QUOTE,
-            "SELECT COUNT(*) FROM bars WHERE v>0 AND amt<=0"),
+            "SELECT COUNT(*) FROM bars WHERE is_index = 0 AND v>0 AND amt<=0"),
+        new Rule(L0Rule.INDEX_AMOUNT_UNAVAILABLE, StoragePaths.DB_QUOTE,
+            "SELECT COUNT(*) FROM bars WHERE is_index = 1 AND amt<>0"),
         new Rule(L0Rule.ADJ_NON_POSITIVE, StoragePaths.DB_QUOTE,
             "SELECT COUNT(*) FROM adj_factor WHERE factor<=0"),
         new Rule(L0Rule.ADJ_DUPLICATE, StoragePaths.DB_QUOTE,

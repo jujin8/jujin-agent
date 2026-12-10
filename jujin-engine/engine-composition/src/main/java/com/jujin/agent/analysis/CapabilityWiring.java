@@ -127,7 +127,14 @@ final class CapabilityWiring {
         // 诊断工具化（deep_diagnosis）—— 把 39 节点 DAG 交到 agent 手里
         // 深挖的 run 服务：提交即返回（DiagnosisAbility 的 full 档依赖它）
         b.bind(com.jujin.agent.assess.run.DiagnosisRunService.class)
-            .to(com.jujin.agent.assess.run.DiagnosisRunService.class);
+            .to(c -> new com.jujin.agent.assess.run.DiagnosisRunService(
+                c.get(com.jujin.agent.assess.engine.DiagnosisPort.class),
+                c.get(com.jujin.agent.runtime.run.RunStore.class),
+                c.get(com.jujin.agent.runtime.run.RunCancellations.class),
+                c.get(com.jujin.agent.storage.object.ObjectStoragePort.class),
+                c.get(com.jujin.agent.runtime.run.RunJobDispatch.class),
+                c.get(com.jujin.agent.runtime.run.RunJobSubmissionPort.class),
+                () -> c.get(com.jujin.agent.assess.agent.AgentDiagnosis.class)));
         // LLM 历史重放的异步编排：提交即返回 runId，结果落对象存储。
         b.bind(com.jujin.agent.assess.run.DiagnosisReplayRunService.class)
             .to(com.jujin.agent.assess.run.DiagnosisReplayRunService.class);

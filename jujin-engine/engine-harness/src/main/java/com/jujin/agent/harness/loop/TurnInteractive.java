@@ -85,7 +85,10 @@ final class TurnInteractive {
         // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
         owner.settleSteers(account, sessionId, turn.stoppedByUser());
         var turnRecorder = owner.recorder(account.accountId(), sessionId, turn.turnId());
-        return finish(turn, ref.get(), turnRecorder);
+        var outcome = finish(turn, ref.get(), turnRecorder);
+        // 同步/单请求流没有 AsyncTurns 的 afterTurn；队列不能因此停住。
+        owner.drainAsync(account, sessionId, hitl);
+        return outcome;
     }
 
     /**
@@ -123,6 +126,13 @@ final class TurnInteractive {
                 "会话有未处理的工具审批，请先允许或拒绝");
         }
         expireStaleApproval(account, recorder, sessionId);
+        // AsyncTurns 的 running 登记看不到同步/单请求流路径的租约（`/api/chat`、
+        // BFF `chat/stream`）。不先看租约就受理，异步线程稍后会拿到 BUSY 并直接
+        // 返回，这条消息既没执行也没进队列 —— 静默丢失。
+        if (owner.turns().isRunning(account.accountId(), sessionId)) {
+            return TurnFactory.enqueue(owner.queue(),
+                new TurnQueue.Item(account.accountId(), sessionId, message, hitl));
+        }
         var accepted = owner.asyncTurns().submit(account.accountId(), sessionId, ctx -> {
             // user 消息在**真正轮到时**才写：排队的那条不能提前出现，
             // 否则时间线上会先看到"第二条"，再看到它自己的回答（而且排队的还会写两遍）。

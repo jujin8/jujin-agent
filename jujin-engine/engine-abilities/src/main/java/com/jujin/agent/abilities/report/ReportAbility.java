@@ -60,7 +60,8 @@ public final class ReportAbility implements Ability {
                     + "\n\n适合：收盘后定时推送、用户问「今天怎么样」、写日报的第一段。";
             }
             @Override public String whenToUse() {
-                return "用户问「今天大盘/自选怎么样」「来份收盘简报」，或定时任务到点时";
+                return "用户要一份完整收盘简报/日报（指数+自选+公告），或收盘后定时任务到点时；"
+                    + "只问一只票或只要指数走势时不要用它（用 get_quotes / get_market_overview）。";
             }
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(

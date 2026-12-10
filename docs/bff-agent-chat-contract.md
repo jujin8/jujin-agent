@@ -312,7 +312,27 @@ V1 只定义 `text_delta`。
 }
 ```
 
-### 5.5 `tool_started`
+### 5.5 `answer_retracted`
+
+```json
+{
+  "v": 1,
+  "seq": 5,
+  "type": "answer_retracted",
+  "turnId": "t_01J...",
+  "at": 1760000000000,
+  "index": 0,
+  "reason": "missing_evidence"
+}
+```
+
+- 语义：本轮**先前已经推出去的正文作废**。Agent 在回答引用了本轮没有调用过的工具
+  （止损价、策略阈值、单季财务等）时会强制补工具并重写结论，旧正文不能留在界面上。
+- 客户端收到后必须清空当前气泡正文（`index` 对应块），再继续接收后续 `content_block_*`。
+- 不清空就会出现两段并列结论 —— 这是 V1 契约要求实现，不是可选优化。
+- 事件流里不删除旧 delta（审计需要），作废只由这个事件表达。
+
+### 5.6 `tool_started`
 
 ```json
 {
@@ -332,7 +352,7 @@ V1 只定义 `text_delta`。
 - 工具开始前，当前文本块必须先 `content_block_stop`；
 - 工具由 Agent 执行，客户端不执行工具。
 
-### 5.6 `tool_finished`
+### 5.7 `tool_finished`
 
 ```json
 {
@@ -369,7 +389,7 @@ V1 不支持审批，所以正常不会出现 `needs_approval` / `denied`；Agen
 - `tool_finished.status=failed` 后，模型可以继续；
 - 只有整轮无法继续时才发 `error`。
 
-### 5.7 `citation`
+### 5.8 `citation`
 
 ```json
 {
@@ -399,7 +419,7 @@ V1 不支持审批，所以正常不会出现 `needs_approval` / `denied`；Agen
 - 没有引用就不发；
 - V1 不做 `citations_delta` 的逐字增量。
 
-### 5.8 `turn_end`
+### 5.9 `turn_end`
 
 ```json
 {
@@ -469,7 +489,7 @@ V1 不支持审批，所以正常不会出现 `needs_approval` / `denied`；Agen
 
 `turn_end` 是正常终止帧；之后 Agent 关闭 SSE。
 
-### 5.9 `error`
+### 5.10 `error`
 
 ```json
 {
@@ -505,7 +525,7 @@ INTERNAL
 
 `retryable` 只是提示，不授权 BFF 自动重试。
 
-### 5.10 心跳
+### 5.11 心跳
 
 ```text
 : ping

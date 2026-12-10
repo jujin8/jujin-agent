@@ -32,6 +32,13 @@ final class TuiTurnStream {
 
     /** 流式期间由 TUI 自己提交、被服务端排队的消息（由 IDLE 边界逐个接力）。 */
     private final ConcurrentLinkedQueue<TurnGate> queuedTurns = new ConcurrentLinkedQueue<>();
+    /**
+     * 每次 ask 的流水号。
+     *
+     * <p>`finished` 的 3 秒兜底线程属于某一轮；如果下一轮已经开始，旧线程
+     * 不能再调用 `owner.streaming(false)`，否则会把新一轮误停。
+     */
+    private final AtomicLong turnSequence = new AtomicLong();
 
     TuiTurnStream(TuiMain owner) {
         this.owner = owner;
@@ -56,7 +63,8 @@ final class TuiTurnStream {
     }
 
     /**
-     * @param depth 审批通过后自动重发的层数 —— 上限 2，防"模型反复要同一件事"时无限循环
+     * @param depth 连续处理审批批次的层数 —— 上限 2，防"模型反复要同一件事"时无限循环；
+     *              审批恢复由服务端 resume 原 tool call，不重发原消息
      */
     void ask(String message, Terminal t, LineReader reader, int depth) {
         String sessionId;
@@ -79,20 +87,7 @@ final class TuiTurnStream {
                 return;
             }
             if (resp.statusCode() / 100 != 2) {
-                int code = resp.statusCode();
-                String help = jsonField(resp.body(), "help");
-                String error = jsonField(resp.body(), "error");
-                if (code == 503) {
-                    t.writer().println("✗ 模型未配置"
-                        + (error == null ? "" : "：" + error));
-                    if (help != null) t.writer().println("  " + help);
-                    t.writer().println("  输入 /setup 完成首次配置（Web: " + owner.base() + "/setup）");
-                } else if (code == 401) {
-                    t.writer().println("✗ 模型认证失败 —— 输入 /setup 检查 API Key");
-                } else {
-                    t.writer().println("✗ 提交失败：HTTP " + code
-                        + (error == null ? "" : " · " + error));
-                }
+                t.writer().println(submitFailureText(resp.statusCode(), resp.body(), owner.base()));
                 t.writer().flush();
                 return;
             }
@@ -131,6 +126,7 @@ final class TuiTurnStream {
             new TurnGate(message, submittedAt));
         final boolean queuedWait = queued;
         final var streamEpoch = new java.util.concurrent.atomic.AtomicLong();
+        final long turnToken = turnSequence.incrementAndGet();
         owner.streaming(true);
         // **必须显式进 raw 模式**：JLine 只在 readLine() 期间开 raw，
         // 而流式这一段不在 readLine 里 —— 终端回到规范+回显模式后，
@@ -202,8 +198,11 @@ final class TuiTurnStream {
         try {
             // 中断走 Options.stop（而不是回调抛异常）：抛异常会被重连逻辑当成网络故障去重试
             // stop 的语义是"**该停了吗**"——传 streaming::get 会在开始就立刻返回（踩过）
+            // 从上次消费到的 seq 续传；TUI 不展示历史，没必要每次从 0 重放整段。
+            // 若游标落后（别的客户端/进程写入），服务端会补发；gate 仍会跳过旧轮。
             var options = new SessionEventClient.Options(
-                0, 2, 500, seq -> { }, () -> !owner.streaming());
+                owner.eventCursor(sessionId), 2, 500,
+                seq -> owner.noteEventSeq(sessionId, seq), () -> !owner.streaming());
             var atLineStart = new AtomicBoolean(true);
             // Markdown 渲染：**按整行**渲染，不逐 token —— 增量会切在 `**` 中间、
             // 表格要等整块才知道列宽。ANSI 只在真终端里开（重定向到文件时不能混转义序列）。
@@ -214,16 +213,26 @@ final class TuiTurnStream {
                 // 先标记它已开始，轮到它时不必再等一份已经消费掉的回放。
                 markQueuedFrame(frame);
                 var currentGate = gate.get();
-                if (currentGate != null && !currentGate.active()) {
-                    // 前一轮在排队消息开始前挂起了审批：不能再等自己的 user 消息，
-                    // 否则 TUI 会占着输入区，用户永远没机会批准。收口后走统一审批流程。
-                    if (TuiMain.isAwaitingUser(frame)) {
-                        TuiMain.captureAwaiting(frame, awaiting);
-                        owner.streaming(false);
-                        return;
+                if (currentGate != null) {
+                    boolean wasActive = currentGate.active();
+                    if (!wasActive) {
+                        // 前一轮在排队消息开始前挂起了审批：不能再等自己的 user 消息，
+                        // 否则 TUI 会占着输入区，用户永远没机会批准。收口后走统一审批流程。
+                        //
+                        // **只认提交之后的审批事件**：事件流从 seq 0 回放，历史里可能
+                        // 有很多旧的 AWAITING_USER；拿它们提前收口会让 TUI 去查一个
+                        // 已不存在的 pending，随后本轮真正需要批准时反而错过。
+                        if (stopsForApprovalBeforeStart(currentGate, frame)) {
+                            TuiMain.captureAwaiting(frame, awaiting);
+                            owner.streaming(false);
+                            return;
+                        }
                     }
+                    // **开闸后仍要逐帧过滤**：服务端回放历史时可能插入稍后产生的
+                    // 直播事件（旧历史跟在新的 user 消息后面到达）；只按"已开闸"
+                    // 放行，会把旧回答/旧 finished 渲染成本轮结果。
                     if (!currentGate.accept(frame)) return;   // 旧轮事件：不渲染、也不收工
-                    if (queuedWait) {
+                    if (queuedWait && !wasActive && currentGate.active()) {
                         t.writer().println("▶ 已轮到排队消息，开始执行");
                         t.writer().flush();
                     }
@@ -263,8 +272,21 @@ final class TuiTurnStream {
                     long epoch = streamEpoch.get();
                     Thread.ofVirtual().start(() -> {
                         try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
-                        if (streamEpoch.get() == epoch) owner.streaming(false);
+                        // 只停**同一 ask、同一接力轮**；下一轮 ask 开始后旧兜底必须失效。
+                        if (turnSequence.get() == turnToken && streamEpoch.get() == epoch) {
+                            owner.streaming(false);
+                        }
                     });
+                }
+                // 正文作废（缺证据补工具后重写）：终端里已打印的文字擦不掉，
+                // 明确标一行分隔，避免上面那段旧结论被当成最终答案。
+                if ("answer_retracted".equals(frame.type())) {
+                    for (var l : markdown.flush()) TuiMain.printRendered(t, l, atLineStart);
+                    if (!atLineStart.get()) t.writer().println();
+                    t.writer().println("…（系统校验：上一段回答缺少本轮工具证据，正在重写）");
+                    t.writer().flush();
+                    atLineStart.set(true);
+                    return;
                 }
                 // 正文走 Markdown 渲染器（按行输出）；其它事件仍由 TuiRenderer 处理
                 if ("model_delta".equals(frame.type())) {
@@ -338,6 +360,8 @@ final class TuiTurnStream {
         private final long queuedAt;
         private boolean active;
         private String turnId = "";
+        /** 开闸帧的 seq；无 turnId 的帧还必须不早于它。 */
+        private long startSeq = -1;
 
         TurnGate(String message, long queuedAt) {
             this.message = message == null ? "" : message;
@@ -354,6 +378,7 @@ final class TuiTurnStream {
                 if (!matches(frame)) return false;
                 active = true;
                 turnId = turnIdOf(frame);
+                startSeq = frame == null ? -1 : frame.seq();
                 return true;
             }
             return sameTurn(frame);
@@ -364,17 +389,33 @@ final class TuiTurnStream {
             return isOwnUserMessage(frame);
         }
 
+        /**
+         * 该帧是否发生在本次提交之后（或没有时间戳）。
+         *
+         * <p>回放从 seq 0 开始，旧历史里也可能有 AWAITING_USER；只有提交之后的
+         * 挂起才可能是“排在当前消息前面的那一轮”，旧的必须忽略。
+         */
+        boolean sinceSubmit(SessionEventClient.Frame frame) {
+            return frame == null || frame.at() <= 0 || frame.at() >= queuedAt - 500;
+        }
+
         /** 已经在流里见过这条 user 记录时，轮到该 gate 就直接进入渲染。 */
         void markActive(SessionEventClient.Frame frame) {
             active = true;
             turnId = turnIdOf(frame);
+            startSeq = frame == null ? -1 : frame.seq();
         }
 
         private boolean sameTurn(SessionEventClient.Frame frame) {
             if (turnId.isBlank() || frame == null || frame.data() == null) return true;
             String other = turnIdOf(frame);
-            // 没有 turnId 的是旧数据/轮次外事件，不能因为缺失就丢掉。
-            return other.isBlank() || turnId.equals(other);
+            if (other.isBlank()) {
+                // 旧数据/轮次外事件可能没有 turnId。开闸后只接受提交之后、且 seq
+                // 不早于开闸帧的事件：断线/并发回放会把旧正文、旧 finished 插到后面，
+                // 不能只靠时间戳（老事件可能没有 at）。
+                return sinceSubmit(frame) && frame.seq() >= startSeq;
+            }
+            return turnId.equals(other);
         }
 
         private boolean isOwnUserMessage(SessionEventClient.Frame frame) {
@@ -392,6 +433,42 @@ final class TuiTurnStream {
             Object raw = frame.data().get("turnId");
             return raw == null ? "" : String.valueOf(raw);
         }
+    }
+
+    /** 开闸前是否该因“上一轮审批”提前收口；历史回放里的旧 AWAITING_USER 不算。 */
+    static boolean stopsForApprovalBeforeStart(TurnGate gate, SessionEventClient.Frame frame) {
+        return gate != null && !gate.active()
+            && TuiMain.isAwaitingUser(frame) && gate.sinceSubmit(frame);
+    }
+
+    /**
+     * 提交失败的可操作文案。
+     *
+     * <p>409 不是网络错误：服务端此时有未处理的工具审批，继续重发只会重复建轮。
+     * 这里必须把后端的 {@code reason} 翻出来，并指向 /approvals。
+     */
+    static String submitFailureText(int code, String body, String base) {
+        String help = jsonField(body, "help");
+        String error = jsonField(body, "error");
+        if (code == 503) {
+            var sb = new StringBuilder("✗ 模型未配置")
+                .append(error == null ? "" : "：" + error);
+            if (help != null) sb.append('\n').append("  ").append(help);
+            sb.append("\n  输入 /setup 完成首次配置（Web: ").append(base).append("/setup）");
+            return sb.toString();
+        }
+        if (code == 401) {
+            return "✗ 模型认证失败 —— 输入 /setup 检查 API Key";
+        }
+        if (code == 409) {
+            String reason = jsonField(body, "reason");
+            String detail = reason != null ? reason : error;
+            return "✗ 有工具审批待处理"
+                + (detail == null ? "" : "：" + detail)
+                + "\n  请先输入 /approvals 查看并处理（或 /approve、/deny）；"
+                + "本条消息未提交，处理完再发送。";
+        }
+        return "✗ 提交失败：HTTP " + code + (error == null ? "" : " · " + error);
     }
 
     private static String jsonField(String body, String key) {

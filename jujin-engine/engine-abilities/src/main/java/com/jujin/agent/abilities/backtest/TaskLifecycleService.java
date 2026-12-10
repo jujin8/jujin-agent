@@ -36,8 +36,8 @@ final class TaskLifecycleService {
         return new Tool() {
             @Override public String name() { return "get_task_status"; }
             @Override public String description() {
-                return "查询长任务的进度与结论：支持回测（run_backtest）和 full 深挖"
-                    + "（deep_diagnosis depth=full）的 runId。"
+                return "查询长任务的进度与结论：支持回测（run_backtest）和深挖"
+                    + "（deep_diagnosis depth=full/agent）的 runId。"
                     + "\n\n状态会区分：排队中 / 执行中 / 已完成 / 失败 / 已取消 / 被中断 / 未启动；"
                     + "不要把「被中断」当成「没有风险」。";
             }
@@ -48,7 +48,7 @@ final class TaskLifecycleService {
             @Override public Map<String, Object> parametersSchema() {
                 return Map.of("type", "object", "properties", Map.of(
                     "runId", Map.of("type", "string",
-                        "description", "run_backtest 或 deep_diagnosis(full) 返回的 runId")),
+                        "description", "run_backtest 或 deep_diagnosis(full/agent) 返回的 runId")),
                     "required", List.of("runId"));
             }
             @Override public ToolResult invoke(Map<String, Object> args) {
@@ -94,8 +94,8 @@ final class TaskLifecycleService {
         return new Tool() {
             @Override public String name() { return "get_task_result"; }
             @Override public String description() {
-                return "按 runId 读取长任务结果：回测返回完成摘要；full 深挖按 offset/maxChars 分页读取全文"
-                    + "（默认 4000 字符，单次上限 8000）。"
+                return "按 runId 读取长任务结果：回测返回完成摘要；full/agent 深挖按 offset/maxChars"
+                    + " 分页读取全文（默认 4000 字符，单次上限 8000）。"
                     + "\n\n任务仍在运行/失败/取消时明确说明，不把空摘要当成「没有结论」。";
             }
             @Override public String whenToUse() {
@@ -195,9 +195,10 @@ final class TaskLifecycleService {
         return new Tool() {
             @Override public String name() { return "cancel_task"; }
             @Override public String description() {
-                return "取消一条正在运行的长任务（回测或 full 深挖）。写操作，需要确认。"
-                    + "\n\n**停止时机**：回测在当前交易日结束后生效；深挖在下一个节点边界停下"
-                    + "（已发出的那一次模型调用会跑完），结果作废。"
+                return "取消一条正在运行的长任务（回测或 full/agent 深挖）。写操作，需要确认。"
+                    + "\n\n**停止时机**：回测在当前交易日结束后生效；full DAG 在下一个节点边界停下；"
+                    + "agent 模式立即落取消终态并丢弃结果，但已经发出的模型调用可能继续到当前轮结束。"
+                    + "结果一律作废。"
                     + "\n\n已结束的任务返回「无需取消」，未知 runId 明确报找不到，不假装成功。";
             }
             @Override public String whenToUse() {

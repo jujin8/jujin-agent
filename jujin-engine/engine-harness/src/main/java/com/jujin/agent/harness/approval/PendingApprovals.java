@@ -179,8 +179,8 @@ public final class PendingApprovals {
      * 写入一个决策。已用同一决定重复调用幂等；换决定返回 CONFLICT。
      * 不做 resume —— 是否 resume 由调用方在 allDecided 后决定。
      */
-    public Change decide(String accountId, String sessionId, String approvalId,
-                         String callId, boolean granted) {
+    public synchronized Change decide(String accountId, String sessionId, String approvalId,
+                                      String callId, boolean granted) {
         var found = current(accountId, sessionId);
         if (found.isEmpty()) return new Change(Outcome.NOT_FOUND, null);
         var s = found.get();
@@ -204,12 +204,13 @@ public final class PendingApprovals {
     }
 
     /** resume 成功后标记；之后再决策返回 CONFLICT，避免把已恢复批次当新卡。 */
-    public void markResumed(String accountId, String sessionId, String approvalId) {
+    public synchronized void markResumed(String accountId, String sessionId, String approvalId) {
         append(accountId, sessionId, SessionEventType.APPROVAL_RESUMED,
             Map.of("approvalId", approvalId));
     }
 
-    public void expire(String accountId, String sessionId, String approvalId, String reason) {
+    public synchronized void expire(String accountId, String sessionId, String approvalId,
+                                    String reason) {
         append(accountId, sessionId, SessionEventType.APPROVAL_EXPIRED,
             Map.of("approvalId", approvalId, "reason", reason == null ? "EXPIRED" : reason));
     }
