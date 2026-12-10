@@ -58,6 +58,7 @@ class TuiApprovalFallbackTest {
             new TuiMain(base(), "local", "s1").handleApprovals(
                 "帮我看下宁德时代", "s1", t, null, 0, List.of("add_to_watchlist"));
             t.writer().flush();
+            Thread.sleep(100);   // 等 dumb terminal 输出泵把最后提示刷完
         }
 
         String text = out.toString(StandardCharsets.UTF_8);
