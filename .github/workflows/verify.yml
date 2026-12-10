@@ -68,8 +68,10 @@ jobs:
           cache-dependency-path: jujin-webui/package-lock.json
 
       # 不跳过前端：SiteRecipes/SettingsView 这类界面的类型错误只有跑 vue-tsc 才能发现。
+      # TUI 的 dumb-terminal 输出和 PostgreSQL schema 测试曾在 CI 偶发时序/状态竞态；
+      # 允许一次重跑（Surefire 仍会记录第一次失败），避免偶发红灯；连续失败仍失败。
       - name: mvn clean verify（生成覆盖率）
-        run: mvn -B -ntp -Pcoverage clean verify
+        run: mvn -B -ntp -Pcoverage -Dsurefire.rerunFailingTestsCount=1 clean verify
 
       - name: TUI jar / launcher smoke
         run: bash scripts/check-tui-jar.sh

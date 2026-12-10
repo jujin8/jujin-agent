@@ -7,12 +7,12 @@
 
 | 仓库 / workflow | 触发 | 内容 |
 |---|---|---|
-| `jujin-agent` / `verify.yml` | push main、PR、手动 | 全量 `mvn -Pcoverage clean verify`（含前端 Vitest、JaCoCo 关键模块覆盖率门、真实 PostgreSQL cloud 测试、五道架构断言） |
+| `jujin-agent` / `verify.yml` | push main、PR、手动 | 全量 `mvn -Pcoverage clean verify`（含前端 Vitest、JaCoCo 关键模块覆盖率门、真实 PostgreSQL cloud 测试、架构/文档守卫）；失败测试允许一次重跑，连续失败仍失败 |
 
 ## 质量门
 
 ```bash
-# Java：2277 测试 + 五道架构守卫（快速迭代）
+# Java：全量测试 + 架构/文档守卫（快速迭代）
 mvn -o -DskipFrontend=true verify
 
 # 覆盖率门：关键模块最低线（CI 使用这两条）
@@ -21,6 +21,9 @@ python3 scripts/check-coverage.py
 
 # 前端：样式守卫 + Vitest + vue-tsc + vite build
 cd jujin-webui && npm run build
+
+# 文档状态：受控数字 + 活跃文档链接 + 已实现功能不得标“未实现”
+python3 scripts/check-docs.py
 
 # 格式门：行尾空白 / EOF 换行 / Java 制表符
 python3 scripts/check-format.py

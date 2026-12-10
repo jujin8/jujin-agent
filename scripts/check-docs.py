@@ -73,8 +73,58 @@ for f in (ROOT / "jujin-local/local-http/src/main/java").rglob("*.java"):
 check_group("AGENTS.md", r"（(\d+) 条注册 / (\d+) 个唯一路径）",
             [route_calls, len(route_paths)], "路由数")
 
+
+# ── 4) 活跃文档的本地链接必须存在（归档文档不参与）──
+def check_links() -> None:
+    docs = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "ROADMAP.md"]
+    docs += sorted((ROOT / "docs").glob("*.md"))
+    link = re.compile(r"!?\[[^\]]*]\(([^)]+)\)")
+    for doc in docs:
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        for m in link.finditer(text):
+            raw = m.group(1).strip()
+            if not raw or raw.startswith(("#", "http://", "https://", "mailto:")):
+                continue
+            target = raw.split("#", 1)[0].strip()
+            if not target or target.startswith(("data:", "javascript:")):
+                continue
+            resolved = (doc.parent / target).resolve()
+            if not resolved.exists():
+                failures.append(str(doc.relative_to(ROOT)) + ":" + str(line_of(text, m.start()))
+                                + " 本地链接不存在: " + target)
+
+# ── 5) 已实现功能不得在活跃文档里继续标“未实现” ──
+# 这是“状态”而不是“数字”：代码已经有实现，路线图却还写未实现，会让下一位判断错误。
+# 新增功能时在表里加一条 evidence + forbidden 即可，不要求全站统一格式。
+STATUS_CHECKS = [
+    {
+        "name": "消息级 rewind",
+        "evidence": ["jujin-engine/engine-session/src/main/java/com/jujin/agent/session/SessionRewind.java"],
+        "forbidden": [
+            ("ROADMAP.md", r"P2 机制评估[\s\S]{0,500}?方案评估完成，未实现"),
+            ("ROADMAP.md", r"P2c 消息级 rewind[\s\S]{0,300}?未实现"),
+        ],
+    },
+]
+for check in STATUS_CHECKS:
+    missing = [p for p in check["evidence"] if not (ROOT / p).exists()]
+    if missing:
+        failures.append(check["name"] + " 的代码证据不存在（状态条目失效）: "
+                         + ", ".join(missing))
+        continue
+    for rel, pattern in check["forbidden"]:
+        text = read(rel)
+        m = re.search(pattern, text)
+        if m:
+            failures.append(rel + ":" + str(line_of(text, m.start()))
+                            + " " + check["name"] + " 已实现，但文档仍标未实现")
+
+check_links()
+
 if failures:
-    print("❌ 文档数字与代码不一致（P1-7 守卫）：")
+    print("❌ 文档数字/状态与代码不一致（P1-7 守卫）：")
     for f in failures:
         print("   " + f)
     sys.exit(1)
