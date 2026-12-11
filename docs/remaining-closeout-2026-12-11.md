@@ -28,7 +28,7 @@
 | 真实公网 Nginx/TLS/SSE | 待外部条件 | 本机生产配置、HTTP/2、TLS1.2/1.3、聊天/events SSE 已通过；仍需真实域名/证书链、CDN/WAF、真实 Cloud/Agent 和生产 PG |
 | 有效企业 Webhook 成功投递 | 待外部条件 | 通用 HTTPS/HMAC、三家无效 token 的真实 200+errcode FAILED 已验证；仍需企业微信/钉钉/飞书有效 token 的成功投递、限流和签名接受 |
 | quote universe 在线写/分区滚动 | 已完成核对（2026-12-11） | `CloudDataRefresh` 写 bars 后派生刷新补 `cloud_daily_universe`；`PostgresKlineWriter` 写前 `ensureYear`，`CloudBarPartitionManager` 幂等建年分区；`CloudBarPartitionMigrator` 支持 default 数据迁移 |
-| factor archive 旧版本清理/分区滚动 | 待做 | archive 按年路由/导入已具备；旧版本清理与分区滚动仍待收口 |
+| factor archive 旧版本清理/分区滚动 | 已完成核对（2026-12-11） | 本地 `FactorArchiver` 按年分区；cloud `CloudDataRetention` 动态清理 `factor.archive.*` 旧 ingest；`CloudDataRetentionTest#cleansDynamicFactorArchiveDatasetWithTwoTables` 覆盖 |
 
 ## P2：内部工程收口
 
@@ -55,8 +55,7 @@
 
 当前外部条件不可用时，优先做不依赖新账号的内部项：
 
-1. **factor archive 旧版本清理/分区滚动**：数据保留和清理策略收口；
-2. **data-backfill 版本化公共数据面**：与 quote/factor 的数据版本化目标一致；
-3. **存储统计面板、API 契约收紧、CI 提速**：工程优化，可按收益排期。
+1. **data-backfill 版本化公共数据面**：与 quote/factor 的数据版本化目标一致；
+2. **存储统计面板、API 契约收紧、CI 提速**：工程优化，可按收益排期。
 
 真实支付、公网入口、有效企业 Webhook 和旧数据迁移演练仍需外部/运维条件，不能靠本地桩替代。

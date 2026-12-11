@@ -3,6 +3,13 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## factor archive 清理/分区滚动核对（2026-12-11）
+
+- 本地 `FactorArchiver` 已有按年归档、manifest 原子更新、行数/样本校验和活动库清理；
+- cloud `CloudDataRetention` 动态遍历 `factor.archive.*`，同时清理 factor/tech 两张表，
+  `CloudDataRetentionTest#cleansDynamicFactorArchiveDatasetWithTwoTables` 覆盖；
+- 多副本矩阵和剩余清单已更新，该项不再列为待做。
+
 ## quote universe 在线写/分区滚动核对（2026-12-11）
 
 - 核对确认已有实现：`CloudDataRefresh` 写 bars 后由 `CloudDerivedDataRefresher`

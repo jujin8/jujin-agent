@@ -191,8 +191,8 @@ artifactId  runtime
 | P3 | 准确率基线 | 等待结果到期（约 2027-05-02） | 到期后用 `decision_ledger` 计算方向/超额/校准，不用 0/35 提前报基线 |
 
 多副本剩余边界：cloud 当前只注册 diagnosis；回测/批量评分的 cloud handler 未启用，
-checkpoint/execution lease 暂不适用。quote universe 在线写/分区滚动已核对完成；
-factor archive 旧版本清理、data-backfill 版本化数据面、存储统计面板继续记录在
+checkpoint/execution lease 暂不适用。quote universe 在线写/分区滚动、factor archive 旧版本清理/分区滚动已核对完成；
+data-backfill 版本化数据面、存储统计面板继续记录在
 [`multi-replica-state.md`](multi-replica-state.md)，不与上述生产收口项混为一谈。
 
 完整优先级清单（含外部阻塞、P2/P3 和暂不适用项）见
