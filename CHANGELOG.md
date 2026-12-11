@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## BFF V7 迁移演练（2026-12-11）
+
+- 在隔离 PostgreSQL schema 上执行独立 BFF 的 V1–V6 → V7：23KB pg_dump 备份、
+  V7 双重执行、旧表删除/告警字段/历史行保留检查、备份恢复均通过；
+  `BffChatProxyTest` 7 例与 `LegacyBillingRetiredTest` 1 例通过。
+- 同时确认合入 agent 的新 BFF schema 不含旧计费表，V7 只适用于独立 BFF。
+  详见 `docs/bff-v7-rehearsal-2026-12-11.md`。
+
 ## 运行手册 -pl 路径守卫（2026-12-11）
 
 - `scripts/check-docs.py` 新增模块路径校验：扫描 README/AGENTS/ROADMAP、活跃 docs、

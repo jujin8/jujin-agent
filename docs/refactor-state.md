@@ -92,6 +92,9 @@ jujin-bff    -> contracts/HTTP only
   再引入显式 allowlist + token 策略并补放行测试。
 - 运行手册 `-pl` 路径纳入 `scripts/check-docs.py`：扫描 README/AGENTS/ROADMAP、
   活跃 docs、scripts 与 GitHub workflows，模块路径没有对应 `pom.xml` 即失败。
+- BFF V7 迁移演练完成：独立 BFF 的 V1–V6 → V7 在隔离 schema 上完成备份、
+  双重执行、旧表/告警字段/行保留检查及备份恢复；详见
+  `docs/bff-v7-rehearsal-2026-12-11.md`。
 
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 
