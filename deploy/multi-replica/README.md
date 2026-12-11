@@ -109,42 +109,52 @@ nginx -p /tmp/jujin-multi/nginx \
 curl -s http://127.0.0.1:18080/healthz
 ```
 
+探针路径与生产入口一致：`/healthz`、`/readyz`、`/meta` 直连 BFF；
+不存在的 `/meta/health`、`/internal`、`/bff/v1` 前缀固定 `404`（不落 SPA）。
+`/readyz` 只给探针用，front Nginx 已加边缘限流（`2r/s`、`burst=5 nodelay`），
+不要高频轮询。
+
 ## 4. 用例
 
 ### 4.1 BFF 负载均衡
 
-注册一个唯一用户，随后通过 **front Nginx** 连续查余额 6 次：
+新 BFF 的公开入口没有注册端点，旧 `/v1/auth/register` 已下线；测试用户需在测试库
+由测试夹具 / `BffPostgresUserStore.add` 或 SQL 直接创建（示例见
+`BffBillingIntegrationTest`）。准备好用户后，通过 **front Nginx** 登录并连续查钱包 6 次：
 
 ```bash
-EMAIL="multi-lb-$(date +%s)@example.test"
-curl -s -X POST http://127.0.0.1:18080/v1/auth/register \
+curl -s -X POST http://127.0.0.1:18080/bff/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"test-password-123\",\"displayName\":\"LB Test\"}" \
-  > /tmp/jujin-multi/register.json
+  -d '{"username":"alice","password":"secret-1"}' \
+  > /tmp/jujin-multi/login.json
 
-# 用 python3 从 register.json 取 accessToken / accountId
-ACCESS_TOKEN=$(python3 -c 'import json;print(json.load(open("/tmp/jujin-multi/register.json"))["accessToken"])')
-ACCOUNT_ID=$(python3 -c 'import json;print(json.load(open("/tmp/jujin-multi/register.json"))["accounts"][0]["id"])')
-USER_ID=$(python3 -c 'import json;print(json.load(open("/tmp/jujin-multi/register.json"))["user"]["id"])')
+ACCESS_TOKEN=$(python3 -c 'import json;print(json.load(open("/tmp/jujin-multi/login.json"))["accessToken"])')
+ACCOUNT_ID=$(python3 -c 'import json;print(json.load(open("/tmp/jujin-multi/login.json"))["accountId"])')
 ```
 
-通过 BFF A 的内部充值为账户加 1.00，然后通过 front Nginx 查余额：
+给测试账户准备 1.00 余额（仅测试库；生产入账走充值单 + 支付回调，
+新 BFF 没有旧 `/internal/v1/billing/topup`）：
 
 ```bash
-curl -s -X POST http://127.0.0.1:18081/internal/v1/billing/topup \
-  -H "X-BFF-Internal-Key: $BFF_INTERNAL_KEY" \
-  -H 'Content-Type: application/json' \
-  -d "{\"userId\":\"$USER_ID\",\"amount\":1.00}"
+psql 'postgresql://127.0.0.1:5432/jujin8' <<SQL
+SET search_path TO bff;
+INSERT INTO bff_wallet(account_id, balance) VALUES ('$ACCOUNT_ID', 1.00)
+ON CONFLICT (account_id) DO UPDATE SET balance = 1.00, updated_at = now();
+SQL
+```
 
+然后通过 front Nginx 查余额：
+
+```bash
 for i in 1 2 3 4 5 6; do
-  curl -s http://127.0.0.1:18080/v1/billing/balance \
+  curl -s http://127.0.0.1:18080/bff/v1/wallet \
     -H "Authorization: Bearer $ACCESS_TOKEN"; echo
 done
 ```
 
 **期望**：
 
-- 6 次余额都是 `1.000000`；
+- 6 次 `balance` 都是 `1.00000000`；
 - `grep 'upstream=127.0.0.1:1808' /tmp/jujin-multi/nginx/logs/front.log`
   能看到 `18081` 与 `18091` 交替出现；
 - 证明 BFF 无本地钱包状态，余额来自共享 PostgreSQL。
@@ -164,7 +174,7 @@ grep -c 'ScheduleManager starting' /tmp/jujin-multi/agent-b.log  # 期望 0
 
 ```bash
 for i in 1 2; do
-  curl -sN -m 120 -X POST http://127.0.0.1:18080/v1/chat \
+  curl -sN -m 120 -X POST http://127.0.0.1:18080/bff/v1/chat/stream \
     -H "Authorization: Bearer $ACCESS_TOKEN" \
     -H 'Content-Type: application/json' \
     -H 'Accept: text/event-stream' \
@@ -178,23 +188,22 @@ for i in 1 2; do
 - 两轮都出现 `event: turn_start` 与 `event: turn_end`；
 - `grep 'internal/v1/chat/stream' /tmp/jujin-multi/nginx/logs/agent-lb.log`
   能看到 `18082` 与 `18092` 都出现过；
-- 通过 BFF 签发 agent token，再经 internal LB 读会话历史：
+- 经 BFF 的会话事件入口读历史（BFF 会用内部 token 转发到 Agent internal LB；
+  旧 `/v1/accounts/{id}/agent-token` 已从新 BFF 移除）：
 
 ```bash
-curl -s -X POST \
-  http://127.0.0.1:18080/v1/accounts/$ACCOUNT_ID/agent-token \
-  -H "Authorization: Bearer $ACCESS_TOKEN" > /tmp/jujin-multi/agent-token.json
-AGENT_TOKEN=$(python3 -c 'import json;print(json.load(open("/tmp/jujin-multi/agent-token.json"))["token"])')
-
 curl -sN -m 3 \
-  "http://127.0.0.1:18083/internal/v1/sessions/lb-shared/events?after=0" \
-  -H "Authorization: Bearer $AGENT_TOKEN"
+  "http://127.0.0.1:18080/bff/v1/sessions/lb-shared/events?after=0" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
 **期望**：历史里同时有 `SHARED-1` 和 `SHARED-2`，且分别带两个 `turnId`；
 证明两轮即使落在不同 Agent，也共享同一份会话事件。
 
 ## 5. 本机实测记录（2026-11-16）
+
+> 当时 BFF 对外路径还是 `/v1/*`；新 BFF 已统一为 `/bff/v1/*`（聊天 SSE 为
+> `POST /bff/v1/chat/stream`），本节仅作历史记录。
 
 - BFF front 访问日志交替：`upstream=127.0.0.1:18081` / `18091`；
 - Agent internal 日志交替：`upstream=127.0.0.1:18082` / `18092`；

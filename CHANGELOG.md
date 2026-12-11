@@ -3,6 +3,26 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 生产 Nginx 入口切 /bff/v1 + Webhook ACK 判定（2026-12-11）
+
+- Nginx 对外路径统一 `/bff/v1/`：聊天 SSE 为 `POST /bff/v1/chat/stream`（不缓冲、
+  不缓存、gzip off、长超时、`proxy_next_upstream off`、`x-accel-buffering: no`），
+  普通 API 与支付回调走 `/bff/v1/` 前缀；旧 `/v1/`、`/v1` 固定 404，不再代理。
+- 探针收口：`/healthz`、`/readyz`、`/meta` 直连 BFF；`/readyz` 加边缘限流
+  （`2r/s`、`burst=5 nodelay`）；`/meta/health`、`/internal`、`/bff/v1` 前缀固定 404，
+  不再落到 SPA 返回 200 HTML。
+- HTTP/2 统一用 `listen 443 ssl http2;`，nginx 1.24 与 1.25+ 都可装载（1.25.1+
+  会提示 deprecated，属预期）。
+- `scripts/smoke-nginx.sh` 增强：断言探针 stub 特征 body、支付回调 204、
+  HTTP/2 协商、SSE 分帧到达；`deploy/multi-replica` 的 front Nginx 同步路径与探针限流。
+- Webhook 告警判定（`BffWebhookAlertSender`）纳入本轮：按厂商解析 ACK
+  （企业微信/钉钉 `errcode`、飞书 `code`），2xx 但厂商语义失败仍判失败；
+  URL 协议/主机与钉钉签名路径显式校验，失败 detail 不再泄露 URL query/path；
+  支持 `BFF_ALERT_WEBHOOK_VENDOR` 覆盖厂商识别，避免“HTTP 200 即成功”的误判。
+- 真实外部 HTTPS + HMAC、三家用无效 token 的真实 200+errcode 错误均已验证；
+  有效企业凭据成功投递仍待验收。详见
+  `docs/nginx-webhook-acceptance-2026-12-11.md`。
+
 ## BFF 退款人工对账入口（2026-12-11）
 
 - 新增内部密钥保护的 `POST /bff/v1/payments/refunds/reconcile`：按 topupId 或

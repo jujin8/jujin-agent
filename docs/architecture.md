@@ -58,7 +58,7 @@ Agent：执行 + 用量 + 计费
 ```text
 独立 Token Gateway 服务
 BFF 里的 provider key
-BFF 的 /v1/chat/completions
+BFF 的旧 /v1/chat/completions（已由 POST /bff/v1/chat/stream 取代）
 BFF 的模型价格表
 Agent → BFF 的 gateway token
 Agent → BFF 的整条 LLM SSE
@@ -355,9 +355,12 @@ Agent → BFF 计费回边
 
 1. 真实微信商户/支付宝商户联调：下单、支付回调、退款、退款回查；前置条件和验收
    清单见 [`payment-real-account-integration.md`](payment-real-account-integration.md)。
-2. Nginx/TLS/SSE 生产环境验收与真实告警 Webhook 投递。
-3. 支付回调金额/渠道身份校验。
-4. Cloud full 诊断性能优化与发布门禁（需行为批准）。
+2. 生产域名/证书/公网链路验收；本机 Nginx/TLS/HTTP2/SSE 配置与真实 BFF+stub Agent
+   已验证，真实 Cloud/Agent 与公网 CDN/WAF 仍未覆盖。
+3. 企业微信/钉钉/飞书有效凭据的真实 Webhook 成功投递；通用 HTTPS/HMAC 与真实
+   错误码判定已验证。
+4. 支付回调金额/渠道身份校验。
+5. Cloud full 诊断性能优化与发布门禁（需行为批准）。
 
 新 BFF V9 已收口为唯一 baseline（V1–V8 删除）；V5 数据、旧 V9 和空 schema
 均已实跑通过，原用户/账单保留；记录见

@@ -52,6 +52,7 @@ streaming SSE proxy. It models one account per user by product decision; account
   - `BFF_PAYMENT_EVENT_RETENTION_DAYS` (默认 90；只清理已处理的回调事件，0 关闭)
   - `BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS` (默认 300，回调重放窗口)
   - `BFF_ALERT_WEBHOOK_URL` / `BFF_ALERT_WEBHOOK_SECRET`（账单超时告警；未配置只记日志）
+  - `BFF_ALERT_WEBHOOK_VENDOR`（可选：auto/wechat/dingtalk/feishu/generic；反代域名时显式指定厂商）
   - `BFF_BILL_RECONCILE_TIMEOUT_MINUTES`（默认 60，超时后转 TIMEOUT 并排告警）
   - `BFF_WECHAT_MCH_ID` / `BFF_WECHAT_APP_ID` / `BFF_WECHAT_SERIAL_NO` /
     `BFF_WECHAT_PRIVATE_KEY_PATH` / `BFF_WECHAT_API_V3_KEY` / `BFF_WECHAT_NOTIFY_URL`

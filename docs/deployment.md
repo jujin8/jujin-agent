@@ -61,7 +61,7 @@ PostgreSQL / 共享对象存储
 Nginx 配置已落盘为可直接复用的真实文件：
 
 ```text
-deploy/nginx/jujin.conf       # 主配置（TLS、SSE、/v1、静态 SPA、/internal 拒绝）
+deploy/nginx/jujin.conf       # 主配置（TLS、SSE、/bff/v1、静态 SPA、/internal 拒绝）
 deploy/nginx/README.md        # 安装、替换点、SSE 验证
 ```
 
@@ -99,6 +99,7 @@ export BFF_REFUND_RECONCILE_SECRET='<32+ 字符随机值>' # 退款人工对账�
 export BFF_BILL_RECONCILE_TIMEOUT_MINUTES=60
 export BFF_ALERT_WEBHOOK_URL='<企业微信/钉钉/飞书/自定义 HTTP>'  # 未配仅日志
 export BFF_ALERT_WEBHOOK_SECRET='<16+ 字符随机值>'
+export BFF_ALERT_WEBHOOK_VENDOR='' # 可选 auto/wechat/dingtalk/feishu/generic
 # 真实支付渠道联调清单见 docs/payment-real-account-integration.md
 # 微信支付 API v3（全部配置后启用）
 export BFF_WECHAT_MCH_ID=''
