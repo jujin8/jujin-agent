@@ -183,6 +183,7 @@ public final class BffApplication {
                         alertService.reconcileTimeouts();
                         var result = billing.reconcileAll();
                         alertService.deliverDueAlerts();
+                        topupService.reconcileRefunds();
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.reconcile(result.checked(), result.settled(), result.failed(),
                             result.pending(), durationMs);

@@ -3,6 +3,7 @@ package com.jujin.bff.port;
 import com.jujin.bff.model.BffTopup;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +38,14 @@ public interface BffTopupStorePort {
     BffTopup resetRefund(String id) throws IOException;
 
     Optional<BffTopup> findByRefundRef(String refundRef);
+
+    record RefundDue(BffTopup topup, int attempts) { }
+
+    /** REFUNDING 且到下次状态回查时间的订单。 */
+    List<RefundDue> refundsDue(Instant now, int limit);
+
+    /** 状态回查后安排下一次；attempts 用于退避。 */
+    void markRefundChecked(String id, Instant nextAttemptAt, int attempts);
 
     public List<BffTopup> list(String accountId, int limit);
 }

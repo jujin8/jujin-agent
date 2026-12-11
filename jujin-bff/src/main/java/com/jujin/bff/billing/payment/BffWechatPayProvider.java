@@ -131,6 +131,19 @@ public final class BffWechatPayProvider implements BffPaymentProvider {
     }
 
     @Override
+    public RefundResult queryRefund(String refundId) {
+        requireEnabled();
+        var request = new com.wechat.pay.java.service.refund.model.QueryByOutRefundNoRequest();
+        request.setOutRefundNo(refundId);
+        var refund = new RefundService.Builder().config(sdk()).build().queryByOutRefundNo(request);
+        Status status = refund == null ? null : refund.getStatus();
+        String state = status == null ? "PROCESSING" : status.name();
+        return new RefundResult(refund == null ? refundId
+            : (refund.getOutRefundNo() == null ? refundId : refund.getOutRefundNo()),
+            state, refund == null ? "" : refund.toString());
+    }
+
+    @Override
     public RefundNotification verifyRefund(Map<String, String> headers, String body,
                                             Map<String, String> form) {
         requireEnabled();

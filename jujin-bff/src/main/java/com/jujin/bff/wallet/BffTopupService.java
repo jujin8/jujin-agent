@@ -168,6 +168,49 @@ public final class BffTopupService {
         return topup;
     }
 
+    /**
+     * 对 REFUNDING 的充值订单主动向渠道回查退款状态；回调丢失时由后台对账推进。
+     * 成功 REFUNDED，失败退回钱包并恢复 PAID，处理中安排下一次。
+     */
+    public int reconcileRefunds() {
+        int changed = 0;
+        for (var due : topups.refundsDue(java.time.Instant.now(), 50)) {
+            var topup = due.topup();
+            String providerId = topup.provider() == null || topup.provider().isBlank()
+                ? "generic" : topup.provider();
+            BffPaymentProvider gateway = providers == null ? null : providers.any(providerId).orElse(null);
+            if (gateway == null || !gateway.enabled() || topup.refundRef() == null) {
+                scheduleRefundRetry(topup.id(), due.attempts());
+                continue;
+            }
+            try {
+                var result = gateway.queryRefund(topup.refundRef());
+                if (result == null || "PROCESSING".equalsIgnoreCase(result.status())) {
+                    scheduleRefundRetry(topup.id(), due.attempts());
+                    continue;
+                }
+                var updated = completeRefund(providerId, topup.refundRef(), result.status());
+                if (updated.status() == BffTopup.Status.REFUNDED) changed++;
+            } catch (RuntimeException | IOException e) {
+                System.err.printf("[bff] topup refund query failed id=%s ref=%s error=%s%n",
+                    topup.id(), topup.refundRef(), e.getMessage());
+                scheduleRefundRetry(topup.id(), due.attempts());
+            }
+        }
+        return changed;
+    }
+
+    private void scheduleRefundRetry(String id, int attempts) {
+        long backoff = Math.min(300, 10L * (1L << Math.min(5, Math.max(0, attempts))));
+        try {
+            topups.markRefundChecked(id,
+                java.time.Instant.now().plusSeconds(backoff), attempts + 1);
+        } catch (RuntimeException e) {
+            System.err.printf("[bff] topup refund schedule failed id=%s error=%s%n",
+                id, e.getMessage());
+        }
+    }
+
     public java.util.List<BffTopup> list(String accountId, int limit) {
         return topups.list(accountId, limit);
     }

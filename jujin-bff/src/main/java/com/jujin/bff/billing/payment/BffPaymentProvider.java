@@ -24,6 +24,9 @@ public interface BffPaymentProvider {
 
     RefundResult refund(String orderId, String refundId, BigDecimal amount, String reason);
 
+    /** 主动回查退款状态；不支持/未配置返回 null。 */
+    default RefundResult queryRefund(String refundId) { return null; }
+
     RefundNotification verifyRefund(Map<String, String> headers, String body, Map<String, String> form);
 
     /** 渠道账单下载地址；不支持/未配置返回 null。 */

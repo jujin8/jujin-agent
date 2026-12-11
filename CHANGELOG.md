@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 微信退款状态回查与后台对账（2026-12-11）
+
+- 充值订单 `REFUNDING` 增加回查元数据：`refund_attempts/refund_next_attempt_at`；
+  `V8` 迁移同步。
+- 后台对账调用微信 `RefundService.queryByOutRefundNo` 主动回查退款；
+  SUCCESS 推进 REFUNDED，FAILED 退回钱包并恢复 PAID，PROCESSING 按退避继续。
+- 新增 `BffTopupRefundReconcileTest`，覆盖 PROCESSING -> 查询 SUCCESS 的状态机推进。
+
 ## 充值订单原路退款与状态机（2026-12-11）
 
 - 新 BFF 增加 `V8__topup_refund.sql`：充值订单状态扩展

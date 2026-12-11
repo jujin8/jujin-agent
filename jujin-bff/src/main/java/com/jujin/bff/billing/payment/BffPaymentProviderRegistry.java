@@ -15,6 +15,13 @@ public final class BffPaymentProviderRegistry {
         providers.put(alipay.id(), alipay);
     }
 
+    /** 测试/嵌入：任意渠道实现。 */
+    public BffPaymentProviderRegistry(java.util.List<BffPaymentProvider> providers) {
+        if (providers != null) {
+            for (var provider : providers) this.providers.put(provider.id(), provider);
+        }
+    }
+
     public Optional<BffPaymentProvider> enabled(String id) {
         if (id == null) return Optional.empty();
         var provider = providers.get(id.strip().toLowerCase(java.util.Locale.ROOT));
