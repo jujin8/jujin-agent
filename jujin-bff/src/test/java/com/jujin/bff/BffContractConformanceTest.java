@@ -17,6 +17,10 @@ class BffContractConformanceTest {
         String spec = Files.readString(repoRoot().resolve("contracts/external-app.openapi.json"));
         assertTrue(spec.contains("\"openapi\": \"3.1.0\""));
         assertEquals(21, BffRoutes.DOCUMENTED.size());
+        assertTrue(spec.contains("\"provider\""));
+        assertTrue(spec.contains("\"REFUNDING\""));
+        assertTrue(spec.contains("\"refundRef\""));
+        assertTrue(spec.contains("\"payUrl\""));
         for (var route : BffRoutes.DOCUMENTED) {
             assertTrue(spec.contains("\"" + route.path() + "\""),
                 "external contract missing path " + route.path());

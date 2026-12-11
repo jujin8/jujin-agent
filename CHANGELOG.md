@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## BFF external Topup 契约与架构文档同步（2026-12-11）
+
+- `external-app.openapi.json` 的 `Topup` 补齐 `provider/channel/payUrl/refundRef/refundedAt`
+  与 `REFUNDING/REFUNDED` 状态；创建充值支持 `provider/channel` 字段。
+- `BffContractConformanceTest` 增加这些字段的存在性断言，防止实现再次领先契约。
+- `docs/architecture.md` 更新为新 BFF `/bff/v1/chat/stream`、充值/支付/退款/告警和
+  BFF 支付状态机；`docs/bff-agent-chat-contract.md` 同步公开代理路径。
+
 ## 微信退款回调幂等与重放保护（2026-12-11）
 
 - 新增 `V9__payment_callback_event.sql`：`provider + event_id` 持久化回调事件账本，

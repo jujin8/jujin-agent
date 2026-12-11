@@ -206,6 +206,7 @@
         "required": [
           "id",
           "accountId",
+          "provider",
           "amount",
           "currency",
           "status",
@@ -218,6 +219,17 @@
           "accountId": {
             "type": "string"
           },
+          "provider": {
+            "type": "string",
+            "description": "支付渠道：generic/wechat/alipay"
+          },
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "渠道子通道，例如 native/QR"
+          },
           "amount": {
             "type": "number"
           },
@@ -229,6 +241,8 @@
             "enum": [
               "PENDING",
               "PAID",
+              "REFUNDING",
+              "REFUNDED",
               "FAILED",
               "CANCELLED"
             ]
@@ -241,6 +255,27 @@
               "string",
               "null"
             ]
+          },
+          "payUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "渠道支付链接/二维码内容"
+          },
+          "refundRef": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "渠道 out_refund_no"
+          },
+          "refundedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "createdAt": {
             "type": "string",
@@ -762,6 +797,14 @@
                   },
                   "idempotencyKey": {
                     "type": "string"
+                  },
+                  "provider": {
+                    "type": "string",
+                    "description": "generic/wechat/alipay；默认 generic"
+                  },
+                  "channel": {
+                    "type": "string",
+                    "description": "渠道子通道，例如 native"
                   }
                 }
               }

@@ -1,7 +1,7 @@
 # BFF → Agent 流式聊天接口契约（V1）
 
 > 状态：契约已确认；Agent 侧 `POST /internal/v1/chat/stream` 已落地文本块生命周期、
-> 工具事件与断开取消；BFF `/v1/chat` SSE 代理已接入；Agent 价格表/计价/账单已接入；
+> 工具事件与断开取消；BFF `/bff/v1/chat/stream` SSE 代理已接入；Agent 价格表/计价/账单已接入；
 > BFF 已按 `turnId` 幂等扣钱包并写账单流水
 > 范围：BFF 调用 Agent 的内部聊天接口
 > 目标：单请求 SSE，客户端断开即取消；V1 不提供断线恢复
@@ -717,7 +717,7 @@ BFF 不负责：
 4. 生成 `X-Request-Id`；
 5. 打开 Agent SSE，逐帧转发；
 6. 不缓冲、不聚合、不改写正文；
-7. 将内部事件映射为公开 `/v1/chat` 事件；
+7. 将内部事件映射为公开 `/bff/v1/chat/stream` 事件；
 8. 读取 `turn_end.billing`，按账单金额入账；SSE 提前断开时按 `turnId` 调
    `GET /internal/v1/billing/turns/{sessionId}/{turnId}` 补拉账单；缺少时不做入账，
    记录 `usage_unknown`，如有预授权则释放；

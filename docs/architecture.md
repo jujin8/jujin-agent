@@ -1,6 +1,6 @@
 # jujin-agent 目标架构
 
-> 状态：目标架构，2026-11-15 确认；2026-11-18 补注
+> 状态：目标架构，2026-11-15 确认；2026-12-11 按新 BFF/支付退款更新
 > 范围：App、Nginx、BFF、Agent、Provider 的边界与数据流
 > 当前代码：Gateway 已删除，BFF 是独立服务；provider key/LLM 调用在 Agent。
 >
@@ -144,6 +144,20 @@ BFF 负责**资金**：
 账单入账
 ```
 
+充值/退款走新 BFF：
+
+```text
+POST /bff/v1/wallet/topups
+POST /bff/v1/wallet/topups/{topupId}/refund
+POST /bff/v1/payments/callback                 # generic HMAC
+POST /bff/v1/payments/callback/{provider}      # wechat/alipay
+POST /bff/v1/payments/refund/callback/{provider}
+```
+
+退款状态机为 `PAID -> REFUNDING -> REFUNDED`；微信退款回调按
+`provider + event_id` 幂等去重并校验时间戳；回调丢失时后台主动回查
+`RefundService.queryByOutRefundNo`。
+
 正常路径：
 
 ```text
@@ -189,10 +203,10 @@ BFF 按 turnId 调 GET /internal/v1/billing/turns/{sessionId}/{turnId}
 
 ## 6. 聊天数据流
 
-V1 是**单请求 SSE**：
+BFF-facing 单请求 SSE：
 
 ```text
-App POST /v1/chat
+App POST /bff/v1/chat/stream
   → Nginx
   → BFF 校验用户 JWT，签 agent JWT
   → Agent POST /internal/v1/chat/stream
@@ -201,6 +215,9 @@ App POST /v1/chat
   → BFF 逐帧转发
   → App
 ```
+
+Agent 侧能力已扩展（HITL、steer、队列、rewind），BFF 是否暴露以
+`external-app.openapi.json` 和 BFF 路由为准。
 
 关键约束：
 
@@ -240,7 +257,7 @@ turn_end
 
 ## 7. 当前实现状态
 
-截至 2026-11-15：
+截至 2026-12-11：
 
 | 项 | 状态 |
 |---|---|
@@ -251,9 +268,11 @@ turn_end
 | 真实 SSE 执行 | Agent 侧已实现 |
 | 真实计价/账单账本 | Agent 计价/账单 + BFF 钱包幂等入账已实现 |
 | 断线补扣 | Agent `turn_bill` 落盘；BFF 按 turnId 拉取对账 |
-| BFF 代理 | 已实现 `/v1/chat`，SSE 逐帧透传 |
+| BFF 代理 | 已实现 `/bff/v1/chat/stream`，SSE 逐帧透传 |
+| BFF 支付/退款 | 微信 API v3、支付宝当面付；充值退款状态机与回查 |
+| BFF 账单超时告警 | TIMEOUT + Webhook 告警与退避 |
 | Nginx SSE | `deploy/nginx/jujin.conf`；本机 `nginx -t` + HTTP/2 SSE E2E 已通过 |
-| BFF→Agent 真实进程 E2E | 已跑通（BFF + cloud Agent + SSE provider stub） |
+| BFF→Agent 真实进程 E2E | 已跑通（旧 BFF + cloud Agent + SSE provider stub）；新 BFF 待重跑 |
 | Gateway 清理 | 已完成：服务/仓库/BFF 端点/Agent token 通道已删除 |
 
 ---
@@ -327,23 +346,17 @@ thinking 流
 模型选择
 搜索开关
 异步任务
-幂等重放
 Agent → BFF 计费回边
 ```
 
 ---
 
-## 10. 下一步
+## 10. 当前剩余验证
 
-1. 把 `/internal/v1/chat/stream` 从 501 接到 `TurnRunner + TurnExecution` 的真实 SSE；
-2. 接 Agent 价格表/账单账本，产出真实 `turn_end.billing`；
-3. 处理 `SseEmitter` 关闭通知与取消传播；
-4. 实现 BFF 公共 `/v1/chat` 代理；
-5. Nginx SSE 配置；
-6. 删除 Gateway 进程与 `/v1/chat/completions`，迁移 provider 配置到 Agent；
-7. 补真实流式、断开、计费、多副本测试。
-
----
+1. 新 BFF + cloud Agent + PostgreSQL 真实进程 E2E（登录、`/bff/v1/chat/stream`、钱包、充值、退款、SSE 断开）。
+2. 新 BFF V6–V9 带数据迁移/回滚演练（旧 BFF V7 演练已完成，不能替代）。
+3. 真实微信商户/支付宝商户联调：下单、支付回调、退款回调、退款回查。
+4. Nginx/TLS/SSE 生产环境验收与真实告警 Webhook 投递。
 
 ## 11. 文档关系
 
