@@ -185,7 +185,7 @@ artifactId  runtime
 | P1 | `bff_payment_event` 保留策略 | 已完成 | 后台清理 90 天前 PROCESSED 事件，保留处理中事件；`BFF_PAYMENT_EVENT_RETENTION_DAYS=0` 可关闭，清理计数写维护日志 |
 | P1 | 退款人工对账入口 | 已完成 | 密钥保护的 `POST /bff/v1/payments/refunds/reconcile`；可查询渠道或显式确认 SUCCESS/FAILED，见 [`bff-refund-reconcile.md`](bff-refund-reconcile.md) |
 | P1 | 支付回调金额/渠道身份校验 | 已完成 | provider 回调金额与订单金额 `compareTo` 一致，不一致 `400 PAYMENT_AMOUNT_MISMATCH` 且不入账；支付宝 `app_id`、微信 `mchid`/`appid` 缺失或不符返回 401；本地签名桩与单测覆盖拒绝路径。真实商户凭据联调仍属 P0 |
-| P2 | Cloud full 诊断性能 | 基线 546–649s，需行为批准 | 并行风险席/轮次策略/分阶段耗时基线 + 发布门禁 |
+| P2 | Cloud full 诊断性能 | 现状资料已整理：历史 546–649s；当前环境缺 LLM/Cloud 市场数据，尚未复测；需行为批准 | 先按 [`cloud-diagnosis-performance-baseline-2026-12-11.md`](cloud-diagnosis-performance-baseline-2026-12-11.md) 跑 3 次同条件复测，再定轮次/模型/并行策略和发布门禁 |
 | P2 | CI 速度与 reactor 合并评估 | 可选 | CI 约 13 分钟；37 reactor 是否合并有评估结论 |
 | P3 | 真实长会话语料/上下文压缩评测 | 已跑 3 条真实长会话（main/watch/verify-drawdown） | P0 18/18、P1 Qwen4 9/9；未到 12 条触发线，继续积累后再做统计基线 |
 | P3 | 准确率基线 | 等待结果到期（约 2027-05-02） | 到期后用 `decision_ledger` 计算方向/超额/校准，不用 0/35 提前报基线 |
