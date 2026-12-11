@@ -159,6 +159,7 @@ public final class CloudClientHttpModule implements ModuleEx {
         r.add(Route.get("/internal/v1/metrics/llm", MetricsLlmHandler.class));
         r.add(Route.get("/internal/v1/metrics/debate", MetricsDebateHandler.class));
         r.add(Route.get("/internal/v1/metrics/invalidation", MetricsInvalidationHandler.class));
+        r.add(Route.get("/internal/v1/metrics/storage", CloudStorageStatsHandler.class));
 
         // ── LLM 依赖端点 ─────────────────────────────────────────
         llmRoutes.addLlm(r,

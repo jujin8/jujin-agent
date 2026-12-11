@@ -192,7 +192,8 @@ artifactId  runtime
 
 多副本剩余边界：cloud 当前只注册 diagnosis；回测/批量评分的 cloud handler 未启用，
 checkpoint/execution lease 暂不适用。quote universe 在线写/分区滚动、factor archive 旧版本清理/分区滚动已核对完成；
-cloud data-backfill 未启用（无 handler），版本化数据面暂不适用；存储统计面板继续记录在
+cloud data-backfill 未启用（无 handler），版本化数据面暂不适用；存储统计已提供
+`GET /internal/v1/metrics/storage` 只读 JSON 数据端点（Cloud 不托管 UI），详见
 [`multi-replica-state.md`](multi-replica-state.md)，不与上述生产收口项混为一谈。
 
 完整优先级清单（含外部阻塞、P2/P3 和暂不适用项）见

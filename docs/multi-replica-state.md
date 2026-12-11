@@ -21,7 +21,7 @@
 | quote.bars / adj_factor / daily_universe | `KlineStore`（SQLite） | **V30 active ingest + `PostgresKlineStore` / `PostgresKlineWriter` / `PostgresAdjFactorWriter` + `CloudDerivedDataRefresher`** | K 线/复权因子跨副本可读；在线写入走 writer 端口，`CloudDataRefresh` 刷新 bars 后由派生刷新补 `cloud_daily_universe`；`PostgresKlineWriter` 写入前按年 `ensureYear`，`CloudBarPartitionManager` 幂等建 `cloud_bars_yYYYY`；default 仅兜底 | 2026-12-11 核对：在线写与分区滚动已具备；`CloudBarPartitionMigrator` 支持 default 数据迁移 |
 | 公共数据旧 ingest | — | `CloudDataRetention` | 保留 active + 最近 N 版；支持 archive 动态年份与 dry-run | 已接入每日 cleanup（`agent.cloud.ingest.keep-versions`） |
 | bars 分区滚动 | — | `CloudBarPartitionManager` | 在线写入前按年幂等创建 `cloud_bars_yYYYY`；default 有数据时告警兜底 | `CloudBarPartitionMigrator` 支持 dry-run/事务迁移 |
-| 存储统计 | — | `CloudStorageStats` | dataset/ingest/行数、bars 分区、default 行数、对象字节数 | 可视化面板待接入 |
+| 存储统计 | — | `CloudStorageStats` + `GET /internal/v1/metrics/storage` | dataset/ingest/行数、bars 分区、default 行数、对象字节数 | 已提供只读 JSON 面板数据端点；Cloud 不托管 UI，可视化由外部运维客户端接入 |
 | factor / tech v2 | `PrecomputedFactorStore`（SQLite） | **V31 active ingest + `PostgresFactorStore` + `FactorWriteSessionPort` + `FactorArchiveImporter`** | v2 compact payload、catalog、caliber guard；预计算原子 promote；archive 按年份路由 | 2026-12-11 核对：archive 旧版本由 `CloudDataRetention` 动态年份清理；本地 `FactorArchiver` 负责按年分区，已具备 |
 | 因子预计算 | `FileJobStore` | `PostgresJobStore` + `cloud_run_job` + `PostgresFactorStore` / `PostgresMarketSnapshotStore`（V27）**共享数据面存在**，但 **CloudRunner 未注册预计算 handler** | 因子/快照数据可跨副本读，**预计算 cloud 执行未启用** | `sync()` 缺口检测仍同步；启用前不宣称 durable worker |
 | 数据回填 | `FileJobStore` | `PostgresJobStore` + `cloud_run_job` schema**存在**，但 **CloudRunner 未注册回填 handler** | 状态 schema 存在，**cloud 执行未启用** | 当前不执行 cloud 回填；若启用，需先补 handler 和公共数据版本化写入 |

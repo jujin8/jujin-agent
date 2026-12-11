@@ -36,8 +36,8 @@
 |---|---|---|
 | data-backfill 版本化公共数据面 | 暂不适用 | CloudRunner 当前未注册回填 handler，cloud 回填未启用；本地回填继续用本地数据面。若启用 cloud 回填，才需要补版本化公共数据写入 |
 | 事件盯盘 pending 队列持久化 | 已完成（2026-12-11） | 启动时从 `watch_event` + `watch_review.eventIds` 重建未复核 pending，`WatchScanner.scan()` 恢复并安排 flush；失败复核/上限跳过不重排，崩溃中未写 review 的事件 at-least-once 恢复 |
-| 存储统计面板 | 待做 | `CloudStorageStats` 已有统计数据，尚无可视化接入 |
-| API 契约收紧 | 可选 | Cloud 内部 schema 仍偏通用；local 9 条未建模需逐条区分，不能全当待办 |
+| 存储统计面板 | 端点已完成（2026-12-11） | `GET /internal/v1/metrics/storage` 返回完整只读 JSON（dataset/分区/对象存储，含 archive/corrupt/oversized）；Cloud 不托管 UI，面板由外部运维客户端接入 |
+| API 契约收紧 | 本轮完成 storage stats 域（2026-12-11） | `StorageStatsView` 嵌套 schema 已落到 cloud 契约，cloud 共 106 ops；其余 cloud 端点仍为通用 `object`，按域渐进补，不再把 storage stats 列为待办；local 9 条未建模需逐条区分 |
 | 信息获取 P1/P2 | 产品/架构 | `web_search`/`web_fetch` 经 EvidenceGateway；证据编号进 prompt；LocalCorpusSource 接报告/记忆语料；向量检索按触发条件 |
 | CI 提速与 37 reactor 合并评估 | 可选 | 当前 CI 约 13 分钟；先有收益数据再决定合并 |
 | 额外压测 | 可选 | Quote 1M、Factor 5M、多进程 SIGKILL 接管、目标部署盘对象存储复测；已有跨 JVM `halt(0)` 接管 |
@@ -55,7 +55,7 @@
 
 当前外部条件不可用时，优先做不依赖新账号的内部项：
 
-1. **存储统计面板、API 契约收紧、CI 提速**：工程优化，可按收益排期；
-2. **信息获取 P1/P2**：产品/架构项，按产品优先级排期。
+1. **CI 提速**：工程优化，可按收益排期；
+2. **其余 cloud API 契约按域收紧**、**信息获取 P1/P2**：后续产品/工程项，按优先级排期。
 
 真实支付、公网入口、有效企业 Webhook 和旧数据迁移演练仍需外部/运维条件，不能靠本地桩替代。

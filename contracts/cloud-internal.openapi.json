@@ -3,7 +3,7 @@
   "info": {
     "title": "jujin-cloud internal API",
     "version": "0.2.0",
-    "description": "由 CloudClientHttpModule + CloudInternalHttpModule 的真实 Route 声明生成。路径和方法是代码事实；schema 当前为通用模型，按域补 DTO 后继续收紧。"
+    "description": "由 CloudClientHttpModule + CloudInternalHttpModule 的真实 Route 声明生成。路径和方法是代码事实；storage stats 已按域建模，其余仍为通用 object，按域补 DTO 后继续收紧。"
   },
   "paths": {
     "/internal/v1/abilities": {
@@ -1843,6 +1843,37 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/metrics/storage": {
+      "get": {
+        "operationId": "get_internal_v1_metrics_storage",
+        "summary": "Cloud internal route (generated from Route declarations)",
+        "tags": [
+          "metrics"
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageStatsView"
                 }
               }
             }
@@ -3792,6 +3823,212 @@
   },
   "components": {
     "schemas": {
+      "StorageDatasetStats": {
+        "type": "object",
+        "required": [
+          "dataset",
+          "activeIngestId",
+          "activeRows",
+          "totalRows",
+          "ingestCount"
+        ],
+        "properties": {
+          "dataset": {
+            "type": "string"
+          },
+          "dataVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "activeIngestId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "activeRows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalRows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ingestCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StorageBucketStats": {
+        "type": "object",
+        "required": [
+          "bucket",
+          "objects",
+          "bytes",
+          "limitBytes",
+          "usedPercent"
+        ],
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "objects": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "limitBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "usedPercent": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "StorageObjectTypeStats": {
+        "type": "object",
+        "required": [
+          "contentType",
+          "objects",
+          "rawBytes",
+          "storedBytes"
+        ],
+        "properties": {
+          "contentType": {
+            "type": "string"
+          },
+          "objects": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rawBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StorageStatsView": {
+        "type": "object",
+        "required": [
+          "generatedAt",
+          "datasets",
+          "barPartitionCount",
+          "barDefaultRows",
+          "objectCount",
+          "objectBytes",
+          "objectArchiveCount",
+          "objectArchiveBytes",
+          "objectTotalCount",
+          "objectTotalBytes",
+          "objectStoredBytes",
+          "objectArchiveStoredBytes",
+          "objectOversized",
+          "objectArchiveOversized",
+          "objectBackend",
+          "objectCorrupt",
+          "objectMissingMetadata",
+          "objectOrphanMetadata",
+          "objectBuckets",
+          "objectTypes"
+        ],
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "datasets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageDatasetStats"
+            }
+          },
+          "barPartitionCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "barDefaultRows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectArchiveCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectArchiveBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectTotalCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectTotalBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectStoredBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectArchiveStoredBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectOversized": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectArchiveOversized": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectBackend": {
+            "type": "string"
+          },
+          "objectCorrupt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectMissingMetadata": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectOrphanMetadata": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectBuckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageBucketStats"
+            }
+          },
+          "objectTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageObjectTypeStats"
+            }
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [

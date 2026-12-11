@@ -22,9 +22,99 @@ def parameters(path: str) -> list[dict]:
     ]
 
 
+STORAGE_STATS_PATH = "/internal/v1/metrics/storage"
+
+
+def storage_stats_schemas() -> dict:
+    """按域建模：存储统计是第一个显式 200 schema（其余 cloud 路由仍是通用 object）。"""
+    count = {"type": "integer", "format": "int64"}
+    text = {"type": "string"}
+    nullable_text = {"type": ["string", "null"]}
+    return {
+        "StorageDatasetStats": {
+            "type": "object",
+            "required": ["dataset", "activeIngestId", "activeRows", "totalRows", "ingestCount"],
+            "properties": {
+                "dataset": text,
+                "dataVersion": nullable_text,
+                "activeIngestId": count,
+                "activeRows": count,
+                "totalRows": count,
+                "ingestCount": count,
+            },
+        },
+        "StorageBucketStats": {
+            "type": "object",
+            "required": ["bucket", "objects", "bytes", "limitBytes", "usedPercent"],
+            "properties": {
+                "bucket": text,
+                "objects": count,
+                "bytes": count,
+                "limitBytes": count,
+                "usedPercent": {"type": "number", "format": "double"},
+            },
+        },
+        "StorageObjectTypeStats": {
+            "type": "object",
+            "required": ["contentType", "objects", "rawBytes", "storedBytes"],
+            "properties": {
+                "contentType": text,
+                "objects": count,
+                "rawBytes": count,
+                "storedBytes": count,
+            },
+        },
+        "StorageStatsView": {
+            "type": "object",
+            "required": [
+                "generatedAt", "datasets", "barPartitionCount", "barDefaultRows",
+                "objectCount", "objectBytes", "objectArchiveCount", "objectArchiveBytes",
+                "objectTotalCount", "objectTotalBytes", "objectStoredBytes",
+                "objectArchiveStoredBytes", "objectOversized", "objectArchiveOversized",
+                "objectBackend", "objectCorrupt", "objectMissingMetadata",
+                "objectOrphanMetadata", "objectBuckets", "objectTypes",
+            ],
+            "properties": {
+                "generatedAt": {"type": "string", "format": "date-time"},
+                "datasets": {
+                    "type": "array",
+                    "items": {"$ref": "#/components/schemas/StorageDatasetStats"},
+                },
+                "barPartitionCount": count,
+                "barDefaultRows": count,
+                "objectCount": count,
+                "objectBytes": count,
+                "objectArchiveCount": count,
+                "objectArchiveBytes": count,
+                "objectTotalCount": count,
+                "objectTotalBytes": count,
+                "objectStoredBytes": count,
+                "objectArchiveStoredBytes": count,
+                "objectOversized": count,
+                "objectArchiveOversized": count,
+                "objectBackend": text,
+                "objectCorrupt": count,
+                "objectMissingMetadata": count,
+                "objectOrphanMetadata": count,
+                "objectBuckets": {
+                    "type": "array",
+                    "items": {"$ref": "#/components/schemas/StorageBucketStats"},
+                },
+                "objectTypes": {
+                    "type": "array",
+                    "items": {"$ref": "#/components/schemas/StorageObjectTypeStats"},
+                },
+            },
+        },
+    }
+
+
 def build() -> dict:
     paths: dict[str, dict] = {}
     for method, path in sorted(cloud_routes(), key=lambda item: (item[1], item[0])):
+        schema = ({"$ref": "#/components/schemas/StorageStatsView"}
+                  if method == "GET" and path == STORAGE_STATS_PATH
+                  else {"type": "object"})
         op = {
             "operationId": operation_id(method, path),
             "summary": "Cloud internal route (generated from Route declarations)",
@@ -32,7 +122,7 @@ def build() -> dict:
             "responses": {
                 "200": {
                     "description": "成功",
-                    "content": {"application/json": {"schema": {"type": "object"}}},
+                    "content": {"application/json": {"schema": schema}},
                 },
                 "default": {
                     "description": "错误响应",
@@ -54,11 +144,12 @@ def build() -> dict:
             "title": "jujin-cloud internal API",
             "version": "0.2.0",
             "description": "由 CloudClientHttpModule + CloudInternalHttpModule 的真实 Route 声明生成。"
-            "路径和方法是代码事实；schema 当前为通用模型，按域补 DTO 后继续收紧。",
+            "路径和方法是代码事实；storage stats 已按域建模，其余仍为通用 object，按域补 DTO 后继续收紧。",
         },
         "paths": paths,
         "components": {
             "schemas": {
+                **storage_stats_schemas(),
                 "ErrorBody": {
                     "type": "object",
                     "required": ["error"],

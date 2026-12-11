@@ -3,6 +3,15 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 存储统计 JSON 端点与 API 契约首域收紧（2026-12-11）
+
+- 新增 `GET /internal/v1/metrics/storage`：返回完整存储统计 JSON（dataset/分区/对象存储/
+  archive/corrupt/oversized），供外部运维客户端做面板；Cloud 不托管 UI。
+- 新增 `CloudStorageStatsView` 与字段映射测试；不丢 Snapshot 中的 archive、对象审计字段。
+- `scripts/gen-cloud-contract.py` 为 storage stats 生成命名嵌套 schema，cloud 契约 106 ops；
+  其余端点仍保持通用 object，按域渐进收紧。
+- 更新多副本矩阵、API 契约说明和剩余清单。
+
 ## data-backfill cloud 边界核对（2026-12-11）
 
 - CloudRunner 当前只注册 diagnosis，data-backfill 没有 cloud handler；
