@@ -190,6 +190,21 @@ artifactId  runtime
 | P3 | 真实长会话语料/上下文压缩评测 | 已跑 3 条真实长会话（main/watch/verify-drawdown） | P0 18/18、P1 Qwen4 9/9；未到 12 条触发线，继续积累后再做统计基线 |
 | P3 | 准确率基线 | 等待结果到期（约 2027-05-02） | 到期后用 `decision_ledger` 计算方向/超额/校准，不用 0/35 提前报基线 |
 
+### 37 reactor 合并评估结论（2026-12-11）
+
+**结论：不合并。** 37 个 Maven reactor 项目的固定开销实测为：
+
+- `mvn -o -DskipFrontend=true -DskipTests install`（无 clean）：**13.9s**；
+- `clean install -DskipTests`：**40.0s**；
+- 全量测试（含 PG）：**161s**，其中测试自身约 **140.8s**，测试占约 87%。
+
+合并最多只能压缩 14–40s 的 reactor 生命周期开销，收益上限约几十秒；代价是
+engine/local/cloud/bff 的依赖方向、15 个关键模块的分模块覆盖率门、`-pl`/`-am`
+增量构建、失败隔离和部署 jar 边界都会退化。当前收益不足以抵消边界损失，因此
+**保持 37 个 reactor 不合并**。只有 reactor 数量显著增加、Maven 固定开销占比超过
+全量 25%，或出现必须跨模块原子发布的场景时才重新评估。完整数据与评估过程见
+[`ci-speed-reactor-evaluation-2026-12-11.md`](ci-speed-reactor-evaluation-2026-12-11.md)。
+
 多副本剩余边界：cloud 当前只注册 diagnosis；回测/批量评分的 cloud handler 未启用，
 checkpoint/execution lease 暂不适用。quote universe 在线写/分区滚动、factor archive 旧版本清理/分区滚动已核对完成；
 cloud data-backfill 未启用（无 handler），版本化数据面暂不适用；存储统计已提供
