@@ -3,6 +3,12 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## BFF 回调事件保留策略（2026-12-11）
+
+- `bff_payment_event` 增加已处理事件清理：默认 90 天，只删 `PROCESSED`，
+  保留 `CLAIMED`；`BFF_PAYMENT_EVENT_RETENTION_DAYS=0` 关闭。
+- 后台 cleanup 日志新增 `paymentEventsPurged`；新增 store 清理测试。
+
 ## 上下文压缩真实长会话评测（2026-12-11）
 
 - 从本机真实会话导出 3 条长会话（main 226 条/26910 字符、watch 129 条/112526、

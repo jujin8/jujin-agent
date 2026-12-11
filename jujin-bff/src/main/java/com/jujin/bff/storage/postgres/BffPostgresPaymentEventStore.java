@@ -52,6 +52,17 @@ public final class BffPostgresPaymentEventStore implements BffPaymentEventPort {
         }
     }
 
+    @Override public int purgeProcessedBefore(java.time.Instant cutoff) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "DELETE FROM bff_payment_event WHERE status='PROCESSED' AND processed_at < ?")) {
+            ps.setTimestamp(1, java.sql.Timestamp.from(cutoff));
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("回调事件清理失败", e);
+        }
+    }
+
     @Override public void release(String provider, String eventId) {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(

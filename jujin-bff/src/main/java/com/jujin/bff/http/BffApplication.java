@@ -147,6 +147,7 @@ public final class BffApplication {
         var bills = stores.bills();
         var topups = stores.topups();
         var paymentEvents = stores.paymentEvents();
+        long paymentEventRetentionDays = Long.parseLong(env("BFF_PAYMENT_EVENT_RETENTION_DAYS", "90"));
         var paymentSettings = BffPaymentSettings.fromEnvironment();
         var paymentProviders = new BffPaymentProviderRegistry(
             new BffWechatPayProvider(paymentSettings), new BffAlipayProvider(paymentSettings));
@@ -209,14 +210,17 @@ public final class BffApplication {
                         int refreshPurged = refreshTokens.purgeExpired();
                         int loginPurged = loginLimiter.purgeBefore(
                             Instant.now().getEpochSecond() / 60 - 2);
+                        int paymentEventsPurged = paymentEventRetentionDays <= 0 ? 0
+                            : paymentEvents.purgeProcessedBefore(Instant.now()
+                                .minus(Duration.ofDays(paymentEventRetentionDays)));
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.cleanup(refreshPurged, loginPurged, durationMs);
                         var snapshot = stats.snapshot();
                         System.err.printf("[bff] maintenance event=cleanup durationMs=%d "
-                                + "refreshPurged=%d loginWindowsPurged=%d "
+                                + "refreshPurged=%d loginWindowsPurged=%d paymentEventsPurged=%d "
                                 + "loginRateLimited=%d loginRateUnavailable=%d "
                                 + "cleanupFailures=%d%n",
-                            durationMs, refreshPurged, loginPurged,
+                            durationMs, refreshPurged, loginPurged, paymentEventsPurged,
                             snapshot.loginRateLimited(), snapshot.loginRateUnavailable(),
                             snapshot.cleanupFailures());
                     } catch (Exception e) {

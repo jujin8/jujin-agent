@@ -49,6 +49,7 @@ streaming SSE proxy. It models one account per user by product decision; account
   - `BFF_PAYMENT_URL` (充值页面/支付网关 URL，可选)
   - `BFF_PAYMENT_CALLBACK_SECRET` (支付回调 HMAC 密钥，至少 32 字符)
   - `BFF_RECONCILE_INTERVAL_SECONDS` (默认 60；0 关闭后台对账)
+  - `BFF_PAYMENT_EVENT_RETENTION_DAYS` (默认 90；只清理已处理的回调事件，0 关闭)
   - `BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS` (默认 300，回调重放窗口)
   - `BFF_ALERT_WEBHOOK_URL` / `BFF_ALERT_WEBHOOK_SECRET`（账单超时告警；未配置只记日志）
   - `BFF_BILL_RECONCILE_TIMEOUT_MINUTES`（默认 60，超时后转 TIMEOUT 并排告警）
