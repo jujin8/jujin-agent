@@ -148,6 +148,10 @@ curl http://localhost:8080/healthz
 bin/jujin-agent.sh status
 ```
 
+启动器会校验 `runtime/agent.launcher.pid`，并优先用 PID、监听端口和
+`jujin-agent.jar` 进程名找回实际 Agent。手工 `java -jar` 启动、旧 PID 文件或
+PID 复用场景下，`status`/`stop` 会回写真实 PID 并清理过期文件，不再对错进程停机。
+
 首次启动后打开 `http://127.0.0.1:8080/setup`（或 `bin/tui.sh` 后输入 `/setup`）
 完成模型配置；账户级配置保存后立即生效，不需要重启。
 

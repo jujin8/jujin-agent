@@ -48,24 +48,82 @@ tui() {
         --base "http://127.0.0.1:$port" --account local
 }
 
-running() {
+# pid 文件里的数字（文件不存在或内容非法时为空）。
+pid_file_pid() {
     [ -f "$LAUNCHER_PID_FILE" ] || return 1
-    local pid
-    pid="$(cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null)"
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+    cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null | tr -dc '0-9' | head -c 20
+}
+
+# 只认命令行里带本 jar 的存活进程，防 PID 复用。
+is_agent_pid() {
+    local pid="${1:-}"
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
     ps -p "$pid" -o command= 2>/dev/null | grep -q 'jujin-agent\.jar'
 }
 
+# 发现实际 PID：合法 pid 文件 → 监听端口 → pgrep；找到就回写 pid 文件。
+find_agent_pid() {
+    local pid port
+    pid="$(pid_file_pid || true)"
+    if [ -n "$pid" ]; then
+        if is_agent_pid "$pid"; then
+            echo "$pid"
+            return 0
+        fi
+        rm -f "$LAUNCHER_PID_FILE"
+    fi
+    port="$(agent_port)"
+    if command -v lsof >/dev/null 2>&1; then
+        for pid in $(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true); do
+            if is_agent_pid "$pid"; then
+                mkdir -p "$DATA_DIR/runtime" 2>/dev/null || true
+                echo "$pid" > "$LAUNCHER_PID_FILE" 2>/dev/null || true
+                echo "$pid"
+                return 0
+            fi
+        done
+    fi
+    if command -v pgrep >/dev/null 2>&1; then
+        for pid in $(pgrep -f -- "-jar $JAR" 2>/dev/null || true) \
+                   $(pgrep -f -- 'jujin-agent\.jar' 2>/dev/null || true); do
+            if is_agent_pid "$pid"; then
+                mkdir -p "$DATA_DIR/runtime" 2>/dev/null || true
+                echo "$pid" > "$LAUNCHER_PID_FILE" 2>/dev/null || true
+                echo "$pid"
+                return 0
+            fi
+        done
+    fi
+    return 1
+}
+
+running() {
+    find_agent_pid >/dev/null 2>&1
+}
+
 agent_pid() {
-    cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null
+    find_agent_pid 2>/dev/null || true
 }
 
 agent_port() {
+    local p=""
     if [ -f "$PORT_FILE" ]; then
-        cat "$PORT_FILE"
-    else
-        echo "8080"
+        p="$(tr -dc '0-9' < "$PORT_FILE" 2>/dev/null | head -c 5)"
     fi
+    if [ -z "$p" ] && command -v lsof >/dev/null 2>&1; then
+        local pid
+        pid="$(pid_file_pid 2>/dev/null || true)"
+        if [ -n "$pid" ] && is_agent_pid "$pid"; then
+            p="$(lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN 2>/dev/null \
+                | awk 'NR>1 {n=split($9,a,":"); if (n>1) {print a[n]; exit}}')"
+            if [ -n "$p" ]; then
+                mkdir -p "$DATA_DIR/runtime" 2>/dev/null || true
+                echo "$p" > "$PORT_FILE" 2>/dev/null || true
+            fi
+        fi
+    fi
+    echo "${p:-8080}"
 }
 
 health() {
@@ -210,7 +268,7 @@ cmd_stop() {
     echo -n "停止 jujin-agent (PID $pid) ... "
     kill "$pid" 2>/dev/null || true
     for i in $(seq 1 15); do
-        running || { echo "完成"; rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"; return 0; }
+        is_agent_pid "$pid" || { echo "完成"; rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"; return 0; }
         sleep 1
     done
     echo -n "强制终止 ... "

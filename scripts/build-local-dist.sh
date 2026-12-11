@@ -252,21 +252,85 @@ require_java() {
     fi
 }
 
-running() {
+# pid 文件里的数字（文件不存在或内容非法时为空）。
+pid_file_pid() {
     [ -f "$LAUNCHER_PID_FILE" ] || return 1
-    local pid
-    pid="$(cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null)"
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
-    # 防 PID 复用：只认命令行里带本发行包 jar 的进程。
+    cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null | tr -dc '0-9' | head -c 20
+}
+
+# 只认命令行里带本发行包 jar 的存活进程，防 PID 复用。
+is_agent_pid() {
+    local pid="${1:-}"
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
     ps -p "$pid" -o command= 2>/dev/null | grep -q 'jujin-agent\.jar'
 }
 
+# 发现实际 PID：合法 pid 文件 → 监听端口 → pgrep；找到就回写 pid 文件。
+# 手工 `java -jar .../jujin-agent.jar` 启动、没有 pid 文件时也能认出来。
+find_agent_pid() {
+    local pid port
+    pid="$(pid_file_pid || true)"
+    if [ -n "$pid" ]; then
+        if is_agent_pid "$pid"; then
+            echo "$pid"
+            return 0
+        fi
+        rm -f "$LAUNCHER_PID_FILE"   # 过期/非法 pid 文件
+    fi
+    port="$(agent_port)"
+    if command -v lsof >/dev/null 2>&1; then
+        for pid in $(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true); do
+            if is_agent_pid "$pid"; then
+                mkdir -p "$DATA_DIR/runtime" 2>/dev/null || true
+                echo "$pid" > "$LAUNCHER_PID_FILE" 2>/dev/null || true
+                echo "$pid"
+                return 0
+            fi
+        done
+    fi
+    if command -v pgrep >/dev/null 2>&1; then
+        # 先精确匹配本发行包 jar，再退回通用名（兼容别处启动/符号链接）。
+        for pid in $(pgrep -f -- "-jar $JAR" 2>/dev/null || true) \
+                   $(pgrep -f -- 'jujin-agent\.jar' 2>/dev/null || true); do
+            if is_agent_pid "$pid"; then
+                mkdir -p "$DATA_DIR/runtime" 2>/dev/null || true
+                echo "$pid" > "$LAUNCHER_PID_FILE" 2>/dev/null || true
+                echo "$pid"
+                return 0
+            fi
+        done
+    fi
+    return 1
+}
+
+running() {
+    find_agent_pid >/dev/null 2>&1
+}
+
 agent_pid() {
-    cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null
+    find_agent_pid 2>/dev/null || true
 }
 
 agent_port() {
-    if [ -f "$PORT_FILE" ]; then cat "$PORT_FILE"; else echo "8080"; fi
+    local p=""
+    if [ -f "$PORT_FILE" ]; then
+        p="$(tr -dc '0-9' < "$PORT_FILE" 2>/dev/null | head -c 5)"
+    fi
+    # 端口文件缺失（手工 java -jar / 旧文件被清理）时，从实际 PID 反查监听端口。
+    if [ -z "$p" ] && command -v lsof >/dev/null 2>&1; then
+        local pid
+        pid="$(pid_file_pid 2>/dev/null || true)"
+        if [ -n "$pid" ] && is_agent_pid "$pid"; then
+            p="$(lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN 2>/dev/null \
+                | awk 'NR>1 {n=split($9,a,":"); if (n>1) {print a[n]; exit}}')"
+            if [ -n "$p" ]; then
+                mkdir -p "$DATA_DIR/runtime" 2>/dev/null || true
+                echo "$p" > "$PORT_FILE" 2>/dev/null || true
+            fi
+        fi
+    fi
+    echo "${p:-8080}"
 }
 
 # 未显式传端口时：PORT 环境变量 > config.json 的 freeway.http.server.port > 8080。
@@ -377,7 +441,7 @@ cmd_stop() {
     echo -n "停止 jujin-agent (PID $pid) ... "
     kill "$pid" 2>/dev/null || true
     for _ in $(seq 1 15); do
-        running || { echo "完成"; rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"; return 0; }
+        is_agent_pid "$pid" || { echo "完成"; rm -f "$LAUNCHER_PID_FILE" "$PORT_FILE"; return 0; }
         sleep 1
     done
     kill -9 "$pid" 2>/dev/null || true

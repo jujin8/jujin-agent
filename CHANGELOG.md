@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## local_dist 启停 PID 自愈（2026-12-11）
+
+- 修复手动 `java -jar` 或旧 pid 文件导致 `stop` 对不上进程的问题：启动器优先用
+  合法 PID，其次按监听端口/`jujin-agent.jar` 进程名发现实际 Agent，并回写 PID；
+  `stop`/`status` 同时清理过期 pid/port 文件。
+- 更新 `bin/jujin-agent.sh` 与 `scripts/build-local-dist.sh` 源模板，重新生成的
+  `local_dist/bin/jujin-agent.sh` 已同步；无进程时停止会清理 stale 状态。
+
 ## 生产 Nginx 入口切 /bff/v1 + Webhook ACK 判定（2026-12-11）
 
 - Nginx 对外路径统一 `/bff/v1/`：聊天 SSE 为 `POST /bff/v1/chat/stream`（不缓冲、
