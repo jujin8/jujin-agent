@@ -82,7 +82,8 @@ streaming SSE proxy. It models one account per user by product decision; account
     `X-BFF-Refund-Approval` 审批签名
   - `POST /bff/v1/payments/callback`：通用 HMAC 回调（timestamp + body，默认 300s 重放窗口），推进 PAID/FAILED
   - `POST /bff/v1/payments/callback/{provider}`：微信/支付宝渠道回调；微信 API v3 验签、支付宝 RSA2 验签
-  - `POST /bff/v1/payments/refund/callback/{provider}`：微信退款异步通知，推进 REFUNDED 或回退 PAID
+  - `POST /bff/v1/payments/refund/callback/{provider}`：微信退款异步通知，推进 REFUNDED 或回退 PAID；
+    校验 `Wechatpay-Timestamp` 重放窗口，并以 `provider + event_id` 持久化去重
   - `POST /bff/v1/billing/reconcile`：立即重试当前账户 PENDING 账单
   - 后台每 `BFF_RECONCILE_INTERVAL_SECONDS` 扫描全部账户到期账单；失败按
     30s/60s/120s… 退避，最多 5 次后置为 FAILED；超过

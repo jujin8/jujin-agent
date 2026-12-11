@@ -9,6 +9,7 @@ import com.jujin.bff.model.BffTopup;
 import com.jujin.bff.port.BffBillStorePort;
 import com.jujin.bff.port.BffWalletStorePort;
 import com.jujin.bff.port.BffTopupStorePort;
+import com.jujin.bff.port.BffPaymentEventPort;
 import com.jujin.bff.port.BffLoginRateLimiterPort;
 import com.jujin.bff.port.BffReadinessPort;
 import com.jujin.bff.auth.BffAuthService;
@@ -145,6 +146,7 @@ public final class BffApplication {
         var wallets = stores.wallets();
         var bills = stores.bills();
         var topups = stores.topups();
+        var paymentEvents = stores.paymentEvents();
         var paymentSettings = BffPaymentSettings.fromEnvironment();
         var paymentProviders = new BffPaymentProviderRegistry(
             new BffWechatPayProvider(paymentSettings), new BffAlipayProvider(paymentSettings));
@@ -164,7 +166,7 @@ public final class BffApplication {
             config.accessTokenTtlSeconds());
         var router = new BffHttpRouter(config, limiter, loginLimiter, stats, readiness,
             auth, wallets, bills, billing, topups, topupService, alertService,
-            paymentProviders);
+            paymentProviders, paymentEvents);
         server.createContext("/", router::handle);
         server.start();
         java.util.concurrent.ScheduledExecutorService scheduler = null;

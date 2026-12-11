@@ -8,6 +8,7 @@ import com.jujin.bff.port.BffTopupStorePort;
 import com.jujin.bff.port.BffRefreshTokenStorePort;
 import com.jujin.bff.port.BffLoginRateLimiterPort;
 import com.jujin.bff.port.BffReadinessPort;
+import com.jujin.bff.port.BffPaymentEventPort;
 import com.jujin.bff.storage.postgres.BffPostgres;
 import com.jujin.bff.storage.postgres.BffPostgresUserStore;
 import com.jujin.bff.storage.postgres.BffPostgresBillStore;
@@ -16,6 +17,7 @@ import com.jujin.bff.storage.postgres.BffPostgresTopupStore;
 import com.jujin.bff.storage.postgres.BffPostgresRefreshTokenStore;
 import com.jujin.bff.storage.postgres.BffPostgresLoginRateLimiter;
 import com.jujin.bff.storage.postgres.BffPostgresReadiness;
+import com.jujin.bff.storage.postgres.BffPostgresPaymentEventStore;
 
 import java.io.IOException;
 
@@ -25,7 +27,8 @@ public final class BffStorageFactory {
     public record Stores(BffUserStorePort users, BffWalletStorePort wallets,
                   BffBillStorePort bills, BffTopupStorePort topups,
                   BffRefreshTokenStorePort refresh, BffLoginRateLimiterPort loginRate,
-                  BffReadinessPort readiness, AutoCloseable closeable) {}
+                  BffReadinessPort readiness, BffPaymentEventPort paymentEvents,
+                  AutoCloseable closeable) {}
 
     private BffStorageFactory() {}
 
@@ -37,6 +40,6 @@ public final class BffStorageFactory {
             new BffPostgresTopupStore(pg),
             new BffPostgresRefreshTokenStore(pg, config.refreshTokenTtlSeconds()),
             new BffPostgresLoginRateLimiter(pg, config.loginRateLimitPerMinute()),
-            new BffPostgresReadiness(pg), pg);
+            new BffPostgresReadiness(pg), new BffPostgresPaymentEventStore(pg), pg);
     }
 }

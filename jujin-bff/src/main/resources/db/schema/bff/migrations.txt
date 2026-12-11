@@ -6,3 +6,4 @@ V5__login_rate.sql
 V6__bill_timeout_alert.sql
 V7__topup_payment_provider.sql
 V8__topup_refund.sql
+V9__payment_callback_event.sql

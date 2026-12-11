@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 微信退款回调幂等与重放保护（2026-12-11）
+
+- 新增 `V9__payment_callback_event.sql`：`provider + event_id` 持久化回调事件账本，
+  CLAIMED 处理中不重复执行，PROCESSED 重复回调直接成功返回。
+- 微信退款回调校验 `Wechatpay-Timestamp` 重放窗口（默认 300 秒）；缺失/超窗 401。
+- 处理失败释放 claim，允许微信按官方重试；成功后标记 PROCESSED。
+- 新增 `BffPaymentEventStoreTest` 与 `BffCallbackGuardTest`。
+
 ## 微信退款状态回查与后台对账（2026-12-11）
 
 - 充值订单 `REFUNDING` 增加回查元数据：`refund_attempts/refund_next_attempt_at`；

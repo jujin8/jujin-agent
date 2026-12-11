@@ -14,6 +14,7 @@ import com.jujin.bff.port.BffBillStorePort;
 import com.jujin.bff.port.BffLoginRateLimiterPort;
 import com.jujin.bff.port.BffReadinessPort;
 import com.jujin.bff.port.BffTopupStorePort;
+import com.jujin.bff.port.BffPaymentEventPort;
 import com.jujin.bff.port.BffWalletStorePort;
 import com.jujin.bff.security.BffJwt;
 import com.jujin.bff.security.BffSignature;
@@ -45,6 +46,7 @@ final class BffHttpRouter {
     private final BffTopupService topupService;
     private final BffBillAlertService alerts;
     private final BffPaymentProviderRegistry paymentProviders;
+    private final BffPaymentEventPort paymentEvents;
 
     BffHttpRouter(BffApplication.Config config, BffApplication.RateLimiter limiter,
                   BffLoginRateLimiterPort loginLimiter, BffMaintenanceStats stats,
@@ -52,7 +54,8 @@ final class BffHttpRouter {
                   BffWalletStorePort wallets, BffBillStorePort bills,
                   BffBillingService billing, BffTopupStorePort topups,
                   BffTopupService topupService, BffBillAlertService alerts,
-                  BffPaymentProviderRegistry paymentProviders) {
+                  BffPaymentProviderRegistry paymentProviders,
+                  BffPaymentEventPort paymentEvents) {
         this.config = config;
         this.limiter = limiter;
         this.loginLimiter = loginLimiter;
@@ -66,6 +69,7 @@ final class BffHttpRouter {
         this.topupService = topupService;
         this.alerts = alerts;
         this.paymentProviders = paymentProviders;
+        this.paymentEvents = paymentEvents;
     }
 
     void handle(HttpExchange exchange) throws IOException {
@@ -365,8 +369,37 @@ final class BffHttpRouter {
             Map<String, String> headers = new java.util.LinkedHashMap<>();
             exchange.getRequestHeaders().forEach((k, v) ->
                 headers.put(k, v == null || v.isEmpty() ? "" : v.get(0)));
+            String timestamp = headers.get("Wechatpay-Timestamp");
+            if (!BffCallbackGuard.fresh(timestamp, Instant.now().getEpochSecond(),
+                    config.paymentCallbackToleranceSeconds())) {
+                sendJson(exchange, 401, BffJson.error("REPLAY_REJECTED",
+                    "回调时间戳缺失或超出重放窗口"));
+                return;
+            }
             BffPaymentProvider.RefundNotification n = gateway.verifyRefund(headers, body, form(body));
-            topupService.completeRefund(p, n.refundNo(), n.status());
+            String eventId = n.eventId() == null || n.eventId().isBlank()
+                ? n.refundNo() : n.eventId();
+            if (eventId == null || eventId.isBlank()) {
+                sendJson(exchange, 400, BffJson.error("INVALID_CALLBACK", "回调缺少事件号"));
+                return;
+            }
+            var claim = paymentEvents.claim(p, eventId, "refund");
+            if (claim == BffPaymentEventPort.Claim.PROCESSED) {
+                sendJson(exchange, 200, "{\"code\":\"SUCCESS\",\"message\":\"重复回调已处理\"}");
+                return;
+            }
+            if (claim == BffPaymentEventPort.Claim.IN_PROGRESS) {
+                sendJson(exchange, 500, BffJson.error("CALLBACK_IN_PROGRESS",
+                    "同一退款回调正在处理，请稍后重试"));
+                return;
+            }
+            try {
+                topupService.completeRefund(p, n.refundNo(), n.status());
+                paymentEvents.markProcessed(p, eventId);
+            } catch (RuntimeException e) {
+                paymentEvents.release(p, eventId);
+                throw e;
+            }
             sendJson(exchange, 200, "{\"code\":\"SUCCESS\",\"message\":\"成功\"}");
         } catch (BffPaymentException e) {
             sendJson(exchange, e.status(), BffJson.error(e.code(), e.getMessage()));
