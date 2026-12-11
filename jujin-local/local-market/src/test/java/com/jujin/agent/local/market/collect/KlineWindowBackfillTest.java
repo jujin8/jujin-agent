@@ -42,7 +42,7 @@ class KlineWindowBackfillTest {
         var written = new ArrayList<String>();
         var outcome = KlineWindowBackfill.run(List.of("A", "B"), p,
             (code, s, e) -> code.equals("A") ? List.of() : List.of(bar(s)),
-            (code, bars) -> written.add(code), control(new AtomicBoolean()), 0);
+            (code, bars) -> written.add(code), control(new AtomicBoolean()), 0, 1, ms -> { });
 
         assertEquals(KlineWindowBackfill.Outcome.DONE, outcome);
         assertEquals(1, p.skipped);
@@ -62,7 +62,7 @@ class KlineWindowBackfillTest {
             (code, bars) -> {
                 seen.add(code);
                 if (code.equals("A")) cancelled.set(true);
-            }, control(cancelled), 0);
+            }, control(cancelled), 0, 1, ms -> { });
 
         assertEquals(KlineWindowBackfill.Outcome.CANCELLED, first);
         assertEquals(List.of("A"), seen);
@@ -71,7 +71,7 @@ class KlineWindowBackfillTest {
         cancelled.set(false);
         var second = KlineWindowBackfill.run(List.of("A", "B", "C"), p,
             (code, s, e) -> List.of(bar(s)),
-            (code, bars) -> seen.add(code), control(cancelled), 0);
+            (code, bars) -> seen.add(code), control(cancelled), 0, 1, ms -> { });
 
         assertEquals(KlineWindowBackfill.Outcome.DONE, second);
         assertEquals(List.of("A", "B", "C"), seen, "第二次不得重扫 A");
@@ -86,12 +86,28 @@ class KlineWindowBackfillTest {
 
         var outcome = KlineWindowBackfill.run(codes, p,
             (code, s, e) -> { throw new java.io.IOException("offline"); },
-            (code, bars) -> { }, control(new AtomicBoolean()), 0);
+            (code, bars) -> { }, control(new AtomicBoolean()), 0, 1, ms -> { });
 
         assertEquals(KlineWindowBackfill.Outcome.PAUSED, outcome);
         assertEquals("paused", p.status);
         assertEquals(KlineWindowBackfill.MAX_CONSECUTIVE_NETWORK_ERRORS, p.failed);
         assertTrue(p.nextIndex > 0);
+    }
+
+    @Test
+    void retriesEachFailedCodeThreeTimesBeforeGivingUp() {
+        var p = window("2015-01-01", "2016-12-31");
+        var attempts = new AtomicInteger();
+        var outcome = KlineWindowBackfill.run(List.of("A"), p,
+            (code, s, e) -> {
+                attempts.incrementAndGet();
+                throw new IllegalStateException("bad payload");
+            },
+            (code, bars) -> { }, control(new AtomicBoolean()), 0, 1, ms -> { });
+
+        assertEquals(KlineWindowBackfill.Outcome.DONE, outcome);
+        assertEquals(KlineWindowBackfill.MAX_ATTEMPTS, attempts.get(), "每个代码最多尝试 3 次");
+        assertEquals(1, p.failed);
     }
 
     @Test
@@ -102,7 +118,7 @@ class KlineWindowBackfillTest {
 
         var outcome = KlineWindowBackfill.run(codes, p,
             (code, s, e) -> { throw new IllegalStateException("bad payload"); },
-            (code, bars) -> { }, control(new AtomicBoolean()), 0);
+            (code, bars) -> { }, control(new AtomicBoolean()), 0, 1, ms -> { });
 
         assertEquals(KlineWindowBackfill.Outcome.DONE, outcome);
         assertEquals(30, p.failed);

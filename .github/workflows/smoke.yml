@@ -7,7 +7,19 @@ name: smoke
 on:
   push:
     branches: [main]
+    # 纯文档变更不跑真实进程冒烟（冒烟验证的是构建产物行为，文档改动无法影响它）。
+    # 只忽略文档/说明文件；任何代码、配置、脚本、workflow 变更仍然触发。
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'CHANGELOG.md'
+      - 'AGENTS.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'CHANGELOG.md'
+      - 'AGENTS.md'
   workflow_dispatch:
 
 concurrency:

@@ -3,6 +3,7 @@ package com.jujin.agent.runtime.evidence;
 import com.jujin.agent.storage.evidence.*;
 
 import com.jujin.agent.config.DataUtils;
+import com.jujin.agent.runtime.event.EventProtocol;
 
 import java.net.URI;
 import java.time.LocalDate;
@@ -38,6 +39,12 @@ public final class EvidenceLedger {
         }
 
     }
+
+    /** 会话事件流里证据事件的类型名（与 TurnEvents.recordEvidence 一致）。 */
+    public static final String EVENT_TYPE = "evidence";
+
+    /** prompt 里最多带多少张跨轮证据卡片（最近优先，避免挤爆动态上下文）。 */
+    public static final int MAX_PROMPT_CARDS = 20;
 
     private final List<Entry> entries = new ArrayList<>();
     /** URI → 已分配编号：同一来源在一次工具批里重复出现时不再发第二个 E#。 */
@@ -83,6 +90,84 @@ public final class EvidenceLedger {
 
     public synchronized int size() {
         return entries.size();
+    }
+
+    /**
+     * 从会话事件流渲染**跨轮证据卡片**（有界）。
+     *
+     * <p>读取 {@code evidence} 事件的 {@code entries}，按事件顺序合并、按 id 去重，
+     * 只保留最近 {@value #MAX_PROMPT_CARDS} 条。坏事件、非列表 entries、缺 id、
+     * 日期/字段损坏的条目一律跳过，**不抛异常**（历史恢复不能因一条脏数据失败）。
+     *
+     * @return 可直接追加到动态上下文的 prompt block；没有可用证据时返回空串
+     */
+    public static String promptBlock(List<EventProtocol.Envelope> events) {
+        if (events == null || events.isEmpty()) return "";
+        var cards = new LinkedHashMap<String, Entry>();
+        for (var event : events) {
+            if (event == null || !EVENT_TYPE.equals(event.type()) || event.data() == null) continue;
+            Object raw = event.data().get("entries");
+            if (!(raw instanceof List<?> list)) continue;
+            for (Object item : list) {
+                Entry entry = entryOf(item);
+                if (entry == null) continue;
+                cards.put(entry.id(), entry);
+            }
+        }
+        if (cards.isEmpty()) return "";
+        var kept = new ArrayList<>(cards.values());
+        if (kept.size() > MAX_PROMPT_CARDS) {
+            kept = new ArrayList<>(kept.subList(kept.size() - MAX_PROMPT_CARDS, kept.size()));
+        }
+        return renderCards(kept);
+    }
+
+    /** 单条证据事件的 map → Entry；缺 id/损坏字段返回 null（跳过）。 */
+    private static Entry entryOf(Object raw) {
+        if (!(raw instanceof Map<?, ?> map)) return null;
+        String id = text(map.get("id"));
+        if (id.isBlank()) return null;
+        String title = text(map.get("title"));
+        String uri = text(map.get("uri"));
+        if (title.isBlank() && uri.isBlank()) return null;
+        LocalDate dated = null;
+        String publishedAt = text(map.get("publishedAt"));
+        if (!publishedAt.isBlank()) {
+            try {
+                dated = LocalDate.parse(publishedAt);
+            } catch (RuntimeException ignored) {
+                dated = null;
+            }
+        }
+        return new Entry(id, null, title, uri, dated,
+            text(map.get("siteName")), text(map.get("summary")));
+    }
+
+    private static String renderCards(List<Entry> cards) {
+        var sb = new StringBuilder("## 跨轮证据卡片\n");
+        sb.append("以下为本会话已取用的证据（外部/本地），编号跨轮有效。")
+            .append("引用外部事实时在正文标注 [E#]；不得改写或重新编号，没有引用就不要标。\n");
+        for (Entry e : cards) {
+            sb.append("- [").append(e.id()).append("] ");
+            String title = e.title() == null ? "" : e.title().strip();
+            sb.append(title.isBlank() ? e.uri() : DataUtils.truncate(title, 120));
+            var meta = new ArrayList<String>();
+            if (e.siteName() != null && !e.siteName().isBlank()) meta.add(e.siteName());
+            if (e.dated() != null) meta.add(e.dated().toString());
+            if (!meta.isEmpty()) sb.append("（").append(String.join("，", meta)).append("）");
+            sb.append('\n');
+            if (!title.isBlank() && e.uri() != null && !e.uri().isBlank()) {
+                sb.append("  ").append(e.uri().strip()).append('\n');
+            }
+            if (e.summary() != null && !e.summary().isBlank()) {
+                sb.append("  ").append(e.summary().strip()).append('\n');
+            }
+        }
+        return sb.toString().strip();
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : String.valueOf(value).strip();
     }
 
     /** 给人看的一行汇总（SSE 事件/日志）。 */

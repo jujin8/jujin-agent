@@ -79,13 +79,14 @@ print(signing + '.' + sig)
 PY
 )"
 
-curl -sf -H "Authorization: Bearer $TOKEN" "$BASE/api/scheduler" | python3 -c '
+# Cloud 对外只有 /internal/v1/*（BFF 入口）；/api/** 是 local 的路由前缀。
+curl -sf -H "Authorization: Bearer $TOKEN" "$BASE/internal/v1/scheduler" | python3 -c '
 import json, sys
 s = json.load(sys.stdin)
 assert s.get("leader") is True, s
 assert s.get("mode") == "auto", s
 assert s.get("tasks"), s
 assert "recentRuns" in s, s
-' || { echo "✗ /api/scheduler 云视角异常" >&2; tail -60 "$LOG" >&2; exit 1; }
+' || { echo "✗ /internal/v1/scheduler 云视角异常" >&2; tail -60 "$LOG" >&2; exit 1; }
 
 echo "✓ cloud agent smoke 通过（health/scheduler leader/recentRuns）"

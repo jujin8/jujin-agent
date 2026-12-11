@@ -61,6 +61,15 @@ public final class ChatPrompt {
      * @param toolLedger 已渲染的“摘要 + evidenceId”台账；空串 = 不注入
      */
     public static String build(ChatContext ctx, String toolLedger) {
+        return build(ctx, toolLedger, "");
+    }
+
+    /**
+     * 带跨轮工具台账 + 证据卡片的完整提示。
+     *
+     * @param evidence 已渲染的跨轮证据卡片（[E#] + 来源）；空串 = 不注入
+     */
+    public static String build(ChatContext ctx, String toolLedger, String evidence) {
         if (ctx == null) return CORE;
         var context = new StringBuilder("## 本轮上下文\n");
         context.append("今天：").append(DATE.format(ctx.today()))
@@ -79,6 +88,9 @@ public final class ChatPrompt {
 
         var sections = new ArrayList<PromptSection>();
         sections.add(new PromptSection("context", 0, context.toString()));
+        if (evidence != null && !evidence.isBlank()) {
+            sections.add(new PromptSection("evidence", 4, evidence.strip()));
+        }
         if (toolLedger != null && !toolLedger.isBlank()) {
             sections.add(new PromptSection("tool-ledger", 5, toolLedger));
         }

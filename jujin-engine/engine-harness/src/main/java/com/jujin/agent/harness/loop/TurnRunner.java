@@ -151,6 +151,15 @@ public final class TurnRunner implements AutoCloseable {
             return ToolLedger.empty();
         }
 
+        /**
+         * 跨轮证据卡片 prompt block（[E#] 编号与来源卡片）。
+         *
+         * <p>默认空串：测试/无会话调用方不需要；chat 从会话可见历史渲染。
+         */
+        default String evidencePrompt() {
+            return "";
+        }
+
         /** 当前上下文恢复状态（默认健康，测试/无会话调用方不用实现）。 */
         default com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus() {
             return com.jujin.agent.runtime.context.ContextRebuild.Status.healthy();

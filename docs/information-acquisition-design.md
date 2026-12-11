@@ -181,8 +181,15 @@ Corpus（语料）                        Retriever（检索算法）           
 | P1（DeepSeek） | ✅ 完成 | `DeepSeekSearchProvider`（`/v1/tools/search`）+ `DeepSeekFetchProvider`（`/v1/tools/fetch`）+ `FetchChannel`（`WEBFETCH_PROVIDER=deepseek\|local`，默认 deepseek）。配置：`WEBSEARCH_PROVIDER` 默认 `deepseek`（2026-11 起免费）+ 搜索专用 `WEBSEARCH_API_KEY`（不复用 LLM key）；抓取默认 deepseek + `WEBFETCH_API_KEY`（LLM 也是 DeepSeek 官方时可复用 `LLM_API_KEY`，见 `DeepSeekCredentials`）。桩测覆盖 正常/空结果/401/429/5xx/解析，fetch 另测 SSRF 与 4xx |
 | P0（契约） | ✅ 完成 | `storage.evidence`：`Evidence / EvidenceQuery / EvidenceScope / EvidenceResult / EvidenceSource / EvidenceStatus / SourceKind / RetrievalMode / EvidenceGateway`；`content.evidence` 三个适配器：`WebSearchSource`、`WebFetchSource`、`LocalCorpusSource`（RAG 的落点） |
 | P0 余下 | ✅ 7/7（6 个源 + 1 个别名） | ✅ `MarketDataSource`（`market:data`）、`MemorySource`（`memory:diagnosis`）、`NewsSource`（`news:finance`，见 §10）；公告**不单开源**，作为 `market:data` 的 `topic=ANNOUNCEMENTS` 别名落到 `POLICY`（见 §11） |
-| P1 余下 | ⬜ 待做 | `web_search` / `web_fetch` 工具改为经 `EvidenceGateway`（行为不变，换实现路径） |
-| P2 / P3 | ⬜ 待做 | 证据编号进 prompt；`LocalCorpusSource` 接报告/记忆语料 + 向量检索 |
+| P1 余下 | ✅ 完成（2026-12-11） | `web_search` / `web_fetch` / `doc_search` 全部经 `EvidenceGateway`（工具名与入参不变）；检索结果统一由 `EvidenceLedger` 分配 `[E#]` |
+| P2 | ✅ 完成（2026-12-11） | 工具摘要 + `evidenceId` 经 `ToolLedger` 进入下一轮 prompt；`EvidenceLedger.promptBlock` 从 `evidence` 事件恢复**跨轮证据卡片**（去重、最近最多 20 条、坏事件跳过），只作为动态 section 追加在静态 CORE 之后；citations 沿用现有引用通道 |
+| P3 | ✅ 语料/检索已具备；向量检索暂不引入 | `LocalCorpusSource` 接 `DocumentStore` + `DocSearchStore`；报告经 `ReportStore` 物化为 `Kind.ARTIFACT`，`ReportAbilityTest` 已断言存档报告可被 `doc_search` 搜到；`MemorySource` 覆盖历史诊断/复盘。向量检索仍按触发条件（语料 > 2000 篇，或关键字召回失败率 > 20%）不引入 |
+
+2026-12-11 复核：P2 的证据卡片来自会话事件流的 `evidence` 事件（`entries`：
+id/title/uri/siteName/publishedAt/summary），由 `TurnContext.evidencePrompt()` 从本轮开始前的
+可见历史渲染，`ChatPrompt.build(ctx, toolLedger, evidence)` 把 `[E#]` 卡片放进动态区
+（context → 证据卡片 → 工具台账）；静态前缀 `ChatPrompt.CORE` 不变，提示词缓存仍命中。
+编号跨轮连续，prompt 明确要求“引用外部事实时在正文标 `[E#]`，不得改写或重新编号”。
 
 **已立的约束（有测试）**：网关统一做 asOf 前视过滤（`EvidenceGatewayTest`：未来证据被丢弃、
 全被丢弃降级 EMPTY 并说明）；未就绪的 source 回 `NOT_CONFIGURED` 而不是空结果；source 抛异常

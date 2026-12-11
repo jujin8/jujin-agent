@@ -3,6 +3,17 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 信息获取证据卡片与 CI/测试提速（2026-12-11）
+
+- `EvidenceLedger.promptBlock` 从会话 `evidence` 事件恢复跨轮 `[E#]` 证据卡片；
+  `ChatPrompt` 三参重载把卡片放进动态区（静态 CORE 不变），补跨轮/坏数据/边界测试。
+- 修复 Cloud smoke：`cloud-http` 的 runtime/llm 依赖改回 compile，`smoke-cloud.sh`
+  改探 `/internal/v1/scheduler`；真实 CloudApp 冒烟通过。
+- `KlineWindowBackfill` 的重试退避改为可注入，生产默认仍 1s/3s 线程睡眠；测试改用无等待，
+  该类从 152.6s 降到 0.071s，全量测试约 320s → 161s。
+- `smoke.yml` 对纯文档变更跳过；新增 CI 提速与 37 reactor 合并评估文档，结论为不合并。
+- 更新信息获取设计、剩余收口清单和 CI 文档。
+
 ## 存储统计 JSON 端点与 API 契约首域收紧（2026-12-11）
 
 - 新增 `GET /internal/v1/metrics/storage`：返回完整存储统计 JSON（dataset/分区/对象存储/

@@ -125,7 +125,7 @@ bash scripts/smoke-agent.sh
 用户决定提前关闭，已删除运行时自动迁移并完成静态防复活：
 
 ```text
-最近全量测试：3224 passed / 0 failed / 10 skipped
+最近全量测试（2026-12-11）：3241 passed / 0 failed / 10 skipped
 mvn -DskipTests verify：BUILD SUCCESS
 bash scripts/check-retired.sh：通过
 ```

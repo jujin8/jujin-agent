@@ -53,6 +53,12 @@ final class TurnContext implements TurnRunner.Context {
         return toolLedger;
     }
 
+    @Override public String evidencePrompt() {
+        // 证据卡片只从**本轮开始前**的可见历史渲染：本轮新取用的证据要等下一轮才进系统提示。
+        return com.jujin.agent.runtime.evidence.EvidenceLedger
+            .promptBlock(recorder.visibleHistory());
+    }
+
     @Override public com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus() {
         return rebuildStatus;
     }

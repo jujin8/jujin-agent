@@ -49,6 +49,12 @@ public final class KlineWindowBackfill {
         void save(boolean force);
     }
 
+    /** 失败退避的睡眠口；生产走线程睡眠，测试可注入无等待实现。 */
+    @FunctionalInterface
+    interface Backoff {
+        void pause(long millis) throws InterruptedException;
+    }
+
     public enum Outcome { DONE, PAUSED, CANCELLED }
 
     private KlineWindowBackfill() {}
@@ -56,7 +62,7 @@ public final class KlineWindowBackfill {
     public static Outcome run(List<String> codes, KlineWindowProgress p,
                               Fetcher fetcher, Sink sink, Control control,
                               long throttleMs) {
-        return run(codes, p, fetcher, sink, control, throttleMs, 1);
+        return run(codes, p, fetcher, sink, control, throttleMs, 1, Thread::sleep);
     }
 
     /**
@@ -65,6 +71,18 @@ public final class KlineWindowBackfill {
     public static Outcome run(List<String> codes, KlineWindowProgress p,
                               Fetcher fetcher, Sink sink, Control control,
                               long throttleMs, int parallelism) {
+        return run(codes, p, fetcher, sink, control, throttleMs, parallelism, Thread::sleep);
+    }
+
+    /**
+     * 可注入退避睡眠的版本（测试用）。
+     *
+     * <p>生产行为的重试次数/退避时长不变；测试只需把等待换掉，避免用真实 1s/3s
+     * 退避把一次全量测试拖成几分钟。
+     */
+    static Outcome run(List<String> codes, KlineWindowProgress p,
+                       Fetcher fetcher, Sink sink, Control control,
+                       long throttleMs, int parallelism, Backoff backoff) {
         if (codes == null || codes.isEmpty()) {
             p.status = "done";
             control.save(true);
@@ -89,7 +107,7 @@ public final class KlineWindowBackfill {
             int end = Math.min(i + batch, codes.size());
             List<Result> results;
             try {
-                results = runBatch(codes.subList(i, end), p, fetcher, sink, throttleMs);
+                results = runBatch(codes.subList(i, end), p, fetcher, sink, throttleMs, backoff);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 p.status = "cancelled";
@@ -154,7 +172,8 @@ public final class KlineWindowBackfill {
     }
 
     private static List<Result> runBatch(List<String> codes, KlineWindowProgress p,
-                                          Fetcher fetcher, Sink sink, long throttleMs)
+                                          Fetcher fetcher, Sink sink, long throttleMs,
+                                          Backoff backoff)
             throws InterruptedException {
         LocalDate start = LocalDate.parse(p.start);
         LocalDate end = LocalDate.parse(p.end);
@@ -163,7 +182,7 @@ public final class KlineWindowBackfill {
             var futures = new ArrayList<Future<Result>>(codes.size());
             for (String code : codes) {
                 futures.add(executor.submit(
-                    () -> fetchOne(code, start, end, fetcher, sink, throttleMs)));
+                    () -> fetchOne(code, start, end, fetcher, sink, throttleMs, backoff)));
             }
             for (var f : futures) {
                 try {
@@ -179,7 +198,7 @@ public final class KlineWindowBackfill {
     }
 
     private static Result fetchOne(String code, LocalDate start, LocalDate end,
-                                   Fetcher fetcher, Sink sink, long throttleMs) {
+                                   Fetcher fetcher, Sink sink, long throttleMs, Backoff backoff) {
         Exception last = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
@@ -194,7 +213,7 @@ public final class KlineWindowBackfill {
                 last = e;
                 if (attempt < MAX_ATTEMPTS) {
                     try {
-                        Thread.sleep(backoffMs(attempt));
+                        backoff.pause(backoffMs(attempt));
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         return Result.aborted();

@@ -86,6 +86,29 @@ class ChatPromptTest {
     }
 
     @Test
+    void evidenceCardsAreAppendedToDynamicSectionOnly() {
+        var ctx = new ChatContext(LocalDate.of(2026, 11, 11), "本地账户", "", "");
+        String evidence = "## 跨轮证据卡片\n"
+            + "以下为本会话已取用的证据（外部/本地），编号跨轮有效。引用外部事实时在正文标注 [E#]；"
+            + "不得改写或重新编号，没有引用就不要标。\n"
+            + "- [E1] 公告一（example.com，2026-12-01）\n  https://example.com/e1\n  摘要一";
+        String ledger = "=== 历史工具调用台账 ===\n- evidenceId=E1 | tool=web_search | status=OK";
+        String p = ChatPrompt.build(ctx, ledger, evidence);
+
+        assertTrue(p.startsWith(ChatPrompt.CORE), "证据卡片也必须排在静态正文之后");
+        int context = p.indexOf("## 本轮上下文");
+        int evidenceAt = p.indexOf("## 跨轮证据卡片");
+        int ledgerAt = p.indexOf("=== 历史工具调用台账 ===");
+        assertTrue(context >= 0 && evidenceAt > context && ledgerAt > evidenceAt,
+            "动态区顺序：context → 证据卡片 → 工具台账");
+        assertTrue(p.contains("[E1]"));
+
+        // 旧两参重载行为不变：不注入证据块。
+        String withoutEvidence = ChatPrompt.build(ctx, ledger);
+        assertFalse(withoutEvidence.contains("## 跨轮证据卡片"));
+    }
+
+    @Test
     void emptyContextStillHasCore() {
         assertFalse(ChatPrompt.build(null).isBlank());
         assertFalse(ChatPrompt.build(ChatContext.empty()).isBlank());

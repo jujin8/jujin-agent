@@ -16,7 +16,9 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-cloud-core</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-http-handlers</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-http-support</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-llm</artifactId><version>${project.version}</version><scope>test</scope></dependency>
+        <!-- AccountSecretResolver（composition）实现 LlmCredentialSource；运行时必须有 engine-llm。
+             声明成 test 会覆盖 composition 的 compile 传递依赖，CloudApp 启动即 NoClassDefFoundError。 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-llm</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
@@ -24,6 +26,8 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-model</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-ports</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-market</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-runtime</artifactId><version>${project.version}</version><scope>test</scope></dependency>
+        <!-- CloudApp 启动时需要 HostProfile 等 runtime 类；必须 compile scope。
+             声明成 test 会覆盖 cloud-core 的 compile 传递依赖，导致 exec:java 报 NoClassDefFoundError。 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-runtime</artifactId><version>${project.version}</version></dependency>
     </dependencies>
 </project>

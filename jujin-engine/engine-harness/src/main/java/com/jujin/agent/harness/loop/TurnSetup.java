@@ -81,7 +81,8 @@ final class TurnSetup {
             LOG.warn("[chat] 本轮上下文获取失败，退化为仅日期: {}", e.getMessage());
             chatCtx = ChatContext.empty();
         }
-        String systemPrompt = ChatPrompt.build(chatCtx, toolLedger.promptBlock());
+        String systemPrompt = ChatPrompt.build(chatCtx, toolLedger.promptBlock(),
+            ctx == null ? "" : ctx.evidencePrompt());
 
         var policy = contextPolicy;
         long window = model == null ? 0 : model.contextWindowTokens();
