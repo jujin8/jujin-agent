@@ -81,6 +81,9 @@ jujin-bff    -> contracts/HTTP only
   cloud active ingest），真实 A/B 冷 67.4s、热 7.5s、touch 后 8.9s 且结果一致；
   4 JVM 多进程压测通过；新增真实 WAL checkpoint 回归。详见
   `docs/d14-validation-2026-12-10.md`。
+- engine-http-handlers 补 handler 域单测：角色目录、告警/自选、批量状态/停止、
+  预计算 reset、历史参数校验、指标、LLM 健康检查与数据源参数校验；复杂回测/诊断/
+  内容导出路由继续由 local-http 集成测试覆盖，不改变包结构。
 
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 
@@ -143,11 +146,9 @@ artifactId  runtime
 > WebUI 保持 local-only；BFF 只对外提供 API/SSE/Meta 契约。若未来出现独立域名的
 > 浏览器客户端，再单独评估 BFF CORS allowlist 与 token 策略。
 
-1. engine-http-handlers 已补纯映射/后台任务单测；其余路由行为继续以 local-http
-   集成测试为主，后续只在发现缺口时按 handler 域补测试，不改变包结构。
-2. cloud site config 只提供内置站点；除非外部客户端明确需要用户自定义站点，否则不补。
-3. BFF CORS 仅在独立域名浏览器客户端出现时启用。
-4. 新增运行手册必须使用当前 `-pl <path>`，并纳入文档/契约守卫。
+1. cloud site config 只提供内置站点；除非外部客户端明确需要用户自定义站点，否则不补。
+2. BFF CORS 仅在独立域名浏览器客户端出现时启用。
+3. 新增运行手册必须使用当前 `-pl <path>`，并纳入文档/契约守卫。
 
 ### 本轮结构收口
 

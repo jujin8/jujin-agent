@@ -3,6 +3,13 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## HTTP handler 域测试补齐（2026-12-11）
+
+- `engine-http-handlers` 增加 `HttpExchangeStub`，以真实 handler + 轻量 exchange
+  覆盖角色目录、告警/自选、批量状态/停止、预计算 reset、历史参数校验、指标、
+  LLM 健康检查与数据源非法参数。
+- 复杂回测/诊断/内容导出路由继续由 local-http 集成测试覆盖；本轮不改变包结构。
+
 ## D14 缓存逻辑版本、真实 A/B 与多进程压测（2026-12-10）
 
 - `FactorStorePort` 新增 `dataVersion()`：local `PrecomputedFactorStore` 用
