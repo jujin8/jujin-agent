@@ -1,9 +1,1 @@
-V1__init.sql
-V2__refresh_token.sql
-V3__user.sql
-V4__query_indexes.sql
-V5__login_rate.sql
-V6__bill_timeout_alert.sql
-V7__topup_payment_provider.sql
-V8__topup_refund.sql
-V9__payment_callback_event.sql
+V9__baseline.sql

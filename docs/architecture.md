@@ -359,8 +359,9 @@ Agent → BFF 计费回边
 3. `bff_payment_event` 保留策略、退款人工对账入口与支付回调金额/渠道身份校验。
 4. Cloud full 诊断性能优化与发布门禁（需行为批准）。
 
-新 BFF V5→V9 已带数据直接迁移并跑通（不回滚），原用户/账单保留；记录见
-[`bff-v5-v9-data-migration-2026-12-11.md`](bff-v5-v9-data-migration-2026-12-11.md)。
+新 BFF V9 已收口为唯一 baseline（V1–V8 删除）；V5 数据、旧 V9 和空 schema
+均已实跑通过，原用户/账单保留；记录见
+[`bff-v9-baseline-2026-12-11.md`](bff-v9-baseline-2026-12-11.md)。
 
 新 BFF + cloud Agent + PostgreSQL + Qwen4/usage 桩真实进程 E2E 已完成，
 覆盖登录、`/bff/v1/chat/stream`、钱包、充值、退款和 usage 扣费；详见

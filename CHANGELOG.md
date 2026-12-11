@@ -3,6 +3,23 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 上下文压缩真实长会话评测（2026-12-11）
+
+- 从本机真实会话导出 3 条长会话（main 226 条/26910 字符、watch 129 条/112526、
+  verify-drawdown 39 条/23871），替换只有 1 条的旧真实语料。
+- P0 轮内压缩 18/18 通过（合成 15 + 真实 3）；P1 跨轮摘要用本机 Qwen4
+  9/9 通过（约 242s），基线从 6 抬到 9。
+- 仍未到 12 条统计触发线，结论是小规模真实基线；记录见
+  `docs/context-compression-eval-2026-12-11.md`。
+
+## 新 BFF V9 唯一基线（2026-12-11）
+
+- 删除 V1–V8 迁移文件，`V9__baseline.sql` 合并完整 schema，`migrations.txt` 只保留 V9。
+- `BffPostgres` 支持空 schema/V5 数据/旧 V9 三种升级；V9 认领新 checksum 不重放，
+  V1–V8 历史账本行清理；旧 `_migrations` schema 明确拒绝。
+- 三种场景实跑通过：V5 数据登录+充值回调、旧 V9 数据保留、空 schema 9 表。
+- 记录见 `docs/bff-v9-baseline-2026-12-11.md`。
+
 ## 新 BFF V5→V9 带数据迁移（2026-12-11）
 
 - 在保留 1 个用户 / 5 条 PENDING 账单的 V5 schema 上启动真实 BFF，自动应用

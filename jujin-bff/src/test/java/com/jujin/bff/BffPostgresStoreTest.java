@@ -85,7 +85,7 @@ class BffPostgresStoreTest {
         try (var c = pg.open(); var st = c.createStatement();
              var rs = st.executeQuery("SELECT COALESCE(MAX(version),0) FROM bff_schema_version")) {
             rs.next();
-            assertTrue(rs.getInt(1) >= 5);
+            assertEquals(9, rs.getInt(1));
         }
         try (var c = pg.open(); var st = c.createStatement();
              var rs = st.executeQuery("SELECT COUNT(*) FROM bff_schema_version "

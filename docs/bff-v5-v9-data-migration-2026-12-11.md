@@ -72,6 +72,12 @@ POST /bff/v1/payments/callback 200，订单 PENDING → PAID，钱包 5.00
 充值单和钱包记录，原 schema 数据恢复到 1 用户 / 5 账单 / 0 充值 / 0 钱包，
 schema 保持 V9。
 
+## 后续：V9 成为唯一基线
+
+2026-12-11 后续已删除 V1–V8 迁移文件，把完整 schema 合并为
+`V9__baseline.sql`；已有 V5、旧 V9 和空 schema 均实跑通过，账本只保留 V9。
+详见 [`bff-v9-baseline-2026-12-11.md`](bff-v9-baseline-2026-12-11.md)。
+
 ## 未覆盖
 
 - 不回滚，不回退到 V5；

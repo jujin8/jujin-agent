@@ -35,7 +35,7 @@ from pathlib import Path
 
 DEFAULT_HOME = Path.home() / ".jujin-agent"
 
-CODE_RE = re.compile(r"\b(\d{6})\b")
+CODE_RE = re.compile(r"(?<!\d)(\d{6})(?!\d)")
 NUMBER_RE = re.compile(r"\d+(?:\.\d+)?%?")
 DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 

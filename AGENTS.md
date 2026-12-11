@@ -269,7 +269,8 @@ local 路由全部在 `jujin-local/local-http/src/main/java/com/jujin/agent/loca
 
 ## 真实语料复测
 
-**当前 0/12 条长会话，不要伪造语料。** 触发线：单条 ≥8 消息且 ≥5000 字符，累计 12 条。
+**当前 3/12 条长会话，不要伪造语料。** 触发线：单条 ≥8 消息且 ≥5000 字符，累计 12 条。
+2026-12-11 已导出 3 条真实会话（main/watch/verify-drawdown）并跑过 P0 18/18、P1 9/9；仍按 12 条触发线继续积累。
 每次先运行：
 
 ```bash
@@ -278,7 +279,7 @@ scripts/check-real-corpus.sh
 
 退出码 `0` 已到线、`1` 未到线、`2` 检查失败。够格后按脚本提示导出/人工确认
 facts/跑 `ContextRecallEvalTest`；记忆复测另需 ≥20 条真实记忆 + ≥10 个真实提问。
-细节与历史结果见 `docs/refactor-state.md`。
+细节与历史结果见 `docs/refactor-state.md`；本次实测见 `docs/context-compression-eval-2026-12-11.md`。
 
 ## 文档
 

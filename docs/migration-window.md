@@ -27,6 +27,7 @@ mv ~/.freeway-agent ~/.jujin-agent
 | 文档/报告 | `DocumentStore` / `ReportStore` / `MemoryFileIO` | 旧索引、正文、记忆文件迁移 |
 | 云端会话 | `PostgresSessionStore` | `cloud_session.events` JSONL 拆成事件行 |
 | BFF 旧计费 | 归档的 `_archive/jujin-bff-2026-12-11` 的 `V7__retire_legacy_billing_and_alert.sql` | 删除历史 BFF 的 `bff_billing_reservation` / `bff_model_price`；合入 agent 的新 BFF schema 不含旧表，不适用 V7（演练见 `bff-v7-rehearsal-2026-12-11.md`） |
+| 新 BFF schema | `jujin-bff` 的 `V9__baseline.sql` | V1–V8 已合并删除，V9 是唯一 baseline；旧独立 BFF 的 `_migrations` schema 不会被自动迁移（见 `bff-v9-baseline-2026-12-11.md`） |
 | 账户账本 | `LegacyAccountMigration` | 旧账户库迁移 |
 | 旧画像值 | `UserProfileStore` | 旧 `BALANCED` 归一为 `TREND` |
 | 旧数据格式 | `StockInfoIndex` / `MarketDailyStore` 等 | 旧格式读取兼容；按所属模块逐项清理 |

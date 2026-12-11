@@ -178,7 +178,7 @@ artifactId  runtime
 | 优先级 | 收口项 | 状态 | 完成条件 |
 |---|---|---|---|
 | P0 | 真实支付宝/微信账号联调 | 阻塞：缺商户凭据与公网回调地址 | 按 [`payment-real-account-integration.md`](payment-real-account-integration.md) 完成支付、退款、重复通知和失败路径 |
-| P0 | 新 BFF V6–V9 数据迁移 | 已完成（直接迁移，不回滚） | 在 V5 数据 schema 上应用 V6–V9，保留原有用户/账单，BFF 登录、钱包、充值回调跑通；见 [`bff-v5-v9-data-migration-2026-12-11.md`](bff-v5-v9-data-migration-2026-12-11.md) |
+| P0 | 新 BFF V9 基线 | 已完成 | V1–V8 删除，V9 合并为唯一 baseline；V5 数据、旧 V9 和空 schema 均实跑通过，账本只保留 V9；见 [`bff-v9-baseline-2026-12-11.md`](bff-v9-baseline-2026-12-11.md) |
 | P0 | 迁移窗口关闭 | 2026-12-31 截止 | 删除运行时旧数据迁移，更新 `check-retired.sh` 和 `check-docs.py` 的日期断言 |
 | P1 | 生产 Nginx/TLS/SSE 验收 | 本机 `nginx -t` + HTTP/2 SSE 已通过，生产待验收 | 真实域名/证书、静态 upstream、SSE 不缓冲、回调路径请求体完整 |
 | P1 | 真实告警 Webhook | 测试桩已过，真实投递待验收 | 企业微信/钉钉/飞书逐家验证签名、重试、去重和内容 |
@@ -187,7 +187,7 @@ artifactId  runtime
 | P1 | 支付回调金额/渠道身份校验 | 未做 | 回调金额等于订单金额、`app_id`/`mchid` 与配置一致，并有拒绝测试 |
 | P2 | Cloud full 诊断性能 | 基线 546–649s，需行为批准 | 并行风险席/轮次策略/分阶段耗时基线 + 发布门禁 |
 | P2 | CI 速度与 reactor 合并评估 | 可选 | CI 约 13 分钟；37 reactor 是否合并有评估结论 |
-| P3 | 真实长会话语料/上下文压缩评测 | 缺真实语料 | 补齐十几条真实长会话并跑压缩评测 |
+| P3 | 真实长会话语料/上下文压缩评测 | 已跑 3 条真实长会话（main/watch/verify-drawdown） | P0 18/18、P1 Qwen4 9/9；未到 12 条触发线，继续积累后再做统计基线 |
 | P3 | 准确率基线 | 等待结果到期（约 2027-05-02） | 到期后用 `decision_ledger` 计算方向/超额/校准，不用 0/35 提前报基线 |
 
 多副本剩余边界（回测幂等 checkpoint、批量评分 execution lease 诊断、quote universe

@@ -45,6 +45,12 @@ public final class BffPostgres implements AutoCloseable {
     private static final String MIGRATION_ROOT = "db/schema/bff";
 
     /**
+     * 当前唯一 baseline。V1–V8 已合并删除；已有 V5/V9 数据库升级时，
+     * V9 baseline 负责补列/补表，账本只保留 V9。
+     */
+    private static final int BASELINE_VERSION = 9;
+
+    /**
      * 迁移文件清单由 resources 下的 migrations.txt 显式列出；不扫描 classpath 目录，
      * 因为打包成 jar 后目录枚举不可靠。
      */
@@ -164,6 +170,10 @@ public final class BffPostgres implements AutoCloseable {
         try (Connection c = open()) {
             c.setAutoCommit(false);
             try {
+                if (!relationExists(c, "bff_schema_version") && relationExists(c, "_migrations")) {
+                    throw new IOException("检测到旧独立 BFF 的 _migrations schema；"
+                        + "新 BFF 只能迁移 bff_schema_version 体系，请使用新的 schema");
+                }
                 try (Statement s = c.createStatement()) {
                     s.execute("CREATE TABLE IF NOT EXISTS bff_schema_version (" +
                         "version INT PRIMARY KEY," +
@@ -188,6 +198,12 @@ public final class BffPostgres implements AutoCloseable {
                 }
                 for (Migration m : loadMigrations()) {
                     if (m.version() <= current) {
+                        if (m.version() == BASELINE_VERSION) {
+                            // 旧 V9 迁移的 checksum 与新 baseline 不同：V9 是新的
+                            // 不可变基线，已有 V9 数据库直接认领新 checksum，不重放 SQL。
+                            rememberChecksum(c, m);
+                            continue;
+                        }
                         String previous = appliedChecksums.get(m.version());
                         if (previous == null) {
                             // 旧账本没有 checksum：首次升级时补齐，之后编辑迁移文件会被拒绝。
@@ -206,12 +222,11 @@ public final class BffPostgres implements AutoCloseable {
                     try (Statement s = c.createStatement()) {
                         for (String sql : m.statements()) s.execute(sql);
                     }
-                    try (var ps = c.prepareStatement(
-                        "INSERT INTO bff_schema_version(version, checksum) VALUES (?, ?)")) {
-                        ps.setInt(1, m.version());
-                        ps.setString(2, m.checksum());
-                        ps.executeUpdate();
-                    }
+                    rememberChecksum(c, m);
+                }
+                // V9 是唯一基线：升级 V5 或认领旧 V9 后，删掉 V1–V8 的历史账本行。
+                try (Statement s = c.createStatement()) {
+                    s.execute("DELETE FROM bff_schema_version WHERE version < " + BASELINE_VERSION);
                 }
                 c.commit();
             } catch (SQLException e) {
@@ -220,6 +235,25 @@ public final class BffPostgres implements AutoCloseable {
             }
         } catch (SQLException e) {
             throw new IOException("执行 BFF 数据库迁移失败", e);
+        }
+    }
+
+    private static boolean relationExists(Connection c, String name) throws SQLException {
+        try (var ps = c.prepareStatement("SELECT to_regclass(?)")) {
+            ps.setString(1, name);
+            try (var rs = ps.executeQuery()) {
+                return rs.next() && rs.getString(1) != null;
+            }
+        }
+    }
+
+    private static void rememberChecksum(Connection c, Migration m) throws SQLException {
+        try (var ps = c.prepareStatement(
+            "INSERT INTO bff_schema_version(version, checksum) VALUES (?, ?) "
+                + "ON CONFLICT (version) DO UPDATE SET checksum=EXCLUDED.checksum")) {
+            ps.setInt(1, m.version());
+            ps.setString(2, m.checksum());
+            ps.executeUpdate();
         }
     }
 

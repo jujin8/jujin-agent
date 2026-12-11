@@ -47,13 +47,14 @@ import static org.junit.jupiter.api.Assertions.*;
  *       导出：6 位代码做确定性置换、数字原样、facts 人工确认。真实会话不会按我们的假设长，
  *       所以它测的是"合成语料没覆盖到的形状"。</li>
  * </ul>
- * 真实语料目前只有 1 条（84 条消息 / 3932 字符，2026-11-12 更新）—— 离"十几个长会话"
- * 还差得远，所以合成那条腿仍然是主力。等真实会话攒够，跑一次导出脚本丢进 {@code real/} 即可，
- * **评测代码不用改**（{@link #fixturesArePresent} 只要求 real ≥ 1，不锁死总数）。
+ * 真实语料目前 3 条（2026-12-11 导出）：{@code local/main} 226 条消息 / 26910 字符、
+ * {@code local/watch} 129 条 / 112526 字符、{@code local/verify-drawdown-110128}
+ * 39 条 / 23871 字符。仍未到 AGENTS.md 的 12 条统计触发线，所以这是**小规模真实
+ * 基线**，不是总体准确率结论。
  *
- * <p><b>触发条件盘点（2026-11-12）</b>：本机只有 {@code local/main} 一条会话（84 条消息 /
- * 3932 字符），凑不到"十几条长会话"，也不伪造。现有这条已更新进 real/，P0 16/16、
- * P1 7/7（真模型）都通过；结论只能算单会话冒烟，不是统计基线。
+ * <p><b>2026-12-11 实测</b>：P0 18/18（合成 15 + 真实 3），P1 Qwen4 9/9
+ * （只统计事实在 user/assistant 里的用例），耗时约 242s。详见
+ * {@code docs/context-compression-eval-2026-12-11.md}。
  */
 class ContextRecallEvalTest {
 
@@ -200,8 +201,8 @@ class ContextRecallEvalTest {
 
     /** Tier B 的基线（首次跑出来的数字，之后只许往上抬）。 */
     private static int digestBaseline() {
-        // 2026-11-10 真模型实测 6/6；以后只许往上抬（-Djj.eval.digest.baseline 可覆盖）
-        return Integer.getInteger("jj.eval.digest.baseline", 6);
+        // 2026-12-11 Qwen4 实测 9/9；以后只许往上抬（-Djj.eval.digest.baseline 可覆盖）
+        return Integer.getInteger("jj.eval.digest.baseline", 9);
     }
 
     // ── 装配 ────────────────────────────────────────────────
