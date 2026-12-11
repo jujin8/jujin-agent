@@ -3,6 +3,16 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## quote universe 在线写/分区滚动核对（2026-12-11）
+
+- 核对确认已有实现：`CloudDataRefresh` 写 bars 后由 `CloudDerivedDataRefresher`
+  补 `cloud_daily_universe`；`PostgresKlineWriter` 写入前按年 `ensureYear`，
+  `CloudBarPartitionManager` 幂等创建 `cloud_bars_yYYYY`，default 只作兜底。
+- 对应测试已覆盖：`CloudDerivedDataRefresherTest`（universe 派生/标记继承）、
+  `CloudBarPartitionManagerTest`、`CloudBarPartitionMigratorTest`、
+  `CloudDataRefreshTest`（刷新触发派生 schedule）。
+- 多副本矩阵与剩余清单已更新；该项不再列为待做。
+
 ## 事件盯盘 pending 队列持久化（2026-12-11）
 
 - `WatchService` 启动时从 `watch_event` + `watch_review.eventIds` 恢复未复核事件，
