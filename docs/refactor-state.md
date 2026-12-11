@@ -178,7 +178,7 @@ artifactId  runtime
 | 优先级 | 收口项 | 状态 | 完成条件 |
 |---|---|---|---|
 | P0 | 真实支付宝/微信账号联调 | 阻塞：缺商户凭据与公网回调地址 | 按 [`payment-real-account-integration.md`](payment-real-account-integration.md) 完成支付、退款、重复通知和失败路径 |
-| P0 | 新 BFF V6–V9 数据迁移/回滚 | 待做 | 从 V5 带数据 `pg_dump`，升级到 V9，校验数据，再恢复旧备份；旧 BFF V7 演练不能替代 |
+| P0 | 新 BFF V6–V9 数据迁移 | 已完成（直接迁移，不回滚） | 在 V5 数据 schema 上应用 V6–V9，保留原有用户/账单，BFF 登录、钱包、充值回调跑通；见 [`bff-v5-v9-data-migration-2026-12-11.md`](bff-v5-v9-data-migration-2026-12-11.md) |
 | P0 | 迁移窗口关闭 | 2026-12-31 截止 | 删除运行时旧数据迁移，更新 `check-retired.sh` 和 `check-docs.py` 的日期断言 |
 | P1 | 生产 Nginx/TLS/SSE 验收 | 本机 `nginx -t` + HTTP/2 SSE 已通过，生产待验收 | 真实域名/证书、静态 upstream、SSE 不缓冲、回调路径请求体完整 |
 | P1 | 真实告警 Webhook | 测试桩已过，真实投递待验收 | 企业微信/钉钉/飞书逐家验证签名、重试、去重和内容 |

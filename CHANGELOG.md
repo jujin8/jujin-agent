@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 新 BFF V5→V9 带数据迁移（2026-12-11）
+
+- 在保留 1 个用户 / 5 条 PENDING 账单的 V5 schema 上启动真实 BFF，自动应用
+  V6–V9；schema 版本 9/9，原有数据保留。
+- 验证 BFF 健康检查、登录、钱包、创建充值单和 generic 支付回调入账
+  （5.00 CNY），临时验证用户/充值数据已清理。
+- 按要求不做回滚；记录见 `docs/bff-v5-v9-data-migration-2026-12-11.md`。
+
 ## 文档：真实支付账号联调清单（2026-12-11）
 
 - 新增 `docs/payment-real-account-integration.md`：支付宝沙箱/微信商户凭据、
