@@ -2,6 +2,9 @@ package com.jujin.bff;
 
 import com.jujin.bff.http.BffApplication;
 import com.jujin.bff.security.BffJwt;
+import com.jujin.bff.storage.postgres.BffPostgresBillStore;
+import com.jujin.bff.storage.postgres.BffPostgresWalletStore;
+import com.jujin.bff.model.BffBill;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.BeforeEach;
@@ -157,6 +160,60 @@ class BffProxyTest {
                 assertTrue(new String(buf, 0, n, StandardCharsets.UTF_8).contains("first"));
                 assertFalse(finished.get(), "BFF 必须先转发首个 chunk，而不是等上游结束");
             }
+        } finally {
+            bff.stop(0);
+            cloud.stop(0);
+        }
+    }
+
+    @Test
+    void streamBillingIsSettledBeforeTheClientSeesEof() throws Exception {
+        var cloud = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        cloud.createContext("/internal/v1/chat/stream", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            var body = """
+                event: turn_end
+                data: {"type":"turn_end","sessionId":"s-bill","turnId":"t-bill","billing":{"amount":"0.25","currency":"CNY"}}
+
+                """;
+            var out = exchange.getResponseBody();
+            out.write(body.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.close();
+            exchange.close();
+        });
+        cloud.createContext("/internal/v1/billing/turns/s-bill/t-bill", exchange -> {
+            byte[] body = "{\"turnId\":\"t-bill\",\"billing\":{\"amount\":\"0.25\",\"currency\":\"CNY\"}}"
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        cloud.start();
+        var pg = BffTestPg.pg();
+        new BffPostgresWalletStore(pg).credit("acct-bill", new java.math.BigDecimal("1.00"), "seed");
+        var bff = BffApplication.start(0, config(
+            "http://127.0.0.1:" + cloud.getAddress().getPort(), 120));
+        try {
+            var request = HttpRequest.newBuilder(URI.create(
+                    "http://127.0.0.1:" + bff.getAddress().getPort() + "/bff/v1/chat/stream"))
+                .header("Authorization", "Bearer " + userToken("acct-bill", "user-bill"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString("{}"))
+                .build();
+            var response = HttpClient.newHttpClient().send(request,
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode(), response.body());
+            assertTrue(response.body().contains("turn_end"), response.body());
+
+            // 客户端已经读到 EOF；此刻账单必须已结算，不能落回异步竞态。
+            var bill = new BffPostgresBillStore(pg).find("s-bill", "t-bill").orElseThrow();
+            assertEquals(BffBill.Status.SETTLED, bill.status(), bill.toString());
+            assertEquals(0, new java.math.BigDecimal("0.75").compareTo(
+                new BffPostgresWalletStore(pg).wallet("acct-bill").balance()));
         } finally {
             bff.stop(0);
             cloud.stop(0);

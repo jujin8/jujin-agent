@@ -65,6 +65,7 @@ final class BffProxy {
             exchange.getResponseHeaders().set("X-Request-Id", requestId);
             exchange.sendResponseHeaders(response.statusCode(), 0);
             var tap = new BffStreamTap();
+            boolean settled = false;
             try (InputStream in = response.body();
                  var out = exchange.getResponseBody()) {
                 byte[] buffer = new byte[4096];
@@ -74,21 +75,28 @@ final class BffProxy {
                     out.write(buffer, 0, n);
                     out.flush();
                 }
+                // 在关闭下游响应之前完成扣费：客户端收到 EOF 后立即查钱包/账单
+                // 必须能看到已结算状态，不能依赖一个异步 finally 的竞态。
+                settle(tap.turnEnd(), claims, billing);
+                settled = true;
             } finally {
-                var ref = tap.turnEnd();
-                if (ref != null) {
-                    try {
-                        billing.settleTurn(claims.userId(), claims.accountId(),
-                            ref.sessionId(), ref.turnId());
-                    } catch (IOException e) {
-                        System.err.println("[bff] SSE turn_end 账单处理失败: " + e.getMessage());
-                    }
-                }
+                if (!settled) settle(tap.turnEnd(), claims, billing);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             BffApplication.send(exchange, 502, "application/json",
                 "{\"error\":\"upstream_interrupted\"}".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static void settle(BffStreamTap.TurnRef ref, BffJwt.Claims claims,
+                               BffBillingService billing) {
+        if (ref == null) return;
+        try {
+            billing.settleTurn(claims.userId(), claims.accountId(),
+                ref.sessionId(), ref.turnId());
+        } catch (IOException | RuntimeException e) {
+            System.err.println("[bff] SSE turn_end 账单处理失败: " + e.getMessage());
         }
     }
 

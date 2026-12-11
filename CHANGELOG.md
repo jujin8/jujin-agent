@@ -3,6 +3,15 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 聊天 usage 结算收口（2026-12-11）
+
+- 用带 usage 的 OpenAI 兼容桩复跑新 BFF + Cloud + PostgreSQL：`turn_end.usage`
+  输入 100/输出 20，`turn_end.billing=0.00014000 CNY`，BFF 账单 SETTLED，钱包
+  10.00000000 → 9.99986000。
+- 修复 BFF SSE 结算竞态：BffProxy 在向下游发送 EOF **之前**调用 `settleTurn`，
+  客户端读到流结束后立即查询即可看到已结算。
+- 新增 `BffProxyTest#streamBillingIsSettledBeforeTheClientSeesEof`。
+
 ## 新 BFF/Cloud 真实进程 E2E（2026-12-11）
 
 - 新 BFF `:18180` + Cloud Agent `:18182` + PostgreSQL 临时 schema + Qwen4 跑通：

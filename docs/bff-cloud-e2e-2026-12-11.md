@@ -69,3 +69,19 @@ POST /bff/v1/wallet/topups/{topupId}/refund
 钱包余额回到 **10.00000000**。
 
 本次使用 generic 回调，未连接真实微信/支付宝商户。
+
+## 补充：usage 结算
+
+Qwen4 不返回 usage，改用本地 OpenAI 兼容桩（固定 `stub-model`、
+输入 100 / 输出 20 tokens、价格 1/2 CNY per 1M）复跑：
+
+```text
+turn_end usage  = input 100 / output 20
+turn_end billing = CNY 0.00014000
+BFF bill         = t_... SETTLED
+wallet           = 10.00000000 -> 9.99986000
+```
+
+BFF Proxy 已调整为**在向下游发送 EOF 前完成 `settleTurn`**；客户端收到流结束后立即
+查询账单/钱包就能看到 SETTLED，不依赖异步 `finally` 的竞态。
+新增 `BffProxyTest#streamBillingIsSettledBeforeTheClientSeesEof` 钉住该顺序。
