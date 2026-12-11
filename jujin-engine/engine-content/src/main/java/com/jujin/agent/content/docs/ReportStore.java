@@ -205,7 +205,6 @@ public final class ReportStore {
     /** 某账户已存档的报告对象键（按 created_at 倒序）。 */
     public List<String> savedReports(String accountId) {
         requireAccount(accountId);
-        ensureIndexMigrated(accountId);
         try {
             List<Row> rows = databases.forAccount(accountId).query(
                     "SELECT md_key, html_key FROM report_index WHERE account_id = ? "
@@ -227,7 +226,6 @@ public final class ReportStore {
      */
     public IndexAudit audit(String accountId) {
         requireAccount(accountId);
-        ensureIndexMigrated(accountId);
         var issues = new ArrayList<IndexAudit.Issue>();
         var indexed = new HashSet<String>();
         int rows = 0;
@@ -296,7 +294,6 @@ public final class ReportStore {
      * 默认只计划，apply=true 才写入。
      */
     public List<IndexRepair.Action> repair(String accountId, boolean apply, boolean pruneDangling) {
-        ensureIndexMigrated(accountId);
         var actions = new ArrayList<IndexRepair.Action>();
         var indexed = new HashSet<String>();
         var db = databases.forAccount(accountId);
@@ -323,25 +320,6 @@ public final class ReportStore {
                 }
             }
 
-            var byBase = new LinkedHashMap<String, String[]>();
-            for (var info : objects.list(BUCKET, prefix(accountId))) {
-                String name = fileName(info.key());
-                if (!name.startsWith("agent-")) continue;
-                String base = name.endsWith(".md") ? name.substring(0, name.length() - 3)
-                    : name.endsWith(".html") ? name.substring(0, name.length() - 5) : null;
-                if (base == null) continue;
-                var pair = byBase.computeIfAbsent(base, b -> new String[2]);
-                if (name.endsWith(".md")) pair[0] = info.key();
-                else pair[1] = info.key();
-            }
-            for (var e : byBase.entrySet()) {
-                String md = e.getValue()[0] == null ? "" : e.getValue()[0];
-                String html = e.getValue()[1] == null ? "" : e.getValue()[1];
-                if (indexed.contains(md) || indexed.contains(html)) continue;
-                actions.add(new IndexRepair.Action("ADD_ORPHAN_REPORT_INDEX",
-                    e.getKey(), "孤儿报告正文补登记为 legacy 索引"));
-                if (apply) insertLegacyReport(db, accountId, e.getKey(), md, html);
-            }
         } catch (Exception e) {
             LOG.warn("报告索引修复失败: {}", e.getMessage());
         }
@@ -354,14 +332,6 @@ public final class ReportStore {
         } catch (IOException e) {
             return false;
         }
-    }
-
-    private static void insertLegacyReport(com.jujin.freeway.db.Database db, String accountId,
-                                           String base, String md, String html) {
-        db.execute("INSERT INTO report_index(account_id, report_id, title, md_key, html_key, "
-                + "indexed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
-                + "ON CONFLICT (account_id, report_id) DO NOTHING",
-            accountId, "legacy:" + base, "", md, html, false, System.currentTimeMillis());
     }
 
     /** 对象键 → 展示用文件名。 */
@@ -378,7 +348,6 @@ public final class ReportStore {
     /** 当前账户的报告索引条目（按创建时间倒序）。 */
     public List<ReportEntry> entries(String accountId) {
         requireAccount(accountId);
-        ensureIndexMigrated(accountId);
         return databases.forAccount(accountId).query(
                 "SELECT report_id, title, md_key, html_key, indexed, created_at "
                     + "FROM report_index WHERE account_id = ? ORDER BY created_at DESC",
@@ -461,40 +430,6 @@ public final class ReportStore {
                 Instant.now().toEpochMilli());
         } catch (RuntimeException e) {
             throw new IOException("报告索引写入失败（正文已落对象存储）", e);
-        }
-    }
-
-    /** 旧对象目录里的报告（无索引）首次访问时补登记；不覆盖已有索引。 */
-    private void ensureIndexMigrated(String accountId) {
-        try {
-            var db = databases.forAccount(accountId);
-            long count = db.query("SELECT COUNT(*) FROM report_index WHERE account_id = ?", accountId)
-                .one(Long.class).orElse(0L);
-            if (count > 0) return;
-            var byBase = new LinkedHashMap<String, String[]>();
-            for (var info : objects.list(BUCKET, prefix(accountId))) {
-                String name = fileName(info.key());
-                if (!name.startsWith("agent-")) continue;
-                String base = name.endsWith(".md") ? name.substring(0, name.length() - 3)
-                    : name.endsWith(".html") ? name.substring(0, name.length() - 5) : null;
-                if (base == null) continue;
-                var pair = byBase.computeIfAbsent(base, b -> new String[2]);
-                if (name.endsWith(".md")) pair[0] = info.key();
-                else pair[1] = info.key();
-            }
-            for (var e : byBase.entrySet()) {
-                String md = e.getValue()[0] == null ? "" : e.getValue()[0];
-                String html = e.getValue()[1] == null ? "" : e.getValue()[1];
-                if (md.isBlank() && html.isBlank()) continue;
-                String id = "legacy:" + e.getKey();
-                String sql = "INSERT INTO report_index(account_id, report_id, title, md_key, html_key, "
-                    + "indexed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-                    + db.dialect().upsertClause(java.util.List.of("account_id", "report_id"),
-                        java.util.List.of("title", "md_key", "html_key", "indexed", "created_at"));
-                db.execute(sql, accountId, id, "", md, html, false, System.currentTimeMillis());
-            }
-        } catch (Exception e) {
-            LOG.warn("旧报告索引补登记失败: {}", e.getMessage());
         }
     }
 

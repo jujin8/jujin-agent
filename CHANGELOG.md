@@ -3,6 +3,16 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 迁移窗口提前关闭（2026-12-11）
+
+- 用户决定提前关闭 2026-12-31 数据迁移窗口。删除运行时自动迁移：目录布局、
+  自选/预警/持仓、诊断/记忆/节点、文档/报告旧索引、旧账本、云端旧会话 JSONL、
+  旧画像风格兼容；保留 schema 迁移、离线工具和 fail-closed 守卫。
+- `check-retired.sh` 从日期门改为静态防复活断言（`LayoutMigration` / `migrateLegacy`
+  / `LegacyAccountMigration` / `ContentLegacyMigration`）。
+- 全量测试 3224 passed / 0 failed / 10 skipped，verify 通过。
+- 生产备份和真实旧部署离线迁移演练仍需在升级旧数据前执行。
+
 ## 多副本矩阵校正：cloud 只注册 diagnosis（2026-12-11）
 
 - 修正 `docs/multi-replica-state.md`：CloudRunner 实际只注册

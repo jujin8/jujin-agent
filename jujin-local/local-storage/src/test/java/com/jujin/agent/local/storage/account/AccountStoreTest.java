@@ -128,20 +128,19 @@ class AccountStoreTest {
     }
 
     @Test
-    void legacyWatchlistLayout_isMigratedToLocalAccount(@TempDir Path homeDir) throws Exception {
-        // 旧布局：store/watchlist/cn.json（无账户维度）
+    void legacyWatchlistLayout_isNotMigratedAtRuntime(@TempDir Path homeDir) throws Exception {
+        // 迁移窗口已关闭：旧布局 store/watchlist/cn.json 不会被启动时自动搬走。
         Path legacy = homeDir.resolve(StoragePaths.STORE_WATCHLIST);
         Files.createDirectories(legacy);
         Files.writeString(legacy.resolve("cn.json"),
             "{\"v\":1,\"market\":\"CN\",\"stocks\":[\"600519\",\"000858\"]}");
 
-        var wl = new WatchlistStore(homeDir);  // 构造即迁移
+        new WatchlistStore(homeDir);
 
-        assertEquals(Set.of("600519", "000858"), wl.load(AccountContext.LOCAL_ID, Market.CN), "老用户自选必须还在");
-        assertTrue(Files.exists(homeDir.resolve(
+        assertTrue(Files.exists(legacy.resolve("cn.json")), "旧文件应保留原处，等离线迁移");
+        assertFalse(Files.exists(homeDir.resolve(
                 StoragePaths.accountPath(AccountContext.LOCAL_ID, "watchlist"))
-            .resolve("cn.json")), "迁移后应落在 local 账户分区");
-        assertFalse(Files.exists(legacy.resolve("cn.json")), "旧文件应已搬走");
+            .resolve("cn.json")), "运行时不得自动搬到 local 账户分区");
     }
 
     @Test

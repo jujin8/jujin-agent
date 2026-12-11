@@ -35,7 +35,7 @@ class NodeDetailStoreTest {
     }
 
     @Test
-    void legacyGlobalCacheMovesIntoLocal(@TempDir Path home) throws Exception {
+    void legacyGlobalCacheIsNotMigratedAtRuntime(@TempDir Path home) throws Exception {
         Path legacy = home.resolve(StoragePaths.STORE_DIAGNOSIS_NODE_CACHE);
         Files.createDirectories(legacy);
         var obj = JsonUtils.object();
@@ -51,8 +51,9 @@ class NodeDetailStoreTest {
 
         var store = new FileNodeDetailStore(home);
 
-        assertEquals("旧缓存", store.load("local", "600519", Market.CN, "value", "full", D)
-            .get("pm").summary());
-        assertFalse(Files.exists(legacy.resolve("CN_600519_2026-01-05_full_value.json")));
+        assertNull(store.load("local", "600519", Market.CN, "value", "full", D),
+            "旧全局缓存不再自动归入 local 账户");
+        assertTrue(Files.exists(legacy.resolve("CN_600519_2026-01-05_full_value.json")),
+            "旧文件保留原处，等离线迁移");
     }
 }

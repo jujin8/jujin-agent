@@ -54,7 +54,7 @@ class IndexRepairTest {
     }
 
     @Test
-    void orphanReportBodyIsIndexedAdditively(@TempDir Path home) throws Exception {
+    void orphanReportBodyIsNotAutoIndexed(@TempDir Path home) throws Exception {
         var objects = new FileObjectStorage(home);
         var accounts = new com.jujin.agent.local.storage.db.AccountDatabases(home);
         var docs = new DocumentStore(objects, accounts);
@@ -69,8 +69,9 @@ class IndexRepairTest {
             "<html>孤儿</html>".getBytes(StandardCharsets.UTF_8), "text/html");
 
         var result = repair.repair("local", true, false);
-        assertTrue(result.actions().stream().anyMatch(a -> a.code().equals("ADD_ORPHAN_REPORT_INDEX")));
-        assertTrue(reports.audit("local").clean(), reports.audit("local").issues().toString());
+        // 迁移窗口已关闭：孤儿报告正文不再被自动补登记，需离线迁移/人工处理。
+        assertFalse(result.actions().stream()
+            .anyMatch(a -> a.code().equals("ADD_ORPHAN_REPORT_INDEX")));
     }
     @Test
     void historyPagesAndFiltersByAction(@TempDir Path home) throws Exception {

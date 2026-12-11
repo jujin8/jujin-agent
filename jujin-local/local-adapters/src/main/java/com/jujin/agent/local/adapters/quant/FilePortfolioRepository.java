@@ -5,7 +5,6 @@ import com.jujin.agent.quant.portfolio.PortfolioRepository;
 import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.agent.quant.portfolio.PortfolioSnapshot;
 
-import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.config.AtomicFile;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.config.StoreFormat;
@@ -29,27 +28,11 @@ public final class FilePortfolioRepository implements PortfolioRepository {
     @Inject
     public FilePortfolioRepository(@Inject("homeDir") Path baseDir) {
         this.baseDir = baseDir;
-        migrateLegacyLayout();
     }
 
     @Override
     public Path file(String accountId) {
         return baseDir.resolve(StoragePaths.accountPath(accountId, "portfolio.json"));
-    }
-
-    private void migrateLegacyLayout() {
-        Path legacy = baseDir.resolve(StoragePaths.STORE_PORTFOLIO);
-        if (!Files.exists(legacy)) return;
-        Path target = baseDir.resolve(StoragePaths.accountPath(
-            AccountContext.LOCAL_ID, "portfolio.json"));
-        if (Files.exists(target)) return;
-        try {
-            Files.createDirectories(target.getParent());
-            Files.move(legacy, target);
-            LOG.info("持仓旧布局已迁入 local 账户: {} → {}", legacy, target);
-        } catch (IOException e) {
-            LOG.error("持仓旧布局迁移失败（旧文件保留）: {}", e.getMessage(), e);
-        }
     }
 
     @Override

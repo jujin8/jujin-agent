@@ -37,7 +37,7 @@ import java.util.function.Function;
  * marker）。版本高 → <b>拒绝启动</b>（别让旧二进制毁掉新数据）；无 marker 的有内容目录视作
  * 版本 0，由 {@link #initialize} 补写当前版本。
  *
- * <p>本类<b>只做决策、诊断，以及初始化空目录与 marker</b>；已有数据的搬迁归 {@code LayoutMigration}。
+ * <p>本类<b>只做决策、诊断，以及初始化空目录与 marker</b>；不再搬迁任何旧布局数据。
  */
 public final class DataRootProbe {
 

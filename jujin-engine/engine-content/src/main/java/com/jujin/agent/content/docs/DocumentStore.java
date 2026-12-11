@@ -46,7 +46,6 @@ public final class DocumentStore {
 
     private static final String BUCKET = "accounts";
     private static final String DOCUMENTS = "documents";
-    private static final String INDEX_FILE = "index.jsonl";
 
     /** 来源类型。 */
     public enum Kind {
@@ -81,7 +80,6 @@ public final class DocumentStore {
     public DocumentStore(ObjectStoragePort objects, AccountDatabasePort databases) {
         this.objects = objects;
         this.databases = databases;
-        cleanupLegacyIndexObjects();
     }
 
     /**
@@ -137,11 +135,9 @@ public final class DocumentStore {
     /**
      * 校验某账户的文档索引与对象正文是否一致。只读检查，不删除/补写任何数据。
      *
-     * <p>检查项：索引行正文存在、SHA-256 一致、字符数一致；对象正文是否有索引；
-     * 是否还残留旧的 {@code documents/index.jsonl} 对象。
+     * <p>检查项：索引行正文存在、SHA-256 一致、字符数一致；对象正文是否有索引。
      */
     public IndexAudit audit(String accountId) {
-        ensureIndexMigrated(accountId);
         var refs = readIndex(accountId);
         var issues = new ArrayList<IndexAudit.Issue>();
         String prefix = requireAccount(accountId) + "/" + DOCUMENTS + "/";
@@ -174,11 +170,6 @@ public final class DocumentStore {
         try {
             for (var info : objects.list(BUCKET, prefix)) {
                 String key = info.key();
-                if (key.endsWith("/" + INDEX_FILE)) {
-                    issues.add(new IndexAudit.Issue("LEGACY_INDEX_OBJECT", key,
-                        "旧索引对象仍存在，应在迁移后清理"));
-                    continue;
-                }
                 if (!key.endsWith(".txt")) continue;
                 bodies++;
                 String name = key.substring(key.lastIndexOf('/') + 1);
@@ -200,7 +191,6 @@ public final class DocumentStore {
      * @param pruneDangling true 时才删除“正文不存在”的索引行；正文缺失本身无法修复
      */
     public List<IndexRepair.Action> repair(String accountId, boolean apply, boolean pruneDangling) {
-        ensureIndexMigrated(accountId);
         var actions = new ArrayList<IndexRepair.Action>();
         var db = databases.forAccount(accountId);
         for (SourceRef ref : readIndex(accountId)) {
@@ -227,16 +217,6 @@ public final class DocumentStore {
             }
         }
 
-        String legacyKey = indexKey(accountId);
-        try {
-            if (objects.get(BUCKET, legacyKey).isPresent()) {
-                actions.add(new IndexRepair.Action("DELETE_LEGACY_INDEX", legacyKey,
-                    "旧对象索引已迁入账户库"));
-                if (apply) objects.delete(BUCKET, legacyKey);
-            }
-        } catch (IOException e) {
-            LOG.warn("旧索引对象修复失败 {}: {}", legacyKey, e.getMessage());
-        }
         return List.copyOf(actions);
     }
 
@@ -244,14 +224,9 @@ public final class DocumentStore {
         return requireAccount(accountId) + "/" + DOCUMENTS + "/" + sha256 + ".txt";
     }
 
-    private String indexKey(String accountId) {
-        return requireAccount(accountId) + "/" + DOCUMENTS + "/" + INDEX_FILE;
-    }
-
     // ── 索引读写 ────────────────────────────────────────────
 
     private void appendIndex(String accountId, SourceRef ref) {
-        ensureIndexMigrated(accountId);
         var db = databases.forAccount(accountId);
         String sql = "INSERT INTO document_index(account_id, doc_id, doc_kind, uri, title, "
             + "sha256, chars, truncated, published_at, fetched_at) "
@@ -271,7 +246,6 @@ public final class DocumentStore {
     }
 
     private List<SourceRef> readIndex(String accountId) {
-        ensureIndexMigrated(accountId);
         try {
             return databases.forAccount(accountId).query(
                     "SELECT doc_id, doc_kind, uri, title, sha256, chars, truncated, "
@@ -292,70 +266,6 @@ public final class DocumentStore {
         } catch (RuntimeException e) {
             LOG.warn("索引读取失败: {}", e.getMessage());
             return List.of();
-        }
-    }
-
-    /**
-     * 旧版本索引在对象存储的 {@code <id>/documents/index.jsonl}；首次访问时搬到
-     * 账户库的 {@code document_index}，然后删掉旧对象。
-     *
-     * <p>使用 `ON CONFLICT DO NOTHING` 迁移：库里已有更新的同 id 行时不被旧索引覆盖。
-     */
-    private void ensureIndexMigrated(String accountId) {
-        var db = databases.forAccount(accountId);
-        String legacyKey = requireAccount(accountId) + "/" + DOCUMENTS + "/" + INDEX_FILE;
-        try {
-            var legacy = objects.get(BUCKET, legacyKey);
-            if (legacy.isEmpty()) return;
-            for (String line : new String(legacy.get(), StandardCharsets.UTF_8).split("\\R")) {
-                if (line.isBlank()) continue;
-                try {
-                    var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
-                    var ref = new SourceRef(
-                        o.getString("id"), Kind.valueOf(o.getString("kind")),
-                        o.getString("uri"), o.getString("title"), o.getString("sha256"),
-                        o.getInt("chars") == null ? 0 : o.getInt("chars"),
-                        Boolean.TRUE.equals(o.getBoolean("truncated")),
-                        o.getString("publishedAt"), Instant.parse(o.getString("fetchedAt")));
-                    insertLegacyRow(db, accountId, ref);
-                } catch (RuntimeException ignored) {
-                    // 坏行跳过；索引是派生数据
-                }
-            }
-            objects.delete(BUCKET, legacyKey);
-        } catch (IOException e) {
-            LOG.warn("旧索引迁移失败: {}", e.getMessage());
-        }
-    }
-
-    /** 迁移旧 JSONL 行时只补缺，不覆盖账户库里已有的新数据。 */
-    private void insertLegacyRow(com.jujin.freeway.db.Database db, String accountId, SourceRef ref) {
-        db.execute("INSERT INTO document_index(account_id, doc_id, doc_kind, uri, title, "
-                + "sha256, chars, truncated, published_at, fetched_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                + "ON CONFLICT (account_id, doc_id) DO NOTHING",
-            accountId, ref.id(), ref.kind().name(), ref.uri(), ref.title(),
-            ref.sha256(), ref.chars(), ref.truncated(), ref.publishedAt(),
-            ref.fetchedAt().toEpochMilli());
-    }
-
-    /**
-     * 启动时扫描所有账户的旧 {@code documents/index.jsonl} 对象。
-     * 迁移完成后立即删除；这是派生索引，不能留在对象存储里成为第二真值。
-     */
-    private void cleanupLegacyIndexObjects() {
-        try {
-            for (var info : objects.list(BUCKET, "")) {
-                String key = info.key();
-                if (!key.endsWith("/" + DOCUMENTS + "/" + INDEX_FILE)) continue;
-                int slash = key.indexOf('/');
-                if (slash <= 0) continue;
-                String accountId = key.substring(0, slash);
-                if (!StoragePaths.isValidAccountId(accountId)) continue;
-                ensureIndexMigrated(accountId);
-            }
-        } catch (IOException e) {
-            LOG.warn("旧索引对象清理失败: {}", e.getMessage());
         }
     }
 

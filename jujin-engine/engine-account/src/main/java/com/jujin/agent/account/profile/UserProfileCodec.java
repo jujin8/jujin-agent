@@ -29,7 +29,7 @@ public final class UserProfileCodec {
             userId,
             enumOrNull(InvestorProfile.RiskTolerance.class, text(json, "riskTolerance")),
             enumOrNull(InvestorProfile.InvestmentHorizon.class, text(json, "horizon")),
-            styleOrNull(text(json, "style")),
+            enumOrNull(InvestorProfile.InvestmentStyle.class, text(json, "style")),
             decimalOrNull(text(json, "totalCapital")),
             decimalOrNull(text(json, "maxSinglePosition")),
             dateOrNull(text(json, "createdAt")),
@@ -50,12 +50,6 @@ public final class UserProfileCodec {
         catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("未知枚举值 " + type.getSimpleName() + ": " + raw, e);
         }
-    }
-
-    private static InvestorProfile.InvestmentStyle styleOrNull(String raw) {
-        if (raw == null) return null;
-        if ("BALANCED".equals(raw)) return InvestorProfile.InvestmentStyle.TREND;
-        return enumOrNull(InvestorProfile.InvestmentStyle.class, raw);
     }
 
     private static BigDecimal decimalOrNull(String raw) {

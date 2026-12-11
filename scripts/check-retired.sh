@@ -43,13 +43,13 @@ if [ -n "$legacy_root_links" ]; then
     fail=1
 fi
 
-migration_window_end="2026-12-31"
-migration_today=$(date +%F)
-if [[ "$migration_today" > "$migration_window_end" ]]; then
-    echo "❌ 数据迁移窗口已于 $migration_window_end 到期"
-    echo "   请删除运行时 migrateLegacy* 代码，改用离线迁移；见 docs/migration-window.md"
-    fail=1
-fi
+# ── 2026-12-11：数据迁移窗口提前关闭 ───────────────────────
+# 运行时自动迁移已删除；旧数据只能走离线工具。这里做静态防复活，
+# 不再用日期门（否则每次构建都会在截止日后报同一条已知状态）。
+check "LayoutMigration"        "目录布局自动迁移已删除；旧布局只能离线迁移"
+check "migrateLegacy"          "运行时旧数据迁移已删除；旧数据只能走离线工具"
+check "LegacyAccountMigration" "账户账本旧库自动迁移已删除；请用离线迁移"
+check "ContentLegacyMigration" "旧输出目录自动迁移已删除；请用离线迁移"
 
 # ── 2026-11-15：独立 Token Gateway 退场 ─────────────────────
 # 目标边界是 App → Nginx → BFF → Agent → Provider；provider key/LLM 调用/计价/账单

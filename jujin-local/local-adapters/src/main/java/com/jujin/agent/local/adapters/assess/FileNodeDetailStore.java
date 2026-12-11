@@ -1,6 +1,5 @@
 package com.jujin.agent.local.adapters.assess;
 
-import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.store.NodeDetailCache;
 import com.jujin.agent.assess.store.NodeDetailStore;
 import com.jujin.agent.config.AtomicFile;
@@ -26,7 +25,6 @@ public final class FileNodeDetailStore implements NodeDetailStore {
     @Inject
     public FileNodeDetailStore(@Inject("homeDir") Path home) {
         this.home = home;
-        migrateLegacyOnce();
     }
 
     @Override
@@ -76,31 +74,5 @@ public final class FileNodeDetailStore implements NodeDetailStore {
 
     private static String accountDir(String accountId) {
         return StoragePaths.accountDiagnosisNodeCache(accountId);
-    }
-
-    /**
-     * 旧版本把节点明细写在全局 {@code store/diagnosis/node-cache}，没有账户维度。
-     * 迁移时归入 {@code local}（与自选/组合/诊断记忆同一口径），目标已存在则跳过。
-     */
-    private void migrateLegacyOnce() {
-        Path legacy = home.resolve(StoragePaths.STORE_DIAGNOSIS_NODE_CACHE);
-        if (!Files.isDirectory(legacy)) return;
-        Path target = home.resolve(accountDir(DiagnosisMemories.LEGACY_ACCOUNT));
-        try {
-            Files.createDirectories(target);
-            try (var files = Files.list(legacy)) {
-                for (Path f : (Iterable<Path>) files::iterator) {
-                    if (!f.getFileName().toString().endsWith(".json")) continue;
-                    Path dest = target.resolve(f.getFileName());
-                    if (Files.exists(dest)) continue;
-                    Files.move(f, dest);
-                }
-            }
-            try (var rest = Files.list(legacy)) {
-                if (rest.findAny().isEmpty()) Files.delete(legacy);
-            }
-        } catch (IOException e) {
-            LOG.warn("[node-cache] 旧节点缓存迁移失败（不影响新位置使用）：{}", e.getMessage());
-        }
     }
 }

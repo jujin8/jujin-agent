@@ -30,7 +30,6 @@ import java.util.concurrent.atomic.AtomicLong;
  *   <li>事件逐行写 `cloud_session_event`，主键 `(account_id, session_id, seq)`；</li>
  *   <li>`nextSeq` 在事务里 `SELECT ... FOR UPDATE` 会话行，跨副本串行分配；</li>
  *   <li>append 先查同 seq 是否已存在，重复写幂等；</li>
- *   <li>启动时把旧 `cloud_session.events` JSONL 拆成事件行（升级兼容）。</li>
  * </ul>
  */
 public final class PostgresSessionStore implements SessionStorePort {
@@ -41,8 +40,6 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     public PostgresSessionStore(CloudDatabase database) {
         this.db = database.db();
-        migrateLegacyJsonl();
-        migrateBaseEventTable();
         ensurePartition(YearMonth.now(ZoneOffset.UTC).format(MONTH));
     }
 
@@ -514,36 +511,6 @@ public final class PostgresSessionStore implements SessionStorePort {
             + "WHERE lease_id = 'session-archive' AND owner = ?", owner);
     }
 
-    /** V3→V4：把旧基表事件搬到按月分区，然后清空基表（基表保留给旧读取路径）。 */
-    private void migrateBaseEventTable() {
-        try {
-            var rows = db.query("SELECT account_id, session_id, seq, type, at, data "
-                    + "FROM cloud_session_event").list(Row.class);
-            for (Row r : rows) {
-                String accountId = r.asString("account_id");
-                String sessionId = r.asString("session_id");
-                long seq = r.asLong("seq");
-                long at = r.asLong("at");
-                String month = monthOf(at);
-                ensurePartition(month);
-                indexMonth(accountId, sessionId, month);
-                String t = table(month);
-                long n = db.query("SELECT COUNT(*) AS n FROM " + t
-                        + " WHERE account_id = ? AND session_id = ? AND seq = ?",
-                        accountId, sessionId, seq).one(Long.class).orElse(0L);
-                if (n == 0) {
-                    db.execute("INSERT INTO " + t + "(account_id, session_id, seq, type, at, data) "
-                            + "VALUES (?, ?, ?, ?, ?, ?)",
-                        accountId, sessionId, seq, r.asString("type"), at, r.asString("data"));
-                }
-            }
-            if (!rows.isEmpty()) db.execute("DELETE FROM cloud_session_event");
-        } catch (RuntimeException e) {
-            org.slf4j.LoggerFactory.getLogger(PostgresSessionStore.class)
-                .warn("[cloud] cloud_session_event 基表迁移跳过: {}", e.getMessage());
-        }
-    }
-
     /**
      * 归档早于“当前月 - retentionMonths”的完整月分区：复制到归档表后删除分区。
      *
@@ -572,43 +539,6 @@ public final class PostgresSessionStore implements SessionStorePort {
         return archived;
     }
 
-    /** 旧版升级：把 cloud_session.events 的 JSONL 拆成事件行，然后清空该列。 */
-    private void migrateLegacyJsonl() {
-        try {
-            for (Row r : db.query("SELECT account_id, session_id, events, seq FROM cloud_session "
-                    + "WHERE events IS NOT NULL AND events <> ''").list(Row.class)) {
-                String accountId = r.asString("account_id");
-                String sessionId = r.asString("session_id");
-                long maxSeq = r.asLong("seq");
-                for (String line : r.asString("events").split("\\R")) {
-                    if (line.isBlank()) continue;
-                    try {
-                        var e = parse(line);
-                        if (e == null) continue;
-                        long n = db.query("SELECT COUNT(*) AS n FROM cloud_session_event "
-                                + "WHERE account_id = ? AND session_id = ? AND seq = ?",
-                                accountId, sessionId, e.seq()).one(Long.class).orElse(0L);
-                        if (n == 0) {
-                            db.execute("INSERT INTO cloud_session_event(account_id, session_id, "
-                                    + "seq, type, at, data) VALUES (?, ?, ?, ?, ?, ?)",
-                                accountId, sessionId, e.seq(), e.type(), e.at(),
-                                JsonUtils.toJson(e.data()));
-                        }
-                        maxSeq = Math.max(maxSeq, e.seq());
-                    } catch (RuntimeException ignored) {
-                        // 单行坏事件跳过
-                    }
-                }
-                db.execute("UPDATE cloud_session SET events = '', seq = ? "
-                        + "WHERE account_id = ? AND session_id = ?", maxSeq, accountId, sessionId);
-            }
-        } catch (RuntimeException e) {
-            // 升级迁移失败不阻断启动；旧列仍可读（append 会开始写新表），但需告警
-            org.slf4j.LoggerFactory.getLogger(PostgresSessionStore.class)
-                .warn("[cloud] cloud_session JSONL 迁移跳过: {}", e.getMessage());
-        }
-    }
-
     private static EventProtocol.Envelope toEnvelope(Row r) {
         try {
             JsonObject data = JsonUtils.parseObject(r.asString("data"));
@@ -619,17 +549,5 @@ public final class PostgresSessionStore implements SessionStorePort {
             return new EventProtocol.Envelope(EventProtocol.VERSION, r.asLong("seq"),
                 r.asString("type"), r.asLong("at"), Map.of());
         }
-    }
-
-    private static EventProtocol.Envelope parse(String line) {
-        JsonObject o = JsonUtils.parseObject(line);
-        if (o == null) return null;
-        int v = o.getInt("v") == null ? EventProtocol.VERSION : o.getInt("v");
-        long seq = o.getLong("seq") == null ? 0 : o.getLong("seq");
-        String type = o.getString("type");
-        long at = o.getLong("at") == null ? 0 : o.getLong("at");
-        var dataObj = o.getObject("data");
-        return new EventProtocol.Envelope(v, seq, type, at,
-            dataObj == null ? Map.of() : dataObj.toMap());
     }
 }

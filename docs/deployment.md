@@ -261,8 +261,8 @@ bin/jujin-agent.sh log        # 实时日志 (stdout.log)
 公开数据根由 jar 所在位置推导：jar 在 `~/.jujin-agent/bin`，所以默认是
 `~/.jujin-agent/bin/data`（`JJ_DATA` 可覆盖）；单机绿色包则在 `<安装目录>/data`。
 
-旧版本可能遗留 `market/`、`cache/`、`diagnosis/` 等私有根目录；程序不会自动删除它们
-（其中 `market/*.bin` 会由 `LayoutMigration` 搬进公开数据根）。
+旧版本可能遗留 `market/`、`cache/`、`diagnosis/` 等私有根目录；迁移窗口已关闭，
+程序不会自动搬迁或删除它们。旧数据请先用离线迁移工具迁移到当前布局。
 
 ## 配置
 

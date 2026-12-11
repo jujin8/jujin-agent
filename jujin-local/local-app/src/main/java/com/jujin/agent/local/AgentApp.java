@@ -132,22 +132,9 @@ public final class AgentApp {
 
         // freeway 1.5.6: config 在此处 eager 装配（FreewayApp 只在未给 config 时
         // 才消费 .args()，故 CLI 参数由 load() 一次性收口，不再二次传递）。
-        // ═══════════════════════════════════════════════════════════
-        // 目录布局：**必须在容器创建之前**
-        //   容器一建，各 store 构造器就会在目标根下建目录、DbModule 会打开（新建）空库
-        //   —— 那之后再迁移，"目标已存在"会把真正的大件数据全挡在旧位置
-        //   （2026-11-06 真实事故：4.6G 公开数据在迁移后被判定为"目标已存在"而留在旧根）
-        // ═══════════════════════════════════════════════════════════
+        // 运行时迁移窗口已关闭：不再自动搬迁旧目录/旧库。
+        // 旧布局由 LegacyLayoutGuard / StorageWiring fail-closed，需先跑离线迁移工具。
         com.jujin.agent.config.StoragePaths.ensureRoots();
-        try {
-            com.jujin.agent.local.storage.db.LayoutMigration.run(
-                com.jujin.agent.config.StoragePaths.home(),
-                com.jujin.agent.config.StoragePaths.data(),
-                com.jujin.agent.config.StoragePaths.app(),
-                "0.2.0");
-        } catch (RuntimeException e) {
-            LOG.warn("目录布局迁移跳过: {}", e.getMessage());
-        }
 
         var app = FreewayApp.create(
             new AppModule(),
@@ -223,15 +210,6 @@ public final class AgentApp {
         LOG.info("  Setup: http://localhost:{}/setup", port);
         // 轮数可配置（DIAGNOSIS_DEBATE_ROUNDS / DIAGNOSIS_RISK_ROUNDS），但启动时看不到 →
         // 调参得翻代码。打出来，运维与实验都能当场确认当前值。
-        // 一次性：把混在公开库里的账户私有表搬进账户库（幂等；失败不阻塞启动）
-        try {
-            var ledgerStore = app.get(com.jujin.agent.ledger.AttributionStore.class);
-            var pubDb = app.get(com.jujin.freeway.db.Database.class);
-            com.jujin.agent.ledger.LegacyAccountMigration.run(
-                pubDb, ledgerStore, com.jujin.agent.ledger.AttributionStore.DEFAULT_ACCOUNT);
-        } catch (RuntimeException e) {
-            LOG.warn("存量账户数据迁移跳过: {}", e.getMessage());
-        }
         LOG.info("  debate rounds: {} / risk rounds: {}",
             symbols.resolve("DIAGNOSIS_DEBATE_ROUNDS",
                 String.valueOf(com.jujin.agent.assess.core.KEY.DEFAULT_DEBATE_ROUNDS)),

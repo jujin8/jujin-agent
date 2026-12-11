@@ -38,8 +38,7 @@ public final class MaintenanceHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
-            // 走常量，不要写字面量：LayoutMigration 会把 diagnosis/memory 搬进 store/diagnosis/memory，
-            // 写死旧路径的结果是"端点永远扫到 0 个文件"却返回 200 —— 静默失败。
+            // 走常量，不要写字面量：路径漂移后写死旧路径会"永远扫到 0 个文件"却返回 200 —— 静默失败。
             var dir = com.jujin.agent.config.StoragePaths.home()
                 .resolve(com.jujin.agent.config.StoragePaths.STORE_DIAGNOSIS_MEMORY);
             var s = importer.importFromMemory(accountId, dir);

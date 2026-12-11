@@ -1,7 +1,6 @@
 package com.jujin.agent.local.storage.account;
 
 import com.jujin.agent.account.port.AlertStorePort;
-import com.jujin.agent.account.service.AlertService;
 import com.jujin.agent.account.service.AlertJson;
 import com.jujin.agent.account.model.Alert;
 
@@ -20,7 +19,7 @@ import java.util.List;
 /**
  * 本地预警存储：{@code accounts/<id>/alerts.json}。
  *
- * <p>旧全局 {@code store/alerts.json} 首次启动时归入 {@code local}，目标已存在则跳过。
+ * <p>运行时不再搬迁旧全局 {@code store/alerts.json}；旧文件保留原处。
  */
 public final class FileAlertStore implements AlertStorePort {
 
@@ -31,7 +30,6 @@ public final class FileAlertStore implements AlertStorePort {
     @Inject
     public FileAlertStore(@Inject("homeDir") Path home) {
         this.home = home;
-        migrateLegacyOnce();
     }
 
     @Override
@@ -79,23 +77,5 @@ public final class FileAlertStore implements AlertStorePort {
             throw new IllegalArgumentException("预警必须指定账户（否则 A 的预警会推给 B）");
         }
         return home.resolve(StoragePaths.accountAlerts(accountId));
-    }
-
-    private void migrateLegacyOnce() {
-        Path legacy = home.resolve(StoragePaths.STORE_ALERTS);
-        if (!Files.exists(legacy)) return;
-        Path target = fileOf(AlertService.LEGACY_ACCOUNT);
-        try {
-            if (Files.exists(target)) {
-                LOG.info("[alerts] {} 已存在，跳过旧预警迁移（旧文件保留：{}）", target, legacy);
-                return;
-            }
-            Files.createDirectories(target.getParent());
-            Files.move(legacy, target);
-            LOG.info("[alerts] 旧预警迁移：{} → {}（归入 {} 账户）", legacy, target,
-                AlertService.LEGACY_ACCOUNT);
-        } catch (IOException e) {
-            LOG.warn("[alerts] 旧预警迁移失败（不影响新位置使用）：{}", e.getMessage());
-        }
     }
 }

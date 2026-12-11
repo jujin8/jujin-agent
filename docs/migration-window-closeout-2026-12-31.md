@@ -1,6 +1,7 @@
 # 迁移窗口关闭清单（2026-12-31）
 
-> 状态：**未开始 / 等待窗口到期**。截止日期前不得删除运行时迁移代码。
+> 状态：**已提前执行（2026-12-11，用户决定）**。运行时迁移代码已删除；
+> 代码仓库之外的生产备份/旧数据离线迁移演练仍需在升级前执行。
 > 负责人：dzb。规则来源：[`migration-window.md`](migration-window.md)。
 
 ## 0. 触发条件
@@ -68,20 +69,20 @@
 
 建议按以下顺序，每批独立构建/测试：
 
-- [ ] 布局：删除 `LayoutMigration` 调用与类，保留 `LegacyLayoutGuard`；
-- [ ] 账户布局：自选、预警、持仓；
-- [ ] 诊断：diagnosis、memory、node-cache、MemoryFileIO；
-- [ ] 内容：DocumentStore 旧索引、ReportStore 旧报告、ContentLegacyMigration；
-- [ ] 账本：`LegacyAccountMigration`；
-- [ ] 云端：`PostgresSessionStore` 旧 JSONL/基表迁移；
-- [ ] 旧画像风格与旧数据格式读取兼容（按 grep 清单逐项）。
+- [x] 布局：删除 `LayoutMigration` 调用与类，保留 `LegacyLayoutGuard`；
+- [x] 账户布局：自选、预警、持仓；
+- [x] 诊断：diagnosis、memory、node-cache、MemoryFileIO；
+- [x] 内容：DocumentStore 旧索引、ReportStore 旧报告、ContentLegacyMigration；
+- [x] 账本：`LegacyAccountMigration`；
+- [x] 云端：`PostgresSessionStore` 旧 JSONL/基表迁移；
+- [x] 旧画像风格与旧数据格式读取兼容（按 grep 清单逐项）。
 
 每批同时删除对应旧迁移测试，补新布局/拒绝旧布局测试；不要把 `LegacyLayoutGuard` 一起删掉。
 
 ### Phase 3：更新防复活
 
-- [ ] 删除 `check-retired.sh` 的日期门（窗口已关闭）；
-- [ ] 加静态断言：`LayoutMigration`、`migrateLegacyLayout`、`migrateLegacyOnce`、
+- [x] 删除 `check-retired.sh` 的日期门（窗口已关闭）；
+- [x] 加静态断言：`LayoutMigration`、`migrateLegacyLayout`、`migrateLegacyOnce`、
       `migrateLegacyJsonl`、`LegacyAccountMigration`、`ContentLegacyMigration` 等运行时迁移符号不得复活；
 - [ ] 不要用过于宽泛的 `legacy` 关键词误伤离线工具、旧数据字段和历史注释；
 - [ ] 更新 `docs/migration-window.md` 状态为“已关闭”，保留离线迁移说明。
@@ -99,7 +100,7 @@ bash scripts/smoke-agent.sh
 - [ ] 已迁移的现存数据根可启动，功能 smoke 通过；
 - [ ] 旧布局在未迁移时明确失败，并给出离线迁移命令；
 - [ ] 全量测试/文档/契约守卫通过；
-- [ ] `grep -R "migrateLegacy"` 主代码为零（允许离线工具中的显式命名除外，需在文档说明）。
+- [x] `grep -R "migrateLegacy"` 主代码为零（离线工具保留在独立脚本/CLI 中）。
 
 ### Phase 5：发布与回滚
 
@@ -117,3 +118,17 @@ bash scripts/smoke-agent.sh
 - 全量 verify + local/cloud smoke 通过。
 
 未完成以上项前，不把迁移窗口标记为已关闭。
+
+
+## 5. 执行记录（2026-12-11）
+
+用户决定提前关闭，已删除运行时自动迁移并完成静态防复活：
+
+```text
+最近全量测试：3224 passed / 0 failed / 10 skipped
+mvn -DskipTests verify：BUILD SUCCESS
+bash scripts/check-retired.sh：通过
+```
+
+本轮未执行生产数据备份和真实旧部署的离线迁移演练；这两项仍是升级旧 0.1.x 数据前的
+运维动作，不是代码构建步骤。旧数据必须先通过离线工具迁移，再启动当前版本。

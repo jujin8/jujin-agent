@@ -59,9 +59,9 @@ class DiagnosisMemoriesTest {
         assertTrue(e.getMessage().contains("账户"), e.getMessage());
     }
 
-    /** 旧位置（全局 store/diagnosis/memory）在启动时搬进 local 账户。 */
+    /** 迁移窗口已关闭：旧位置（全局 store/diagnosis/memory）不再自动搬进 local 账户。 */
     @Test
-    void legacyGlobalMemoryMovesIntoLocalAccount(@TempDir Path home) throws Exception {
+    void legacyGlobalMemoryIsNotMigratedAtRuntime(@TempDir Path home) throws Exception {
         Path legacy = home.resolve(StoragePaths.STORE_DIAGNOSIS_MEMORY);
         Files.createDirectories(legacy);
         Files.writeString(legacy.resolve("600519_value.json"), ENTRY.replace("{tag}", "legacy"));
@@ -69,22 +69,8 @@ class DiagnosisMemoriesTest {
         var memories = new DiagnosisMemories(new FileDiagnosisMemoryStore(home, FIXED), 50, FIXED);
 
         String localCtx = memories.forAccount("local").getPastContextForPrompt("600519", "value");
-        assertTrue(localCtx.contains("legacy"), "旧数据应归入 local 账户：\n" + localCtx);
-        assertFalse(Files.exists(legacy.resolve("600519_value.json")), "迁移后旧文件不应留在原处");
-        assertTrue(memories.accounts().contains("local"));
-    }
-
-    /** 目标账户已有数据时不迁移 —— 宁可不迁，也不覆盖。 */
-    @Test
-    void existingAccountDataIsNeverOverwritten(@TempDir Path home) throws Exception {
-        Path legacy = home.resolve(StoragePaths.STORE_DIAGNOSIS_MEMORY);
-        Files.createDirectories(legacy);
-        Files.writeString(legacy.resolve("600519_value.json"), ENTRY.replace("{tag}", "legacy"));
-        write(home, "local", "current");
-
-        var memories = new DiagnosisMemories(new FileDiagnosisMemoryStore(home, FIXED), 50, FIXED);
-        String ctx = memories.forAccount("local").getPastContextForPrompt("600519", "value");
-        assertTrue(ctx.contains("current"), "已存在的账户数据优先，不能被旧数据覆盖：\n" + ctx);
+        assertFalse(localCtx.contains("legacy"), "旧记忆不再自动归入 local 账户：\n" + localCtx);
+        assertTrue(Files.exists(legacy.resolve("600519_value.json")), "旧文件保留原处，等离线迁移");
     }
 
     private static void write(Path home, String accountId, String tag) throws Exception {

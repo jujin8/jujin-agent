@@ -80,23 +80,6 @@ class DocumentStoreTest {
         assertEquals(1, LocalContentStores.documents(homeDir).indexSize("local"), "索引要能跨实例读到");
     }
 
-    /** 旧 JSONL 索引迁入账户库时，单行坏掉只跳过那一行。 */
-    @Test
-    void corruptLegacyIndexLine_isSkippedDuringMigration(@TempDir Path homeDir) throws Exception {
-        var objects = new com.jujin.agent.local.storage.object.FileObjectStorage(homeDir);
-        String good = "{\"id\":\"WEB:ok\",\"kind\":\"WEB\",\"uri\":\"https://ok.example/\","
-            + "\"title\":\"t\",\"sha256\":\"abc\",\"chars\":2,\"truncated\":false,"
-            + "\"publishedAt\":null,\"fetchedAt\":\"2026-01-01T00:00:00Z\"}\n";
-        objects.put("accounts", "local/documents/index.jsonl",
-            (good + "{ 这不是 JSON\n").getBytes(StandardCharsets.UTF_8), "application/x-ndjson");
-
-        var store = LocalContentStores.documents(homeDir);
-        assertEquals(1, store.indexSize("local"), "坏行被跳过，好行迁入账户库");
-        assertTrue(store.find("local", "WEB:ok").isPresent());
-        assertTrue(objects.get("accounts", "local/documents/index.jsonl").isEmpty(),
-            "迁移完成后旧索引对象必须删除");
-    }
-
     /** 未知 charset 回落 UTF-8（宁可乱码也不抛，且能看出是乱码）。 */
     @Test
     void unknownCharset_fallsBackToUtf8() {
@@ -126,42 +109,4 @@ class DocumentStoreTest {
         assertTrue(store.textOf("bob", ref.sha256()).isEmpty());
         assertEquals(0, store.indexSize("bob"));
     }
-
-    /** 旧全局 outputs/extract 在首次实例化时归入 local，不能继续留在共享根。 */
-    @Test
-    void legacyGlobalExtractMovesIntoLocal(@TempDir Path homeDir) throws Exception {
-        Path legacy = homeDir.resolve(StoragePaths.OUTPUTS_EXTRACT);
-        Files.createDirectories(legacy);
-        Files.writeString(legacy.resolve("legacy.txt"), "旧正文");
-        Files.writeString(legacy.resolve("index.jsonl"),
-            "{\"id\":\"UPLOAD:old\",\"kind\":\"UPLOAD\",\"uri\":\"old.md\","
-                + "\"title\":\"旧\",\"sha256\":\"old\",\"chars\":2,\"truncated\":false,"
-                + "\"publishedAt\":null,\"fetchedAt\":\"2026-01-01T00:00:00Z\"}\n");
-
-        var store = LocalContentStores.documents(homeDir);
-
-        assertTrue(store.find("local", "UPLOAD:old").isPresent());
-        assertTrue(store.find("alice", "UPLOAD:old").isEmpty());
-        assertFalse(Files.exists(legacy.resolve("legacy.txt")));
-    }
-
-    /** 账户库已有索引时，旧对象仍要清理；旧行只补缺、不覆盖新行。 */
-    @Test
-    void legacyIndexObjectIsRemovedEvenWhenDbAlreadyHasRows(@TempDir Path homeDir) throws Exception {
-        var store = LocalContentStores.documents(homeDir);
-        store.materialize("local", DocumentStore.Kind.WEB, "https://new/1", "new", "新正文", false, null);
-
-        var objects = new com.jujin.agent.local.storage.object.FileObjectStorage(homeDir);
-        String legacy = "{\"id\":\"WEB:old\",\"kind\":\"WEB\",\"uri\":\"https://old/1\","
-            + "\"title\":\"old\",\"sha256\":\"old\",\"chars\":2,\"truncated\":false,"
-            + "\"publishedAt\":null,\"fetchedAt\":\"2026-01-01T00:00:00Z\"}\n";
-        objects.put("accounts", "local/documents/index.jsonl",
-            legacy.getBytes(StandardCharsets.UTF_8), "application/x-ndjson");
-
-        var reopened = LocalContentStores.documents(homeDir);
-        assertTrue(reopened.find("local", "WEB:old").isPresent());
-        assertTrue(reopened.find("local", "WEB:https://new/1").isPresent());
-        assertTrue(objects.get("accounts", "local/documents/index.jsonl").isEmpty());
-    }
-
 }

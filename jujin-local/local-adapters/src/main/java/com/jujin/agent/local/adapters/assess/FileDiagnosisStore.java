@@ -1,7 +1,6 @@
 package com.jujin.agent.local.adapters.assess;
 
 import com.jujin.agent.assess.store.DiagnosisCodec;
-import com.jujin.agent.assess.store.DiagnosisMemories;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.storage.port.SentimentStance;
 import com.jujin.agent.assess.core.DiagnosisResult;
@@ -81,8 +80,6 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
         this.attribution = attribution;
         this.clock = clock;
         this.home = baseDir;
-        // 旧数据（全局 history/index）搬进 local 账户；失败不影响新位置使用
-        migrateLegacyToLocal();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -104,45 +101,6 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
         Path dir = home.resolve(relative);
         try { Files.createDirectories(dir); } catch (java.io.IOException ignored) {}
         return dir;
-    }
-
-    /**
-     * 旧数据（全局 {@code store/diagnosis/{history,index}}）搬进 local 账户，只做一次。
-     *
-     * <p>与诊断记忆同一口径（{@code DiagnosisMemories.LEGACY_ACCOUNT}）：旧数据没有账户信息，
-     * 机器级迁移只能选一个确定答案，选单用户安装的默认账户。目标已有数据就不动。
-     */
-    private void migrateLegacyToLocal() {
-        moveTree(home.resolve(StoragePaths.STORE_DIAGNOSIS_HISTORY),
-            home.resolve(StoragePaths.accountDiagnosisHistory(DiagnosisMemories.LEGACY_ACCOUNT)));
-        moveTree(home.resolve(StoragePaths.STORE_DIAGNOSIS_INDEX),
-            home.resolve(StoragePaths.accountDiagnosisIndex(DiagnosisMemories.LEGACY_ACCOUNT)));
-    }
-
-    private static void moveTree(Path legacy, Path target) {
-        if (!Files.isDirectory(legacy)) return;
-        try {
-            if (Files.isDirectory(target) && Files.list(target).findAny().isPresent()) {
-                LOG.info("[diagnosis] {} 已有账户数据，跳过旧数据迁移（旧目录保留：{}）", target, legacy);
-                return;
-            }
-            Files.createDirectories(target);
-            int moved = 0;
-            try (var files = Files.list(legacy)) {
-                for (Path f : (Iterable<Path>) files::iterator) {
-                    Path dest = target.resolve(f.getFileName());
-                    if (Files.exists(dest)) continue;
-                    Files.move(f, dest);
-                    moved++;
-                }
-            }
-            LOG.info("[diagnosis] 旧数据迁移 {} 个文件：{} → {}", moved, legacy, target);
-            try (var rest = Files.list(legacy)) {
-                if (rest.findAny().isEmpty()) Files.delete(legacy);
-            }
-        } catch (java.io.IOException e) {
-            LOG.warn("[diagnosis] 旧数据迁移失败（不影响新位置使用）：{}", e.getMessage());
-        }
     }
 
     // ═══════════════════════════════════════════════════════════════

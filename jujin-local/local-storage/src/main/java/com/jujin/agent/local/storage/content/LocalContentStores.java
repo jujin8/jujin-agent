@@ -14,12 +14,10 @@ public final class LocalContentStores {
     private LocalContentStores() {}
 
     public static DocumentStore documents(Path home) {
-        ContentLegacyMigration.migrate(home);
         return new DocumentStore(new FileObjectStorage(home), new AccountDatabases(home));
     }
 
     public static ReportStore reports(Path home, DocumentStore docs) {
-        ContentLegacyMigration.migrate(home);
         return new ReportStore(new FileObjectStorage(home), new AccountDatabases(home), docs);
     }
 

@@ -26,7 +26,6 @@ import com.jujin.agent.storage.maintenance.RetentionSweepPort;
 import com.jujin.agent.storage.port.DataQualityPort;
 import com.jujin.agent.runtime.job.JobStore;
 import com.jujin.freeway.ioc.Binder;
-import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.freeway.ioc.ModuleEx;
 
 /** local shell 专属 adapter 绑定；共享 engine-composition 不直接认识 SQLite/文件实现。 */
@@ -49,8 +48,6 @@ public final class LocalAdapterModule implements ModuleEx {
             .to(UserProfileStore.class);
         b.bind(com.jujin.agent.quant.score.BatchScoreRepository.class)
             .to(FileBatchScoreRepository.class);
-        b.contribute(RuntimeHook.class).addDeferred(
-            com.jujin.agent.local.storage.content.ContentLegacyMigrationHook.class);
         b.bind(com.jujin.agent.content.search.SiteRepository.class).id("file")
             .to(FileSiteRepository.class).primary();
         b.bind(com.jujin.agent.storage.memory.AgentMemoryRepository.class).id("file")

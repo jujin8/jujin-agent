@@ -40,8 +40,6 @@ class ConfigSourceGuardTest {
         "jujin-engine/engine-config/src/main/java/com/jujin/agent/config/EnvCascade.java",
         // 三根解析（容器尚未存在）
         "jujin-engine/engine-config/src/main/java/com/jujin/agent/config/StoragePaths.java",
-        // OS 平台目录（LOCALAPPDATA / XDG_DATA_HOME / user.home）
-        "jujin-local/local-storage/src/main/java/com/jujin/agent/local/storage/db/LayoutMigration.java",
         // 旧版目录探测（user.home 下的 .freeway-agent）
         "jujin-local/local-market/src/main/java/com/jujin/agent/local/market/wiring/StorageWiring.java",
         // cloud 自己的部署根目录（容器尚未就绪，需在 bind 阶段解析）；

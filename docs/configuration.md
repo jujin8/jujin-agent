@@ -267,8 +267,8 @@ OpenAI 兼容地址。
 > ⚠️ 阈值当前**硬编码 2048MB**（`ScheduledTasks.dbBloatWarn`），并不是配置项。
 > 旧文档里的 `agent.db.compact-threshold-mb` 已随 H2 一起退役，别再按它配。
 
-> 旧 H2 库（`store/*.mv.db`）**不搬也不读**：`LayoutMigration` 只打一条 WARN。
-> 细节见 `STORAGE.md` 的「历史」段。
+> 旧 H2 库（`store/*.mv.db`）**不搬也不读**；迁移窗口已关闭，运行时不会自动迁移，
+> 旧数据请先走离线迁移。细节见 `STORAGE.md` 的「历史」段。
 
 ### 5. 日志
 
@@ -423,7 +423,7 @@ jujin-agent 建立在 Freeway 之上，**容器 `SymbolSource` 是运行时配�
 | `app/BootstrapConfig` | sysprop / env | 启动期配置的唯一读取点(jar 新鲜度、cloud JWT/Postgres 桥接) |
 | `app/AgentConfigLoader` | `EnvCascade` / `user.home` | 唯一 config provider 本身 |
 | `storage/EnvCascade` | sysprop / env / `FREEWAY_` | 容器未就绪时的底层 provider |
-| `storage/StoragePaths`、`storage/db/LayoutMigration`、`market/wiring/StorageWiring` | `user.home` / OS 平台目录 | 三个数据根与旧版目录探测必须早于容器 |
+| `storage/StoragePaths`、`market/wiring/StorageWiring` | `user.home` / OS 平台目录 | 三个数据根与旧布局 fail-closed 探测必须早于容器 |
 | `scheduler/SchedulerEnvAliases` | `EnvCascade` | 把 `AGENT_SCHEDULER_*` 别名接进配置链(只做映射) |
 
 `jujin-local-cli` 是独立可执行程序(TUI),不参与 Agent 容器的配置链,守卫单独排除。

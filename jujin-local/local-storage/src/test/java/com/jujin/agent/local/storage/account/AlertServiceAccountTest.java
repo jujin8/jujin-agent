@@ -39,9 +39,9 @@ class AlertServiceAccountTest {
         assertThrows(IllegalArgumentException.class, () -> svc.list(" "));
     }
 
-    /** 旧位置 store/alerts.json 在启动时搬进 local 账户。 */
+    /** 迁移窗口已关闭：旧位置 store/alerts.json 不再自动搬进 local 账户。 */
     @Test
-    void legacyGlobalFileMovesIntoLocalAccount(@TempDir Path home) throws Exception {
+    void legacyGlobalFileIsNotMigratedAtRuntime(@TempDir Path home) throws Exception {
         Path legacy = home.resolve(StoragePaths.STORE_ALERTS);
         Files.createDirectories(legacy.getParent());
         Files.writeString(legacy, """
@@ -50,34 +50,10 @@ class AlertServiceAccountTest {
             """);
 
         var svc = new AlertService(new FileAlertStore(home));
-        assertEquals(1, svc.list("local").size(), "旧预警应归入 local 账户");
-        assertFalse(Files.exists(legacy), "迁移后旧文件不应留在原处");
+        assertTrue(svc.list("local").isEmpty(), "旧预警不再自动归入 local 账户");
+        assertTrue(Files.exists(legacy), "旧文件保留原处，等离线迁移");
     }
 
-    /** 目标账户已有预警文件时不迁移 —— 不覆盖。 */
-    @Test
-    void existingAccountFileIsNotOverwritten(@TempDir Path home) throws Exception {
-        Path legacy = home.resolve(StoragePaths.STORE_ALERTS);
-        Files.createDirectories(legacy.getParent());
-        Files.writeString(legacy, """
-            {"v":1,"alerts":[{"code":"600519","name":"旧","target":"1",
-             "direction":"above","triggered":false}]}
-            """);
-        var first = new AlertService(new FileAlertStore(home));
-        // 先让 local 自己写一份（模拟已有账户数据）
-        Path target = home.resolve(StoragePaths.accountAlerts("local"));
-        Files.deleteIfExists(target);
-        first.add("local", "000001", "新", new BigDecimal("12"), "below");
-
-        // 再放一份旧文件、重新构造：目标已存在 → 不迁
-        Files.writeString(legacy, """
-            {"v":1,"alerts":[{"code":"600519","name":"旧","target":"1",
-             "direction":"above","triggered":false}]}
-            """);
-        var second = new AlertService(new FileAlertStore(home));
-        assertEquals(1, second.list("local").size());
-        assertEquals("000001", second.list("local").get(0).code(), "已有账户数据优先");
-    }
     @Test
     void multipleTriggeredAlertsKeepTheirPricesAndDoNotCorruptList(@TempDir Path home) {
         var svc = new AlertService(new FileAlertStore(home));

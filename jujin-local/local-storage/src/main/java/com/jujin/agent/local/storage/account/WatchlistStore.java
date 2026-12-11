@@ -41,7 +41,6 @@ public final class WatchlistStore implements WatchlistPort {
     @Inject
     public WatchlistStore(@Inject("homeDir") Path baseDir) {
         this.baseDir = baseDir;
-        migrateLegacyLayout();
     }
 
     /** 指定账户的自选目录：{@code accounts/<id>/watchlist}（id 由 StoragePaths 校验）。 */
@@ -51,32 +50,6 @@ public final class WatchlistStore implements WatchlistPort {
 
     private Path accountsDir(String accountId) {
         return baseDir.resolve(StoragePaths.accountPath(accountId, "watchlist"));
-    }
-
-    /**
-     * 旧布局一次性迁移：{@code store/watchlist/<market>.json} → {@code store/accounts/local/watchlist/}。
-     *
-     * <p>只在 {@code local} 账户目录尚不存在时执行（幂等、不覆盖），
-     * 目标是让老用户升级后"自选还在"，而不是看到一个空列表。
-     */
-    private void migrateLegacyLayout() {
-        Path legacy = baseDir.resolve(StoragePaths.STORE_WATCHLIST);
-        if (!Files.isDirectory(legacy)) return;
-        Path target = accountsDir(AccountContext.LOCAL_ID);
-        if (Files.isDirectory(target)) return;   // 已迁过
-        try {
-            Files.createDirectories(target);
-            try (var files = Files.list(legacy)) {
-                for (Path f : files.toList()) {
-                    if (!f.getFileName().toString().endsWith(".json")) continue;
-                    Files.move(f, target.resolve(f.getFileName()),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-            LOG.info("自选列表旧布局已迁入 local 账户: {} → {}", legacy, target);
-        } catch (IOException e) {
-            LOG.error("自选列表旧布局迁移失败（旧文件保留）: {}", e.getMessage(), e);
-        }
     }
 
     /** 单锁串行化 load-modify-save，防并发读改写互相覆盖。 */
