@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 多副本矩阵校正：cloud 只注册 diagnosis（2026-12-11）
+
+- 修正 `docs/multi-replica-state.md`：CloudRunner 实际只注册
+  `DiagnosisCloudJobHandler`；回测、批量评分、预计算、数据回填虽有
+  `PostgresJobStore`/`cloud_run_job` schema，但没有 CloudJobHandler/cloud 执行路由。
+- 明确 cloud 回测 checkpoint 暂不适用；若将来启用 cloud 回测，需先加
+  `BacktestCloudJobHandler`、注册、API/tool，再补幂等 checkpoint 与测试。
+
 ## 压测与故障演练结果（2026-12-11）
 
 - factor archive 1M 行导入 37.6s、26,610.6 rows/s；quote SQLite 100k 行

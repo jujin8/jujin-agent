@@ -1,7 +1,12 @@
-# 多副本状态归属矩阵（2026-11-18）
+# 多副本状态归属矩阵（2026-11-18，2026-12-11 校正）
 
 > 审计 `docs/archive/audit-2026-11-18.md` P0-3/P0-4 的收敛记录。原则：
 > **Nginx 静态 upstream 不是状态共享机制**；同一个 job/run 的后续请求必须能落到任意副本。
+>
+> **2026-12-11 校正**：CloudRunner 实际只注册了 `DiagnosisCloudJobHandler`。回测、批量评分、
+> 因子预计算、数据回填虽有 `PostgresJobStore`/`cloud_run_job` 持久化与队列 schema，
+> 但**没有对应的 CloudJobHandler，也没有 cloud 执行路由**；不要把这些行理解为“已由 cloud
+> Worker 执行”。之前矩阵中的“已接 durable Worker”是错误描述。
 
 | 状态 | local | cloud 当前实现 | 跨副本语义 | 下一步 |
 |---|---|---|---|---|
@@ -10,16 +15,16 @@
 | 用户定时任务 | `ScheduleStore` + lease | `PostgresScheduleStore` | 共享，CAS 认领 | — |
 | 基础设施调度 | 内存租约 | `cloud_scheduler_lease` + job lock | 共享，自动选主 | — |
 | 会话审批授权 | 内存 + TTL | `cloud_approval_grant` + `expires_at`（V19） | 共享，24h TTL；归档/永久删除清理 | — |
-| 量化回测 | `FileJobStore`（`runtime/jobs`） | **`PostgresJobStore`（V25）+ `cloud_run_job`（V26）** | 状态/进度/取消跨副本可见；`cloud_job + cloud_run_job` 原子提交，Worker 执行；结果正文走共享对象存储 | 已接 durable/outbox；后续补幂等 checkpoint |
-| 批量评分 | `FileJobStore` | **`PostgresJobStore` + `cloud_run_job` + 对象存储** | 状态/进度/取消跨副本可见；结果通过 `ObjectBatchScoreRepository` 共享 | 已接 durable handler；后续补 execution lease 诊断边界 |
+| 量化回测 | `FileJobStore`（`runtime/jobs`） | `PostgresJobStore`（V25）+ `cloud_run_job`（V26）+ 对象结果适配器**存在**，但 **CloudRunner 未注册 BacktestCloudJobHandler**；Cloud HTTP 无回测路由 | **cloud 回测未启用**：没有消费者，跨副本执行/checkpoint 不适用 | 若产品决定启用 cloud 回测，先加 handler/注册/API/tool，再做幂等 checkpoint；当前只保留 local 回测 |
+| 批量评分 | `FileJobStore` | `PostgresJobStore` + `cloud_run_job` + 对象存储适配器**存在**，但 **CloudRunner 未注册批量评分 handler** | 状态持久化 schema 存在，**cloud 执行未启用** | 启用前不加 execution lease 语义；当前只按 local 路径验证 |
 | reference | `FinDataStore` + caches（SQLite） | **V28/V29 active ingest + `Postgres*Store` 读写适配器** | 财报/新闻/公告/估值/两融/资金流/一致预期/板块跨副本可读；在线写均已端口化 | factor archive/旧 ingest 清理仍待收口 |
 | quote.bars / adj_factor | `KlineStore`（SQLite） | **V30 active ingest + `PostgresKlineStore` / `PostgresKlineWriter` / `PostgresAdjFactorWriter`** | K 线/复权因子跨副本可读；在线 K 线/复权因子写入走 writer 端口；bars 年分区 | quote universe 在线写与分区滚动仍待迁移 |
 | 公共数据旧 ingest | — | `CloudDataRetention` | 保留 active + 最近 N 版；支持 archive 动态年份与 dry-run | 已接入每日 cleanup（`agent.cloud.ingest.keep-versions`） |
 | bars 分区滚动 | — | `CloudBarPartitionManager` | 在线写入前按年幂等创建 `cloud_bars_yYYYY`；default 有数据时告警兜底 | `CloudBarPartitionMigrator` 支持 dry-run/事务迁移 |
 | 存储统计 | — | `CloudStorageStats` | dataset/ingest/行数、bars 分区、default 行数、对象字节数 | 可视化面板待接入 |
 | factor / tech v2 | `PrecomputedFactorStore`（SQLite） | **V31 active ingest + `PostgresFactorStore` + `FactorWriteSessionPort` + `FactorArchiveImporter`** | v2 compact payload、catalog、caliber guard；预计算原子 promote；archive 按年份路由 | archive 旧版本清理/分区滚动仍待收口 |
-| 因子预计算 | `FileJobStore` | **`PostgresJobStore` + `cloud_run_job` + `PostgresFactorStore` / `PostgresMarketSnapshotStore`（V27）** | 因子/技术指标/每日快照/市场上下文/口径跨副本共享；全量预计算走 durable Worker | `sync()` 的缺口检测仍同步；后续可全量化 |
-| 数据回填 | `FileJobStore` | **`PostgresJobStore` + `cloud_run_job`** | 状态/进度/取消跨副本可见；durable Worker 执行 | 公共数据写入仍需共享/版本化数据面 |
+| 因子预计算 | `FileJobStore` | `PostgresJobStore` + `cloud_run_job` + `PostgresFactorStore` / `PostgresMarketSnapshotStore`（V27）**共享数据面存在**，但 **CloudRunner 未注册预计算 handler** | 因子/快照数据可跨副本读，**预计算 cloud 执行未启用** | `sync()` 缺口检测仍同步；启用前不宣称 durable worker |
+| 数据回填 | `FileJobStore` | `PostgresJobStore` + `cloud_run_job` schema**存在**，但 **CloudRunner 未注册回填 handler** | 状态 schema 存在，**cloud 执行未启用** | 公共数据写入仍需共享/版本化数据面；启用前不宣称 durable worker |
 | 自选 | 文件 | `cloud_watchlist` + `version`（V21） | CAS 重试，并发添加/删除不互相覆盖 | — |
 | 组合 | 文件 | `cloud_portfolio` + `version`（V22） | 服务层 CAS 冲突重载重试 | — |
 | 长期记忆 | 文件 | `cloud_memory` + `version`（V23） | 写入 CAS 重试；读缓存 5s TTL | — |
@@ -27,8 +32,12 @@
 
 ## 长任务共享状态的语义
 
-- **提交在 A、查询在 B**：`/api/backtest/progress`、`/api/batch/status`、`/api/precompute/status`、
-  `/api/data/backfill/progress` 都读 `JobStore`，B 能看到 A 的任务与进度；
+> 以下语义目前只对 **local 执行**和 **cloud diagnosis** 成立；回测/批量评分/预计算/回填
+> 没有 cloud handler，不能按四类任务跨副本执行来理解。
+
+- **提交在 A、查询在 B**：local 的 `/api/backtest/progress`、`/api/batch/status`、
+  `/api/precompute/status`、`/api/data/backfill/progress` 都读 `JobStore`；cloud 目前只对
+  diagnosis 有执行/查询语义；
 - **取消在 B**：写共享 `CANCELLED`；A 在执行边界（回测按交易日、回填按股票、批量评分在评分结束后）
   查询 `isCancelled` 并停手，随后把终态写回共享状态；
 - **重启不撒谎**：local 启动钩子 `agent.jobs.sweep` 把残留 `RUNNING` 改成 `INTERRUPTED`；
@@ -39,12 +48,12 @@
 
 ## 当前边界（不在本次范围）
 
-1. **五类长任务均已有 durable dispatch**：`diagnosis.full` / `backtest` /
-   `batch-score` / `precompute` / `data-backfill` 走 `cloud_run_job`；
-   预计算因子/快照已走共享 PostgreSQL；data-backfill 的公共数据写入仍需版本化数据面；
+1. **只有 `diagnosis.full` 在 cloud 有 durable Worker**。`backtest` / `batch-score` /
+   `precompute` / `data-backfill` 只有持久化/队列 schema 和部分数据面，**没有 CloudJobHandler**；
+   这些能力当前只在 local 执行，cloud 回测 checkpoint 不适用；
 2. **诊断跨进程取消是轮询式**：Worker 在每个心跳窗口观察共享 `CANCELLED`，再在 DAG
    节点边界协作停止；已经发出的 LLM 调用会自然返回；
 3. **预计算的因子/快照数据面已共享**：`PostgresFactorStore` /
-   `PostgresMarketSnapshotStore`（V27）已接 cloud primary；接下来补预计算的
-   durable queue/handler，以及 data-backfill 的版本化公共数据写入；
+   `PostgresMarketSnapshotStore`（V27）已接 cloud primary；但预计算 cloud handler
+   未注册，不能宣称 durable 执行；data-backfill 仍缺版本化公共数据写入；
 4. 自选/组合/记忆/画像已加版本 CAS；并发写冲突会重试或明确 409。
