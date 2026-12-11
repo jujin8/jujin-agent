@@ -296,7 +296,8 @@ final class BffHttpRouter {
                 throw new BffPaymentException(400, "INVALID_CALLBACK", "回调缺少订单号");
             }
             if ("SUCCESS".equalsIgnoreCase(n.status()) || "PAID".equalsIgnoreCase(n.status())) {
-                topupService.markPaid(n.orderId(), n.eventId());
+                // 渠道回调必须带金额比对：通知金额 != 订单金额 → 400，不入账、不改状态。
+                topupService.markPaid(n.orderId(), n.eventId(), n.amount());
             } else if ("FAILED".equalsIgnoreCase(n.status())
                     || "CANCELLED".equalsIgnoreCase(n.status())) {
                 topupService.markFailed(n.orderId());

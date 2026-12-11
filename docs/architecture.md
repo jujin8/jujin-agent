@@ -359,8 +359,7 @@ Agent → BFF 计费回边
    已验证，真实 Cloud/Agent 与公网 CDN/WAF 仍未覆盖。
 3. 企业微信/钉钉/飞书有效凭据的真实 Webhook 成功投递；通用 HTTPS/HMAC 与真实
    错误码判定已验证。
-4. 支付回调金额/渠道身份校验。
-5. Cloud full 诊断性能优化与发布门禁（需行为批准）。
+4. Cloud full 诊断性能优化与发布门禁（需行为批准）。
 
 新 BFF V9 已收口为唯一 baseline（V1–V8 删除）；V5 数据、旧 V9 和空 schema
 均已实跑通过，原用户/账单保留；记录见

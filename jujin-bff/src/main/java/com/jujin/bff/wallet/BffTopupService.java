@@ -67,10 +67,30 @@ public final class BffTopupService {
         return topup;
     }
 
+    /** 兼容旧调用/generic 回调：不携带渠道通知金额，不做金额比对。 */
     public BffTopup markPaid(String topupId, String providerRef) throws IOException {
+        return markPaid(topupId, providerRef, null);
+    }
+
+    /**
+     * 渠道回调入账：PENDING 订单必须先校验渠道通知金额与订单金额一致
+     * （{@link BigDecimal#compareTo}，忽略 5.0 与 5.00 的精度差异）。
+     *
+     * <p>不一致时抛 {@code 400 PAYMENT_AMOUNT_MISMATCH}，**订单状态与钱包都不动** ——
+     * 由对账/人工处理，绝不能按订单金额静默入账。
+     *
+     * @param notifiedAmount 渠道回调金额；null = 不校验（generic 回调 / 兼容二参方法）
+     */
+    public BffTopup markPaid(String topupId, String providerRef, BigDecimal notifiedAmount)
+            throws IOException {
         var topup = topups.find(topupId)
             .orElseThrow(() -> new IllegalArgumentException("充值订单不存在: " + topupId));
         if (topup.status() != BffTopup.Status.PENDING) return topup;
+        if (notifiedAmount != null && topup.amount().compareTo(notifiedAmount) != 0) {
+            throw new BffPaymentException(400, "PAYMENT_AMOUNT_MISMATCH",
+                "回调金额与订单金额不一致：订单 " + topup.amount().toPlainString()
+                    + "，通知 " + notifiedAmount.toPlainString());
+        }
         wallets.credit(topup.accountId(), topup.amount(), "topup:" + topup.id());
         return topups.markPaid(topup.id(), providerRef == null ? "" : providerRef);
     }

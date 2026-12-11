@@ -3,6 +3,20 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 支付回调金额与渠道身份校验（2026-12-11）
+
+- 渠道回调入账前强制比对金额：新增
+  `BffTopupService.markPaid(topupId, providerRef, notifiedAmount)`，PENDING 订单的
+  通知金额必须与订单金额 `compareTo == 0`，否则 `400 PAYMENT_AMOUNT_MISMATCH`，
+  订单保持 PENDING、钱包不变；`BffHttpRouter` 的 provider 回调传
+  `Notification.amount()`，generic 回调仍走兼容的二参重载。
+- 渠道身份：支付宝通知验签后校验 `app_id` 与 `BFF_ALIPAY_APP_ID` 一致，否则
+  `401 ALIPAY_APP_ID_MISMATCH`；微信通知验签/解密后校验 `mchid`/`appid`，
+  否则 `401 WECHAT_MERCHANT_MISMATCH`（缺失按不一致处理，fail-closed）。
+- 测试：`BffAlipayCallbackTest` 增加“签名正确但 app_id 错误/金额不符 → 400 failure、
+  钱包不变、订单仍 PENDING”；新增服务层金额守卫测试与微信身份判定单测。
+- 真实商户凭据/公网回调地址仍缺，真实联调未完成。
+
 ## local_dist 启停 PID 自愈（2026-12-11）
 
 - 修复手动 `java -jar` 或旧 pid 文件导致 `stop` 对不上进程的问题：启动器优先用

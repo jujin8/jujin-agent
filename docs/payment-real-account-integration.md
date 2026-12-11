@@ -57,15 +57,21 @@ export BFF_REFUND_AUTO_APPROVE_LIMIT='10.00'
 
 凭据只放部署环境的 secret 管理，不写入仓库、文档、日志或聊天记录。
 
-## 3. 联调前必须先补的代码校验
+## 3. 联调前必须确认的代码校验
 
-当前本地签名桩覆盖了验签和幂等，但真实渠道联调前还要确认以下边界；这些属于
-支付链路的收口项，不因为本地桩通过就视为完成：
+本地签名桩已覆盖验签、幂等、渠道身份与金额一致性；下列前两项已在代码中实现并有
+拒绝测试，但真实渠道联调仍要逐项确认（本地桩通过不等于真实链路通过）：
 
-1. **渠道身份**：支付宝通知的 `app_id` 必须等于 `BFF_ALIPAY_APP_ID`；微信回调的
-   `mchid`/`appid` 必须与配置一致。防止拿同一套密钥的另一应用通知串单。
-2. **金额一致性**：回调金额必须与 `bff_topup.amount` 相同；当前回调路径按订单金额
-   入账，未把渠道返回金额作为独立校验条件。真实联调前应补“金额不符拒绝”的测试。
+1. **渠道身份（已实现）**：支付宝通知的 `app_id` 必须等于 `BFF_ALIPAY_APP_ID`，
+   缺失/不符返回 `401 ALIPAY_APP_ID_MISMATCH`；微信回调的 `mchid`/`appid` 必须
+   与 `BFF_WECHAT_MCH_ID`/`BFF_WECHAT_APP_ID` 一致，缺失/不符返回
+   `401 WECHAT_MERCHANT_MISMATCH`（均在验签/解密之后校验）。防止拿同一套密钥的
+   另一应用通知串单。
+2. **金额一致性（已实现）**：provider 回调把渠道通知金额传入
+   `BffTopupService.markPaid(topupId, providerRef, notifiedAmount)`；PENDING 订单
+   的 `notifiedAmount` 必须与 `bff_topup.amount` `compareTo == 0`，否则
+   `400 PAYMENT_AMOUNT_MISMATCH`，订单保持 PENDING、钱包不变。generic 回调仍用
+   不带金额的二参重载（兼容路径）。
 3. **订单状态**：只允许 `PENDING` 充值单被支付通知推进；已退款/已关闭订单不能
    被重放通知重新入账。
 4. **回调幂等**：支付回调依赖 `BffTopupService.markPaid` 的幂等；退款回调依赖

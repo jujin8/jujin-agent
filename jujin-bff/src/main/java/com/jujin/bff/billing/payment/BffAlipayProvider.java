@@ -90,6 +90,13 @@ public final class BffAlipayProvider implements BffPaymentProvider {
             boolean ok = AlipaySignature.rsaCheckV1(form, config.alipayPublicKey(),
                 "UTF-8", "RSA2");
             if (!ok) throw new BffPaymentException(401, "ALIPAY_SIGNATURE_INVALID", "支付宝通知验签失败");
+            // 渠道身份：同一套支付宝密钥下可能有多个应用，必须确认 app_id 就是本商户。
+            String appId = form.get("app_id");
+            if (BffPaymentSupport.blank(appId)
+                    || !appId.strip().equals(config.alipayAppId())) {
+                throw new BffPaymentException(401, "ALIPAY_APP_ID_MISMATCH",
+                    "支付宝通知 app_id 与配置不一致");
+            }
             String tradeStatus = form.getOrDefault("trade_status", "");
             String status = switch (tradeStatus) {
                 case "TRADE_SUCCESS", "TRADE_FINISHED" -> "SUCCESS";

@@ -184,7 +184,7 @@ artifactId  runtime
 | P1 | 真实告警 Webhook | 通用外部 HTTPS+HMAC 通过；三家用无效 token 的真实 200+errcode 错误已正确判失败；有效企业凭据成功投递待验收 | 企业微信/钉钉/飞书有效凭据逐家验证成功投递、限流/签名和重试；见 [`nginx-webhook-acceptance-2026-12-11.md`](nginx-webhook-acceptance-2026-12-11.md) |
 | P1 | `bff_payment_event` 保留策略 | 已完成 | 后台清理 90 天前 PROCESSED 事件，保留处理中事件；`BFF_PAYMENT_EVENT_RETENTION_DAYS=0` 可关闭，清理计数写维护日志 |
 | P1 | 退款人工对账入口 | 已完成 | 密钥保护的 `POST /bff/v1/payments/refunds/reconcile`；可查询渠道或显式确认 SUCCESS/FAILED，见 [`bff-refund-reconcile.md`](bff-refund-reconcile.md) |
-| P1 | 支付回调金额/渠道身份校验 | 未做 | 回调金额等于订单金额、`app_id`/`mchid` 与配置一致，并有拒绝测试 |
+| P1 | 支付回调金额/渠道身份校验 | 已完成 | provider 回调金额与订单金额 `compareTo` 一致，不一致 `400 PAYMENT_AMOUNT_MISMATCH` 且不入账；支付宝 `app_id`、微信 `mchid`/`appid` 缺失或不符返回 401；本地签名桩与单测覆盖拒绝路径。真实商户凭据联调仍属 P0 |
 | P2 | Cloud full 诊断性能 | 基线 546–649s，需行为批准 | 并行风险席/轮次策略/分阶段耗时基线 + 发布门禁 |
 | P2 | CI 速度与 reactor 合并评估 | 可选 | CI 约 13 分钟；37 reactor 是否合并有评估结论 |
 | P3 | 真实长会话语料/上下文压缩评测 | 已跑 3 条真实长会话（main/watch/verify-drawdown） | P0 18/18、P1 Qwen4 9/9；未到 12 条触发线，继续积累后再做统计基线 |

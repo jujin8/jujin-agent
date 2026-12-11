@@ -142,6 +142,102 @@ class BffAlipayCallbackTest {
         }
     }
 
+    /** 已登录用户的 accessToken。 */
+    private static String login(int port, String username, String password) throws Exception {
+        var login = post(port, "/bff/v1/auth/login",
+            "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}",
+            "application/json");
+        assertEquals(200, login.statusCode(), login.body());
+        String access = BffJson.stringFields(login.body()).get("accessToken");
+        assertNotNull(access);
+        return access;
+    }
+
+    /** 创建 generic 充值单，返回 id。 */
+    private static String createTopup(int port, String access, String idempotencyKey,
+                                      String amount) throws Exception {
+        var topup = post(port, "/bff/v1/wallet/topups",
+            "{\"amount\":\"" + amount + "\",\"idempotencyKey\":\"" + idempotencyKey + "\"}",
+            "application/json", access);
+        assertEquals(201, topup.statusCode(), topup.body());
+        String topupId = BffJson.stringFields(topup.body()).get("id");
+        assertNotNull(topupId);
+        return topupId;
+    }
+
+    /** 用真实 RSA2 私钥签名的支付宝通知表单（app_id / 金额可定制）。 */
+    private String signedFormBody(String topupId, String appId, String totalAmount) throws Exception {
+        var form = new LinkedHashMap<String, String>();
+        form.put("app_id", appId);
+        form.put("out_trade_no", topupId);
+        form.put("trade_no", "2026121122000000000002");
+        form.put("trade_status", "TRADE_SUCCESS");
+        form.put("total_amount", totalAmount);
+        form.put("notify_id", "notify-" + topupId);
+        form.put("notify_type", "trade_status_sync");
+        form.put("gmt_payment", "2026-12-11 14:00:00");
+        String content = AlipaySignature.getSignCheckContentV1(form);
+        form.put("sign", AlipaySignature.rsaSign(content, privatePem, "UTF-8", "RSA2"));
+        form.put("sign_type", "RSA2");
+        return encoded(form);
+    }
+
+    @Test
+    void signedNotificationWithWrongAppIdIsRejectedAndWalletUntouched() throws Exception {
+        new BffPostgresUserStore(BffTestPg.pg())
+            .add("bob", "u2", "acct-2", "secret-2");
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            String access = login(port, "bob", "secret-2");
+            String topupId = createTopup(port, access, "alipay-app-id-mismatch", "5.00");
+
+            // 签名正确，但 app_id 不是本商户配置的应用。
+            var callback = post(port, "/bff/v1/payments/callback/alipay",
+                signedFormBody(topupId, "2021999999999999", "5.00"),
+                "application/x-www-form-urlencoded");
+            assertEquals(400, callback.statusCode(), callback.body());
+            assertEquals("failure", callback.body());
+            assertEquals(0, BigDecimal.ZERO.compareTo(
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-2").balance()),
+                "app_id 不匹配不能入账");
+            assertEquals(com.jujin.bff.model.BffTopup.Status.PENDING,
+                new com.jujin.bff.storage.postgres.BffPostgresTopupStore(BffTestPg.pg())
+                    .find(topupId).orElseThrow().status(),
+                "app_id 不匹配不能推进订单");
+        } finally {
+            bff.stop(0);
+        }
+    }
+
+    @Test
+    void signedNotificationWithWrongAmountIsRejectedAndOrderStaysPending() throws Exception {
+        new BffPostgresUserStore(BffTestPg.pg())
+            .add("carol", "u3", "acct-3", "secret-3");
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            String access = login(port, "carol", "secret-3");
+            String topupId = createTopup(port, access, "alipay-amount-mismatch", "5.00");
+
+            // 签名与 app_id 都对，只有金额不一致（5.01 != 5.00）。
+            var callback = post(port, "/bff/v1/payments/callback/alipay",
+                signedFormBody(topupId, APP_ID, "5.01"),
+                "application/x-www-form-urlencoded");
+            assertEquals(400, callback.statusCode(), callback.body());
+            assertEquals("failure", callback.body());
+            assertEquals(0, BigDecimal.ZERO.compareTo(
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-3").balance()),
+                "金额不一致不能入账");
+            assertEquals(com.jujin.bff.model.BffTopup.Status.PENDING,
+                new com.jujin.bff.storage.postgres.BffPostgresTopupStore(BffTestPg.pg())
+                    .find(topupId).orElseThrow().status(),
+                "金额不一致订单必须仍为 PENDING");
+        } finally {
+            bff.stop(0);
+        }
+    }
+
     private static HttpResponse<String> post(int port, String path, String body,
                                              String contentType, String token) throws Exception {
         return HttpClient.newHttpClient().send(

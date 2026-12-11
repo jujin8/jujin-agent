@@ -93,6 +93,12 @@ public final class BffWechatPayProvider implements BffPaymentProvider {
                 .body(body)
                 .build();
             Transaction tx = new NotificationParser(sdk()).parse(request, Transaction.class);
+            // 渠道身份：验签/解密只证明“微信发的”，还要证明“发给本商户/本应用”。
+            if (!identityMatches(config.wechatMchId(), config.wechatAppId(),
+                    tx.getMchid(), tx.getAppid())) {
+                throw new BffPaymentException(401, "WECHAT_MERCHANT_MISMATCH",
+                    "微信支付通知 mchid/appid 与配置不一致");
+            }
             String status = switch (tx.getTradeState()) {
                 case SUCCESS -> "SUCCESS";
                 case CLOSED, REVOKED, PAYERROR -> "FAILED";
@@ -104,10 +110,24 @@ public final class BffWechatPayProvider implements BffPaymentProvider {
             return new Notification(
                 tx.getTransactionId() == null ? tx.getOutTradeNo() : tx.getTransactionId(),
                 tx.getOutTradeNo(), status, amount, body);
+        } catch (BffPaymentException e) {
+            throw e;
         } catch (RuntimeException e) {
             throw new BffPaymentException(401, "WECHAT_SIGNATURE_INVALID",
                 "微信支付通知验签/解密失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 回调渠道身份判定：商户号与应用 ID 都必须与配置完全一致；
+     * 配置缺失或通知缺失一律视为不一致（fail-closed）。
+     */
+    static boolean identityMatches(String configuredMchId, String configuredAppId,
+                                   String notifiedMchId, String notifiedAppId) {
+        return !BffPaymentSupport.blank(configuredMchId)
+            && !BffPaymentSupport.blank(configuredAppId)
+            && configuredMchId.equals(notifiedMchId)
+            && configuredAppId.equals(notifiedAppId);
     }
 
     @Override
