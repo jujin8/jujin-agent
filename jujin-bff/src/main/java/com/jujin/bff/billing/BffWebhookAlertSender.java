@@ -89,15 +89,15 @@ public final class BffWebhookAlertSender implements BffAlertPort {
             var response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() / 100 != 2) {
                 return Delivery.failed("HTTP " + response.statusCode() + ": "
-                    + oneLine(response.body()));
+                    + oneLine(redact(response.body())));
             }
             return verifyVendorAck(vendor, response.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Delivery.failed("interrupted");
         } catch (Exception e) {
-            return Delivery.failed(e.getMessage() == null
-                ? e.getClass().getSimpleName() : e.getMessage());
+            return Delivery.failed(redact(e.getMessage() == null
+                ? e.getClass().getSimpleName() : e.getMessage()));
         }
     }
 
@@ -136,6 +136,28 @@ public final class BffWebhookAlertSender implements BffAlertPort {
     /** 失败 detail 只允许出现 host —— 绝不带 path/query，避免 webhook key/token 落库或进日志。 */
     private static String hostSuffix(String host) {
         return host == null || host.isBlank() ? "" : "（host=" + host + "）";
+    }
+
+    /** query/参数形态的敏感字段：`name=value`（URL、日志、异常消息都可能回显）。 */
+    private static final java.util.regex.Pattern SECRET_PARAM = java.util.regex.Pattern.compile(
+        "(?i)\\b(key|token|access_token|refresh_token|secret|secret_key|access_key"
+            + "|sign|signature|password|passwd|pwd|api_key|apikey|auth)"
+            + "=([^&\\s\"'<>]+)");
+
+    /** JSON 形态的敏感字段：`"name":"value"`（厂商响应/异常可能带原始 JSON）。 */
+    private static final java.util.regex.Pattern SECRET_JSON = java.util.regex.Pattern.compile(
+        "(?i)\"(key|token|access_token|refresh_token|secret|secret_key|access_key"
+            + "|sign|signature|password|passwd|pwd|api_key|apikey|auth)\"\\s*:\\s*\"([^\"]*)\"");
+
+    /**
+     * 失败 detail 的统一二次脱敏：厂商 errmsg/msg、非 2xx body、异常 message
+     * 都可能回显 webhook URL 里的 key/token。保留字段名，值一律替换为 {@code ***}；
+     * 只用于失败路径，成功与跳过路径不受影响。
+     */
+    static String redact(String text) {
+        if (text == null) return "";
+        String out = SECRET_PARAM.matcher(text).replaceAll(m -> m.group(1) + "=***");
+        return SECRET_JSON.matcher(out).replaceAll(m -> "\"" + m.group(1) + "\":\"***\"");
     }
 
     /**
@@ -190,7 +212,7 @@ public final class BffWebhookAlertSender implements BffAlertPort {
             default -> "webhook";
         };
         return Delivery.failed(vendorName + " " + field + "=" + code
-            + (message == null || message.isBlank() ? "" : ": " + oneLine(message)));
+            + (message == null || message.isBlank() ? "" : ": " + oneLine(redact(message))));
     }
 
     private String hmac(String body) throws Exception {

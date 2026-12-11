@@ -3,6 +3,15 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 审计残留收口：/readyz 缓存与 Webhook 失败脱敏（2026-12-11）
+
+- `BffPostgresReadiness` 增加 1 秒结果缓存，`/readyz` 高频探针不再每次新建 PostgreSQL
+  连接，同时保留失败 503 语义；新增缓存 TTL/异常测试。
+- Webhook 失败 detail 统一脱敏：厂商 `errmsg/msg`、非 2xx body、异常消息中的
+  `key/token/secret` 等参数值替换为 `***`，避免凭据落库；新增回归测试。
+- 这两项关闭 reviewer 在 `nginx-webhook-acceptance-2026-12-11.md` 中留下的
+  非阻断残留。
+
 ## 文档：真实支付账号联调待办清单（2026-12-11）
 
 - `docs/payment-real-account-integration.md` 增加可勾选的待办清单：支付宝/微信

@@ -247,4 +247,59 @@ class BffWebhookAlertSenderTest {
             HttpClient.newHttpClient(), "qyapi.weixin.qq.com", BffWebhookAlertSender.Vendor.GENERIC);
         assertEquals(BffAlertPort.Status.SENT, sender.send(alert()).status());
     }
+
+    // ── 失败 detail 二次脱敏：厂商 errmsg / 非 2xx body / 异常消息 ──
+
+    @Test
+    void vendorErrmsgEchoingWebhookUrlIsRedacted() throws Exception {
+        var url = server(200, "{\"errcode\":93000,\"errmsg\":\"invalid url "
+            + "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=SECRET-KEY-1&token=SECRET-2\"}");
+        var d = send(url, "qyapi.weixin.qq.com");
+        assertEquals(BffAlertPort.Status.FAILED, d.status());
+        assertFalse(d.detail().contains("SECRET-KEY-1"), d.detail());
+        assertFalse(d.detail().contains("SECRET-2"), d.detail());
+        assertTrue(d.detail().contains("key=***"), d.detail());
+        assertTrue(d.detail().contains("token=***"), d.detail());
+        assertTrue(d.detail().contains("93000"), d.detail());
+    }
+
+    @Test
+    void non2xxBodyEchoingWebhookUrlIsRedacted() throws Exception {
+        var url = server(502, "{\"error\":\"upstream failed for "
+            + "https://hooks.example.com/send?access_token=SECRET-TOKEN-9&sign=SECRET-SIGN-9\"}");
+        var d = send(url, null);
+        assertEquals(BffAlertPort.Status.FAILED, d.status());
+        assertTrue(d.detail().contains("HTTP 502"), d.detail());
+        assertFalse(d.detail().contains("SECRET-TOKEN-9"), d.detail());
+        assertFalse(d.detail().contains("SECRET-SIGN-9"), d.detail());
+        assertTrue(d.detail().contains("access_token=***"), d.detail());
+        assertTrue(d.detail().contains("sign=***"), d.detail());
+    }
+
+    @Test
+    void exceptionMessageIsRedacted() {
+        // 连接异常可能回显目标 URL（含 query key）；异常分支必须走同一套 redact。
+        var text = BffWebhookAlertSender.redact(
+            "connect to https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=SECRET-KEY-9 failed");
+        assertFalse(text.contains("SECRET-KEY-9"));
+        assertTrue(text.contains("key=***"), text);
+    }
+
+    @Test
+    void jsonSecretFieldsAreRedacted() {
+        var text = BffWebhookAlertSender.redact(
+            "{\"token\":\"SECRET-T\",\"errcode\":93000,\"detail\":\"secret=SECRET-S\"}");
+        assertFalse(text.contains("SECRET-T"), text);
+        assertFalse(text.contains("SECRET-S"), text);
+        assertTrue(text.contains("\"token\":\"***\""), text);
+        assertTrue(text.contains("secret=***"), text);
+        assertTrue(text.contains("93000"), "非敏感错误码必须保留: " + text);
+    }
+
+    @Test
+    void redactLeavesNullOrBenignTextAlone() {
+        assertEquals("", BffWebhookAlertSender.redact(null));
+        assertEquals("HTTP 500: server error",
+            BffWebhookAlertSender.redact("HTTP 500: server error"));
+    }
 }

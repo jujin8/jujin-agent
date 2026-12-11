@@ -34,6 +34,7 @@ HTTP/2 兼容     listen 443 ssl http2（nginx 1.24 与 1.25+ 均可装载）
 - 支付回调经 `/bff/v1/payments/callback` 返回 stub 204，证明未被窄 location 抢走；
 - `/readyz` 边缘限流实测：12 次快速请求 → 6×200 后 6×503，停 2s 恢复 200；
   同一时刻 `/healthz` 8 次全部 200；
+- `/readyz` 的 BFF 结果有 1 秒缓存，重复探针不会每次都新建 PostgreSQL 连接；
 - 真实 BFF jar + 临时 PostgreSQL + stub Agent：直连 BFF `/readyz` 200；经 Nginx
   未带 token 的聊天为 401；带 JWT 的 SSE 为 200、`text/event-stream`、
   `X-Accel-Buffering: no`、两帧间隔约 **0.502s**；stub Agent 收到内部
@@ -54,7 +55,8 @@ HTTP/2 兼容     listen 443 ssl http2（nginx 1.24 与 1.25+ 均可装载）
   `FAILED`，detail 带错误码与 `errmsg/msg`，由 `BffBillAlertService` 进入退避重试；
 - 通用 receiver 仍只看 HTTP 2xx；空 URL 返回 `SKIPPED`；
 - 非法 URL/协议/缺少主机返回 `FAILED`，不抛异常；
-- 失败 detail 不再包含完整 URL 的 query/path，避免 webhook key/token 落库；
+- 失败 detail 不再包含完整 URL 的 query/path；对厂商 `errmsg/msg`、非 2xx body 和
+  异常消息再做 `key/token/secret` 参数打码，避免 webhook key/token 落库；
 - 支持 `BFF_ALERT_WEBHOOK_VENDOR=wechat|dingtalk|feishu|generic` 覆盖 host 判定
   （反代域名场景）；默认按 host 自动识别。
 
