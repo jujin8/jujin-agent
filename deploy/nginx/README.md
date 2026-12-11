@@ -46,6 +46,7 @@ sudo nginx -s reload
 | 路径 | 处理 |
 | --- | --- |
 | `POST /bff/v1/chat/stream` | 聊天 SSE，固定长超时/不缓冲 |
+| `GET /bff/v1/sessions/{id}/events` | 会话事件 SSE，同策略：不缓冲/不缓存/长超时/不自动重试 |
 | `/bff/v1/**` | 普通 BFF API（含支付回调 `/bff/v1/payments/**`） |
 | `/healthz`、`/readyz`、`/meta` | 直接代理到 BFF（探针） |
 | `/meta/health` | 不存在，固定 `404`（不落 SPA） |
@@ -77,7 +78,10 @@ proxy_next_upstream off;
 `burst=5 nodelay`）。它只给探针用，不要当业务接口高频轮询；正常探针频率远低于此，
 持续高频会直接收到 `503`。
 精确匹配 `= /bff/v1/chat/stream` 优先于 `/bff/v1/` 前缀，聊天流不会落到普通 API 的
-300s 规则。旧 `/v1/chat`、`/v1/**` 已从配置移除并固定返回 404，升级后不要再用旧路径。
+300s 规则。会话事件 `GET /bff/v1/sessions/{id}/events` 用独立正则 location
+（`^/bff/v1/sessions/[^/]+/events$`）套同一组 SSE 策略；普通 `/bff/v1/` 的
+`proxy_next_upstream` 等行为不变。旧 `/v1/chat`、`/v1/**` 已从配置移除并固定返回 404，
+升级后不要再用旧路径。
 
 ## 本机验证（2026-12-11）
 
@@ -85,7 +89,8 @@ proxy_next_upstream off;
 HTTP→HTTPS 301；`/healthz`、`/readyz`、`/meta` 的 200 与 stub 特征 body；
 `/meta/health`、`/internal`、`/internal/**`、`/bff/v1` 前缀本身固定 404；
 `/bff/v1/` 普通 API 与支付回调（stub 返回 204）；HTTPS 入口协商 HTTP/2；
-旧 `/v1/` 404；SSE 头（`text/event-stream`、`x-accel-buffering: no`）。
+旧 `/v1/` 404；聊天 SSE 与 `GET /bff/v1/sessions/{id}/events` 的
+`text/event-stream`、`x-accel-buffering: no`，且会话事件不落到 SPA。
 stub 故意分两次 flush（间隔 0.5s），Nginx 缓冲会导致两帧同时到达，脚本按到达时间断言。
 
 另用本机 jar 启动**真实 BFF**（临时 PostgreSQL + stub Agent 上游）经同一份生产配置

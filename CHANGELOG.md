@@ -3,6 +3,13 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 会话 events SSE 的 Nginx 策略（2026-12-11）
+
+- 为 `GET /bff/v1/sessions/{id}/events` 增加独立 Nginx location：不缓冲、不缓存、
+  gzip off、3600s 超时、`proxy_next_upstream off`、`X-Accel-Buffering: no`；
+  普通 `/bff/v1/` 行为不变。
+- 多副本公开入口同步；smoke 增加 events 路径的 200/事件流/no-buffer/非 SPA 断言。
+
 ## 审计残留收口：/readyz 缓存与 Webhook 失败脱敏（2026-12-11）
 
 - `BffPostgresReadiness` 增加 1 秒结果缓存，`/readyz` 高频探针不再每次新建 PostgreSQL

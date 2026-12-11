@@ -32,6 +32,8 @@ HTTP/2 兼容     listen 443 ssl http2（nginx 1.24 与 1.25+ 均可装载）
 - `bash scripts/smoke-nginx.sh` 通过；SSE 两帧间隔 **0.502s**，不是一次性返回；
 - HTTP/2 实际协商为 `2`；TLSv1.2/1.3 可协商，TLSv1.1 被拒；
 - 支付回调经 `/bff/v1/payments/callback` 返回 stub 204，证明未被窄 location 抢走；
+- `GET /bff/v1/sessions/{id}/events` 有独立 SSE location：不缓冲、长超时、
+  `proxy_next_upstream off`；stub 返回 `text/event-stream` 且不落 SPA；
 - `/readyz` 边缘限流实测：12 次快速请求 → 6×200 后 6×503，停 2s 恢复 200；
   同一时刻 `/healthz` 8 次全部 200；
 - `/readyz` 的 BFF 结果有 1 秒缓存，重复探针不会每次都新建 PostgreSQL 连接；

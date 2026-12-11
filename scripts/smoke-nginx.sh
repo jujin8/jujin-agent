@@ -64,6 +64,19 @@ class H(http.server.BaseHTTPRequestHandler):
             self._json({'apiBase': '/bff/v1'})
         elif self.path == '/bff/v1/ping':
             self._json({'pong': True})
+        elif self.path == '/bff/v1/sessions/smoke/events':
+            # 会话事件 SSE：与聊天流同策略，必须逐帧到达。
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream')
+            self.send_header('Cache-Control', 'no-cache')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.wfile.write(b'event: message\ndata: {"type":"message"}\n\n')
+            self.wfile.flush()
+            time.sleep(0.3)
+            self.wfile.write(b'event: turn_state\ndata: {"state":"IDLE"}\n\n')
+            self.wfile.flush()
+            self.close_connection = True
         else:
             self._not_found()
 
@@ -220,4 +233,21 @@ if gap < 0.3:
 print(f'✓ SSE 分帧到达：{len(stamps)} 帧，间隔 {gap:.3f}s')
 PY
 
-echo "✓ nginx smoke 通过（301 / health / readyz / meta 特征 body / HTTP2 / meta+internal+bff/v1 404 / 回调 204 / /bff/v1 前缀 / 旧 /v1 404 / SSE no-buffer 分帧）"
+# 8) 会话事件 SSE：不得落到 SPA，必须 no-buffer + 事件流
+EVENTS_HEADERS="$WORK/events-headers.txt"
+EVENTS_BODY="$WORK/events-body.txt"
+curl -sk -D "$EVENTS_HEADERS" -o "$EVENTS_BODY" --max-time 10 \
+    "$BASE_HTTPS/bff/v1/sessions/smoke/events" \
+    || { echo "✗ 会话 events 请求失败" >&2; exit 1; }
+grep -qi '^HTTP/[0-9.]* 200' "$EVENTS_HEADERS" \
+    || { echo "✗ /bff/v1/sessions/{id}/events 未返回 200" >&2; exit 1; }
+grep -qi 'content-type: *text/event-stream' "$EVENTS_HEADERS" \
+    || { echo "✗ 会话 events 缺少 content-type: text/event-stream" >&2; exit 1; }
+grep -qi 'x-accel-buffering: *no' "$EVENTS_HEADERS" \
+    || { echo "✗ 会话 events 缺少 x-accel-buffering: no" >&2; exit 1; }
+grep -q '^event: ' "$EVENTS_BODY" \
+    || { echo "✗ 会话 events body 不是事件流" >&2; exit 1; }
+grep -qi '<html' "$EVENTS_BODY" \
+    && { echo "✗ 会话 events 落到 SPA（返回 HTML）" >&2; exit 1; }
+
+echo "✓ nginx smoke 通过（301 / health / readyz / meta 特征 body / HTTP2 / meta+internal+bff/v1 404 / 回调 204 / /bff/v1 前缀 / 旧 /v1 404 / 聊天 SSE 分帧 / 会话 events SSE）"

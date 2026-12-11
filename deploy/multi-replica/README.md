@@ -109,6 +109,9 @@ nginx -p /tmp/jujin-multi/nginx \
 curl -s http://127.0.0.1:18080/healthz
 ```
 
+公开入口的会话事件 SSE `GET /bff/v1/sessions/{id}/events` 与聊天 SSE 一样使用
+独立 location（不缓冲、长超时、`proxy_next_upstream off`）；普通 `/bff/v1/` 行为不变。
+
 探针路径与生产入口一致：`/healthz`、`/readyz`、`/meta` 直连 BFF；
 不存在的 `/meta/health`、`/internal`、`/bff/v1` 前缀固定 `404`（不落 SPA）。
 `/readyz` 只给探针用，front Nginx 已加边缘限流（`2r/s`、`burst=5 nodelay`），
