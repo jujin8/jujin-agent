@@ -145,6 +145,53 @@ class BffAuthHttpTest {
     }
 
     @Test
+    void topupRefundIsIdempotentAndDebitsWallet() throws Exception {
+        new BffPostgresUserStore(BffTestPg.pg())
+            .add("alice", "u1", "acct-1", "secret-1");
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            var login = post(port, "/bff/v1/auth/login",
+                "{\"username\":\"alice\",\"password\":\"secret-1\"}");
+            String access = BffJson.stringFields(login.body()).get("accessToken");
+            var topup = postAuth(port, "/bff/v1/wallet/topups",
+                "{\"amount\":\"5.00\",\"idempotencyKey\":\"topup-refund-1\"}", access);
+            assertEquals(201, topup.statusCode(), topup.body());
+            String topupId = BffJson.stringFields(topup.body()).get("id");
+
+            String callbackBody = "{\"topupId\":\"" + topupId
+                + "\",\"status\":\"PAID\",\"providerRef\":\"pay-1\"}";
+            String timestamp = Long.toString(java.time.Instant.now().getEpochSecond());
+            String signature = BffSignature.sign("p".repeat(32), timestamp, callbackBody);
+            var callback = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                        + "/bff/v1/payments/callback"))
+                    .header("Content-Type", "application/json")
+                    .header("X-BFF-Payment-Timestamp", timestamp)
+                    .header("X-BFF-Payment-Signature", signature)
+                    .POST(HttpRequest.BodyPublishers.ofString(callbackBody)).build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, callback.statusCode(), callback.body());
+
+            var refund = postAuth(port, "/bff/v1/wallet/topups/" + topupId + "/refund",
+                "{\"reason\":\"user request\"}", access);
+            assertEquals(200, refund.statusCode(), refund.body());
+            assertTrue(refund.body().contains("REFUNDED"), refund.body());
+            assertEquals(0, new java.math.BigDecimal("0.00").compareTo(
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
+
+            var duplicate = postAuth(port, "/bff/v1/wallet/topups/" + topupId + "/refund",
+                "{}", access);
+            assertEquals(200, duplicate.statusCode(), duplicate.body());
+            assertTrue(duplicate.body().contains("REFUNDED"), duplicate.body());
+            assertEquals(0, new java.math.BigDecimal("0.00").compareTo(
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-1").balance()));
+        } finally {
+            bff.stop(0);
+        }
+    }
+
+    @Test
     void loginRefreshRotateAndLogout() throws Exception {
         var users = new BffPostgresUserStore(BffTestPg.pg());
         users.add("alice", "u1", "acct-1", "secret-1");

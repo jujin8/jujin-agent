@@ -3,6 +3,16 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 充值订单原路退款与状态机（2026-12-11）
+
+- 新 BFF 增加 `V8__topup_refund.sql`：充值订单状态扩展
+  `PENDING/PAID/REFUNDING/REFUNDED/FAILED/CANCELLED`，记录 `refund_ref/refunded_at`。
+- 新增 `POST /bff/v1/wallet/topups/{topupId}/refund`：已支付订单按渠道原路退款；
+  同步成功直接 REFUNDED，渠道处理中停 REFUNDING；余额不足 409，重复调用幂等。
+- 微信异步退款回调 `POST /bff/v1/payments/refund/callback/{provider}`：
+  SUCCESS 推进 REFUNDED，FAILED 退回钱包并回退 PAID。
+- 外部契约、状态机测试和 README 同步；BFF 测试覆盖充值退款幂等。
+
 ## 新 BFF 收口旧 BFF 能力（2026-12-11）
 
 - 旧独立 BFF 归档到 `/Users/dzb/Projects/_archive/jujin-bff-2026-12-11`，

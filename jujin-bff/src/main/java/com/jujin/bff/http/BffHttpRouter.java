@@ -105,6 +105,11 @@ final class BffHttpRouter {
                     path.substring((BffApplication.EXTERNAL_PREFIX + "payments/callback/").length()));
                 return;
             }
+            if (path.startsWith(BffApplication.EXTERNAL_PREFIX + "payments/refund/callback/")) {
+                handleRefundCallback(exchange,
+                    path.substring((BffApplication.EXTERNAL_PREFIX + "payments/refund/callback/").length()));
+                return;
+            }
             BffJwt.Claims claims;
             try {
                 claims = BffJwt.verify(bearer(exchange.getRequestHeaders().getFirst("Authorization")),
@@ -128,6 +133,11 @@ final class BffHttpRouter {
             }
             if (path.equals(BffApplication.EXTERNAL_PREFIX + "wallet/topups")) {
                 handleTopups(exchange, claims);
+                return;
+            }
+            if (path.startsWith(BffApplication.EXTERNAL_PREFIX + "wallet/topups/")
+                    && path.endsWith("/refund")) {
+                handleTopupRefund(exchange, claims, path);
                 return;
             }
             if (path.startsWith(BffApplication.EXTERNAL_PREFIX + "bills/")
@@ -310,6 +320,59 @@ final class BffHttpRouter {
                 java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8));
         }
         return out;
+    }
+
+    private void handleTopupRefund(HttpExchange exchange, BffJwt.Claims claims, String path)
+            throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "退款只接受 POST"));
+            return;
+        }
+        String prefix = BffApplication.EXTERNAL_PREFIX + "wallet/topups/";
+        String id = path.substring(prefix.length(), path.length() - "/refund".length());
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String reason = BffJson.stringFields(body).getOrDefault("reason", "用户申请退款");
+        try {
+            sendJson(exchange, 200, BffJson.object(
+                topupService.refund(claims.accountId(), id, reason).toMap()));
+        } catch (BffPaymentException e) {
+            sendJson(exchange, e.status(), BffJson.error(e.code(), e.getMessage()));
+        }
+    }
+
+    private void handleRefundCallback(HttpExchange exchange, String provider) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "失败回调只接受 POST"));
+            return;
+        }
+        String p = provider == null ? "" : provider.strip().toLowerCase(java.util.Locale.ROOT);
+        if (!"wechat".equals(p)) {
+            sendJson(exchange, 400, BffJson.error("UNSUPPORTED_REFUND_CALLBACK",
+                "只有微信支付支持异步退款回调"));
+            return;
+        }
+        if (paymentProviders == null) {
+            sendJson(exchange, 503, BffJson.error("PAYMENT_PROVIDER_UNAVAILABLE", "支付渠道未装配"));
+            return;
+        }
+        var gateway = paymentProviders.enabled(p).orElse(null);
+        if (gateway == null) {
+            sendJson(exchange, 503, BffJson.error("PAYMENT_PROVIDER_DISABLED", p + " 支付未配置"));
+            return;
+        }
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        try {
+            Map<String, String> headers = new java.util.LinkedHashMap<>();
+            exchange.getRequestHeaders().forEach((k, v) ->
+                headers.put(k, v == null || v.isEmpty() ? "" : v.get(0)));
+            BffPaymentProvider.RefundNotification n = gateway.verifyRefund(headers, body, form(body));
+            topupService.completeRefund(p, n.refundNo(), n.status());
+            sendJson(exchange, 200, "{\"code\":\"SUCCESS\",\"message\":\"成功\"}");
+        } catch (BffPaymentException e) {
+            sendJson(exchange, e.status(), BffJson.error(e.code(), e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            sendJson(exchange, 404, BffJson.error("REFUND_NOT_FOUND", e.getMessage()));
+        }
     }
 
     private void handlePaymentCallback(HttpExchange exchange) throws IOException {

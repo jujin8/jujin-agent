@@ -1,14 +1,17 @@
 package com.jujin.bff.wallet;
 
 import com.jujin.bff.billing.BffPaymentException;
-import com.jujin.bff.billing.payment.BffPaymentProvider;
+
 import com.jujin.bff.billing.payment.BffPaymentProviderRegistry;
+import com.jujin.bff.billing.payment.BffPaymentProvider;
 import com.jujin.bff.model.BffTopup;
+import com.jujin.bff.model.BffInsufficientFundsException;
 import com.jujin.bff.port.BffTopupStorePort;
 import com.jujin.bff.port.BffWalletStorePort;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.util.UUID;
 
 /** 充值订单与钱包入账；只有验签回调可以推进 PAID。 */
 public final class BffTopupService {
@@ -67,13 +70,102 @@ public final class BffTopupService {
     public BffTopup markPaid(String topupId, String providerRef) throws IOException {
         var topup = topups.find(topupId)
             .orElseThrow(() -> new IllegalArgumentException("充值订单不存在: " + topupId));
-        if (topup.status() == BffTopup.Status.PAID) return topup;
+        if (topup.status() != BffTopup.Status.PENDING) return topup;
         wallets.credit(topup.accountId(), topup.amount(), "topup:" + topup.id());
         return topups.markPaid(topup.id(), providerRef == null ? "" : providerRef);
     }
 
     public BffTopup markFailed(String topupId) throws IOException {
         return topups.markFailed(topupId);
+    }
+
+    /**
+     * 充值订单原路退款。PAID -> REFUNDING/REFUNDED；
+     * 渠道处理中停 REFUNDING，由退款回调推进；失败回退 PAID。
+     */
+    public BffTopup refund(String accountId, String topupId, String reason) throws IOException {
+        var topup = topups.find(topupId)
+            .orElseThrow(() -> new BffPaymentException(404, "TOPUP_NOT_FOUND",
+                "充值订单不存在: " + topupId));
+        if (!topup.accountId().equals(accountId)) {
+            throw new BffPaymentException(404, "TOPUP_NOT_FOUND", "充值订单不属于当前账户");
+        }
+        if (topup.status() == BffTopup.Status.REFUNDED) return topup;
+        if (topup.status() == BffTopup.Status.REFUNDING) return topup;
+        if (topup.status() != BffTopup.Status.PAID) {
+            throw new BffPaymentException(409, "TOPUP_NOT_PAID", "只有已支付的充值订单可以退款");
+        }
+        String providerId = topup.provider() == null || topup.provider().isBlank()
+            ? "generic" : topup.provider();
+        BffPaymentProvider gateway = null;
+        if (!"generic".equals(providerId)) {
+            if (providers == null) {
+                throw new BffPaymentException(503, "PAYMENT_PROVIDER_UNAVAILABLE", "支付渠道未装配");
+            }
+            gateway = providers.enabled(providerId).orElseThrow(() ->
+                new BffPaymentException(503,
+                    providerId.toUpperCase(java.util.Locale.ROOT) + "_PAY_DISABLED",
+                    providerId + " 支付未配置"));
+        }
+        String refundRef = "refund_" + UUID.randomUUID();
+        var started = topups.beginRefund(topupId, refundRef);
+        if (started.status() != BffTopup.Status.REFUNDING) return started;
+        String debitRef = "refund-topup:" + topupId + ":" + refundRef;
+        try {
+            wallets.debit(accountId, topup.amount(), debitRef);
+        } catch (BffInsufficientFundsException e) {
+            topups.resetRefund(topupId);
+            throw new BffPaymentException(409, "INSUFFICIENT_BALANCE",
+                "钱包余额不足以完成充值退款");
+        }
+        try {
+            if (gateway == null) {
+                return topups.finishRefund(topupId);
+            }
+            var result = gateway.refund(topupId, refundRef, topup.amount(), reason);
+            if (result != null && "SUCCESS".equalsIgnoreCase(result.status())) {
+                return topups.finishRefund(topupId);
+            }
+            if (result != null && "PROCESSING".equalsIgnoreCase(result.status())) {
+                return topups.find(topupId).orElse(started);
+            }
+            throw new BffPaymentException(502, "REFUND_FAILED",
+                "渠道退款失败: " + (result == null ? "空响应" : result.raw()));
+        } catch (RuntimeException | IOException e) {
+            try {
+                wallets.credit(accountId, topup.amount(), "refund-revert:" + refundRef);
+                topups.resetRefund(topupId);
+            } catch (IOException | RuntimeException ignored) {
+                System.err.printf("[bff] topup refund revert failed id=%s ref=%s%n",
+                    topupId, refundRef);
+            }
+            if (e instanceof BffPaymentException p) throw p;
+            throw new BffPaymentException(502, "REFUND_FAILED",
+                e.getMessage() == null ? "渠道退款失败" : e.getMessage());
+        }
+    }
+
+    /**
+     * 微信退款异步回调：SUCCESS 完成 REFUNDED，FAILED 回退 PAID（钱包已扣的金额退回）。
+     */
+    public BffTopup completeRefund(String provider, String refundRef, String status)
+            throws IOException {
+        var topup = topups.findByRefundRef(refundRef)
+            .orElseThrow(() -> new BffPaymentException(404, "REFUND_NOT_FOUND",
+                "退款记录不存在: " + refundRef));
+        if (topup.status() == BffTopup.Status.REFUNDED) return topup;
+        if (topup.status() != BffTopup.Status.REFUNDING) {
+            throw new BffPaymentException(409, "REFUND_NOT_PENDING", "退款不在处理中");
+        }
+        if ("SUCCESS".equalsIgnoreCase(status)) {
+            return topups.finishRefund(topup.id());
+        }
+        if ("FAILED".equalsIgnoreCase(status)) {
+            wallets.credit(topup.accountId(), topup.amount(),
+                "refund-revert:" + topup.refundRef());
+            return topups.resetRefund(topup.id());
+        }
+        return topup;
     }
 
     public java.util.List<BffTopup> list(String accountId, int limit) {

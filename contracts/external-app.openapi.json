@@ -1065,6 +1065,127 @@
           }
         }
       }
+    },
+    "/bff/v1/wallet/topups/{topupId}/refund": {
+      "post": {
+        "operationId": "bffTopupRefund",
+        "tags": [
+          "billing"
+        ],
+        "summary": "充值订单原路退款",
+        "description": "仅已支付充值订单；PAID -> REFUNDING/REFUNDED，重复调用幂等。",
+        "parameters": [
+          {
+            "name": "topupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "退款中的充值订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topup"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "充值订单不存在"
+          },
+          "409": {
+            "description": "订单未支付或状态冲突"
+          }
+        }
+      }
+    },
+    "/bff/v1/payments/refund/callback/{provider}": {
+      "post": {
+        "operationId": "bffPaymentRefundCallback",
+        "security": [],
+        "description": "微信支付退款异步通知；RSA v3 验签后推进 REFUNDED/回退 PAID。",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "wechat",
+                "alipay"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "topupId",
+                  "status"
+                ],
+                "properties": {
+                  "topupId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "PAID",
+                      "FAILED"
+                    ]
+                  },
+                  "providerRef": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "回调处理后的充值订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "签名无效"
+          },
+          "503": {
+            "description": "回调未配置"
+          }
+        }
+      }
     }
   }
 }

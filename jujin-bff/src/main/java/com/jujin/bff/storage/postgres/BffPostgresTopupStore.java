@@ -83,7 +83,7 @@ public final class BffPostgresTopupStore implements BffTopupStorePort {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
                  "UPDATE bff_topup SET status='PAID',provider_ref=?,paid_at=? " +
-                     "WHERE id=? AND status<>'PAID'")) {
+                     "WHERE id=? AND status='PENDING'")) {
             ps.setString(1, providerRef);
             ps.setTimestamp(2, Timestamp.from(Instant.now()));
             ps.setString(3, id);
@@ -97,13 +97,67 @@ public final class BffPostgresTopupStore implements BffTopupStorePort {
     @Override public BffTopup markFailed(String id) throws IOException {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
-                 "UPDATE bff_topup SET status='FAILED' WHERE id=? AND status NOT IN ('PAID','FAILED')")) {
+                 "UPDATE bff_topup SET status='FAILED' WHERE id=? AND status='PENDING'")) {
             ps.setString(1, id);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IOException("更新充值订单失败", e);
         }
         return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override public BffTopup beginRefund(String id, String refundRef) throws IOException {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET status='REFUNDING',refund_ref=?,refunded_at=NULL " +
+                     "WHERE id=? AND status='PAID'")) {
+            ps.setString(1, refundRef);
+            ps.setString(2, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("开始充值退款失败", e);
+        }
+        return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override public BffTopup finishRefund(String id) throws IOException {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET status='REFUNDED',refunded_at=? " +
+                     "WHERE id=? AND status='REFUNDING'")) {
+            ps.setTimestamp(1, Timestamp.from(Instant.now()));
+            ps.setString(2, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("完成充值退款失败", e);
+        }
+        return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override public BffTopup resetRefund(String id) throws IOException {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET status='PAID',refund_ref=NULL,refunded_at=NULL " +
+                     "WHERE id=? AND status='REFUNDING'")) {
+            ps.setString(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("回退充值退款状态失败", e);
+        }
+        return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override public Optional<BffTopup> findByRefundRef(String refundRef) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "SELECT * FROM bff_topup WHERE refund_ref=?")) {
+            ps.setString(1, refundRef);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("按退款号读取充值订单失败", e);
+        }
     }
 
     @Override public List<BffTopup> list(String accountId, int limit) {
@@ -128,6 +182,8 @@ public final class BffPostgresTopupStore implements BffTopupStorePort {
             rs.getBigDecimal("amount"), rs.getString("currency"),
             BffTopup.Status.valueOf(rs.getString("status")),
             rs.getString("idempotency_key"), rs.getString("provider_ref"), rs.getString("pay_url"),
+            rs.getString("refund_ref"),
+            rs.getTimestamp("refunded_at") == null ? null : rs.getTimestamp("refunded_at").toInstant(),
             rs.getTimestamp("created_at").toInstant(),
             rs.getTimestamp("paid_at") == null ? null : rs.getTimestamp("paid_at").toInstant());
     }

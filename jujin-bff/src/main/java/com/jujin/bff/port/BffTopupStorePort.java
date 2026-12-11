@@ -27,5 +27,16 @@ public interface BffTopupStorePort {
 
     public BffTopup markFailed(String id) throws IOException;
 
+    /** PAID -> REFUNDING，记录渠道 out_refund_no。 */
+    BffTopup beginRefund(String id, String refundRef) throws IOException;
+
+    /** REFUNDING -> REFUNDED。 */
+    BffTopup finishRefund(String id) throws IOException;
+
+    /** REFUNDING -> PAID，渠道退款失败；保留可重试状态。 */
+    BffTopup resetRefund(String id) throws IOException;
+
+    Optional<BffTopup> findByRefundRef(String refundRef);
+
     public List<BffTopup> list(String accountId, int limit);
 }
