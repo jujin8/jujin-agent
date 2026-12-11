@@ -3,6 +3,12 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## cloud site config 边界确认（2026-12-11）
+
+- cloud 不提供用户自定义站点：没有 `/api/sites` 路由与用户配置持久化，只保留内置
+  站点（当前 Bing）；新增 `CloudSiteConfigTest` 钉住“列表全为 builtin、保存明确失败”。
+- 外部客户端明确需要自定义站点时再新增 `SiteRepository` 实现与路由；当前不预留空壳。
+
 ## HTTP handler 域测试补齐（2026-12-11）
 
 - `engine-http-handlers` 增加 `HttpExchangeStub`，以真实 handler + 轻量 exchange

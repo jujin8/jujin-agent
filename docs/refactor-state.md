@@ -84,6 +84,9 @@ jujin-bff    -> contracts/HTTP only
 - engine-http-handlers 补 handler 域单测：角色目录、告警/自选、批量状态/停止、
   预计算 reset、历史参数校验、指标、LLM 健康检查与数据源参数校验；复杂回测/诊断/
   内容导出路由继续由 local-http 集成测试覆盖，不改变包结构。
+- cloud site config 边界确认：cloud 不持久化用户自定义站点，只提供内置站点
+  （当前 Bing），并用 `CloudSiteConfigTest` 钉住“保存明确失败、列表全为 builtin”。
+  这是当前部署决策，不是遗漏；外部客户端确有需求时再加 port/route。
 
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 
@@ -146,9 +149,8 @@ artifactId  runtime
 > WebUI 保持 local-only；BFF 只对外提供 API/SSE/Meta 契约。若未来出现独立域名的
 > 浏览器客户端，再单独评估 BFF CORS allowlist 与 token 策略。
 
-1. cloud site config 只提供内置站点；除非外部客户端明确需要用户自定义站点，否则不补。
-2. BFF CORS 仅在独立域名浏览器客户端出现时启用。
-3. 新增运行手册必须使用当前 `-pl <path>`，并纳入文档/契约守卫。
+1. BFF CORS 仅在独立域名浏览器客户端出现时启用。
+2. 新增运行手册必须使用当前 `-pl <path>`，并纳入文档/契约守卫。
 
 ### 本轮结构收口
 

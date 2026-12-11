@@ -233,7 +233,7 @@ GET /meta
 | `profile` | 投资画像 | 是 | 是 |
 | `metrics` | 运行监控 | 是 | 是 |
 | `content_index` | 内容索引修复 | 是 | 是 |
-| `site_recipes` | 站点配方 | 是 | 视部署 |
+| `site_recipes` | 站点配方 | 是 | 否（仅内置） |
 | `wallet` | 钱包/充值 | 否 | 是 |
 | `billing` | 账单/退款 | 否 | 是 |
 
