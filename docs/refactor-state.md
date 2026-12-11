@@ -190,10 +190,10 @@ artifactId  runtime
 | P3 | 真实长会话语料/上下文压缩评测 | 已跑 3 条真实长会话（main/watch/verify-drawdown） | P0 18/18、P1 Qwen4 9/9；未到 12 条触发线，继续积累后再做统计基线 |
 | P3 | 准确率基线 | 等待结果到期（约 2027-05-02） | 到期后用 `decision_ledger` 计算方向/超额/校准，不用 0/35 提前报基线 |
 
-多副本剩余边界（回测幂等 checkpoint、批量评分 execution lease 诊断、quote universe
-在线写/分区滚动、factor archive 旧版本清理、data-backfill 版本化数据面、存储统计
-面板）继续记录在 [`multi-replica-state.md`](multi-replica-state.md)，不与上述生产
-收口项混为一谈。
+多副本剩余边界：cloud 当前只注册 diagnosis；回测/批量评分的 cloud handler 未启用，
+checkpoint/execution lease 暂不适用。其余 quote universe 在线写/分区滚动、factor archive
+旧版本清理、data-backfill 版本化数据面、存储统计面板继续记录在
+[`multi-replica-state.md`](multi-replica-state.md)，不与上述生产收口项混为一谈。
 
 ### 本轮结构收口
 
