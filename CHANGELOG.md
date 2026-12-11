@@ -3,6 +3,13 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 新 BFF/Cloud 真实进程 E2E（2026-12-11）
+
+- 新 BFF `:18180` + Cloud Agent `:18182` + PostgreSQL 临时 schema + Qwen4 跑通：
+  登录、`/bff/v1/chat/stream` SSE（完整 turn_end）、充值支付回调入账、充值原路退款。
+- Qwen4 本次未返回 usage，聊天轮未产生可扣账单；充值/退款余额链路已验证。
+- 详见 `docs/bff-cloud-e2e-2026-12-11.md`。
+
 ## BFF external Topup 契约与架构文档同步（2026-12-11）
 
 - `external-app.openapi.json` 的 `Topup` 补齐 `provider/channel/payUrl/refundRef/refundedAt`

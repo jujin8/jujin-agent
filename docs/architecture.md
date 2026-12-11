@@ -272,7 +272,7 @@ turn_end
 | BFF 支付/退款 | 微信 API v3、支付宝当面付；充值退款状态机与回查 |
 | BFF 账单超时告警 | TIMEOUT + Webhook 告警与退避 |
 | Nginx SSE | `deploy/nginx/jujin.conf`；本机 `nginx -t` + HTTP/2 SSE E2E 已通过 |
-| BFF→Agent 真实进程 E2E | 已跑通（旧 BFF + cloud Agent + SSE provider stub）；新 BFF 待重跑 |
+| BFF→Agent 真实进程 E2E | 新 BFF + cloud Agent + PostgreSQL + Qwen4 已跑通登录/SSE/充值退款 |
 | Gateway 清理 | 已完成：服务/仓库/BFF 端点/Agent token 通道已删除 |
 
 ---

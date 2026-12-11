@@ -98,6 +98,9 @@ jujin-bff    -> contracts/HTTP only
 - 旧独立 BFF 已归档到 `_archive/jujin-bff-2026-12-11`（含未提交改动 patch）；
   新 BFF 已补上账单超时告警（TIMEOUT/告警状态/Webhook）与微信/支付宝支付渠道
   （充值下单、渠道验签回调、充值订单原路退款状态机与微信退款主动回查），新 schema 迁移为 V1–V9（V9 为支付回调事件幂等账本）。
+- 新 BFF + Cloud + PostgreSQL + Qwen4 真实进程 E2E 已跑通：登录、SSE 聊天、
+  充值支付回调、充值原路退款；临时 schema 已清理。详见
+  `docs/bff-cloud-e2e-2026-12-11.md`。
 
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 
