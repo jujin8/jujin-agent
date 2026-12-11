@@ -177,7 +177,7 @@ artifactId  runtime
 
 | 优先级 | 收口项 | 状态 | 完成条件 |
 |---|---|---|---|
-| P0 | 真实支付宝/微信账号联调 | 阻塞：缺商户凭据与公网回调地址 | 按 [`payment-real-account-integration.md`](payment-real-account-integration.md) 完成支付、退款、重复通知和失败路径 |
+| P0 | 真实支付宝/微信账号联调 | 阻塞：缺商户凭据与公网回调地址 | 按 [`payment-real-account-integration.md`](payment-real-account-integration.md#0-待办清单执行顺序) 的凭据清单与验证步骤完成支付、退款、重复通知和失败路径 |
 | P0 | 新 BFF V9 基线 | 已完成 | V1–V8 删除，V9 合并为唯一 baseline；V5 数据、旧 V9 和空 schema 均实跑通过，账本只保留 V9；见 [`bff-v9-baseline-2026-12-11.md`](bff-v9-baseline-2026-12-11.md) |
 | P0 | 迁移窗口关闭 | 2026-12-31 截止 | 删除运行时旧数据迁移，更新 `check-retired.sh` 和 `check-docs.py` 的日期断言 |
 | P1 | 生产 Nginx/TLS/SSE 验收 | 配置/TLS/HTTP2/SSE 本机真实 BFF+stub Agent 已通过；真实域名/证书/公网待验收 | 真实域名/证书、公网链路、真实 Cloud/Agent 与生产 PG；见 [`nginx-webhook-acceptance-2026-12-11.md`](nginx-webhook-acceptance-2026-12-11.md) |
