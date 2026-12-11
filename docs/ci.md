@@ -22,7 +22,7 @@ python3 scripts/check-coverage.py
 # 前端：样式守卫 + Vitest + vue-tsc + vite build
 cd jujin-webui && npm run build
 
-# 文档状态：受控数字 + 活跃文档链接 + 已实现功能不得标“未实现”
+# 文档状态：受控数字 + 活跃文档链接 + 已实现状态 + 运行手册 -pl 模块路径
 python3 scripts/check-docs.py
 
 # 格式门：行尾空白 / EOF 换行 / Java 制表符

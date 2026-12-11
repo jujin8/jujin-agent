@@ -3,6 +3,12 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 运行手册 -pl 路径守卫（2026-12-11）
+
+- `scripts/check-docs.py` 新增模块路径校验：扫描 README/AGENTS/ROADMAP、活跃 docs、
+  scripts 与 GitHub workflows 中的 `mvn -pl`，路径没有对应 `pom.xml` 直接失败。
+- 修复/确认当前所有活跃运行手册路径，拆分模块后不会再出现“命令一执行就找不到模块”。
+
 ## BFF CORS 保持关闭确认（2026-12-11）
 
 - BFF 是 API-only，当前没有独立域名浏览器客户端；不开启 CORS，普通响应与

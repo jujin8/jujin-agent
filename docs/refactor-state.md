@@ -90,6 +90,8 @@ jujin-bff    -> contracts/HTTP only
 - BFF CORS 保持关闭：BFF 是 API-only，当前没有独立域名浏览器客户端；新增
   `BffCorsTest` 钉住普通响应与预检都不返回 ACAO。未来出现独立浏览器客户端时，
   再引入显式 allowlist + token 策略并补放行测试。
+- 运行手册 `-pl` 路径纳入 `scripts/check-docs.py`：扫描 README/AGENTS/ROADMAP、
+  活跃 docs、scripts 与 GitHub workflows，模块路径没有对应 `pom.xml` 即失败。
 
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 
@@ -152,7 +154,8 @@ artifactId  runtime
 > WebUI 保持 local-only；BFF 只对外提供 API/SSE/Meta 契约。若未来出现独立域名的
 > 浏览器客户端，再单独评估 BFF CORS allowlist 与 token 策略。
 
-1. 新增运行手册必须使用当前 `-pl <path>`，并纳入文档/契约守卫。
+当前没有未完成的架构重构 backlog；新增运行手册/命令必须使用真实模块路径，
+由 `scripts/check-docs.py` 守卫。
 
 ### 本轮结构收口
 

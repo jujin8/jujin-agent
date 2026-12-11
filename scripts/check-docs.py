@@ -74,7 +74,37 @@ check_group("AGENTS.md", r"（(\d+) 条注册 / (\d+) 个唯一路径）",
             [route_calls, len(route_paths)], "路由数")
 
 
-# ── 4) 活跃文档的本地链接必须存在（归档文档不参与）──
+# ── 4) 运行手册里的 Maven -pl 模块路径必须存在（归档文档不参与）──
+# 命令里的模块路径最容易在拆模块后过期；只检查含 jujin-*/ 的 token，
+# 避免把 -pl <path> 这类占位符误报。
+RUNBOOK_DOCS = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "ROADMAP.md"]
+RUNBOOK_DOCS += sorted((ROOT / "docs").glob("*.md"))
+# 可执行运行手册也使用 -pl；脚本/CI 里的模块路径同样必须存在。
+RUNBOOK_DOCS += sorted((ROOT / "scripts").glob("*.sh"))
+RUNBOOK_DOCS += sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+RUNBOOK_PL = re.compile(r"-pl\s+([^\s\\`]+)")
+
+
+def check_runbook_pl_paths() -> None:
+    for doc in RUNBOOK_DOCS:
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        for m in RUNBOOK_PL.finditer(text):
+            raw = m.group(1).strip("'\"")
+            for item in raw.split(","):
+                item = item.strip()
+                if not item or item.startswith(("<", "$")):
+                    continue
+                if not item.startswith("jujin-"):
+                    continue
+                if not (ROOT / item / "pom.xml").is_file():
+                    failures.append(
+                        str(doc.relative_to(ROOT)) + ":" + str(line_of(text, m.start()))
+                        + " 运行手册 -pl 模块路径不存在: " + item)
+
+
+# ── 5) 活跃文档的本地链接必须存在（归档文档不参与）──
 def check_links() -> None:
     docs = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "ROADMAP.md"]
     docs += sorted((ROOT / "docs").glob("*.md"))
@@ -121,6 +151,7 @@ for check in STATUS_CHECKS:
             failures.append(rel + ":" + str(line_of(text, m.start()))
                             + " " + check["name"] + " 已实现，但文档仍标未实现")
 
+check_runbook_pl_paths()
 check_links()
 
 if failures:
