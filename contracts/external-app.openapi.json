@@ -997,6 +997,74 @@
           }
         }
       }
+    },
+    "/bff/v1/payments/callback/{provider}": {
+      "post": {
+        "operationId": "bffPaymentProviderCallback",
+        "security": [],
+        "description": "微信/支付宝支付机构回调；按 provider 使用对应 SDK 验签。",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "wechat",
+                "alipay"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "topupId",
+                  "status"
+                ],
+                "properties": {
+                  "topupId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "PAID",
+                      "FAILED"
+                    ]
+                  },
+                  "providerRef": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "回调处理后的充值订单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "签名无效"
+          },
+          "503": {
+            "description": "回调未配置"
+          }
+        }
+      }
     }
   }
 }

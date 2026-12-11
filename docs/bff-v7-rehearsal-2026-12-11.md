@@ -5,10 +5,10 @@
 
 ## 1. 范围与归属
 
-本次使用的 V7 文件在**独立 BFF 仓库**：
+本次使用的 V7 文件在**已归档的独立 BFF 仓库**：
 
 ```text
-/Users/dzb/Projects/jujin-bff/src/main/resources/db/migration/V7__retire_legacy_billing_and_alert.sql
+/Users/dzb/Projects/_archive/jujin-bff-2026-12-11/src/main/resources/db/migration/V7__retire_legacy_billing_and_alert.sql
 ```
 
 注意：合入 `jujin-agent` 的 `jujin-bff` 是新的 BFF schema（`bff_bill` /
@@ -38,7 +38,7 @@
 | `DONE` 行 | `alert_status=NONE` |
 | 备份恢复 | 旧 2 张表、2 条 pending 行恢复，告警列不存在 |
 
-应用层验证（独立 BFF 仓库）：
+应用层验证（归档 BFF 仓库）：
 
 ```text
 BffChatProxyTest: 7 passed（含 legacyBillingTablesAreDropped、告警发送/重试）

@@ -2,6 +2,10 @@ package com.jujin.bff.http;
 
 import com.jujin.bff.auth.BffAuthService;
 import com.jujin.bff.billing.BffBillingService;
+import com.jujin.bff.billing.BffBillAlertService;
+import com.jujin.bff.billing.BffPaymentException;
+import com.jujin.bff.billing.payment.BffPaymentProvider;
+import com.jujin.bff.billing.payment.BffPaymentProviderRegistry;
 import com.jujin.bff.json.BffJson;
 import com.jujin.bff.model.BffBill;
 import com.jujin.bff.model.BffTopup;
@@ -39,13 +43,16 @@ final class BffHttpRouter {
     private final BffBillingService billing;
     private final BffTopupStorePort topups;
     private final BffTopupService topupService;
+    private final BffBillAlertService alerts;
+    private final BffPaymentProviderRegistry paymentProviders;
 
     BffHttpRouter(BffApplication.Config config, BffApplication.RateLimiter limiter,
                   BffLoginRateLimiterPort loginLimiter, BffMaintenanceStats stats,
                   BffReadinessPort readiness, BffAuthService auth,
                   BffWalletStorePort wallets, BffBillStorePort bills,
                   BffBillingService billing, BffTopupStorePort topups,
-                  BffTopupService topupService) {
+                  BffTopupService topupService, BffBillAlertService alerts,
+                  BffPaymentProviderRegistry paymentProviders) {
         this.config = config;
         this.limiter = limiter;
         this.loginLimiter = loginLimiter;
@@ -57,6 +64,8 @@ final class BffHttpRouter {
         this.billing = billing;
         this.topups = topups;
         this.topupService = topupService;
+        this.alerts = alerts;
+        this.paymentProviders = paymentProviders;
     }
 
     void handle(HttpExchange exchange) throws IOException {
@@ -89,6 +98,11 @@ final class BffHttpRouter {
             }
             if (path.equals(BffApplication.EXTERNAL_PREFIX + "payments/callback")) {
                 handlePaymentCallback(exchange);
+                return;
+            }
+            if (path.startsWith(BffApplication.EXTERNAL_PREFIX + "payments/callback/")) {
+                handleProviderCallback(exchange,
+                    path.substring((BffApplication.EXTERNAL_PREFIX + "payments/callback/").length()));
                 return;
             }
             BffJwt.Claims claims;
@@ -143,8 +157,10 @@ final class BffHttpRouter {
                         "对账端点只接受 POST"));
                     return;
                 }
-                sendJson(exchange, 200, BffJson.object(
-                    billing.reconcile(claims.accountId()).toMap()));
+                alerts.reconcileTimeouts();
+                var result = billing.reconcile(claims.accountId());
+                alerts.deliverDueAlerts();
+                sendJson(exchange, 200, BffJson.object(result.toMap()));
                 return;
             }
             String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
@@ -201,12 +217,17 @@ final class BffHttpRouter {
         var fields = BffJson.scalarFields(body);
         try {
             var topup = topupService.create(claims.accountId(),
-                new BigDecimal(fields.getOrDefault("amount", "")), fields.get("idempotencyKey"));
+                new BigDecimal(fields.getOrDefault("amount", "")), fields.get("idempotencyKey"),
+                fields.getOrDefault("provider", "generic"), fields.get("channel"));
             var out = new LinkedHashMap<String, Object>(topup.toMap());
-            if (!config.paymentUrl().isBlank()) out.put("paymentUrl", config.paymentUrl());
+            if (topup.payUrl() == null && !config.paymentUrl().isBlank()) {
+                out.put("paymentUrl", config.paymentUrl());
+            }
             sendJson(exchange, 201, BffJson.object(out));
         } catch (NumberFormatException e) {
             sendJson(exchange, 400, BffJson.error("INVALID_AMOUNT", "amount 不是合法金额"));
+        } catch (BffPaymentException e) {
+            sendJson(exchange, e.status(), BffJson.error(e.code(), e.getMessage()));
         } catch (IllegalArgumentException e) {
             sendJson(exchange, 400, BffJson.error("INVALID_REQUEST", e.getMessage()));
         }
@@ -229,6 +250,66 @@ final class BffHttpRouter {
         } catch (IllegalArgumentException e) {
             sendJson(exchange, 404, BffJson.error("BILL_NOT_FOUND", e.getMessage()));
         }
+    }
+
+    private void handleProviderCallback(HttpExchange exchange, String provider) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "回调只接受 POST"));
+            return;
+        }
+        String p = provider == null ? "" : provider.strip().toLowerCase(java.util.Locale.ROOT);
+        if (paymentProviders == null) {
+            sendJson(exchange, 503, BffJson.error("PAYMENT_PROVIDER_UNAVAILABLE", "支付渠道未装配"));
+            return;
+        }
+        var gateway = paymentProviders.enabled(p).orElse(null);
+        if (gateway == null) {
+            sendJson(exchange, 503, BffJson.error("PAYMENT_PROVIDER_DISABLED", p + " 支付未配置"));
+            return;
+        }
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        try {
+            Map<String, String> headers = new java.util.LinkedHashMap<>();
+            exchange.getRequestHeaders().forEach((k, v) ->
+                headers.put(k, v == null || v.isEmpty() ? "" : v.get(0)));
+            Map<String, String> form = form(body);
+            BffPaymentProvider.Notification n = gateway.verify(headers, body, form);
+            if (n == null || n.orderId() == null || n.orderId().isBlank()) {
+                throw new BffPaymentException(400, "INVALID_CALLBACK", "回调缺少订单号");
+            }
+            if ("SUCCESS".equalsIgnoreCase(n.status()) || "PAID".equalsIgnoreCase(n.status())) {
+                topupService.markPaid(n.orderId(), n.eventId());
+            } else if ("FAILED".equalsIgnoreCase(n.status())
+                    || "CANCELLED".equalsIgnoreCase(n.status())) {
+                topupService.markFailed(n.orderId());
+            }
+            if ("alipay".equals(p)) {
+                sendText(exchange, 200, "success");
+            } else {
+                sendJson(exchange, 200, "{\"code\":\"SUCCESS\",\"message\":\"成功\"}");
+            }
+        } catch (BffPaymentException e) {
+            if ("alipay".equals(p)) sendText(exchange, 400, "failure");
+            else sendJson(exchange, e.status(), BffJson.error(e.code(), e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            if ("alipay".equals(p)) sendText(exchange, 400, "failure");
+            else sendJson(exchange, 404, BffJson.error("TOPUP_NOT_FOUND", e.getMessage()));
+        } catch (RuntimeException e) {
+            if ("alipay".equals(p)) sendText(exchange, 400, "failure");
+            else sendJson(exchange, 400, BffJson.error("CALLBACK_FAILED", e.getMessage()));
+        }
+    }
+
+    private static Map<String, String> form(String body) {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        if (body == null || body.isBlank()) return out;
+        for (String pair : body.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq < 0) continue;
+            out.put(java.net.URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8),
+                java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8));
+        }
+        return out;
     }
 
     private void handlePaymentCallback(HttpExchange exchange) throws IOException {
@@ -324,6 +405,11 @@ final class BffHttpRouter {
     private static void sendJson(HttpExchange exchange, int status, String json) throws IOException {
         BffApplication.send(exchange, status, "application/json",
             json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void sendText(HttpExchange exchange, int status, String text) throws IOException {
+        BffApplication.send(exchange, status, "text/plain; charset=utf-8",
+            text.getBytes(StandardCharsets.UTF_8));
     }
 
     private static int intQuery(HttpExchange exchange, String key, int fallback) {

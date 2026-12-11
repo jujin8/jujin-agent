@@ -3,6 +3,16 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 新 BFF 收口旧 BFF 能力（2026-12-11）
+
+- 旧独立 BFF 归档到 `/Users/dzb/Projects/_archive/jujin-bff-2026-12-11`，
+  未提交改动保存为 `jujin-bff-uncommitted-2026-12-11.patch`；V7 仅保留在归档。
+- 新 BFF 增加账单超时告警：V6 迁移（TIMEOUT/alert 状态字段与索引）、
+  `BffBillAlertService`/Webhook、维护器超时转 TIMEOUT 并退避投递。
+- 新 BFF 接入微信支付 API v3 与支付宝当面付：V7 迁移（topup provider/channel/payUrl）、
+  渠道下单、`/bff/v1/payments/callback/{provider}` 验签回调；generic HMAC 回调保留。
+- BFF 测试新增超时告警、未配置告警、渠道未配置等覆盖；合同/迁移测试同步。
+
 ## BFF V7 迁移演练（2026-12-11）
 
 - 在隔离 PostgreSQL schema 上执行独立 BFF 的 V1–V6 → V7：23KB pg_dump 备份、

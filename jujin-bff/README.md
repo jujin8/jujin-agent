@@ -50,6 +50,13 @@ streaming SSE proxy. It models one account per user by product decision; account
   - `BFF_PAYMENT_CALLBACK_SECRET` (支付回调 HMAC 密钥，至少 32 字符)
   - `BFF_RECONCILE_INTERVAL_SECONDS` (默认 60；0 关闭后台对账)
   - `BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS` (默认 300，回调重放窗口)
+  - `BFF_ALERT_WEBHOOK_URL` / `BFF_ALERT_WEBHOOK_SECRET`（账单超时告警；未配置只记日志）
+  - `BFF_BILL_RECONCILE_TIMEOUT_MINUTES`（默认 60，超时后转 TIMEOUT 并排告警）
+  - `BFF_WECHAT_MCH_ID` / `BFF_WECHAT_APP_ID` / `BFF_WECHAT_SERIAL_NO` /
+    `BFF_WECHAT_PRIVATE_KEY_PATH` / `BFF_WECHAT_API_V3_KEY` / `BFF_WECHAT_NOTIFY_URL`
+    （微信支付 API v3；全部配置后才启用）
+  - `BFF_ALIPAY_APP_ID` / `BFF_ALIPAY_PRIVATE_KEY` / `BFF_ALIPAY_PUBLIC_KEY` /
+    `BFF_ALIPAY_GATEWAY` / `BFF_ALIPAY_NOTIFY_URL`（支付宝当面付）
   - `BFF_REFUND_WINDOW_HOURS` (默认 24；0 关闭时间窗)
   - `BFF_REFUND_AUTO_APPROVE_LIMIT` (默认 10.00 CNY)
   - `BFF_REFUND_APPROVAL_SECRET` (高金额退款审批 HMAC 密钥，至少 32 字符)
@@ -73,10 +80,12 @@ streaming SSE proxy. It models one account per user by product decision; account
   - `GET/POST /bff/v1/wallet/topups`：创建/查询充值订单（创建不直接加余额）
   - `POST /bff/v1/bills/{billId}/refund`：对已结算账单退款；超过自动额度需要
     `X-BFF-Refund-Approval` 审批签名
-  - `POST /bff/v1/payments/callback`：支付机构签名回调（timestamp + body HMAC，默认 300s 重放窗口），推进 PAID/FAILED
+  - `POST /bff/v1/payments/callback`：通用 HMAC 回调（timestamp + body，默认 300s 重放窗口），推进 PAID/FAILED
+  - `POST /bff/v1/payments/callback/{provider}`：微信/支付宝渠道回调；微信 API v3 验签、支付宝 RSA2 验签
   - `POST /bff/v1/billing/reconcile`：立即重试当前账户 PENDING 账单
   - 后台每 `BFF_RECONCILE_INTERVAL_SECONDS` 扫描全部账户到期账单；失败按
-    30s/60s/120s… 退避，最多 5 次后置为 FAILED
+    30s/60s/120s… 退避，最多 5 次后置为 FAILED；超过
+    `BFF_BILL_RECONCILE_TIMEOUT_MINUTES` 的 PENDING 转 TIMEOUT 并外发告警
   - SSE 的 `turn_end` 会触发 BFF 拉取 Cloud `turn_bill`、创建/结算账单并扣钱包
   - 钱包资金入账由充值订单回调驱动；`POST /bff/v1/wallet/topups` 只创建待支付订单，不直接增加余额
 - **PostgreSQL 是唯一运行存储**：用户目录、钱包、账单、充值订单、refresh token

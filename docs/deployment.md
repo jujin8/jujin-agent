@@ -94,6 +94,22 @@ export BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS=300
 export BFF_REFUND_WINDOW_HOURS=24
 export BFF_REFUND_AUTO_APPROVE_LIMIT='10.00'
 export BFF_REFUND_APPROVAL_SECRET='<32+ 字符随机值>' # 高金额退款审批签名
+export BFF_BILL_RECONCILE_TIMEOUT_MINUTES=60
+export BFF_ALERT_WEBHOOK_URL='<企业微信/钉钉/飞书/自定义 HTTP>'  # 未配仅日志
+export BFF_ALERT_WEBHOOK_SECRET='<16+ 字符随机值>'
+# 微信支付 API v3（全部配置后启用）
+export BFF_WECHAT_MCH_ID=''
+export BFF_WECHAT_APP_ID=''
+export BFF_WECHAT_SERIAL_NO=''
+export BFF_WECHAT_PRIVATE_KEY_PATH=''
+export BFF_WECHAT_API_V3_KEY=''
+export BFF_WECHAT_NOTIFY_URL=''
+# 支付宝当面付（APP_ID/私钥/公钥配置后启用）
+export BFF_ALIPAY_APP_ID=''
+export BFF_ALIPAY_PRIVATE_KEY=''
+export BFF_ALIPAY_PUBLIC_KEY=''
+export BFF_ALIPAY_GATEWAY='https://openapi.alipay.com/gateway.do'
+export BFF_ALIPAY_NOTIFY_URL=''
 # BFF 唯一运行存储：用户/钱包/账单/充值/refresh token
 export BFF_DB_URL='jdbc:postgresql://<pg-host>:5432/<db>'
 export BFF_DB_USERNAME='<user>'

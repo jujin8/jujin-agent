@@ -16,6 +16,13 @@ import com.jujin.bff.billing.BffBillingClient;
 import com.jujin.bff.billing.BffBillingService;
 import com.jujin.bff.billing.BffRefundPolicy;
 import com.jujin.bff.billing.BffStreamTap;
+import com.jujin.bff.billing.BffAlertSettings;
+import com.jujin.bff.billing.BffBillAlertService;
+import com.jujin.bff.billing.BffWebhookAlertSender;
+import com.jujin.bff.billing.BffPaymentSettings;
+import com.jujin.bff.billing.payment.BffWechatPayProvider;
+import com.jujin.bff.billing.payment.BffAlipayProvider;
+import com.jujin.bff.billing.payment.BffPaymentProviderRegistry;
 import com.jujin.bff.wallet.BffTopupService;
 import com.jujin.bff.storage.BffStorageFactory;
 
@@ -138,19 +145,26 @@ public final class BffApplication {
         var wallets = stores.wallets();
         var bills = stores.bills();
         var topups = stores.topups();
-        var topupService = new BffTopupService(topups, wallets);
+        var paymentSettings = BffPaymentSettings.fromEnvironment();
+        var paymentProviders = new BffPaymentProviderRegistry(
+            new BffWechatPayProvider(paymentSettings), new BffAlipayProvider(paymentSettings));
+        var topupService = new BffTopupService(topups, wallets, paymentProviders);
         var billingClient = new BffBillingClient(config.cloudBase(), config.agentJwtSecret(),
             config.agentIssuer(), config.agentAudience());
         var billing = new BffBillingService(bills, wallets, billingClient::fetch,
             new BffRefundPolicy(config.refundWindowHours(), config.refundAutoApproveLimit(),
                 config.refundApprovalSecret()));
+        var alertSettings = BffAlertSettings.fromEnvironment();
+        var alertService = new BffBillAlertService(bills,
+            new BffWebhookAlertSender(alertSettings), alertSettings);
         var auth = new BffAuthService(
             stores.users(),
             refreshTokens,
             config.userJwtSecret(), config.userIssuer(), config.userAudience(),
             config.accessTokenTtlSeconds());
         var router = new BffHttpRouter(config, limiter, loginLimiter, stats, readiness,
-            auth, wallets, bills, billing, topups, topupService);
+            auth, wallets, bills, billing, topups, topupService, alertService,
+            paymentProviders);
         server.createContext("/", router::handle);
         server.start();
         java.util.concurrent.ScheduledExecutorService scheduler = null;
@@ -166,7 +180,9 @@ public final class BffApplication {
                 scheduler.scheduleWithFixedDelay(() -> {
                     long started = System.nanoTime();
                     try {
+                        alertService.reconcileTimeouts();
                         var result = billing.reconcileAll();
+                        alertService.deliverDueAlerts();
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.reconcile(result.checked(), result.settled(), result.failed(),
                             result.pending(), durationMs);

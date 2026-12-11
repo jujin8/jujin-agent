@@ -24,18 +24,21 @@ public final class BffPostgresTopupStore implements BffTopupStorePort {
     public BffPostgresTopupStore(BffPostgres db) { this.db = db; }
 
     @Override public BffTopup create(String accountId, BigDecimal amount, String currency,
-                                     String idempotencyKey) throws IOException {
+                                     String idempotencyKey, String provider, String channel)
+            throws IOException {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
                  "INSERT INTO bff_topup(id,account_id,amount,currency,status,idempotency_key," +
-                     "created_at) VALUES (?,?,?,?, 'PENDING',?,?) " +
+                     "provider,channel,created_at) VALUES (?,?,?,?, 'PENDING',?,?,?,?) " +
                      "ON CONFLICT (account_id,idempotency_key) DO NOTHING")) {
             ps.setString(1, "topup_" + UUID.randomUUID());
             ps.setString(2, accountId);
             ps.setBigDecimal(3, amount);
             ps.setString(4, currency == null ? "CNY" : currency);
             ps.setString(5, idempotencyKey);
-            ps.setTimestamp(6, Timestamp.from(Instant.now()));
+            ps.setString(6, provider == null || provider.isBlank() ? "generic" : provider);
+            ps.setString(7, channel);
+            ps.setTimestamp(8, Timestamp.from(Instant.now()));
             ps.executeUpdate();
             try (PreparedStatement select = c.prepareStatement(
                 "SELECT * FROM bff_topup WHERE account_id=? AND idempotency_key=?")) {
@@ -61,6 +64,19 @@ public final class BffPostgresTopupStore implements BffTopupStorePort {
         } catch (SQLException e) {
             throw new IllegalStateException("读取充值订单失败", e);
         }
+    }
+
+    @Override public BffTopup attachPayUrl(String id, String payUrl) throws IOException {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET pay_url=? WHERE id=?")) {
+            ps.setString(1, payUrl);
+            ps.setString(2, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("更新充值支付链接失败", e);
+        }
+        return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
     }
 
     @Override public BffTopup markPaid(String id, String providerRef) throws IOException {
@@ -108,9 +124,10 @@ public final class BffPostgresTopupStore implements BffTopupStorePort {
 
     private static BffTopup map(ResultSet rs) throws SQLException {
         return new BffTopup(rs.getString("id"), rs.getString("account_id"),
+            rs.getString("provider"), rs.getString("channel"),
             rs.getBigDecimal("amount"), rs.getString("currency"),
             BffTopup.Status.valueOf(rs.getString("status")),
-            rs.getString("idempotency_key"), rs.getString("provider_ref"),
+            rs.getString("idempotency_key"), rs.getString("provider_ref"), rs.getString("pay_url"),
             rs.getTimestamp("created_at").toInstant(),
             rs.getTimestamp("paid_at") == null ? null : rs.getTimestamp("paid_at").toInstant());
     }

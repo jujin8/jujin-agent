@@ -177,6 +177,95 @@ public final class BffPostgresBillStore implements BffBillStorePort {
         }
     }
 
+    @Override public List<BffBill> timeoutDue(Instant cutoff, int limit) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "SELECT * FROM bff_bill WHERE status='PENDING' AND created_at<=? " +
+                     "ORDER BY created_at LIMIT ?")) {
+            ps.setTimestamp(1, Timestamp.from(cutoff));
+            ps.setInt(2, Math.max(1, limit));
+            return collect(ps);
+        } catch (SQLException e) {
+            throw new IllegalStateException("读取超时账单失败", e);
+        }
+    }
+
+    @Override public void markTimedOut(String id, String error) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_bill SET status='TIMEOUT',timed_out_at=now()," +
+                     "alert_status='PENDING',alert_attempts=0,alert_error=?, " +
+                     "alert_next_attempt_at=now(),last_error=? " +
+                     "WHERE id=? AND status='PENDING'")) {
+            ps.setString(1, error == null ? "" : error);
+            ps.setString(2, error == null ? "" : error);
+            ps.setString(3, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("标记账单超时失败", e);
+        }
+    }
+
+    @Override public List<AlertDue> alertDue(Instant now, int limit) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "SELECT * FROM bff_bill WHERE status='TIMEOUT' " +
+                     "AND alert_status IN ('PENDING','FAILED') " +
+                     "AND (alert_next_attempt_at IS NULL OR alert_next_attempt_at<=?) " +
+                     "ORDER BY alert_next_attempt_at LIMIT ?")) {
+            ps.setTimestamp(1, Timestamp.from(now));
+            ps.setInt(2, Math.max(1, limit));
+            var out = new ArrayList<AlertDue>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.add(new AlertDue(map(rs), rs.getInt("alert_attempts")));
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException("读取待投递告警失败", e);
+        }
+    }
+
+    @Override public void markAlertSent(String id) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_bill SET alert_status='SENT',alert_error='',alert_sent_at=now()," +
+                     "alert_next_attempt_at=NULL WHERE id=?")) {
+            ps.setString(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("标记告警已发送失败", e);
+        }
+    }
+
+    @Override public void markAlertFailed(String id, String error, Instant nextAttemptAt,
+                                            int attempts) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_bill SET alert_status='FAILED',alert_attempts=?,alert_error=?," +
+                     "alert_next_attempt_at=? WHERE id=?")) {
+            ps.setInt(1, Math.max(1, attempts));
+            ps.setString(2, error == null ? "" : error);
+            ps.setTimestamp(3, Timestamp.from(nextAttemptAt));
+            ps.setString(4, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("标记告警失败失败", e);
+        }
+    }
+
+    @Override public void markAlertDisabled(String id, String detail) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_bill SET alert_status='DISABLED',alert_error=?," +
+                     "alert_next_attempt_at=NULL WHERE id=?")) {
+            ps.setString(1, detail == null ? "" : detail);
+            ps.setString(2, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("标记告警不可用失败", e);
+        }
+    }
+
     private BffBill update(String id, String sql, Instant now) throws IOException {
         try (Connection c = db.open(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.from(now));

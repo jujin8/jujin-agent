@@ -10,6 +10,10 @@ import java.util.Optional;
 
 /** 账单存储端口；sessionId+turnId 唯一，支持重试元数据。 */
 public interface BffBillStorePort {
+
+    /** 告警待投递行 + 已尝试次数。 */
+    record AlertDue(BffBill bill, int attempts) { }
+
     public BffBill create(String userId, String accountId, String sessionId, String turnId,
                    BigDecimal amount, String currency) throws IOException;
 
@@ -35,4 +39,17 @@ public interface BffBillStorePort {
     public List<BffBill> pendingDue(String accountId, Instant now, int limit);
 
     public List<BffBill> list(String accountId, int limit);
+
+    /** 超过时限仍未结算的 PENDING 账单。 */
+    List<BffBill> timeoutDue(Instant cutoff, int limit);
+
+    /** 标记 TIMEOUT 并排队告警（只更新仍为 PENDING 的行）。 */
+    void markTimedOut(String id, String error);
+
+    /** 到期可投递的 TIMEOUT 告警。 */
+    List<AlertDue> alertDue(Instant now, int limit);
+
+    void markAlertSent(String id);
+    void markAlertFailed(String id, String error, Instant nextAttemptAt, int attempts);
+    void markAlertDisabled(String id, String detail);
 }

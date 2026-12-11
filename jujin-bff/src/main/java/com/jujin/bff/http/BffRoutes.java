@@ -16,6 +16,7 @@ public final class BffRoutes {
         new Entry("POST", "/bff/v1/auth/logout"),
         new Entry("GET", "/bff/v1/auth/me"),
         new Entry("POST", "/bff/v1/payments/callback"),
+        new Entry("POST", "/bff/v1/payments/callback/{provider}"),
         new Entry("GET", "/bff/v1/wallet"),
         new Entry("GET", "/bff/v1/wallet/transactions"),
         new Entry("GET", "/bff/v1/wallet/topups"),

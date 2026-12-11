@@ -1,0 +1,159 @@
+package com.jujin.bff.billing.payment;
+
+import com.alipay.api.AlipayClient;
+import com.alipay.api.DefaultAlipayClient;
+import com.alipay.api.domain.AlipayDataDataserviceBillDownloadurlQueryModel;
+import com.alipay.api.request.AlipayDataDataserviceBillDownloadurlQueryRequest;
+import com.alipay.api.request.AlipayTradePrecreateRequest;
+import com.alipay.api.request.AlipayTradeRefundRequest;
+import com.alipay.api.response.AlipayDataDataserviceBillDownloadurlQueryResponse;
+import com.alipay.api.response.AlipayTradePrecreateResponse;
+import com.alipay.api.response.AlipayTradeRefundResponse;
+import com.alipay.api.internal.util.AlipaySignature;
+import com.jujin.bff.billing.BffPaymentSettings;
+import com.jujin.bff.billing.BffPaymentException;
+import com.jujin.bff.json.BffJson;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** 支付宝当面付（预创建二维码）、异步通知验签、退款与账单下载。 */
+public final class BffAlipayProvider implements BffPaymentProvider {
+
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+
+    private final BffPaymentSettings config;
+    private volatile AlipayClient client;
+
+    public BffAlipayProvider(BffPaymentSettings config) {
+        this.config = config;
+    }
+
+    @Override public String id() { return "alipay"; }
+
+    @Override public boolean enabled() {
+        return !BffPaymentSupport.blank(config.alipayAppId()) && !BffPaymentSupport.blank(config.alipayPrivateKey())
+            && !BffPaymentSupport.blank(config.alipayPublicKey());
+    }
+
+    private AlipayClient client() {
+        if (client == null) {
+            synchronized (this) {
+                if (client == null) {
+                    client = DefaultAlipayClient.builder(config.alipayGateway(),
+                            config.alipayAppId(), config.alipayPrivateKey())
+                        .alipayPublicKey(config.alipayPublicKey())
+                        .build();
+                }
+            }
+        }
+        return client;
+    }
+
+    @Override
+    public PayLink create(String orderId, BigDecimal amount, String description) {
+        requireEnabled();
+        try {
+            var request = new AlipayTradePrecreateRequest();
+            if (!BffPaymentSupport.blank(config.alipayNotifyUrl())) request.setNotifyUrl(config.alipayNotifyUrl());
+            var biz = new LinkedHashMap<String, Object>();
+            biz.put("out_trade_no", orderId);
+            biz.put("total_amount", amount.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+            biz.put("subject", description == null || description.isBlank()
+                ? "Jujin token topup" : description);
+            request.setBizContent(BffJson.object(biz));
+            AlipayTradePrecreateResponse response = client().execute(request);
+            if (response == null || !response.isSuccess()) {
+                throw new BffPaymentException(502, "ALIPAY_PAY_LINK_FAILED", alipayError(response));
+            }
+            return new PayLink("QR", response.getQrCode(), response.getBody());
+        } catch (BffPaymentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BffPaymentException(502, "ALIPAY_PAY_LINK_FAILED", "支付宝预下单失败: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public Notification verify(Map<String, String> headers, String body, Map<String, String> form) {
+        requireEnabled();
+        try {
+            boolean ok = AlipaySignature.rsaCheckV1(form, config.alipayPublicKey(),
+                "UTF-8", "RSA2");
+            if (!ok) throw new BffPaymentException(401, "ALIPAY_SIGNATURE_INVALID", "支付宝通知验签失败");
+            String tradeStatus = form.getOrDefault("trade_status", "");
+            String status = switch (tradeStatus) {
+                case "TRADE_SUCCESS", "TRADE_FINISHED" -> "SUCCESS";
+                case "TRADE_CLOSED" -> "FAILED";
+                default -> "PENDING";
+            };
+            BigDecimal amount = new BigDecimal(form.getOrDefault("total_amount", "0"));
+            String eventId = form.getOrDefault("notify_id",
+                form.getOrDefault("trade_no", form.getOrDefault("out_trade_no", "")));
+            return new Notification(eventId, form.get("out_trade_no"), status, amount, body);
+        } catch (BffPaymentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BffPaymentException(401, "ALIPAY_SIGNATURE_INVALID", "支付宝通知验签失败: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public RefundResult refund(String orderId, String refundId, BigDecimal amount, String reason) {
+        requireEnabled();
+        try {
+            var request = new AlipayTradeRefundRequest();
+            var biz = new LinkedHashMap<String, Object>();
+            biz.put("out_trade_no", orderId);
+            biz.put("out_request_no", refundId);
+            biz.put("refund_amount", amount.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+            biz.put("refund_reason", reason == null ? "refund" : reason);
+            request.setBizContent(BffJson.object(biz));
+            AlipayTradeRefundResponse response = client().execute(request);
+            if (response == null || !response.isSuccess()) {
+                throw new BffPaymentException(502, "ALIPAY_REFUND_FAILED", alipayError(response));
+            }
+            return new RefundResult(refundId, "SUCCESS", response.getBody());
+        } catch (BffPaymentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BffPaymentException(502, "ALIPAY_REFUND_FAILED", "支付宝退款失败: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public RefundNotification verifyRefund(Map<String, String> headers, String body,
+                                           Map<String, String> form) {
+        throw new BffPaymentException(400, "ALIPAY_REFUND_CALLBACK_UNSUPPORTED",
+            "支付宝退款为同步接口，不需要退款回调");
+    }
+
+    @Override
+    public String billUrl(LocalDate date) {
+        if (!enabled()) return null;
+        try {
+            var request = new AlipayDataDataserviceBillDownloadurlQueryRequest();
+            var model = new AlipayDataDataserviceBillDownloadurlQueryModel();
+            model.setBillDate(DATE.format(date));
+            model.setBillType("trade");
+            request.setBizModel(model);
+            AlipayDataDataserviceBillDownloadurlQueryResponse response = client().execute(request);
+            return response != null && response.isSuccess() ? response.getBillDownloadUrl() : null;
+        } catch (Exception e) {
+            throw new BffPaymentException(502, "ALIPAY_BILL_FAILED", "支付宝账单获取失败: " + e.getMessage());
+        }
+    }
+
+    private void requireEnabled() {
+        if (!enabled()) throw new BffPaymentException(503, "ALIPAY_DISABLED", "支付宝支付未配置");
+    }
+
+    private static String alipayError(com.alipay.api.AlipayResponse response) {
+        if (response == null) return "空响应";
+        return response.getSubMsg() == null ? response.getMsg() : response.getSubMsg();
+    }
+
+}

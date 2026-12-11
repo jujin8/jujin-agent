@@ -10,7 +10,7 @@ public record BffBill(String id, String userId, String accountId, String session
                BigDecimal amount, String currency, Status status,
                Instant createdAt, Instant settledAt,
                int attempts, Instant nextAttemptAt, String lastError) {
-    public enum Status { PENDING, SETTLED, FAILED, REFUNDED }
+    public enum Status { PENDING, TIMEOUT, SETTLED, FAILED, REFUNDED }
 
     public Map<String, Object> toMap() {
         var m = new LinkedHashMap<String, Object>();

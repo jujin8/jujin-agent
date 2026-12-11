@@ -26,6 +26,8 @@ caffeine           com.github.benmanes.caffeine.
 jsoup              org.jsoup.
 pdfbox             org.apache.pdfbox.
 jline              org.jline.
+wechatpay-java     com.wechat.pay.java.
+alipay-sdk-java    com.alipay.api.
 
 # ── 运行期发现，不进 import ────────────────────────────────────────
 # JDBC 驱动由 DriverManager 按 URL 前缀加载（jdbc:sqlite: / jdbc:postgresql:），源码里
