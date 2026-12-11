@@ -1,6 +1,9 @@
 # 数据迁移窗口
 
 > 截止：**2026-12-31** | 负责人：dzb | 状态：窗口内
+>
+> 关闭执行步骤、删除范围、测试与防复活清单见
+> [`migration-window-closeout-2026-12-31.md`](migration-window-closeout-2026-12-31.md)。
 
 ## 规则
 

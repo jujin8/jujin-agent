@@ -3,6 +3,12 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 文档：迁移窗口关闭清单（2026-12-11）
+
+- 新增 `docs/migration-window-closeout-2026-12-31.md`：运行时迁移删除范围、必须保留的
+  schema/离线工具/fail-closed 守卫、分批执行顺序、`check-retired.sh` 防复活改造和验收命令。
+- 明确 2026-12-31 前不删除运行时迁移；关闭前需备份、旧数据离线迁移演练和旧布局拒绝测试。
+
 ## 会话 events SSE 的 Nginx 策略（2026-12-11）
 
 - 为 `GET /bff/v1/sessions/{id}/events` 增加独立 Nginx location：不缓冲、不缓存、

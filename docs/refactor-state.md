@@ -179,7 +179,7 @@ artifactId  runtime
 |---|---|---|---|
 | P0 | 真实支付宝/微信账号联调 | 阻塞：缺商户凭据与公网回调地址 | 按 [`payment-real-account-integration.md`](payment-real-account-integration.md#0-待办清单执行顺序) 的凭据清单与验证步骤完成支付、退款、重复通知和失败路径 |
 | P0 | 新 BFF V9 基线 | 已完成 | V1–V8 删除，V9 合并为唯一 baseline；V5 数据、旧 V9 和空 schema 均实跑通过，账本只保留 V9；见 [`bff-v9-baseline-2026-12-11.md`](bff-v9-baseline-2026-12-11.md) |
-| P0 | 迁移窗口关闭 | 2026-12-31 截止 | 删除运行时旧数据迁移，更新 `check-retired.sh` 和 `check-docs.py` 的日期断言 |
+| P0 | 迁移窗口关闭 | 2026-12-31 截止；关闭清单已整理，等待窗口到期 | 删除运行时旧数据迁移，更新 `check-retired.sh` 和 `check-docs.py` 的日期断言；按 [`migration-window-closeout-2026-12-31.md`](migration-window-closeout-2026-12-31.md) 执行 |
 | P1 | 生产 Nginx/TLS/SSE 验收 | 配置/TLS/HTTP2/聊天 SSE/会话 events SSE 本机真实 BFF+stub Agent 已通过；`/readyz` 限流 + BFF 1s 缓存已加；真实域名/证书/公网待验收 | 真实域名/证书、公网链路、真实 Cloud/Agent 与生产 PG；见 [`nginx-webhook-acceptance-2026-12-11.md`](nginx-webhook-acceptance-2026-12-11.md) |
 | P1 | 真实告警 Webhook | 通用外部 HTTPS+HMAC 通过；三家用无效 token 的真实 200+errcode 错误已正确判失败；失败 detail 已脱敏 URL/错误文本；有效企业凭据成功投递待验收 | 企业微信/钉钉/飞书有效凭据逐家验证成功投递、限流/签名和重试；见 [`nginx-webhook-acceptance-2026-12-11.md`](nginx-webhook-acceptance-2026-12-11.md) |
 | P1 | `bff_payment_event` 保留策略 | 已完成 | 后台清理 90 天前 PROCESSED 事件，保留处理中事件；`BFF_PAYMENT_EVENT_RETENTION_DAYS=0` 可关闭，清理计数写维护日志 |
