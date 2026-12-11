@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 支付宝本地签名桩联调（2026-12-11）
+
+- 新增 `BffAlipayCallbackTest`：用官方 Alipay SDK 生成 RSA2 签名通知，真实 BFF +
+  PostgreSQL 验签、充值入账、重复通知幂等、篡改拒绝。
+- 新增 `BffAlipayProviderTest`：退款请求字段和 SDK 成功/失败映射。
+- 本机缺少沙箱/商户凭据和公网回调地址，真实支付宝/微信网关联调仍未完成；
+  记录见 `docs/payment-alipay-signature-test-2026-12-11.md`。
+
 ## 聊天 usage 结算收口（2026-12-11）
 
 - 用带 usage 的 OpenAI 兼容桩复跑新 BFF + Cloud + PostgreSQL：`turn_end.usage`

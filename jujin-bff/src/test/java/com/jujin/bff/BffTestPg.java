@@ -62,7 +62,7 @@ final class BffTestPg {
         try (Connection c = DriverManager.getConnection(url(), USER, PASSWORD);
              Statement s = c.createStatement()) {
             s.execute("TRUNCATE bff_wallet, bff_wallet_tx, bff_bill, bff_topup, " +
-                "bff_user, bff_refresh_token, bff_login_rate CASCADE");
+                "bff_user, bff_refresh_token, bff_login_rate, bff_payment_event CASCADE");
         }
     }
 

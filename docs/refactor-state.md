@@ -102,6 +102,10 @@ jujin-bff    -> contracts/HTTP only
   充值支付回调、充值原路退款和 usage 账单扣费（0.00014000 CNY）；临时 schema 已清理。
   BFF 在关闭 SSE 前结算，新增回归测试钉住顺序。详见
   `docs/bff-cloud-e2e-2026-12-11.md`。
+- 支付宝本地签名桩已跑通：官方 Alipay SDK 生成 RSA2 异步通知，真实 BFF + PostgreSQL
+  验签、入账、重复通知幂等和篡改拒绝；退款请求字段/失败映射有单测。未连接真实
+  支付宝/微信网关，真实沙箱联调仍待商户凭据。详见
+  `docs/payment-alipay-signature-test-2026-12-11.md`。
 
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 

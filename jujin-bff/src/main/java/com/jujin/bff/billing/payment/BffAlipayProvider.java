@@ -32,6 +32,12 @@ public final class BffAlipayProvider implements BffPaymentProvider {
         this.config = config;
     }
 
+    /** 测试/嵌入用：注入已经配置好的 ALIPAY 客户端，避免重复创建 SDK 客户端。 */
+    BffAlipayProvider(BffPaymentSettings config, AlipayClient client) {
+        this.config = config;
+        this.client = client;
+    }
+
     @Override public String id() { return "alipay"; }
 
     @Override public boolean enabled() {
