@@ -3,6 +3,15 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 压测与故障演练结果（2026-12-11）
+
+- factor archive 1M 行导入 37.6s、26,610.6 rows/s；quote SQLite 100k 行
+  1.47s、68,027.2 rows/s；文件对象存储 10k×256KB/8 线程 65.1 MB/s，
+  audit healthy。
+- WorkerLeaseTakeoverTest（同 JVM 三连接）通过；多进程 Worker 崩溃接管已由
+  `WorkerProcessTakeoverTest` 用独立 JVM 覆盖（见后续条目）。结果写入
+  `docs/scale-testing.md`。
+
 ## 文档：迁移窗口关闭清单（2026-12-11）
 
 - 新增 `docs/migration-window-closeout-2026-12-31.md`：运行时迁移删除范围、必须保留的
@@ -52,6 +61,17 @@
   `stop`/`status` 同时清理过期 pid/port 文件。
 - 更新 `bin/jujin-agent.sh` 与 `scripts/build-local-dist.sh` 源模板，重新生成的
   `local_dist/bin/jujin-agent.sh` 已同步；无进程时停止会清理 stale 状态。
+
+## 多进程 Worker 崩溃接管测试（2026-12-11）
+
+- 新增 `WorkerProcessMain`（test helper）与 `WorkerProcessTakeoverTest`：用两个独立
+  JVM 共享同一 PostgreSQL schema，worker-a 领取任务后 `Runtime.halt(0)` 模拟真实崩溃，
+  租约过期后 worker-b 接管并 heartbeat/complete。
+- 断言真实子进程路径：attempts=1 → 崩溃留下 LEASED 租约 → 接管 attempts=2 →
+  最终 `DONE` 且 lease_owner 清空；子进程 classpath 用 `surefire.test.class.path`，
+  超时强制清理。
+- 本机 `jujin8` 临时 schema 实跑通过（1 test，4.878s），schema 与子进程均已清理；
+  `docs/scale-testing.md` 多进程项从“待补”改为已覆盖。
 
 ## 生产 Nginx 入口切 /bff/v1 + Webhook ACK 判定（2026-12-11）
 

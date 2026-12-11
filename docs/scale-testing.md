@@ -1,5 +1,23 @@
 # 批量导入规模测试
 
+## 2026-12-11 实测结果
+
+本轮在本机 PostgreSQL `jujin8` + 临时 schema 上真实运行，测试结束后 schema 已清理：
+
+| 场景 | 参数 | 测试耗时 | 吞吐 / 结果 |
+|---|---|---:|---|
+| Factor archive import | 1,000,000 行 | 43.42s | 37.579s 导入，26,610.6 rows/s；行数校验通过 |
+| Quote SQLite import | 100,000 行 | 2.382s | 1.470s 导入，68,027.2 rows/s；行数校验通过 |
+| File object storage 并发 | 10,000 × 256KB，8 线程 | 44.82s | 38.424s 写入，65.1 MB/s；`audit healthy` |
+| Worker lease takeover | 租约过期接管 | 1.690s | 同 JVM 三连接模拟（`WorkerLeaseTakeoverTest`） |
+| Worker 进程崩溃接管 | 独立 JVM + lease 2s | 4.878s | `WorkerProcessTakeoverTest` 通过：子进程 halt 崩溃，另一子进程接管，attempts=2，最终 DONE |
+
+结论：
+
+- factor archive 与对象存储两项原“待补”压测已跑通；
+- 多进程 Worker 崩溃接管已用独立 JVM 跑通（真实子进程 `halt(0)`，非连接模拟）；
+- quote 100k 结果只作为导入吞吐参考，不代表 37M 全量生产耗时。
+
 ## Quote SQLite → PostgreSQL
 
 默认不跑，只有设置行数才运行：
@@ -72,6 +90,35 @@ SCALE factor archive import: rows=5000 elapsedMs=342 rowsPerSec=14619.9
 
 ## Worker 崩溃接管
 
+### 跨 JVM（真实进程崩溃）
+
+`WorkerProcessTakeoverTest` 启动两个独立 Java 子进程（`WorkerProcessMain`），共享父测试的
+PostgreSQL schema：
+
+```text
+Worker A（子 JVM）claim task（lease 2s）
+  → 不发 heartbeat，Runtime.halt(0) 模拟崩溃
+  → 父进程等租约过期
+  → Worker B（子 JVM）claim
+  → attempts=2
+  → Worker B heartbeat/complete
+```
+
+覆盖：真实子进程崩溃（连接池未关闭、无清理）、父进程通过 `surefire.test.class.path`
+拼 classpath、子进程设置 `CloudPostgresConfig` 系统属性直连同一 schema、子进程超时清理。
+
+```bash
+JJ_TEST_POSTGRES_URL=jdbc:postgresql://127.0.0.1:5432/jujin8 \
+JJ_TEST_POSTGRES_USERNAME=dzb JJ_TEST_POSTGRES_PASSWORD=root \
+mvn -o -B -ntp -DskipFrontend=true -pl jujin-cloud/cloud-core -am \
+  -Dtest=WorkerProcessTakeoverTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+2026-12-11 实跑：`Tests run: 1, Failures: 0, Errors: 0`，耗时 4.878s；结束后临时 schema
+已清理、无残留 Worker 子进程。
+
+### 同 JVM 多连接（快速回归）
+
 `WorkerLeaseTakeoverTest` 用三个独立 PostgreSQL 连接模拟：
 
 ```text
@@ -129,8 +176,13 @@ SCALE object storage: objects=128 sizeKb=64 threads=8 elapsedMs=484 mbPerSec=16.
 - 多 Worker Kline 并发写入测试；
 - durable job 并发抢占测试。
 
-待补：
+已补（2026-12-11）：
 
-- factor archive 大规模导入压测；
-- 多进程 Worker 崩溃接管；
-- 对象存储大对象/并发压测。
+- factor archive 大规模导入压测（1M 行）；
+- 对象存储大对象/并发压测（10k × 256KB）；
+- **多进程 Worker 崩溃接管**：`WorkerProcessTakeoverTest` 用独立 JVM 真实 `halt(0)`
+  崩溃并完成接管（attempts=2、最终 DONE），不再只是 DB 连接模拟。
+
+仍待补：
+
+- 多进程接管只覆盖单 Worker 场景；多副本并发抢同一批任务的吞吐/公平性未压测。
