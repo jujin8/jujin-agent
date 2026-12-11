@@ -3,6 +3,13 @@
 > 最后更新: 2026-12-10 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## BFF CORS 保持关闭确认（2026-12-11）
+
+- BFF 是 API-only，当前没有独立域名浏览器客户端；不开启 CORS，普通响应与
+  `OPTIONS` 预检都不返回 `Access-Control-Allow-*`。新增 `BffCorsTest` 钉住该边界。
+- 未来出现独立浏览器客户端时，再引入显式 origin allowlist 与 token 策略，
+  不提前开放任意 Origin。
+
 ## cloud site config 边界确认（2026-12-11）
 
 - cloud 不提供用户自定义站点：没有 `/api/sites` 路由与用户配置持久化，只保留内置
