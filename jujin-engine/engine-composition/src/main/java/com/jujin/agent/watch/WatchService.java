@@ -41,8 +41,9 @@ import java.util.concurrent.TimeUnit;
  * </ol>
  *
  * <p>事件与复核都落在会话 {@value #SESSION_ID}（账户分区）的事件流里：
- * 不需要第二份数据库，重启后仍能去重/统计。pending 队列本身是内存态，
- * 进程重启会丢待复核批次（事件仍在事件流里，可人工补跑）。
+ * 不需要第二份数据库。pending 队列在内存里加速，
+ * 但首次加载/启动恢复时从 {@code watch_event} + {@code watch_review.eventIds}
+ * 重建未复核事件，因此进程重启不会丢待复核批次。
  */
 public final class WatchService implements AutoCloseable {
 
@@ -215,7 +216,13 @@ public final class WatchService implements AutoCloseable {
         return states.computeIfAbsent(accountId, ignored -> new AccountState());
     }
 
-    /** 从事件流恢复去重集合、上次复核时间与今日次数；每个进程生命周期只做一次。 */
+    /**
+     * 从事件流恢复去重集合、pending、上次复核时间与今日次数；每个进程生命周期只做一次。
+     *
+     * <p>pending = 事件流里出现、但没有被任何 {@code watch_review.eventIds} 覆盖的事件
+     * （保持事件流顺序）。已复核、因每日上限跳过（同样写了 review）的事件都不会重新入队；
+     * 复核进行中崩溃、尚未写 review 的事件会被恢复 —— at-least-once。
+     */
     private void load(AccountState st, String accountId) {
         // 会话被永久删除后，内存里的 seen/计数不能继续冒充存储状态。
         if (!sessions.exists(accountId, SESSION_ID)) {
@@ -229,15 +236,28 @@ public final class WatchService implements AutoCloseable {
         }
         if (st.loaded) return;
         st.loaded = true;
+        var events = new ArrayList<WatchEvent>();
+        var reviewed = new HashSet<String>();
         for (var e : sessions.events(accountId, SESSION_ID)) {
             var d = e.data();
             if (d == null) continue;
             if (SessionEventType.WATCH_EVENT.type().equals(e.type())) {
-                String id = string(d.get("eventId"));
-                if (!id.isBlank()) st.seen.add(id);
+                var event = WatchEvent.fromMap(d);
+                if (event == null) {
+                    LOG.warn("[watch] account={} 跳过损坏的 watch_event: {}",
+                        accountId, string(d.get("eventId")));
+                    continue;
+                }
+                if (st.seen.add(event.eventId())) events.add(event);
                 continue;
             }
             if (!SessionEventType.WATCH_REVIEW.type().equals(e.type())) continue;
+            Object ids = d.get("eventIds");
+            if (ids instanceof List<?> list) {
+                for (Object id : list) {
+                    if (id != null) reviewed.add(String.valueOf(id));
+                }
+            }
             long started = longValue(d.get("startedAt"), e.at());
             if (started > st.lastReviewAt) st.lastReviewAt = started;
             LocalDate day = Instant.ofEpochMilli(started)
@@ -248,8 +268,30 @@ public final class WatchService implements AutoCloseable {
             }
             st.reviewsToday++;
         }
+        for (var event : events) {
+            if (!reviewed.contains(event.eventId())) st.pending.add(event);
+        }
         if (st.reviewDay == null) st.reviewDay =
             Instant.ofEpochMilli(clock.millis()).atZone(clock.getZone()).toLocalDate();
+    }
+
+    /**
+     * 启动恢复：遍历所有账户，从事件流重建未复核 pending，并给非空且未在跑复核的
+     * 账户安排合并窗口后的 flush。可重复调用（已加载状态不会被二次填充）。
+     */
+    public void resumePending() {
+        if (accounts == null) return;
+        for (var account : accounts.list()) {
+            if (account == null || account.accountId() == null
+                    || account.accountId().isBlank()) continue;
+            String accountId = account.accountId();
+            var st = state(accountId);
+            synchronized (st.lock) {
+                load(st, accountId);
+                if (st.running || st.pending.isEmpty()) continue;
+                scheduleLocked(st, accountId, mergeWindowMs);
+            }
+        }
     }
 
     /** 供 `GET /api/watch`：只读快照，不触发扫描/复核。 */

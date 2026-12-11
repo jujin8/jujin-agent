@@ -68,6 +68,29 @@ class WatchEventTest {
     }
 
     @Test
+    void toMapRoundTripsAndBrokenPayloadIsRejected() {
+        var e = new WatchEvent("e1", WatchEvent.Kind.ANNOUNCEMENT, "local", "600519",
+            "贵州茅台", Market.CN, "cninfo", NOW, "公告：测试",
+            Map.of("title", "测试", "chars", 3));
+        var back = WatchEvent.fromMap(e.toMap());
+        assertNotNull(back, "合法 payload 必须能恢复");
+        assertEquals(e.eventId(), back.eventId());
+        assertEquals(e.kind(), back.kind());
+        assertEquals(e.observedAt(), back.observedAt());
+        assertEquals(e.facts(), back.facts());
+        assertEquals(e.toMap(), back.toMap(), "恢复后再次持久化必须稳定");
+
+        assertNull(WatchEvent.fromMap(Map.of("eventId", "x", "kind", "NOT_A_KIND",
+            "accountId", "local", "code", "600519", "observedAt", NOW.toString())),
+            "未知 kind 应被拒绝");
+        assertNull(WatchEvent.fromMap(Map.of("eventId", "x", "kind", "PRICE",
+            "accountId", "local", "code", "600519", "observedAt", "not-a-time")),
+            "损坏时间应被拒绝");
+        assertNull(WatchEvent.fromMap(Map.of("kind", "PRICE")), "缺字段应被拒绝");
+        assertNull(WatchEvent.fromMap(null));
+    }
+
+    @Test
     void promptKeepsEventsOutOfSystemAndWrapsUntrustedJson() {
         var e = new WatchEvent("e1", WatchEvent.Kind.ANNOUNCEMENT, "local", "600519",
             "贵州茅台", Market.CN, "cninfo", NOW, "公告：测试", Map.of("title", "测试"));

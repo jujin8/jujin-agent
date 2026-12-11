@@ -77,6 +77,14 @@ public final class WatchScanner {
 
     /** 一次完整扫描；每个数据源失败互不影响。 */
     public void scan() {
+        // 重启后从事件流恢复未复核 pending；watch 允许为 null（纯扫描测试/装配）。
+        if (watch != null) {
+            try {
+                watch.resumePending();
+            } catch (RuntimeException e) {
+                LOG.warn("[watch] 恢复 pending 失败: {}", e.getMessage());
+            }
+        }
         scanPriceAlerts();
         for (var account : accounts.list()) {
             scanAnnouncements(account);

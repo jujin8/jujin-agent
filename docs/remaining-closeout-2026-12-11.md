@@ -35,7 +35,7 @@
 | 事项 | 状态 | 说明 / 下一步 |
 |---|---|---|
 | data-backfill 版本化公共数据面 | 待做 | 回填任务状态已 durable；公共数据写入仍缺共享/版本化数据面 |
-| 事件盯盘 pending 队列持久化 | 待做 | 当前 pending 队列在内存，重启会丢待复核批次；事件本身仍在事件流，可人工补跑 |
+| 事件盯盘 pending 队列持久化 | 已完成（2026-12-11） | 启动时从 `watch_event` + `watch_review.eventIds` 重建未复核 pending，`WatchScanner.scan()` 恢复并安排 flush；失败复核/上限跳过不重排，崩溃中未写 review 的事件 at-least-once 恢复 |
 | 存储统计面板 | 待做 | `CloudStorageStats` 已有统计数据，尚无可视化接入 |
 | API 契约收紧 | 可选 | Cloud 内部 schema 仍偏通用；local 9 条未建模需逐条区分，不能全当待办 |
 | 信息获取 P1/P2 | 产品/架构 | `web_search`/`web_fetch` 经 EvidenceGateway；证据编号进 prompt；LocalCorpusSource 接报告/记忆语料；向量检索按触发条件 |
@@ -55,9 +55,8 @@
 
 当前外部条件不可用时，优先做不依赖新账号的内部项：
 
-1. **事件盯盘 pending 队列持久化**：直接改善重启后的用户可见状态；
-2. **quote universe 在线写/分区滚动**：多副本正确性边界；
-3. **data-backfill 版本化公共数据面**：与 quote/factor 的数据版本化目标一致；
-4. **存储统计面板、API 契约收紧、CI 提速**：工程优化，可按收益排期。
+1. **quote universe 在线写/分区滚动**：多副本正确性边界；
+2. **data-backfill 版本化公共数据面**：与 quote/factor 的数据版本化目标一致；
+3. **存储统计面板、API 契约收紧、CI 提速**：工程优化，可按收益排期。
 
 真实支付、公网入口、有效企业 Webhook 和旧数据迁移演练仍需外部/运维条件，不能靠本地桩替代。

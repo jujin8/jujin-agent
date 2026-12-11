@@ -3,6 +3,15 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 事件盯盘 pending 队列持久化（2026-12-11）
+
+- `WatchService` 启动时从 `watch_event` + `watch_review.eventIds` 恢复未复核事件，
+  `WatchScanner.scan()` 调用 `resumePending()` 并安排合并窗口后的 flush；不新增表。
+- 已复核/每日上限跳过的事件不会重排；复核中崩溃未写 review 的事件按 at-least-once
+  恢复。损坏的 `watch_event` 跳过，不影响启动。
+- 新增 `WatchEvent.fromMap`、重启恢复测试和 `toMap/fromMap` 往返测试；更新
+  `docs/event-driven-watch.md`。
+
 ## 剩余收口项清单归档（2026-12-11）
 
 - 新增 `docs/remaining-closeout-2026-12-11.md`：按 P0 外部阻塞、P1 生产验收、

@@ -57,6 +57,10 @@ eventId, kind, accountId, code, name, market, source, observedAt, summary, facts
 不新增数据库表：
 
 - **去重**：`eventId` 扫描事件流恢复，重复扫描不重复入库；
+- **pending 恢复**：重启后从 `watch_event` + `watch_review.eventIds` 重建未复核事件
+  （保持事件流顺序）；`WatchScanner.scan()` 开头调用 `resumePending()`，给非空且未在
+  复核的账户安排合并窗口后的 flush。已复核、因每日上限跳过（同样写了 review）的事件
+  不会重新入队；复核进行中崩溃、尚未写 review 的事件会被恢复（at-least-once）；
 - **合并窗口**：默认 15 秒，一次扫描的多条事件合成一个复核批次（每批最多 8 条）；
 - **单飞**：同一账户同时最多一轮复核；新事件进 pending；
 - **最小间隔**：默认 5 分钟（按复核开始时间）；
@@ -115,7 +119,9 @@ GET /api/watch
 ## 6. 验证
 
 - `WatchEventTest`：四类事件、幂等键、财报分类、untrusted prompt 边界；
-- `WatchServiceTest`：去重、15 秒合并、最小间隔 pending、复核异常不抛；
+- `WatchServiceTest`：去重、15 秒合并、最小间隔 pending、复核异常不抛；重启后从事件流
+  恢复 pending 并复核、已复核/上限跳过不恢复、损坏 `watch_event` 跳过不崩；
+- `WatchEventTest`：`toMap`/`fromMap` 往返、未知 kind/损坏时间/缺字段被拒绝；
 - `WatchReviewAgentTest`：写工具被 DENY，prompt/assistant 落到 `watch` 会话；
 - `WatchScannerTest`：交易时段（周末/午休/收盘后）；
 - `AlertServiceAccountTest`：多条预警同时命中不触发 CME，并带触发价；
@@ -123,14 +129,17 @@ GET /api/watch
 
 全量：Agent **2079 passed / 0 failed / 3 skipped**；路由 **145 → 146**（新增 `/api/watch`）。
 
-真机：重启后 `GET /api/watch` 返回空快照；创建价格预警并手动触发 `watch` 调度，
+真机（本轮 pending 恢复之前）：重启后 `GET /api/watch` 返回空快照；创建价格预警并手动触发 `watch` 调度，
 事件入库 → 15 秒合并 → 只读复核完成（一次 LLM 轮，行情工具确认价格），
 `/api/watch` 与 `watch` 会话均可见；测试预警/会话已清理。
 
 ## 7. 已知边界 / 非目标
 
 - **不做公网 webhook 入口**；`WatchReview` 只走 SSE，不推外部 webhook；
-- pending 队列是内存态：重启会丢待复核批次（`watch_event` 仍在事件流中，可人工补跑）；
+- pending 队列在内存里加速，但启动时从 `watch_event` + `watch_review.eventIds` 恢复
+  未复核事件，不新增数据库表；已复核事件不会被重复复核；
+- 失败复核不自动重试（`watch_review ok=false` 也是“已处理”，不会重新入 pending）；
+- 已因每日上限跳过的事件同样已写 review，不会在重启后重新排队；
 - 不做交易日历/节假日判断，只排除周末与午休/收盘后；
 - 公告/资金流只覆盖 A 股；美股/港股目前只有价格预警事件；
 - 外部源失败只跳过本次（日志 debug），不生成“没有事件”的假成功；

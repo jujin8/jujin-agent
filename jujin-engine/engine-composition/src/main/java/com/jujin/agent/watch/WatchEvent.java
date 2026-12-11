@@ -56,6 +56,52 @@ public record WatchEvent(String eventId, Kind kind, String accountId, String cod
         return Map.copyOf(m);
     }
 
+    /**
+     * 从会话事件流的 {@code watch_event} payload 恢复事件。
+     *
+     * <p>只接受 {@link #toMap()} 写出的字段；未知 kind/缺字段/时间损坏/结构不符
+     * 一律返回 {@code null}（调用方跳过），**不得**让启动/恢复因一条坏事件失败。
+     */
+    public static WatchEvent fromMap(Map<String, Object> m) {
+        if (m == null) return null;
+        try {
+            String eventId = str(m.get("eventId"));
+            String kindName = str(m.get("kind"));
+            String accountId = str(m.get("accountId"));
+            String code = str(m.get("code"));
+            if (eventId.isBlank() || accountId.isBlank() || code.isBlank()) return null;
+            Kind kind = Kind.valueOf(kindName);
+            Market market = Market.CN;
+            String marketName = str(m.get("market"));
+            if (!marketName.isBlank()) {
+                try {
+                    market = Market.valueOf(marketName);
+                } catch (IllegalArgumentException ignored) {
+                    market = Market.CN;
+                }
+            }
+            Instant observedAt = Instant.parse(str(m.get("observedAt")));
+            return new WatchEvent(eventId, kind, accountId, code,
+                str(m.get("name")), market, str(m.get("source")), observedAt,
+                str(m.get("summary")), factsOf(m.get("facts")));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String str(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static Map<String, Object> factsOf(Object raw) {
+        if (!(raw instanceof Map<?, ?> map)) return Map.of();
+        var facts = new LinkedHashMap<String, Object>();
+        map.forEach((key, value) -> {
+            if (key != null && value != null) facts.put(String.valueOf(key), value);
+        });
+        return facts;
+    }
+
     /** 给模型的视图：不重复 accountId（事件只在本账户复核）。 */
     public Map<String, Object> toPromptMap() {
         var m = new LinkedHashMap<String, Object>();
