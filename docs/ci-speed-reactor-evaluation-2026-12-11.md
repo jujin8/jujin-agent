@@ -14,6 +14,9 @@
 - 前端不参与：所有命令带 `-DskipFrontend=true`。
 - 测量时刻仓库无并发构建；此前另有一个 Maven 进程在跑会污染计时，已等其结束后再测。
 - 这些是**本机**数字，不是 GitHub runner 数字；CI 冷缓存会显著更慢。
+- 同一次推送的 GitHub `verify` 实测 10.6 分钟（`mvn clean verify` 步骤 8:18），
+  CI 里 `KlineWindowBackfillTest` 已降到 0.043s，但整套 suite 的墙钟受 coverage/前端/
+  runner 波动影响，本轮**没有**把 CI 总时长等比下降当作结论。
 
 ## 2. 实测数据
 
