@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## Cloud 诊断性能线收尾（2026-12-11）
+
+- 明确 Cloud full 功能已真实跑通（历史 546s / HTTP 200 / 最终 result），性能优化
+  不在当前里程碑执行。
+- 现状、历史基线、复测配方和后续行为批准门禁保留在
+  `docs/cloud-diagnosis-performance-baseline-2026-12-11.md`；后续需先跑 3 次同条件复测。
+- 本条不再作为当前阻塞项；不改诊断行为。
+
 ## Cloud 诊断性能现状基线（2026-12-11）
 
 - 整理历史 Cloud full 基线 546s、慢样本 649–654s，以及 R63 阶段耗时
