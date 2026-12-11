@@ -3,6 +3,13 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 剩余收口项清单归档（2026-12-11）
+
+- 新增 `docs/remaining-closeout-2026-12-11.md`：按 P0 外部阻塞、P1 生产验收、
+  P2 内部工程、P2/P3 暂不适用/等待分级，记录状态、前置条件和建议推进顺序。
+- 明确当前没有不依赖外部条件或行为批准的 P0/P1 代码项；Cloud 回测/批量评分等
+  cloud handler 未启用，checkpoint/lease 暂不适用。
+
 ## Cloud 诊断性能线收尾（2026-12-11）
 
 - 明确 Cloud full 功能已真实跑通（历史 546s / HTTP 200 / 最终 result），性能优化

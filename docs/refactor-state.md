@@ -195,6 +195,9 @@ checkpoint/execution lease 暂不适用。其余 quote universe 在线写/分区
 旧版本清理、data-backfill 版本化数据面、存储统计面板继续记录在
 [`multi-replica-state.md`](multi-replica-state.md)，不与上述生产收口项混为一谈。
 
+完整优先级清单（含外部阻塞、P2/P3 和暂不适用项）见
+[`remaining-closeout-2026-12-11.md`](remaining-closeout-2026-12-11.md)。
+
 ### 本轮结构收口
 
 - main source exact split package = 0，并由 `scripts/check-split-packages.py` 常驻守卫；
