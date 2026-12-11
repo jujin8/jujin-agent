@@ -114,6 +114,10 @@ final class BffHttpRouter {
                     path.substring((BffApplication.EXTERNAL_PREFIX + "payments/refund/callback/").length()));
                 return;
             }
+            if (path.equals(BffApplication.REFUND_RECONCILE_PATH)) {
+                handleRefundReconcile(exchange);
+                return;
+            }
             BffJwt.Claims claims;
             try {
                 claims = BffJwt.verify(bearer(exchange.getRequestHeaders().getFirst("Authorization")),
@@ -405,6 +409,44 @@ final class BffHttpRouter {
             sendJson(exchange, e.status(), BffJson.error(e.code(), e.getMessage()));
         } catch (IllegalArgumentException e) {
             sendJson(exchange, 404, BffJson.error("REFUND_NOT_FOUND", e.getMessage()));
+        }
+    }
+
+    /** 运营人工对账：内部密钥保护，可按订单/退款号查询渠道，或显式确认结果。 */
+    private void handleRefundReconcile(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED",
+                "人工对账只接受 POST"));
+            return;
+        }
+        String expected = config.refundReconcileSecret();
+        if (expected == null || expected.length() < 32) {
+            sendJson(exchange, 503, BffJson.error("REFUND_RECONCILE_DISABLED",
+                "未配置 BFF_REFUND_RECONCILE_SECRET（至少 32 字符）"));
+            return;
+        }
+        String provided = exchange.getRequestHeaders()
+            .getFirst("X-BFF-Refund-Reconcile-Secret");
+        if (provided == null || !java.security.MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                provided.strip().getBytes(StandardCharsets.UTF_8))) {
+            sendJson(exchange, 401, BffJson.error("UNAUTHORIZED",
+                "人工对账密钥无效"));
+            return;
+        }
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        var fields = BffJson.stringFields(body);
+        try {
+            var topup = topupService.manualReconcile(fields.get("topupId"),
+                fields.get("refundRef"), fields.get("status"));
+            sendJson(exchange, 200, BffJson.object(topup.toMap()));
+        } catch (BffPaymentException e) {
+            sendJson(exchange, e.status(), BffJson.error(e.code(), e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            sendJson(exchange, 400, BffJson.error("INVALID_REQUEST", e.getMessage()));
+        } catch (RuntimeException e) {
+            sendJson(exchange, 502, BffJson.error("REFUND_RECONCILE_FAILED",
+                e.getMessage() == null ? "退款对账失败" : e.getMessage()));
         }
     }
 

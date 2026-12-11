@@ -356,7 +356,7 @@ Agent → BFF 计费回边
 1. 真实微信商户/支付宝商户联调：下单、支付回调、退款、退款回查；前置条件和验收
    清单见 [`payment-real-account-integration.md`](payment-real-account-integration.md)。
 2. Nginx/TLS/SSE 生产环境验收与真实告警 Webhook 投递。
-3. 退款人工对账入口与支付回调金额/渠道身份校验。
+3. 支付回调金额/渠道身份校验。
 4. Cloud full 诊断性能优化与发布门禁（需行为批准）。
 
 新 BFF V9 已收口为唯一 baseline（V1–V8 删除）；V5 数据、旧 V9 和空 schema

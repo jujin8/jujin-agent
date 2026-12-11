@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## BFF 退款人工对账入口（2026-12-11）
+
+- 新增内部密钥保护的 `POST /bff/v1/payments/refunds/reconcile`：按 topupId 或
+  refundRef 查询渠道退款状态；渠道查询不可用时可由运营显式确认 SUCCESS/FAILED。
+- 查询保持 PROCESSING 不覆盖；FAILED 复用回调的钱包退回逻辑；端点未配置/错误密钥
+  分别返回 503/401。
+- 新增服务测试与 HTTP 路由测试；记录见 `docs/bff-refund-reconcile.md`。
+
 ## BFF 回调事件保留策略（2026-12-11）
 
 - `bff_payment_event` 增加已处理事件清理：默认 90 天，只删 `PROCESSED`，

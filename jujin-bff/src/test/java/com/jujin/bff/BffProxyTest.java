@@ -44,7 +44,7 @@ class BffProxyTest {
         return new BffApplication.Config(cloudBase, USER_SECRET, "jujin-users", "jujin-bff",
             AGENT_SECRET, "jujin-bff", "jujin-agent", rateLimit, Duration.ofSeconds(10), 900, 3600, 120,
             "", "", 0,
-            300, 24, new java.math.BigDecimal("10.00"), "",
+            300, 24, new java.math.BigDecimal("10.00"), "", "",
             BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
     }
 

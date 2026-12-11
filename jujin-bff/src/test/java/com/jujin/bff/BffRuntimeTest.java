@@ -26,7 +26,7 @@ class BffRuntimeTest {
             "jujin-users", "jujin-bff", "a".repeat(32), "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(2), 900, 3600, 10,
             "", "", 1,
-            300, 24, new BigDecimal("10.00"), "",
+            300, 24, new BigDecimal("10.00"), "", "",
             BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
         var runtime = BffApplication.start(0, config);
         assertFalse(runtime.reconcilerStopped());

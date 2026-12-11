@@ -59,6 +59,7 @@ streaming SSE proxy. It models one account per user by product decision; account
   - `BFF_ALIPAY_APP_ID` / `BFF_ALIPAY_PRIVATE_KEY` / `BFF_ALIPAY_PUBLIC_KEY` /
     `BFF_ALIPAY_GATEWAY` / `BFF_ALIPAY_NOTIFY_URL`（支付宝当面付）
   - `BFF_REFUND_WINDOW_HOURS` (默认 24；0 关闭时间窗)
+  - `BFF_REFUND_RECONCILE_SECRET` (至少 32 字符；开启退款人工对账端点)
   - `BFF_REFUND_AUTO_APPROVE_LIMIT` (默认 10.00 CNY)
   - `BFF_REFUND_APPROVAL_SECRET` (高金额退款审批 HMAC 密钥，至少 32 字符)
   - `BFF_DB_URL` / `BFF_DB_USERNAME` / `BFF_DB_PASSWORD` (必填)
@@ -86,6 +87,8 @@ streaming SSE proxy. It models one account per user by product decision; account
   - `POST /bff/v1/payments/refund/callback/{provider}`：微信退款异步通知，推进 REFUNDED 或回退 PAID；
     校验 `Wechatpay-Timestamp` 重放窗口，并以 `provider + event_id` 持久化去重
   - `POST /bff/v1/billing/reconcile`：立即重试当前账户 PENDING 账单
+  - `POST /bff/v1/payments/refunds/reconcile`：内部密钥保护的退款人工对账；
+    可查询渠道状态，或人工核实后显式确认 SUCCESS/FAILED（见 `docs/bff-refund-reconcile.md`）
   - 后台每 `BFF_RECONCILE_INTERVAL_SECONDS` 扫描全部账户到期账单；失败按
     30s/60s/120s… 退避，最多 5 次后置为 FAILED；超过
     `BFF_BILL_RECONCILE_TIMEOUT_MINUTES` 的 PENDING 转 TIMEOUT 并外发告警

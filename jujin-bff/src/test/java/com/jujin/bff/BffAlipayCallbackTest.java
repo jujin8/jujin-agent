@@ -66,7 +66,7 @@ class BffAlipayCallbackTest {
         return new BffApplication.Config("http://127.0.0.1:1", USER_SECRET,
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(5), 900, 3600, 120,
-            "", "", 0, 300, 24, new BigDecimal("10.00"), "",
+            "", "", 0, 300, 24, new BigDecimal("10.00"), "", "",
             BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
     }
 

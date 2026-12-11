@@ -146,6 +146,77 @@ public final class BffTopupService {
     }
 
     /**
+     * 人工对账：按 topupId 或 refundRef 触发一次渠道退款状态查询，或由运营在渠道后台
+     * 核实后显式给出 SUCCESS/FAILED（status 为空时只查询，不覆盖）。
+     */
+    public BffTopup manualReconcile(String topupId, String refundRef, String status)
+            throws IOException {
+        if ((topupId == null || topupId.isBlank())
+                && (refundRef == null || refundRef.isBlank())) {
+            throw new IllegalArgumentException("缺少 topupId 或 refundRef");
+        }
+        var topup = topupId != null && !topupId.isBlank()
+            ? topups.find(topupId.strip())
+                .orElseThrow(() -> new BffPaymentException(404, "TOPUP_NOT_FOUND",
+                    "充值订单不存在: " + topupId))
+            : topups.findByRefundRef(refundRef.strip())
+                .orElseThrow(() -> new BffPaymentException(404, "REFUND_NOT_FOUND",
+                    "退款记录不存在: " + refundRef));
+
+        if (status != null && !status.isBlank()) {
+            String s = status.strip().toUpperCase(java.util.Locale.ROOT);
+            if (!"SUCCESS".equals(s) && !"FAILED".equals(s)) {
+                throw new BffPaymentException(400, "INVALID_REFUND_STATUS",
+                    "status 只支持 SUCCESS/FAILED；查询渠道请省略 status");
+            }
+            if (topup.refundRef() == null || topup.refundRef().isBlank()) {
+                throw new BffPaymentException(409, "REFUND_NOT_STARTED",
+                    "订单没有进行中的退款");
+            }
+            var updated = completeRefund(topup.provider(), topup.refundRef(), s);
+            System.err.printf("[bff] manual refund reconcile topup=%s ref=%s "
+                    + "action=manual status=%s result=%s%n",
+                topup.id(), topup.refundRef(), s, updated.status());
+            return updated;
+        }
+
+        if (topup.status() == BffTopup.Status.REFUNDED) return topup;
+        if (topup.status() != BffTopup.Status.REFUNDING
+                || topup.refundRef() == null || topup.refundRef().isBlank()) {
+            throw new BffPaymentException(409, "REFUND_NOT_PENDING",
+                "订单没有待对账的退款");
+        }
+        String providerId = topup.provider() == null || topup.provider().isBlank()
+            ? "generic" : topup.provider();
+        BffPaymentProvider gateway = providers == null
+            ? null : providers.any(providerId).orElse(null);
+        if (gateway == null || !gateway.enabled()) {
+            throw new BffPaymentException(503, "REFUND_PROVIDER_UNAVAILABLE",
+                "退款渠道不可用，请人工核实后显式传 status");
+        }
+        try {
+            var result = gateway.queryRefund(topup.refundRef());
+            if (result == null || "PROCESSING".equalsIgnoreCase(result.status())) {
+                scheduleRefundRetry(topup.id(), 0);
+                System.err.printf("[bff] manual refund reconcile topup=%s ref=%s "
+                        + "action=query result=PROCESSING%n",
+                    topup.id(), topup.refundRef());
+                return topup;
+            }
+            var updated = completeRefund(providerId, topup.refundRef(), result.status());
+            System.err.printf("[bff] manual refund reconcile topup=%s ref=%s "
+                    + "action=query result=%s state=%s%n",
+                topup.id(), topup.refundRef(), result.status(), updated.status());
+            return updated;
+        } catch (BffPaymentException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new BffPaymentException(502, "REFUND_QUERY_FAILED",
+                e.getMessage() == null ? "退款状态查询失败" : e.getMessage());
+        }
+    }
+
+    /**
      * 微信退款异步回调：SUCCESS 完成 REFUNDED，FAILED 回退 PAID（钱包已扣的金额退回）。
      */
     public BffTopup completeRefund(String provider, String refundRef, String status)

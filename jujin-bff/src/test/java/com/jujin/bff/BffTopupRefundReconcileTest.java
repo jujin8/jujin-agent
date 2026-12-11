@@ -65,6 +65,69 @@ class BffTopupRefundReconcileTest {
             topups.find(topup.id()).orElseThrow().status());
     }
 
+    @Test
+    void manualQueryCompletesProcessingRefund() throws Exception {
+        var pg = BffTestPg.pg();
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        var provider = new FakeProvider();
+        var service = new BffTopupService(topups, wallets,
+            new BffPaymentProviderRegistry(List.of(provider)));
+
+        var topup = topups.create("acct", new BigDecimal("5.00"), "CNY", "manual-query",
+            "wechat", "native");
+        service.markPaid(topup.id(), "pay-1");
+        provider.refundStatus = "PROCESSING";
+        assertEquals(BffTopup.Status.REFUNDING,
+            service.refund("acct", topup.id(), "manual").status());
+        provider.queryStatus = "SUCCESS";
+
+        var updated = service.manualReconcile(topup.id(), null, null);
+        assertEquals(BffTopup.Status.REFUNDED, updated.status());
+    }
+
+    @Test
+    void manualStatusFailedRevertsWallet() throws Exception {
+        var pg = BffTestPg.pg();
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        var provider = new FakeProvider();
+        var service = new BffTopupService(topups, wallets,
+            new BffPaymentProviderRegistry(List.of(provider)));
+
+        var topup = topups.create("acct", new BigDecimal("5.00"), "CNY", "manual-failed",
+            "wechat", "native");
+        service.markPaid(topup.id(), "pay-1");
+        provider.refundStatus = "PROCESSING";
+        var refunding = service.refund("acct", topup.id(), "manual");
+        assertEquals(BffTopup.Status.REFUNDING, refunding.status());
+        assertEquals(0, new BigDecimal("0.00").compareTo(
+            wallets.wallet("acct").balance()));
+
+        var updated = service.manualReconcile(null, refunding.refundRef(), "FAILED");
+        assertEquals(BffTopup.Status.PAID, updated.status());
+        assertEquals(0, new BigDecimal("5.00").compareTo(
+            wallets.wallet("acct").balance()), "人工确认失败必须退回钱包");
+    }
+
+    @Test
+    void manualQueryRejectsNonRefundingOrder() throws Exception {
+        var pg = BffTestPg.pg();
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        var provider = new FakeProvider();
+        var service = new BffTopupService(topups, wallets,
+            new BffPaymentProviderRegistry(List.of(provider)));
+
+        var topup = topups.create("acct", new BigDecimal("5.00"), "CNY", "manual-not-refunding",
+            "wechat", "native");
+        service.markPaid(topup.id(), "pay-1");
+        var error = assertThrows(com.jujin.bff.billing.BffPaymentException.class,
+            () -> service.manualReconcile(topup.id(), null, null));
+        assertEquals(409, error.status());
+        assertEquals("REFUND_NOT_PENDING", error.code());
+    }
+
     private static final class FakeProvider implements BffPaymentProvider {
         String refundStatus = "SUCCESS";
         String queryStatus = "PROCESSING";

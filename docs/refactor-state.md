@@ -183,7 +183,7 @@ artifactId  runtime
 | P1 | 生产 Nginx/TLS/SSE 验收 | 本机 `nginx -t` + HTTP/2 SSE 已通过，生产待验收 | 真实域名/证书、静态 upstream、SSE 不缓冲、回调路径请求体完整 |
 | P1 | 真实告警 Webhook | 测试桩已过，真实投递待验收 | 企业微信/钉钉/飞书逐家验证签名、重试、去重和内容 |
 | P1 | `bff_payment_event` 保留策略 | 已完成 | 后台清理 90 天前 PROCESSED 事件，保留处理中事件；`BFF_PAYMENT_EVENT_RETENTION_DAYS=0` 可关闭，清理计数写维护日志 |
-| P1 | 退款人工对账入口 | 未做 | 内部密钥保护的手动对账接口，能处理后台回查无法收敛的退款 |
+| P1 | 退款人工对账入口 | 已完成 | 密钥保护的 `POST /bff/v1/payments/refunds/reconcile`；可查询渠道或显式确认 SUCCESS/FAILED，见 [`bff-refund-reconcile.md`](bff-refund-reconcile.md) |
 | P1 | 支付回调金额/渠道身份校验 | 未做 | 回调金额等于订单金额、`app_id`/`mchid` 与配置一致，并有拒绝测试 |
 | P2 | Cloud full 诊断性能 | 基线 546–649s，需行为批准 | 并行风险席/轮次策略/分阶段耗时基线 + 发布门禁 |
 | P2 | CI 速度与 reactor 合并评估 | 可选 | CI 约 13 分钟；37 reactor 是否合并有评估结论 |

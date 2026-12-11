@@ -65,6 +65,7 @@ public final class BffApplication {
     public static final String LOGOUT_PATH = EXTERNAL_PREFIX + "auth/logout";
     public static final String ME_PATH = EXTERNAL_PREFIX + "auth/me";
     public static final String RECONCILE_PATH = EXTERNAL_PREFIX + "billing/reconcile";
+    public static final String REFUND_RECONCILE_PATH = EXTERNAL_PREFIX + "payments/refunds/reconcile";
 
     private static final HttpClient UPSTREAM = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5))
@@ -81,7 +82,7 @@ public final class BffApplication {
                   String paymentCallbackSecret, String paymentUrl,
                   long reconcileIntervalSeconds, long paymentCallbackToleranceSeconds,
                   long refundWindowHours, BigDecimal refundAutoApproveLimit,
-                  String refundApprovalSecret,
+                  String refundApprovalSecret, String refundReconcileSecret,
                   String dbUrl, String dbUser, String dbPassword,
                   long refreshTokenCleanupIntervalSeconds) {
 
@@ -92,7 +93,7 @@ public final class BffApplication {
             this(cloudBase, userJwtSecret, userIssuer, userAudience,
                 agentJwtSecret, agentIssuer, agentAudience, rateLimitPerMinute, upstreamTimeout,
                 900, 30L * 24 * 60 * 60, 10, "", "", 0, 300, 24,
-                new BigDecimal("10.00"), "", "", "", "", 3600);
+                new BigDecimal("10.00"), "", "", "", "", "", 3600);
         }
     }
 
@@ -125,6 +126,7 @@ public final class BffApplication {
             Long.parseLong(env("BFF_REFUND_WINDOW_HOURS", "24")),
             new BigDecimal(env("BFF_REFUND_AUTO_APPROVE_LIMIT", "10.00")),
             env("BFF_REFUND_APPROVAL_SECRET", ""),
+            env("BFF_REFUND_RECONCILE_SECRET", ""),
             dbUrl, env("BFF_DB_USERNAME", ""),
             env("BFF_DB_PASSWORD", ""),
             Long.parseLong(env("BFF_REFRESH_TOKEN_CLEANUP_INTERVAL_SECONDS", "3600")));

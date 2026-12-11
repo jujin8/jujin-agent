@@ -86,7 +86,7 @@ class BffBillingIntegrationTest {
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(5), 900, 3600, 2,
             "p".repeat(32), "", 0, 300, 24,
-            new java.math.BigDecimal("10.00"), "",
+            new java.math.BigDecimal("10.00"), "", "",
             BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
         var bff = BffApplication.start(0, config);
         try {
@@ -140,7 +140,7 @@ class BffBillingIntegrationTest {
             "jujin-users", "jujin-bff", AGENT_SECRET, "jujin-bff", "jujin-agent",
             120, Duration.ofSeconds(5), 900, 3600, 2,
             "p".repeat(32), "", 0, 300, 24,
-            new java.math.BigDecimal("10.00"), "",
+            new java.math.BigDecimal("10.00"), "", "",
             BffTestPg.url(), BffTestPg.user(), BffTestPg.password(), 0);
         var bff = BffApplication.start(0, config);
         try {

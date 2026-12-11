@@ -102,7 +102,14 @@ export BFF_REFUND_AUTO_APPROVE_LIMIT='10.00'
 - [ ] 告警 Webhook 在真实超时账单上投递成功；
 - [ ] Nginx 对回调路径不缓冲、不截断请求体，HTTPS 证书链正确。
 
-## 5. 记录要求
+## 5. 人工对账
+
+退款查询接口不可用或后台回查长期不收敛时，使用内部密钥保护的
+[`POST /bff/v1/payments/refunds/reconcile`](bff-refund-reconcile.md) 按订单或退款号查询；
+必要时由运营在渠道后台核实后显式确认 `SUCCESS`/`FAILED`。真实联调时要验证这条人工
+路径不会绕过钱包退回语义。
+
+## 6. 记录要求
 
 真实联调完成后，在本文件追加：
 
