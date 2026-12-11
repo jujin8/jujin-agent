@@ -353,10 +353,16 @@ Agent → BFF 计费回边
 
 ## 10. 当前剩余验证
 
-1. 新 BFF + cloud Agent + PostgreSQL 真实进程 E2E（登录、`/bff/v1/chat/stream`、钱包、充值、退款、SSE 断开）。
-2. 新 BFF V6–V9 带数据迁移/回滚演练（旧 BFF V7 演练已完成，不能替代）。
-3. 真实微信商户/支付宝商户联调：下单、支付回调、退款回调、退款回查。
-4. Nginx/TLS/SSE 生产环境验收与真实告警 Webhook 投递。
+1. 新 BFF V6–V9 带数据迁移/回滚演练（旧 BFF V7 演练已完成，不能替代）。
+2. 真实微信商户/支付宝商户联调：下单、支付回调、退款、退款回查；前置条件和验收
+   清单见 [`payment-real-account-integration.md`](payment-real-account-integration.md)。
+3. Nginx/TLS/SSE 生产环境验收与真实告警 Webhook 投递。
+4. `bff_payment_event` 保留策略、退款人工对账入口与支付回调金额/渠道身份校验。
+5. Cloud full 诊断性能优化与发布门禁（需行为批准）。
+
+新 BFF + cloud Agent + PostgreSQL + Qwen4/usage 桩真实进程 E2E 已完成，
+覆盖登录、`/bff/v1/chat/stream`、钱包、充值、退款和 usage 扣费；详见
+[`bff-cloud-e2e-2026-12-11.md`](bff-cloud-e2e-2026-12-11.md)。
 
 ## 11. 文档关系
 
@@ -364,6 +370,7 @@ Agent → BFF 计费回边
 |---|---|
 | `docs/architecture.md` | 目标架构（本文） |
 | `docs/bff-agent-chat-contract.md` | BFF → Agent 聊天与账单接口 |
+| `docs/payment-real-account-integration.md` | 真实微信/支付宝账号联调前置条件与验收 |
 | `deploy/nginx/README.md` | Nginx SSE 入口配置与验证 |
 
 旧的 `Token Gateway` 独立设计、`BFF 持有 provider key`、`BFF/Gateway 合并` 等过时文档已删除，不再保留在仓库中。

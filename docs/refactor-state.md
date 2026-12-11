@@ -171,6 +171,30 @@ artifactId  runtime
 当前没有未完成的架构重构 backlog；新增运行手册/命令必须使用真实模块路径，
 由 `scripts/check-docs.py` 守卫。
 
+### 生产/联调收口项（2026-12-11）
+
+以下是运行期、生产验证和运营收口，不是结构重构 backlog：
+
+| 优先级 | 收口项 | 状态 | 完成条件 |
+|---|---|---|---|
+| P0 | 真实支付宝/微信账号联调 | 阻塞：缺商户凭据与公网回调地址 | 按 [`payment-real-account-integration.md`](payment-real-account-integration.md) 完成支付、退款、重复通知和失败路径 |
+| P0 | 新 BFF V6–V9 数据迁移/回滚 | 待做 | 从 V5 带数据 `pg_dump`，升级到 V9，校验数据，再恢复旧备份；旧 BFF V7 演练不能替代 |
+| P0 | 迁移窗口关闭 | 2026-12-31 截止 | 删除运行时旧数据迁移，更新 `check-retired.sh` 和 `check-docs.py` 的日期断言 |
+| P1 | 生产 Nginx/TLS/SSE 验收 | 本机 `nginx -t` + HTTP/2 SSE 已通过，生产待验收 | 真实域名/证书、静态 upstream、SSE 不缓冲、回调路径请求体完整 |
+| P1 | 真实告警 Webhook | 测试桩已过，真实投递待验收 | 企业微信/钉钉/飞书逐家验证签名、重试、去重和内容 |
+| P1 | `bff_payment_event` 保留策略 | 未做 | 定期清理（如 90 天）+ 事件量/重复回调监控指标 |
+| P1 | 退款人工对账入口 | 未做 | 内部密钥保护的手动对账接口，能处理后台回查无法收敛的退款 |
+| P1 | 支付回调金额/渠道身份校验 | 未做 | 回调金额等于订单金额、`app_id`/`mchid` 与配置一致，并有拒绝测试 |
+| P2 | Cloud full 诊断性能 | 基线 546–649s，需行为批准 | 并行风险席/轮次策略/分阶段耗时基线 + 发布门禁 |
+| P2 | CI 速度与 reactor 合并评估 | 可选 | CI 约 13 分钟；37 reactor 是否合并有评估结论 |
+| P3 | 真实长会话语料/上下文压缩评测 | 缺真实语料 | 补齐十几条真实长会话并跑压缩评测 |
+| P3 | 准确率基线 | 等待结果到期（约 2027-05-02） | 到期后用 `decision_ledger` 计算方向/超额/校准，不用 0/35 提前报基线 |
+
+多副本剩余边界（回测幂等 checkpoint、批量评分 execution lease 诊断、quote universe
+在线写/分区滚动、factor archive 旧版本清理、data-backfill 版本化数据面、存储统计
+面板）继续记录在 [`multi-replica-state.md`](multi-replica-state.md)，不与上述生产
+收口项混为一谈。
+
 ### 本轮结构收口
 
 - main source exact split package = 0，并由 `scripts/check-split-packages.py` 常驻守卫；

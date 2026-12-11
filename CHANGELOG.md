@@ -1,7 +1,14 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-12-10 | jujin-agent v0.2.0
+> 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
+
+## 文档：真实支付账号联调清单（2026-12-11）
+
+- 新增 `docs/payment-real-account-integration.md`：支付宝沙箱/微信商户凭据、
+  公网回调、验收场景和真实联调前的金额/渠道身份校验项。
+- `docs/refactor-state.md` 增加生产/联调收口项；架构剩余验证更新，移除已完成的
+  新 BFF E2E 条目。
 
 ## 支付宝本地签名桩联调（2026-12-11）
 

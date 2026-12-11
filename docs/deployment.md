@@ -97,6 +97,7 @@ export BFF_REFUND_APPROVAL_SECRET='<32+ 字符随机值>' # 高金额退款审�
 export BFF_BILL_RECONCILE_TIMEOUT_MINUTES=60
 export BFF_ALERT_WEBHOOK_URL='<企业微信/钉钉/飞书/自定义 HTTP>'  # 未配仅日志
 export BFF_ALERT_WEBHOOK_SECRET='<16+ 字符随机值>'
+# 真实支付渠道联调清单见 docs/payment-real-account-integration.md
 # 微信支付 API v3（全部配置后启用）
 export BFF_WECHAT_MCH_ID=''
 export BFF_WECHAT_APP_ID=''

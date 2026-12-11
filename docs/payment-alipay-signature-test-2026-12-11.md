@@ -42,3 +42,5 @@ PostgreSQL，验证了支付宝异步通知的验签、入账和幂等路径；�
 
 要完成真实联调，需要支付宝沙箱的 appId、应用私钥、支付宝公钥和可公网访问的
 notify URL；或微信商户 API v3 商户号、证书序列号、私钥、API v3 key 和公网回调 URL。
+前置条件、环境变量、回调路径和验收场景已整理到
+[`payment-real-account-integration.md`](payment-real-account-integration.md)。
