@@ -3,6 +3,12 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## data-backfill cloud 边界核对（2026-12-11）
+
+- CloudRunner 当前只注册 diagnosis，data-backfill 没有 cloud handler；
+  版本化公共数据面在启用 cloud 回填前不适用，本地回填继续使用本地数据面。
+- 更新多副本矩阵和剩余清单，避免把未启用的 cloud 能力列为待做。
+
 ## factor archive 清理/分区滚动核对（2026-12-11）
 
 - 本地 `FactorArchiver` 已有按年归档、manifest 原子更新、行数/样本校验和活动库清理；
