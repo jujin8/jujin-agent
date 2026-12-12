@@ -157,8 +157,14 @@ public final class ScheduleStore implements ScheduleStorePort {
     /** 触发结束：记录结果并排下一次。 */
     @Override
     public void finish(String accountId, String id, long nextFireAt, boolean ok, String error) {
-        // 成功清零；失败累加。达到阈值的同一条 SQL 里置 paused + next=0：
-        // 不把“是否停用”拆成两次写，避免进程在两次写之间崩溃留下“计数到了但还在跑”。
+        finish(accountId, id, null, nextFireAt, ok, error);
+    }
+
+    @Override
+    public void finish(String accountId, String id, String owner, long nextFireAt,
+                       boolean ok, String error) {
+        // Lease owner is part of the write predicate: a worker whose lease expired must
+        // never clear or overwrite a newer worker's schedule state.
         db(accountId).query("UPDATE schedule SET "
                 + "failure_count = CASE WHEN :ok = 1 THEN 0 ELSE failure_count + 1 END, "
                 + "paused = CASE WHEN :ok = 1 THEN paused "
@@ -166,7 +172,8 @@ public final class ScheduleStore implements ScheduleStorePort {
                 + "next_fire_at = CASE WHEN :ok = 1 THEN :next "
                 + "                    WHEN failure_count + 1 >= :max THEN 0 ELSE :next END, "
                 + "last_fired_at = :now, last_status = :status, last_error = :err, "
-                + "lease_owner = NULL, lease_expires_at = 0 WHERE id = :id")
+                + "lease_owner = NULL, lease_expires_at = 0 WHERE id = :id "
+                + "AND COALESCE(lease_owner, '') = COALESCE(:owner, COALESCE(lease_owner, ''))")
             .bind("ok", ok ? 1 : 0)
             .bind("max", MAX_CONSECUTIVE_FAILURES)
             .bind("next", nextFireAt)
@@ -174,6 +181,7 @@ public final class ScheduleStore implements ScheduleStorePort {
             .bind("status", ok ? "ok" : "failed")
             .bind("err", error)
             .bind("id", id)
+            .bind("owner", owner)
             .execute();
     }
 

@@ -34,6 +34,7 @@ public final class DeepSeekFetchProvider implements UrlFetcher {
     private final String baseUrl;
     private final HttpClient http;
     private final Duration timeout;
+    private final java.util.function.Function<String, SsrfGuard.Verdict> ssrf;
 
     /**
      * 抓取凭据：{@code WEBFETCH_API_KEY} 优先；LLM 网关也是 DeepSeek 官方时复用
@@ -55,11 +56,18 @@ public final class DeepSeekFetchProvider implements UrlFetcher {
     }
 
     public DeepSeekFetchProvider(String apiKey, String baseUrl, Duration timeout) {
+        this(apiKey, baseUrl, timeout, SsrfGuard::check);
+    }
+
+    /** 测试注入 SSRF 判定；生产始终走真实 DNS 闸。 */
+    DeepSeekFetchProvider(String apiKey, String baseUrl, Duration timeout,
+                          java.util.function.Function<String, SsrfGuard.Verdict> ssrf) {
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         String base = baseUrl == null || baseUrl.isBlank()
             ? "https://api.deepseek.com" : baseUrl.trim();
         this.baseUrl = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
         this.timeout = timeout;
+        this.ssrf = ssrf;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
 
@@ -72,7 +80,7 @@ public final class DeepSeekFetchProvider implements UrlFetcher {
      */
     @Override
     public WebFetcher.Result fetch(String rawUrl, Duration timeoutOrNull) throws IOException, InterruptedException {
-        var verdict = SsrfGuard.check(rawUrl);
+        var verdict = ssrf.apply(rawUrl);
         if (!verdict.allowed()) throw new IllegalArgumentException(verdict.reason());
 
         Duration t = timeoutOrNull == null ? timeout : timeoutOrNull;

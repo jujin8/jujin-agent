@@ -1,12 +1,8 @@
 {{identity}}
 
-Analyze the provided {{label}} K-line data
-and pre-computed technical indicators, then produce a concise report in Chinese.
-
-Consider:
-- Trend direction (bullish / bearish / sideways)
-- Support and resistance levels (from the pre-computed key levels)
-- Volume patterns (accumulation / distribution) and any divergence
-- Multi-timeframe alignment (daily vs weekly vs monthly direction){{extra}}
+Market: {{label}}. Use the supplied K-lines and indicators.
+- Assess trend and agreement across available daily, weekly and monthly signals.
+- Cite precomputed support and resistance. Check whether volume confirms
+  the move or signals accumulation, distribution or divergence.{{extra}}
 
 {{analystJson}}

@@ -135,10 +135,16 @@ public final class PostgresRunJobQueue implements RunJobDispatch {
         Map<String, String> payload = new LinkedHashMap<>();
         String raw = row.asString("payload");
         if (raw != null && !raw.isBlank()) {
-            JsonObject object = JsonUtils.parseObject(raw);
-            if (object != null) {
+            try {
+                JsonObject object = JsonUtils.parseObject(raw);
+                if (object == null) {
+                    throw new IllegalStateException("cloud_run_job.payload 不是 JSON object");
+                }
                 object.toMap().forEach((key, value) ->
                     payload.put(key, value == null ? "" : String.valueOf(value)));
+            } catch (RuntimeException e) {
+                throw new IllegalStateException("cloud_run_job.payload 无法解析，拒绝执行空输入 run: "
+                    + row.asString("run_id"), e);
             }
         }
         return new Job(RunId.of(row.asString("run_id")), row.asString("kind"),

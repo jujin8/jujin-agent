@@ -40,6 +40,7 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
   let abortController: AbortController | null = null
   let lastSeq = 0
   let retryUsed = false
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
 
   function closeStream() {
@@ -56,6 +57,10 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
   function stop() {
     stopped = true
     retryUsed = true // 关流后不再安排重连（start 会重新置 false）
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
     closeStream()
   }
 
@@ -100,11 +105,18 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
   }
 
   function applyAgentFrame(raw: string) {
-    retryUsed = false
     try {
       const env = JSON.parse(raw)
-      if (typeof env.seq === 'number') lastSeq = Math.max(lastSeq, env.seq)
+      if (!env || typeof env !== 'object' || typeof env.type !== 'string') return
+      const seq = typeof env.seq === 'number' && Number.isSafeInteger(env.seq) && env.seq >= 0
+        ? env.seq : null
       apply(env)
+      // Advance the replay cursor only after the consumer accepted the event. If a handler
+      // throws, reconnect must be able to replay this sequence instead of silently skipping it.
+      if (seq !== null) lastSeq = Math.max(lastSeq, seq)
+      // Only a successfully parsed and applied protocol frame proves the stream recovered.
+      // Malformed payloads must not reset the one-retry budget.
+      retryUsed = false
     } catch (_) { /* 单帧解析失败跳过，不断流 */ }
   }
 
@@ -112,14 +124,20 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
     const es = new EventSource(path)
     source = es
 
-    const onAgentEvent = (e: MessageEvent) => applyAgentFrame(e.data)
+    const isCurrent = () => source === es && !stopped
+    const onAgentEvent = (e: MessageEvent) => {
+      // close() cannot retract an event callback already queued by the browser.
+      // Ignore callbacks from a previous session/connection after source replacement.
+      if (!isCurrent()) return
+      applyAgentFrame(e.data)
+    }
     // 后端 SSE 使用 `event: agent`；EventSource.onmessage 只收默认 message 事件，
     // 必须显式监听命名事件，否则实时正文/工具进度一条都到不了。
     es.addEventListener('agent', onAgentEvent)
     es.onmessage = onAgentEvent
 
     es.onerror = () => {
-      if (stopped || !progress.active) return
+      if (!isCurrent() || !progress.active) return
       closeStream()
       retryOrFail(sessionId)
     }
@@ -135,17 +153,29 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
       if (!reader) throw new Error('SSE 响应没有 body')
       const decoder = new TextDecoder()
       let buffer = ''
-      while (!stopped && progress.active) {
+      while (!stopped && progress.active && !controller.signal.aborted) {
         const { value, done } = await reader.read()
+        // A read may settle at the same time as a session switch aborts this controller.
+        // Never apply a late frame from the previous session to the new session's state.
+        if (stopped || !progress.active || controller.signal.aborted) break
         if (done) break
         buffer += decoder.decode(value, { stream: true })
-        let boundary = buffer.indexOf('\n\n')
-        while (boundary >= 0) {
-          const frame = buffer.slice(0, boundary)
-          buffer = buffer.slice(boundary + 2)
+        // SSE permits LF, CRLF and CR line endings. A CRLF separator may also
+        // be split across network chunks, so search the accumulated buffer each time.
+        let separator = /(?:\r\n|\r|\n){2}/
+        let match = separator.exec(buffer)
+        while (match) {
+          const frame = buffer.slice(0, match.index)
+          buffer = buffer.slice(match.index + match[0].length)
           dispatchFrame(frame)
-          boundary = buffer.indexOf('\n\n')
+          match = separator.exec(buffer)
         }
+      }
+      // A final SSE event is valid even when the server closes without a blank-line
+      // terminator. Flush any buffered UTF-8 bytes before dispatching that last frame.
+      if (!stopped && buffer.length > 0) {
+        buffer += decoder.decode()
+        if (buffer.length > 0) dispatchFrame(buffer)
       }
       if (!stopped && progress.active) retryOrFail(sessionId)
     } catch (e: any) {
@@ -157,7 +187,7 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
   function dispatchFrame(frame: string) {
     let event = 'message'
     const data: string[] = []
-    for (const line of frame.split(/\r?\n/)) {
+    for (const line of frame.split(/\r\n|\r|\n/)) {
       if (line.startsWith('event:')) event = line.slice(6).trim()
       else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
     }
@@ -171,7 +201,8 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
     closeStream()
     if (!retryUsed) {
       retryUsed = true
-      setTimeout(() => {
+      retryTimer = setTimeout(() => {
+        retryTimer = null
         if (!stopped && progress.active) open(sessionId)
       }, 400)
       return

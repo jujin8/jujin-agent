@@ -113,7 +113,14 @@ public final class PostgresJobStore implements JobStore {
         Map<String, Object> data = Map.of();
         String raw = row.asString("data");
         if (raw != null && !raw.isBlank()) {
-            try { data = JsonUtils.parseObject(raw).toMap(); } catch (RuntimeException ignored) { }
+            try {
+                var parsed = JsonUtils.parseObject(raw);
+                if (parsed == null) throw new IllegalStateException("cloud_job.data 不是 JSON object");
+                data = parsed.toMap();
+            } catch (RuntimeException e) {
+                throw new IllegalStateException("cloud_job.data 无法解析，拒绝把任务快照降级为空数据: "
+                    + row.asString("job_id"), e);
+            }
         }
         return new Job(row.asString("job_id"), row.asString("kind"), row.asString("state"),
             row.asLong("percent") == null ? 0 : row.asLong("percent").intValue(),

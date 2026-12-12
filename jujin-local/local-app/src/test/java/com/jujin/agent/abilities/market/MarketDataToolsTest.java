@@ -217,6 +217,35 @@ class MarketDataToolsTest {
     }
 
     @Test
+    void recentHistoricalRangeDoesNotCompareOldCloseWithTodaysQuote(@TempDir Path home) {
+        var today = java.time.Instant.now().atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+        var historicalDate = today.minusDays(3);
+        var k = new FakeKlines();
+        k.bars = List.of(new KlineStore.Bar(historicalDate, new BigDecimal("100"),
+            new BigDecimal("105"), new BigDecimal("95"), new BigDecimal("102"),
+            1000L, new BigDecimal("100")));
+        k.latest = historicalDate;
+        var q = GlobalQuote.builder(StockIdentity.of("600519", Market.CN))
+            .name("贵州茅台").curPrice(new BigDecimal("110"))
+            .lastClose(new BigDecimal("108")).timestamp(java.time.Instant.now()).build();
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return q; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+        };
+        var ability = new MarketAbility(quotes, null, null, null, k,
+            new FakeFundamentals(), new AlertService(new FileAlertStore(home)));
+        var r = registry(ability).invoke("get_price_history",
+            Map.of("code", "600519", "from", historicalDate.toString(),
+                "to", historicalDate.toString()));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertFalse(r.text().contains("上一交易日日线收盘"),
+            "三日前的历史 K 线不得与今天的昨收快照做 mismatch 比较");
+    }
+
+    @Test
     void priceHistoryOverlaysTodayBarWithQuoteSnapshot(@TempDir Path home) {
         var today = LocalDate.now();
         var k = new FakeKlines();
@@ -284,12 +313,65 @@ class MarketDataToolsTest {
         assertTrue(r.text().contains("201.45"), r.text());
     }
 
+    @Test
+    void priceHistoryUsesNewYorkTradingDateForUsQuote() {
+        var tradingDate = java.time.LocalDate.of(2026, 12, 11);
+        var k = new FakeKlines();
+        k.bars = List.of(new KlineStore.Bar(tradingDate,
+            new BigDecimal("200"), new BigDecimal("202"), new BigDecimal("198"),
+            new BigDecimal("200"), 1000L, new BigDecimal("100")));
+        k.latest = tradingDate;
+        var q = GlobalQuote.builder(StockIdentity.of("AAPL", Market.US))
+            .name("Apple").curPrice(new BigDecimal("201.45"))
+            .open(new BigDecimal("199.00")).high(new BigDecimal("202.35"))
+            .low(new BigDecimal("197.66")).amount(new BigDecimal("584381.9"))
+            .volume(291950)
+            // 02:00 UTC on Dec 12 is still Dec 11 in New York, but Dec 12 in Shanghai.
+            .timestamp(java.time.Instant.parse("2026-12-12T02:00:00Z")).build();
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return q; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+        };
+        var ability = new MarketAbility(quotes, null, null, null, k,
+            new FakeFundamentals(), null);
+        var r = registry(ability).invoke("get_price_history",
+            Map.of("code", "AAPL", "from", tradingDate.toString(), "to", tradingDate.toString()));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("已用实时快照覆盖"), r.text());
+        assertTrue(r.text().contains("201.45"), r.text());
+    }
+
     private static KLineBar indexBar(LocalDate date, String close, String amountWan) {
         return new KlineStore.Bar(date, new BigDecimal(close), new BigDecimal(close),
             new BigDecimal(close), new BigDecimal(close), 1000L, new BigDecimal(amountWan));
     }
 
     // ── get_price_history ───────────────────────────────────
+
+    @Test
+    void intradayDrawdownDoesNotAssumeHighPrecedesLowWithinSameOhlcBar(@TempDir Path home) {
+        var d1 = LocalDate.of(2026, 1, 2);
+        var d2 = LocalDate.of(2026, 1, 5);
+        var k = new FakeKlines();
+        k.bars = List.of(
+            new KlineStore.Bar(d1, new BigDecimal("100"), new BigDecimal("120"),
+                new BigDecimal("80"), new BigDecimal("110"), 1000L, new BigDecimal("100")),
+            new KlineStore.Bar(d2, new BigDecimal("110"), new BigDecimal("115"),
+                new BigDecimal("105"), new BigDecimal("112"), 1000L, new BigDecimal("100")));
+        k.latest = d2;
+
+        var r = registry(ability(k, new FakeFundamentals(),
+            new AlertService(new FileAlertStore(home))))
+            .invoke("get_price_history", Map.of("code", "600519"));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("盘中 -12.5%"), r.text());
+        assertFalse(r.text().contains("盘中 -33.3%"),
+            "同一根 OHLC 内 high/low 的先后未知，不能伪造 33.3% 回撤");
+    }
 
     @Test
     void priceHistoryDefaultsToQfqAndRendersBars(@TempDir Path home) {

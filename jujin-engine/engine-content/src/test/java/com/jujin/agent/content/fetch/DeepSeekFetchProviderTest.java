@@ -38,7 +38,8 @@ class DeepSeekFetchProviderTest {
         });
         server.start();
         return new DeepSeekFetchProvider("k",
-            "http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(5));
+            "http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(5),
+            url -> SsrfGuard.Verdict.ok());
     }
 
     @Test
