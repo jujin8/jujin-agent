@@ -23,33 +23,49 @@ public final class PostgresJobStore implements JobStore {
         this.db = database.db();
     }
 
+    private static final int MAX_SAVE_ATTEMPTS = 16;
+
     @Override
     public Job save(Job job) {
-        var existing = get(job.id()).orElse(null);
-        if (existing != null && CANCELLED.equals(existing.state())
-                && !CANCELLED.equals(job.state())) {
-            return existing;
-        }
         String data = JsonUtils.toJson(job.data());
-        if (existing == null) {
-            try {
-                db.execute("INSERT INTO cloud_job(job_id, kind, state, percent, message, data, "
-                        + "updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
-                    job.id(), job.kind(), job.state(), job.percent(), job.message(), data,
-                    System.currentTimeMillis());
-                return get(job.id()).orElse(job);
-            } catch (RuntimeException conflict) {
-                existing = get(job.id()).orElse(null);
-                if (existing == null) throw conflict;
+        for (int attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
+            var existing = get(job.id()).orElse(null);
+            if (existing != null && CANCELLED.equals(existing.state())
+                    && !CANCELLED.equals(job.state())) {
+                return existing;
             }
+            if (existing == null) {
+                try {
+                    db.execute("INSERT INTO cloud_job(job_id, kind, state, percent, message, data, "
+                            + "updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+                        job.id(), job.kind(), job.state(), job.percent(), job.message(), data,
+                        System.currentTimeMillis());
+                    return get(job.id()).orElse(job);
+                } catch (RuntimeException insertFailure) {
+                    // Another replica may have inserted the same job between get() and INSERT.
+                    // Retry against its version; if no row exists this was a real storage failure.
+                    if (get(job.id()).isEmpty()) throw insertFailure;
+                    Thread.onSpinWait();
+                    continue;
+                }
+            }
+            int rows = db.execute("UPDATE cloud_job SET state = ?, percent = ?, message = ?, data = ?, "
+                    + "updated_at = ?, version = version + 1 "
+                    + "WHERE job_id = ? AND version = ? AND state <> ?",
+                job.state(), job.percent(), job.message(), data, System.currentTimeMillis(),
+                job.id(), existing.version(), CANCELLED).rows();
+            if (rows > 0) return get(job.id()).orElse(job);
+
+            // A concurrent writer won the CAS. Re-read and retry this update instead of
+            // returning the other writer's snapshot and silently dropping this caller's save.
+            var latest = get(job.id()).orElse(null);
+            if (latest != null && CANCELLED.equals(latest.state())
+                    && !CANCELLED.equals(job.state())) {
+                return latest;
+            }
+            Thread.onSpinWait();
         }
-        if (CANCELLED.equals(existing.state()) && !CANCELLED.equals(job.state())) return existing;
-        int rows = db.execute("UPDATE cloud_job SET state = ?, percent = ?, message = ?, data = ?, "
-                + "updated_at = ?, version = version + 1 "
-                + "WHERE job_id = ? AND version = ? AND state <> ?",
-            job.state(), job.percent(), job.message(), data, System.currentTimeMillis(),
-            job.id(), existing.version(), CANCELLED).rows();
-        return rows > 0 ? get(job.id()).orElse(job) : get(job.id()).orElse(existing);
+        throw new IllegalStateException("cloud_job 并发保存冲突，超过重试上限: " + job.id());
     }
 
     @Override
