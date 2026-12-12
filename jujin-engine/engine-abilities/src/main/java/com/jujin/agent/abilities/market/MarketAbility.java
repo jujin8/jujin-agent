@@ -588,16 +588,20 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         Drawdown worst = null;
         for (var b : bars) {
             if (intraday) {
-                if (b.high() != null && (peak == null
-                    || b.high().compareTo(peak.high()) > 0)) {
-                    peak = b;
-                }
-                if (peak != null && peak.high() != null && peak.high().signum() != 0
+                // Daily/weekly/monthly OHLC has no intraperiod ordering. Never assume
+                // this bar's high happened before its low; only compare a prior-period
+                // peak with a later-period low, then promote this bar's high.
+                if (peak != null && peak.date().isBefore(b.date())
+                    && peak.high() != null && peak.high().signum() != 0
                     && b.low() != null) {
                     double dd = b.low().doubleValue() / peak.high().doubleValue() - 1;
                     if (worst == null || dd < worst.pct()) {
                         worst = new Drawdown(peak, b, dd);
                     }
+                }
+                if (b.high() != null && (peak == null
+                    || b.high().compareTo(peak.high()) > 0)) {
+                    peak = b;
                 }
             } else {
                 if (b.close() != null && (peak == null

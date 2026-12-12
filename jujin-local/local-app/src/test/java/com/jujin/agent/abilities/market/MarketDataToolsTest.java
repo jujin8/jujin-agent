@@ -323,6 +323,28 @@ class MarketDataToolsTest {
     // ── get_price_history ───────────────────────────────────
 
     @Test
+    void intradayDrawdownDoesNotAssumeHighPrecedesLowWithinSameOhlcBar(@TempDir Path home) {
+        var d1 = LocalDate.of(2026, 1, 2);
+        var d2 = LocalDate.of(2026, 1, 5);
+        var k = new FakeKlines();
+        k.bars = List.of(
+            new KlineStore.Bar(d1, new BigDecimal("100"), new BigDecimal("120"),
+                new BigDecimal("80"), new BigDecimal("110"), 1000L, new BigDecimal("100")),
+            new KlineStore.Bar(d2, new BigDecimal("110"), new BigDecimal("115"),
+                new BigDecimal("105"), new BigDecimal("112"), 1000L, new BigDecimal("100")));
+        k.latest = d2;
+
+        var r = registry(ability(k, new FakeFundamentals(),
+            new AlertService(new FileAlertStore(home))))
+            .invoke("get_price_history", Map.of("code", "600519"));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("盘中 -12.5%"), r.text());
+        assertFalse(r.text().contains("盘中 -33.3%"),
+            "同一根 OHLC 内 high/low 的先后未知，不能伪造 33.3% 回撤");
+    }
+
+    @Test
     void priceHistoryDefaultsToQfqAndRendersBars(@TempDir Path home) {
         var k = new FakeKlines();
         k.bars = List.of(bar(LocalDate.of(2026, 11, 19), "100.5"),
