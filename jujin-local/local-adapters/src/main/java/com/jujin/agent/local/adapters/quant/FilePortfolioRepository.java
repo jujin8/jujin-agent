@@ -50,18 +50,18 @@ public final class FilePortfolioRepository implements PortfolioRepository {
             }
             return PortfolioCodec.decode(obj, 0);
         } catch (Exception e) {
-            // 损坏文件绝不静默当“全新组合”——先备份，再显式报错；下一次 save 前不覆盖原件。
+            // 损坏文件必须先备份并 fail-closed；不能返回空组合，否则调用方会把
+            // 初始现金/空持仓当真，下一次交易就会覆盖唯一的原始证据。
             Path bak = file.resolveSibling(file.getFileName() + ".corrupt-"
                 + System.currentTimeMillis() + ".json");
             try {
                 Files.copy(file, bak);
-                LOG.error("持仓文件无法解析（{}），已备份到 {} —— 本次以初始现金启动，"
-                    + "原件不会被覆盖直到下一次 save；请据此手工恢复", e.getMessage(), bak, e);
+                LOG.error("持仓文件无法解析（{}），已备份到 {}；拒绝加载空组合", e.getMessage(), bak, e);
+                throw new IllegalStateException("持仓文件损坏，已备份到 " + bak, e);
             } catch (IOException copyFail) {
-                LOG.error("持仓文件无法解析（{}）且备份失败（{}）—— 下一次 save 将覆盖原文件",
-                    e.getMessage(), copyFail.getMessage(), e);
+                throw new IllegalStateException("持仓文件损坏且备份失败；原文件已保留，拒绝加载空组合: "
+                    + file, copyFail);
             }
-            return new PortfolioSnapshot(PortfolioCodec.INITIAL_CASH, List.of(), List.of());
         }
     }
 
@@ -74,6 +74,7 @@ public final class FilePortfolioRepository implements PortfolioRepository {
             AtomicFile.writeString(file, JsonUtils.toJson(m));
         } catch (IOException e) {
             LOG.error("持仓保存失败 {} —— 本次交易未落盘", file, e);
+            throw new IllegalStateException("持仓保存失败: " + file, e);
         }
     }
 }
