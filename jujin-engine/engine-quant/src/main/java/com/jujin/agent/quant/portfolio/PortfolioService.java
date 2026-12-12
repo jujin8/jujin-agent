@@ -164,10 +164,10 @@ public final class PortfolioService implements PortfolioPort {
                     + " 元（含费用 " + fee.toPlainString() + "），可用现金 "
                     + cash.setScale(2, RoundingMode.HALF_UP).toPlainString() + " 元");
             }
-            cash = cash.subtract(cost);
             if ((long) totalShares(code) + shares > Integer.MAX_VALUE) {
                 throw new IllegalArgumentException("单标的持仓股数超过支持上限");
             }
+            cash = cash.subtract(cost);
             holdings.computeIfAbsent(code, k -> new ArrayList<>())
                 .add(new Holding(code, name, shares, price));
             trade = new Trade(LocalDate.now().toString(), code, name, dec, 0, price, shares, fee, why);
