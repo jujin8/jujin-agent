@@ -100,11 +100,16 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
   }
 
   function applyAgentFrame(raw: string) {
-    retryUsed = false
     try {
       const env = JSON.parse(raw)
-      if (typeof env.seq === 'number') lastSeq = Math.max(lastSeq, env.seq)
+      if (!env || typeof env !== 'object' || typeof env.type !== 'string') return
+      if (typeof env.seq === 'number' && Number.isSafeInteger(env.seq) && env.seq >= 0) {
+        lastSeq = Math.max(lastSeq, env.seq)
+      }
       apply(env)
+      // Only a successfully parsed and applied protocol frame proves the stream recovered.
+      // Malformed payloads must not reset the one-retry budget.
+      retryUsed = false
     } catch (_) { /* 单帧解析失败跳过，不断流 */ }
   }
 
