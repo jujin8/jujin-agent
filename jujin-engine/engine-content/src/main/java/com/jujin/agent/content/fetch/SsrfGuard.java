@@ -112,6 +112,12 @@ public final class SsrfGuard {
         }
     }
 
+
+    private static boolean allZero(byte[] bytes, int from, int to) {
+        for (int i = from; i < to; i++) if (bytes[i] != 0) return false;
+        return true;
+    }
+
     /** 受限地址原因；{@code null} 表示公网可访问。 */
     static String blockedReason(InetAddress addr) {
         if (addr.isLoopbackAddress()) return "环回";
@@ -139,10 +145,26 @@ public final class SsrfGuard {
         } else if (b.length == 16) {
             // IPv6 唯一本地地址 fc00::/7
             if ((b[0] & 0xFE) == 0xFC) return "IPv6 唯一本地";
+            int b0 = b[0] & 0xFF;
+            int b1 = b[1] & 0xFF;
+            int b2 = b[2] & 0xFF;
+            int b3 = b[3] & 0xFF;
             // 文档用途地址 2001:db8::/32 不属于可抓取公网目标。
-            if ((b[0] & 0xFF) == 0x20 && (b[1] & 0xFF) == 0x01
-                    && (b[2] & 0xFF) == 0x0D && (b[3] & 0xFF) == 0xB8) {
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) {
                 return "IPv6 文档保留段 2001:db8::/32";
+            }
+            // Teredo (2001:0000::/32) 与 6to4 (2002::/16) 封装 IPv4 地址，
+            // 可能把被拒绝的私网/环回 IPv4 重新包装成表面上的 IPv6 公网目标。
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) {
+                return "IPv6 Teredo 过渡地址 2001:0000::/32";
+            }
+            if (b0 == 0x20 && b1 == 0x02) {
+                return "IPv6 6to4 过渡地址 2002::/16";
+            }
+            // RFC 6052 well-known NAT64 prefix can translate embedded IPv4 targets.
+            if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B
+                    && allZero(b, 4, 12)) {
+                return "IPv6 NAT64 well-known prefix 64:ff9b::/96";
             }
         }
         return null;
