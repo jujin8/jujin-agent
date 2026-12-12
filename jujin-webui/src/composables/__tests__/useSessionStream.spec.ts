@@ -347,6 +347,41 @@ describe('cloud fetch SSE', () => {
     stream.stop()
   })
 
+  it('dispatches the final SSE frame when the stream ends without a blank separator', async () => {
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.0' },
+    } as any)
+    const finalFrame = 'event: agent\\r\\ndata: ' + JSON.stringify({
+      v: 1, seq: 10, type: 'turn_state', at: Date.now(),
+      data: { state: 'IDLE', turnId: 't-eof' },
+    })
+    const streamBody = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(finalFrame))
+        controller.close()
+      },
+    })
+    vi.spyOn(api, 'stream').mockResolvedValue(new Response(streamBody, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    const { stream, handlers } = setup()
+
+    stream.start('s-eof')
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(handlers.onTurnState).toHaveBeenCalledWith({ state: 'IDLE', turnId: 't-eof' })
+    expect(stream.progress.active).toBe(false)
+    expect(stream.progress.status).toBe('完成')
+  })
+
   it('uses fetch stream and parses named agent frames', async () => {
     configureApiHost({
       schemaVersion: 1,
