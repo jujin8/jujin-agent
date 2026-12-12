@@ -31,6 +31,16 @@ class SsrfGuardTest {
     }
 
     @Test
+    void rejectsNonWebServicePortsButAllowsWebPorts() {
+        deny("http://example.com:5432/", "非网页服务端口");
+        deny("https://example.com:27017/", "非网页服务端口");
+        deny("http://example.com:0/", "端口无效");
+        deny("http://example.com:70000/", "端口无效");
+        allow("http://example.com:8080/");
+        allow("https://example.com:8443/");
+    }
+
+    @Test
     void rejectsNonHttpSchemes() {
         deny("file:///etc/passwd", "http");
         deny("ftp://example.com/x", "http");
@@ -77,6 +87,35 @@ class SsrfGuardTest {
         deny("http://100.64.0.1/", "CGNAT");
         deny("http://100.127.255.255/", "CGNAT");
         deny("http://240.0.0.1/", "保留");
+    }
+
+    @Test
+    void rejectsDocumentationAndBenchmarkAddressRanges() {
+        deny("http://192.0.2.1/", "TEST-NET-1");
+        deny("http://198.51.100.2/", "TEST-NET-2");
+        deny("http://203.0.113.9/", "TEST-NET-3");
+        deny("http://198.18.0.1/", "基准测试");
+        deny("http://[2001:db8::1]/", "2001:db8::/32");
+    }
+
+    @Test
+    void rejectsIpv6BenchmarkingAndOrchidRanges() {
+        deny("http://[2001:2::1]/", "benchmarking");
+        deny("http://[2001:10::1]/", "ORCHID");
+        deny("http://[2001:20::1]/", "ORCHID");
+    }
+
+    @Test
+    void rejectsIpv4CompatibleAndMappedIpv6Addresses() {
+        deny("http://[::127.0.0.1]/", "IPv4-compatible");
+        deny("http://[::ffff:192.168.1.1]/", null);
+    }
+
+    @Test
+    void rejectsIpv6TransitionAndNat64Addresses() {
+        deny("http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/", "Teredo");
+        deny("http://[2002:7f00:1::1]/", "6to4");
+        deny("http://[64:ff9b::7f00:1]/", "NAT64");
     }
 
     @Test
