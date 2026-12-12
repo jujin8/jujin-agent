@@ -35,8 +35,12 @@ class FakeEventSource {
 
   /** 模拟一帧 SSE：event 名 + JSON envelope（后端 Envelope.toMap 形状）。 */
   emit(eventName: string, type: string, data: any, seq = 1) {
-    const frame = { v: 1, seq, type, at: Date.now(), data }
-    const e = { data: JSON.stringify(frame) }
+    this.emitRaw(eventName, JSON.stringify({ v: 1, seq, type, at: Date.now(), data }))
+  }
+
+  /** 模拟任意原始 SSE data（用于 malformed 帧测试）。 */
+  emitRaw(eventName: string, raw: string) {
+    const e = { data: raw }
     this.listeners.get(eventName)?.forEach(cb => cb(e))
     if (eventName === 'message') this.onmessage?.(e)
   }
@@ -267,6 +271,39 @@ describe('useSessionStream', () => {
     stream.start('sess 1')
     expect(FakeEventSource.all.at(-1)!.url)
       .toBe('/api/sessions/sess%201/events?after=0')
+  })
+
+  it('does not advance the replay cursor when an event handler throws', () => {
+    vi.useFakeTimers()
+    const { stream, handlers } = setup()
+    handlers.onDelta.mockImplementationOnce(() => { throw new Error('render failed') })
+    stream.start('s-handler-failure')
+    const first = FakeEventSource.all.at(-1)!
+    first.emit('agent', 'model_delta', { text: 'retry me', turnId: 't-handler' }, 55)
+    first.fail()
+    vi.advanceTimersByTime(400)
+
+    const retry = FakeEventSource.all.at(-1)!
+    expect(retry.url).toContain('after=0')
+    stream.stop()
+  })
+
+  it('malformed SSE frames do not reset the bounded retry budget', () => {
+    vi.useFakeTimers()
+    const { stream, handlers } = setup()
+    stream.start('s-malformed')
+    const first = FakeEventSource.all.at(-1)!
+    first.fail()
+    vi.advanceTimersByTime(400)
+
+    const second = FakeEventSource.all.at(-1)!
+    second.emitRaw('agent', 'not-json')
+    second.fail()
+
+    expect(handlers.onStreamError).toHaveBeenCalledOnce()
+    expect(FakeEventSource.all).toHaveLength(2,
+      'malformed payload must not grant another retry')
+    stream.stop()
   })
 
   it('switching sessions cancels a pending retry for the previous session', () => {
