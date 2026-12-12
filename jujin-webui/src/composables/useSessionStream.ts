@@ -103,10 +103,12 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
     try {
       const env = JSON.parse(raw)
       if (!env || typeof env !== 'object' || typeof env.type !== 'string') return
-      if (typeof env.seq === 'number' && Number.isSafeInteger(env.seq) && env.seq >= 0) {
-        lastSeq = Math.max(lastSeq, env.seq)
-      }
+      const seq = typeof env.seq === 'number' && Number.isSafeInteger(env.seq) && env.seq >= 0
+        ? env.seq : null
       apply(env)
+      // Advance the replay cursor only after the consumer accepted the event. If a handler
+      // throws, reconnect must be able to replay this sequence instead of silently skipping it.
+      if (seq !== null) lastSeq = Math.max(lastSeq, seq)
       // Only a successfully parsed and applied protocol frame proves the stream recovered.
       // Malformed payloads must not reset the one-retry budget.
       retryUsed = false
