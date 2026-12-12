@@ -154,6 +154,29 @@ class SessionHubTest {
     }
 
     @Test
+    void historyReadFailureIsSignalledAndDetachesSubscriber(@TempDir Path dir) {
+        var failingStore = (com.jujin.agent.session.SessionStorePort)
+            java.lang.reflect.Proxy.newProxyInstance(
+                com.jujin.agent.session.SessionStorePort.class.getClassLoader(),
+                new Class<?>[] { com.jujin.agent.session.SessionStorePort.class },
+                (proxy, method, args) -> {
+                    if ("eventsAfter".equals(method.getName())) {
+                        throw new IllegalStateException("simulated history read failure");
+                    }
+                    return null;
+                });
+        var hub = new SessionHub(failingStore);
+        var c = new Collector();
+
+        assertDoesNotThrow(() -> hub.stream(ACC, SID, 0).subscribe(c));
+
+        assertNotNull(c.error.get(), "history read failures must be delivered through onError");
+        assertTrue(c.error.get().getMessage().contains("simulated history read failure"));
+        assertEquals(0, hub.subscriberCount(ACC, SID),
+            "failed replay must not leave a live subscriber that receives an incomplete stream");
+    }
+
+    @Test
     void multipleSubscribersAllReceive(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
