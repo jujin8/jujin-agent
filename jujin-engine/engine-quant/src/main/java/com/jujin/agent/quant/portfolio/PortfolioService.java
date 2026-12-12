@@ -96,11 +96,23 @@ public final class PortfolioService implements PortfolioPort {
      */
     @Override
     public synchronized Trade apply(String accountId, TradeIntent intent, Market market) {
-        if (intent == null || intent.price() == null) return null;
+        if (intent == null) return null;
+        if (intent.price() == null || intent.price().signum() <= 0) {
+            throw new IllegalArgumentException("price 必须 > 0");
+        }
+        if (intent.positionPct() < 0) {
+            throw new IllegalArgumentException("positionPct 不得小于 0");
+        }
+        boolean buy = intent.decision() == TradeDecision.BUY
+            || intent.decision() == TradeDecision.OVERWEIGHT;
+        if (buy && intent.positionPct() > 100) {
+            throw new IllegalArgumentException("买入 positionPct 不得超过 100");
+        }
+        Market effectiveMarket = market == null ? Market.detect(intent.code()) : market;
         for (int attempt = 0; attempt < 8; attempt++) {
             bind(accountId);
             try {
-                return applyOnce(intent, market);
+                return applyOnce(intent, effectiveMarket);
             } catch (PortfolioRepository.ConflictException conflict) {
                 // 另一个副本先写了：丢掉本地快照，重载后重放这次交易。
                 loadedAccountId = null;
