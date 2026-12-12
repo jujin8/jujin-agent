@@ -146,8 +146,11 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
       if (!reader) throw new Error('SSE 响应没有 body')
       const decoder = new TextDecoder()
       let buffer = ''
-      while (!stopped && progress.active) {
+      while (!stopped && progress.active && !controller.signal.aborted) {
         const { value, done } = await reader.read()
+        // A read may settle at the same time as a session switch aborts this controller.
+        // Never apply a late frame from the previous session to the new session's state.
+        if (stopped || !progress.active || controller.signal.aborted) break
         if (done) break
         buffer += decoder.decode(value, { stream: true })
         // SSE permits LF, CRLF and CR line endings. A CRLF separator may also

@@ -308,6 +308,49 @@ describe('useSessionStream', () => {
 })
 
 describe('cloud fetch SSE', () => {
+  it('ignores a late fetch SSE frame after switching sessions', async () => {
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.0' },
+    } as any)
+    let oldController: ReadableStreamDefaultController<Uint8Array> | undefined
+    const oldBody = new ReadableStream<Uint8Array>({
+      start(controller) { oldController = controller },
+    })
+    const newBody = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode('')); },
+    })
+    vi.spyOn(api, 'stream')
+      .mockResolvedValueOnce(new Response(oldBody, {
+        status: 200, headers: { 'Content-Type': 'text/event-stream' },
+      }))
+      .mockResolvedValueOnce(new Response(newBody, {
+        status: 200, headers: { 'Content-Type': 'text/event-stream' },
+      }))
+    const { stream, handlers } = setup()
+
+    stream.start('old-session')
+    await Promise.resolve()
+    stream.start('new-session')
+    await Promise.resolve()
+
+    oldController!.enqueue(new TextEncoder().encode('event: agent\ndata: ' + JSON.stringify({
+      v: 1, seq: 99, type: 'model_delta', at: Date.now(),
+      data: { text: 'STALE OLD SESSION', turnId: 'old-turn' },
+    }) + '\n\n'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(handlers.onDelta).not.toHaveBeenCalled()
+    expect(stream.progress.turnId).not.toBe('old-turn')
+    stream.stop()
+  })
+
   it('parses CRLF frames even when the blank-line separator crosses chunks', async () => {
     configureApiHost({
       schemaVersion: 1,
