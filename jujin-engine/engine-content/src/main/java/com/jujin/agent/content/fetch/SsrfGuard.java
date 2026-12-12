@@ -4,6 +4,11 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Locale;
+import java.time.Duration;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /**
@@ -39,6 +44,13 @@ public final class SsrfGuard {
         21, 22, 23, 25, 53, 110, 111, 135, 139, 143, 445, 465, 587, 993, 995,
         1433, 1521, 2049, 2375, 2376, 3306, 3389, 5432, 5900, 6379, 9200, 11211, 27017);
 
+    private static final Duration DNS_TIMEOUT = Duration.ofSeconds(3);
+
+    @FunctionalInterface
+    interface HostResolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
+    }
+
     private SsrfGuard() {}
 
     /** 判定结果（带原因，便于回灌给模型 / 记日志）。 */
@@ -58,6 +70,10 @@ public final class SsrfGuard {
      * @param rawUrl 原始 URL
      */
     public static Verdict check(String rawUrl) {
+        return check(rawUrl, InetAddress::getAllByName, DNS_TIMEOUT);
+    }
+
+    static Verdict check(String rawUrl, HostResolver resolver, Duration dnsTimeout) {
         URI uri;
         try {
             uri = URI.create(rawUrl == null ? "" : rawUrl.trim());
@@ -94,18 +110,37 @@ public final class SsrfGuard {
             return checkLiteralIp(host);
         }
 
-        // 主机名：解析后逐地址判段（挡 evil.com → 127.0.0.1）
+        // DNS 是同步阻塞调用，必须有独立 deadline；否则慢/恶意 DNS 可绕过 HTTP 请求超时。
+        var task = new FutureTask<>(() -> resolver.resolve(host));
+        Thread.ofVirtual().name("ssrf-dns-check").start(task);
+        InetAddress[] addresses;
         try {
-            for (InetAddress addr : InetAddress.getAllByName(host)) {
-                String why = blockedReason(addr);
-                if (why != null) {
-                    return Verdict.deny(host + " 解析到受限地址 " + addr.getHostAddress() + "（" + why + "）");
-                }
+            addresses = task.get(Math.max(1, dnsTimeout.toMillis()), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            task.cancel(true);
+            return Verdict.deny("DNS 解析超时，拒绝抓取: " + host);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            task.cancel(true);
+            if (cause instanceof UnknownHostException) {
+                // DNS 失败必须 fail-closed：否则攻击者可在校验阶段返回 NXDOMAIN，
+                // 再于 HTTP 连接阶段把同一主机解析到内网地址。
+                return Verdict.deny("无法解析主机名，拒绝抓取: " + host);
             }
-        } catch (UnknownHostException e) {
-            // DNS 失败必须 fail-closed：否则攻击者可在校验阶段返回 NXDOMAIN，
-            // 再于 HTTP 连接阶段把同一主机解析到内网地址。
-            return Verdict.deny("无法解析主机名，拒绝抓取: " + host);
+            return Verdict.deny("DNS 解析失败，拒绝抓取: " + host);
+        } catch (InterruptedException e) {
+            task.cancel(true);
+            Thread.currentThread().interrupt();
+            return Verdict.deny("DNS 解析被中断，拒绝抓取: " + host);
+        }
+        if (addresses == null || addresses.length == 0) {
+            return Verdict.deny("DNS 未返回地址，拒绝抓取: " + host);
+        }
+        for (InetAddress addr : addresses) {
+            String why = blockedReason(addr);
+            if (why != null) {
+                return Verdict.deny(host + " 解析到受限地址 " + addr.getHostAddress() + "（" + why + "）");
+            }
         }
         return Verdict.ok();
     }
