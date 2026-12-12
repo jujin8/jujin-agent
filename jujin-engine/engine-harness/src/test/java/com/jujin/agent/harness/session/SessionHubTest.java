@@ -95,9 +95,9 @@ class SessionHubTest {
         var publisher = Thread.ofVirtual().start(() -> {
             try {
                 for (int i = 1; i <= count; i++) {
-                    barrier.await();
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
                     hub.publish(ACC, SID, env(i, "tool_started"));
-                    barrier.await();
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
                 }
             } catch (Exception e) {
                 throw new RuntimeException(e);
@@ -106,9 +106,9 @@ class SessionHubTest {
         var requester = Thread.ofVirtual().start(() -> {
             try {
                 for (int i = 1; i <= count; i++) {
-                    barrier.await();
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
                     c.subscription.request(1);
-                    barrier.await();
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
                 }
             } catch (Exception e) {
                 throw new RuntimeException(e);
@@ -116,8 +116,8 @@ class SessionHubTest {
         });
 
         for (int i = 1; i <= count; i++) {
-            barrier.await();
-            barrier.await();
+            barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
         }
         publisher.join();
         requester.join();
