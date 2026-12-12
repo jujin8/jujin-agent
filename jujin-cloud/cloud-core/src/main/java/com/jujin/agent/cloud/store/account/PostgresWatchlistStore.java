@@ -38,9 +38,20 @@ public final class PostgresWatchlistStore implements WatchlistPort {
             .map(r -> parse(r.asString("stocks")))
             .orElse(null);
         if (existing != null) return existing;
+
+        // 首访播种必须是 insert-if-absent，不能走 save() 的覆盖写路径。
+        // 否则并发 update() 先插入用户修改后，迟到的 load() 会把它覆盖成默认列表。
         var defaults = new LinkedHashSet<>(WatchlistDefaults.defaultWatchlist(market));
-        save(accountId, market, defaults);
-        return defaults;
+        db.execute("INSERT INTO cloud_watchlist(account_id, market, stocks, updated_at, version) "
+                + "VALUES (?, ?, ?, ?, 0) ON CONFLICT (account_id, market) DO NOTHING",
+            accountId, market.name(), json(defaults), System.currentTimeMillis());
+
+        return db.query("SELECT stocks FROM cloud_watchlist "
+                + "WHERE account_id = ? AND market = ?", accountId, market.name())
+            .one(Row.class)
+            .map(r -> parse(r.asString("stocks")))
+            .orElseThrow(() -> new IllegalStateException(
+                "自选首访初始化后仍不存在记录（account=" + accountId + ", market=" + market + "）"));
     }
 
     @Override
