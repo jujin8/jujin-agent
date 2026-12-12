@@ -173,7 +173,7 @@ public final class ScheduleStore implements ScheduleStorePort {
                 + "                    WHEN failure_count + 1 >= :max THEN 0 ELSE :next END, "
                 + "last_fired_at = :now, last_status = :status, last_error = :err, "
                 + "lease_owner = NULL, lease_expires_at = 0 WHERE id = :id "
-                + "AND (:owner IS NULL OR lease_owner = :owner)")
+                + "AND COALESCE(lease_owner, '') = COALESCE(:owner, COALESCE(lease_owner, ''))")
             .bind("ok", ok ? 1 : 0)
             .bind("max", MAX_CONSECUTIVE_FAILURES)
             .bind("next", nextFireAt)
