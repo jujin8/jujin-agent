@@ -59,6 +59,29 @@ class MarketMarketDataFeedTest {
     }
 
     @Test
+    void healthCheckProbesUsOnlyTopicsWithUsSymbols() {
+        var us = new SourceAdapter() {
+            public String name() { return "us-news"; }
+            public Set<DataTopic> topics() { return Set.of(DataTopic.NEWS); }
+            public Set<Market> markets() { return Set.of(Market.US); }
+            public List<DataItem> fetch(DataTopic topic, String code, Market market) {
+                assertEquals("AAPL", code);
+                assertEquals(Market.US, market);
+                return List.of(new DataItem(DataCategory.NEWS, "news", "us-news", 8,
+                    Instant.now(), code, "US probe result"));
+            }
+        };
+        var feed = new MarketDataFeed(List.of(us), Duration.ofSeconds(1));
+        try {
+            var status = (java.util.Map<?, ?>) feed.healthCheck().get("NEWS");
+            assertEquals(Boolean.TRUE, status.get("available"),
+                "US-only topic must not be probed only with the CN 600519 symbol");
+        } finally {
+            feed.close();
+        }
+    }
+
+    @Test
     void failingAdapterIsDisabledAfterThreeFailuresAndRecovers() throws Exception {
         var bad = adapter("bad", true);
         var feed = new MarketDataFeed(List.of(bad), Duration.ofSeconds(1));
