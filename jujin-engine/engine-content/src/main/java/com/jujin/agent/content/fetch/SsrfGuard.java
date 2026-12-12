@@ -99,39 +99,39 @@ public final class SsrfGuard {
         if (host == null || host.isBlank()) {
             return Verdict.deny("URL 缺少主机名");
         }
-        host = host.toLowerCase(Locale.ROOT);
+        String lowerHost = host.toLowerCase(Locale.ROOT);
 
-        if (BLOCKED_HOST_SUFFIX.matcher(host).find()) {
-            return Verdict.deny("拒绝本机/内网主机名: " + host);
+        if (BLOCKED_HOST_SUFFIX.matcher(lowerHost).find()) {
+            return Verdict.deny("拒绝本机/内网主机名: " + lowerHost);
         }
 
         // 字面量 IP：直接判段
-        if (IPV4.matcher(host).matches() || host.contains(":")) {
-            return checkLiteralIp(host);
+        if (IPV4.matcher(lowerHost).matches() || lowerHost.contains(":")) {
+            return checkLiteralIp(lowerHost);
         }
 
         // DNS 是同步阻塞调用，必须有独立 deadline；否则慢/恶意 DNS 可绕过 HTTP 请求超时。
-        var task = new FutureTask<>(() -> resolver.resolve(host));
+        var task = new FutureTask<>(() -> resolver.resolve(lowerHost));
         Thread.ofVirtual().name("ssrf-dns-check").start(task);
         InetAddress[] addresses;
         try {
             addresses = task.get(Math.max(1, dnsTimeout.toMillis()), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             task.cancel(true);
-            return Verdict.deny("DNS 解析超时，拒绝抓取: " + host);
+            return Verdict.deny("DNS 解析超时，拒绝抓取: " + lowerHost);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             task.cancel(true);
             if (cause instanceof UnknownHostException) {
                 // DNS 失败必须 fail-closed：否则攻击者可在校验阶段返回 NXDOMAIN，
                 // 再于 HTTP 连接阶段把同一主机解析到内网地址。
-                return Verdict.deny("无法解析主机名，拒绝抓取: " + host);
+                return Verdict.deny("无法解析主机名，拒绝抓取: " + lowerHost);
             }
-            return Verdict.deny("DNS 解析失败，拒绝抓取: " + host);
+            return Verdict.deny("DNS 解析失败，拒绝抓取: " + lowerHost);
         } catch (InterruptedException e) {
             task.cancel(true);
             Thread.currentThread().interrupt();
-            return Verdict.deny("DNS 解析被中断，拒绝抓取: " + host);
+            return Verdict.deny("DNS 解析被中断，拒绝抓取: " + lowerHost);
         }
         if (addresses == null || addresses.length == 0) {
             return Verdict.deny("DNS 未返回地址，拒绝抓取: " + host);
@@ -139,7 +139,7 @@ public final class SsrfGuard {
         for (InetAddress addr : addresses) {
             String why = blockedReason(addr);
             if (why != null) {
-                return Verdict.deny(host + " 解析到受限地址 " + addr.getHostAddress() + "（" + why + "）");
+                return Verdict.deny(lowerHost + " 解析到受限地址 " + addr.getHostAddress() + "（" + why + "）");
             }
         }
         return Verdict.ok();
