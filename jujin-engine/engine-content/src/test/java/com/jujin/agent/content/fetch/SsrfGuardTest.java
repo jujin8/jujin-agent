@@ -89,6 +89,13 @@ class SsrfGuardTest {
     }
 
     @Test
+    void rejectsIpv6BenchmarkingAndOrchidRanges() {
+        deny("http://[2001:2::1]/", "benchmarking");
+        deny("http://[2001:10::1]/", "ORCHID");
+        deny("http://[2001:20::1]/", "ORCHID");
+    }
+
+    @Test
     void rejectsIpv4CompatibleAndMappedIpv6Addresses() {
         deny("http://[::127.0.0.1]/", "IPv4-compatible");
         deny("http://[::ffff:192.168.1.1]/", null);
