@@ -436,7 +436,8 @@ public final class MarketDataFeed {
         if (candidates.isEmpty()) return null;
 
         var allItems = new ArrayList<DataItem>();
-        try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+        var exec = Executors.newVirtualThreadPerTaskExecutor();
+        try {
             var pending = new ArrayList<Pending>();
             for (var a : candidates) {
                 long started = System.nanoTime();
@@ -512,6 +513,11 @@ public final class MarketDataFeed {
                     break;
                 }
             }
+        } finally {
+            // ExecutorService.close() performs an orderly shutdown and waits for every task.
+            // A provider that ignores interruption can therefore defeat collectDeadline.
+            // shutdownNow() requests cancellation without making the caller wait for that provider.
+            exec.shutdownNow();
         }
         return TopicNormalizer.normalize(topic, allItems);
     }
