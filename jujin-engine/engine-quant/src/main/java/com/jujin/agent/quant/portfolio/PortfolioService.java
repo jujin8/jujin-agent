@@ -364,7 +364,11 @@ public final class PortfolioService implements PortfolioPort {
         } catch (PortfolioRepository.ConflictException e) {
             throw e;
         } catch (RuntimeException e) {
-            LOG.error("持仓保存失败 {} —— 本次交易未落盘", loadedAccountId, e);
+            // 内存中的 cash/trades/holdings 已在 save() 前变更。写入失败后必须失效缓存，
+            // 否则同一 service 的下一次 state()/apply() 会把未落盘交易当成真实持仓继续计算。
+            String failedAccount = loadedAccountId;
+            loadedAccountId = null;
+            LOG.error("持仓保存失败 {} —— 本次交易未确认落盘，后续操作将重载仓储", failedAccount, e);
             throw e;
         }
     }

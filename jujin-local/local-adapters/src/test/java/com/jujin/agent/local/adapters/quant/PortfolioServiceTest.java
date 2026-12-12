@@ -277,6 +277,36 @@ class PortfolioServiceTest {
     // ── 持久化 round-trip（账户下沉后必须仍然成立，只是换个文件路径）──
 
     @Test
+    void failedPersistenceInvalidatesMutatedInMemoryPortfolio(@TempDir Path homeDir) {
+        var backing = new com.jujin.agent.quant.portfolio.InMemoryPortfolioRepository();
+        var repository = new com.jujin.agent.quant.portfolio.PortfolioRepository() {
+            private boolean failNextSave = true;
+
+            @Override public PortfolioSnapshot load(String accountId) {
+                return backing.load(accountId);
+            }
+
+            @Override public void save(String accountId, PortfolioSnapshot snapshot) {
+                if (failNextSave) {
+                    failNextSave = false;
+                    throw new IllegalStateException("simulated storage failure");
+                }
+                backing.save(accountId, snapshot);
+            }
+        };
+        var svc = new PortfolioService(repository);
+
+        assertThrows(IllegalStateException.class,
+            () -> svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN));
+
+        // The failed write must not remain visible as an in-memory phantom trade.
+        var after = svc.state(ACC);
+        assertEquals(0, after.cash().compareTo(new BigDecimal("1000000")));
+        assertTrue(after.holdings().isEmpty());
+        assertTrue(after.trades().isEmpty());
+    }
+
+    @Test
     void reload_preservesCashTradesHoldings(@TempDir Path homeDir) {
         var svc1 = new PortfolioService(new FilePortfolioRepository(homeDir));
         svc1.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
