@@ -60,6 +60,19 @@ class PostgresRunJobQueueTest {
     }
 
     @Test
+    void nonObjectRunPayloadIsRejectedRatherThanClaimedAsEmptyInput() {
+        String kind = "test.queue.corrupt." + System.nanoTime();
+        var run = runs.create(kind, "queue-test-corrupt-" + System.nanoTime(), "corrupt");
+        queue.enqueue(new RunJobDispatch.Job(run.id(), kind, "acct", Map.of("code", "600519")));
+        db.db().execute("UPDATE cloud_run_job SET payload = ? WHERE run_id = ?", "[]", run.id().value());
+
+        var error = assertThrows(IllegalStateException.class,
+            () -> queue.claim("worker-corrupt", kind, Duration.ofSeconds(10)));
+        assertTrue(error.getMessage().contains("空输入 run"), error.getMessage());
+        db.db().execute("DELETE FROM cloud_run_job WHERE run_id = ?", run.id().value());
+    }
+
+    @Test
     void retryReturnsJobToPendingAndIncrementsAttempts() {
         String kind = "test.queue." + System.nanoTime();
         var run = runs.create(kind, "queue-test-" + System.nanoTime(), "retry");
