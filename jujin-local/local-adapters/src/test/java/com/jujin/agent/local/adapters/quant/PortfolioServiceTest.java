@@ -118,6 +118,82 @@ class PortfolioServiceTest {
     }
 
     @Test
+    void applyRejectsNonPositivePriceWithoutMutatingPortfolio(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var before = svc.state(ACC);
+
+        assertThrows(IllegalArgumentException.class,
+            () -> svc.apply(ACC, intent(TradeDecision.BUY, 50, "0"), Market.CN));
+        assertThrows(IllegalArgumentException.class,
+            () -> svc.apply(ACC, intent(TradeDecision.BUY, 50, "-10"), Market.CN));
+
+        var after = svc.state(ACC);
+        assertEquals(0, before.cash().compareTo(after.cash()));
+        assertTrue(after.holdings().isEmpty());
+        assertTrue(after.trades().isEmpty());
+    }
+
+    @Test
+    void applyRejectsNegativeAndOver100BuyPositionWithoutMutatingPortfolio(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+
+        assertThrows(IllegalArgumentException.class,
+            () -> svc.apply(ACC, intent(TradeDecision.BUY, -10, "100"), Market.CN));
+        assertThrows(IllegalArgumentException.class,
+            () -> svc.apply(ACC, intent(TradeDecision.BUY, 150, "100"), Market.CN));
+
+        var after = svc.state(ACC);
+        assertEquals(0, after.cash().compareTo(new BigDecimal("1000000")));
+        assertTrue(after.holdings().isEmpty());
+        assertTrue(after.trades().isEmpty());
+    }
+
+    @Test
+    void applyNormalizesMissingTradeNameAndDateBeforePersistence(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var missingMetadata = new TradeIntent(null, " 600519 ", null, TradeDecision.BUY,
+            10, new BigDecimal("100.00"), null);
+
+        var trade = svc.apply(ACC, missingMetadata, Market.CN);
+
+        assertNotNull(trade);
+        assertEquals("600519", trade.code());
+        assertEquals("600519", trade.name());
+        assertNotNull(trade.date());
+        assertFalse(trade.date().isBlank());
+        var reloaded = new PortfolioService(new FilePortfolioRepository(homeDir)).state(ACC);
+        assertEquals(1, reloaded.trades().size());
+        assertEquals("600519", reloaded.trades().getFirst().name());
+    }
+
+    @Test
+    void applyRejectsMissingDecisionInsteadOfTreatingItAsSell(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var missingDecision = new TradeIntent("2026-11-04", "600519", "贵州茅台",
+            null, 50, new BigDecimal("100.00"), "测试理由");
+
+        assertThrows(IllegalArgumentException.class,
+            () -> svc.apply(ACC, missingDecision, Market.CN));
+        var after = svc.state(ACC);
+        assertEquals(0, after.cash().compareTo(new BigDecimal("1000000")));
+        assertTrue(after.holdings().isEmpty());
+        assertTrue(after.trades().isEmpty());
+    }
+
+    @Test
+    void applyInfersMarketWhenCallerOmitsIt(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var usIntent = new TradeIntent("2026-11-04", "AAPL", "Apple",
+            TradeDecision.BUY, 50, new BigDecimal("200.00"), "测试理由");
+
+        var trade = svc.apply(ACC, usIntent, null);
+
+        assertNotNull(trade);
+        assertEquals(0, trade.fee().compareTo(BigDecimal.ZERO),
+            "未显式传市场时，应按代码识别 US，不能误收 A 股费用");
+    }
+
+    @Test
     void sellWithoutHolding_isNoOp(@TempDir Path homeDir) {
         var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
         assertNull(svc.apply(ACC, intent(TradeDecision.SELL, 50, "100"), Market.CN),

@@ -96,11 +96,37 @@ public final class PortfolioService implements PortfolioPort {
      */
     @Override
     public synchronized Trade apply(String accountId, TradeIntent intent, Market market) {
-        if (intent == null || intent.price() == null) return null;
+        if (intent == null) return null;
+        if (intent.decision() == null) {
+            throw new IllegalArgumentException("decision 必须是有效交易方向");
+        }
+        if (intent.price() == null || intent.price().signum() <= 0) {
+            throw new IllegalArgumentException("price 必须 > 0");
+        }
+        if (intent.positionPct() < 0) {
+            throw new IllegalArgumentException("positionPct 不得小于 0");
+        }
+        boolean buy = intent.decision() == TradeDecision.BUY
+            || intent.decision() == TradeDecision.OVERWEIGHT;
+        if (buy && intent.positionPct() > 100) {
+            throw new IllegalArgumentException("买入 positionPct 不得超过 100");
+        }
+        if (intent.code() == null || intent.code().isBlank()) return null;
+        String code = intent.code().strip();
+        // Map-based persistence rejects null values. Normalize optional display metadata before
+        // mutating the portfolio so a missing upstream name/date cannot turn a valid trade into
+        // a post-mutation serialization failure.
+        String name = intent.name() == null || intent.name().isBlank()
+            ? code : intent.name().strip();
+        String date = intent.date() == null || intent.date().isBlank()
+            ? LocalDate.now().toString() : intent.date().strip();
+        var normalized = new TradeIntent(date, code, name, intent.decision(),
+            intent.positionPct(), intent.price(), intent.reason());
+        Market effectiveMarket = market == null ? Market.detect(code) : market;
         for (int attempt = 0; attempt < 8; attempt++) {
             bind(accountId);
             try {
-                return applyOnce(intent, market);
+                return applyOnce(normalized, effectiveMarket);
             } catch (PortfolioRepository.ConflictException conflict) {
                 // 另一个副本先写了：丢掉本地快照，重载后重放这次交易。
                 loadedAccountId = null;
