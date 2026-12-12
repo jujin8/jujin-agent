@@ -358,7 +358,7 @@ describe('cloud fetch SSE', () => {
       limits: { maxDiagnosisCodes: 5 },
       server: { version: '0.2.0' },
     } as any)
-    const finalFrame = 'event: agent\\r\\ndata: ' + JSON.stringify({
+    const finalFrame = 'event: agent\r\ndata: ' + JSON.stringify({
       v: 1, seq: 10, type: 'turn_state', at: Date.now(),
       data: { state: 'IDLE', turnId: 't-eof' },
     })
