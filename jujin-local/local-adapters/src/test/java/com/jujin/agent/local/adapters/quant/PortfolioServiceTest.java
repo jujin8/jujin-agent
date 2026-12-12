@@ -97,10 +97,13 @@ class PortfolioServiceTest {
             svc.recordTrade(ACC, "PENNY", "Penny", TradeSide.BUY,
                 1_000_000_000, price, Market.US, "overflow"));
 
+        var after = svc.state(ACC);
         assertEquals(1_500_000_000,
-            svc.state(ACC).holdings().stream()
+            after.holdings().stream()
                 .filter(h -> h.code().equals("PENNY"))
                 .mapToInt(Holding::shares).sum());
+        assertEquals(0, after.cash().compareTo(new BigDecimal("999850.00")),
+            "被拒绝的第二笔买入不得提前扣减现金");
     }
 
     @Test
