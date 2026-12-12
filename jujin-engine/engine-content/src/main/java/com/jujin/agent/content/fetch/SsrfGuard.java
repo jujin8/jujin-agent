@@ -159,6 +159,15 @@ public final class SsrfGuard {
             if (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) {
                 return "IPv6 文档保留段 2001:db8::/32";
             }
+            // IETF benchmarking and ORCHID special-purpose ranges are not globally
+            // reachable web destinations and must not be treated as public fetch targets.
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x02) {
+                return "IPv6 benchmarking range 2001:2::/48";
+            }
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00
+                    && ((b3 & 0xF0) == 0x10 || (b3 & 0xF0) == 0x20)) {
+                return "IPv6 ORCHID special-purpose range";
+            }
             // Teredo (2001:0000::/32) 与 6to4 (2002::/16) 封装 IPv4 地址，
             // 可能把被拒绝的私网/环回 IPv4 重新包装成表面上的 IPv6 公网目标。
             if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) {
