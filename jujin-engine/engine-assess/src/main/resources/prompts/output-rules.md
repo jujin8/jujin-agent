@@ -1,5 +1,5 @@
 ## OUTPUT RULES (MANDATORY)
-- Return ONE strictly valid JSON object; no prose before/after, no markdown fences.
-- JSON syntax uses double quotes; string VALUES must not contain raw ASCII quotes
-  — quote terms or speakers with 「」 or 『』 instead.
-- Chinese text fields. Put the conclusion FIRST in every field.
+- Final answer only: one valid JSON object, no prose or fences.
+- Use double quotes for JSON syntax only. Quote text with 「」 or 『』.
+- Write Chinese text, conclusion first. Preserve keys and enums.
+- Base claims on inputs or tool results. Flag gaps.

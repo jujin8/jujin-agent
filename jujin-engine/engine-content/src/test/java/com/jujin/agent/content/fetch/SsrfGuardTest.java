@@ -2,6 +2,10 @@ package com.jujin.agent.content.fetch;
 
 import org.junit.jupiter.api.Test;
 
+import java.net.InetAddress;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -28,6 +32,16 @@ class SsrfGuardTest {
         allow("https://www.example.com/news/1");
         allow("http://example.com");
         allow("https://1.1.1.1/");
+    }
+
+    @Test
+    void rejectsNonWebServicePortsButAllowsWebPorts() {
+        deny("http://example.com:5432/", "非网页服务端口");
+        deny("https://example.com:27017/", "非网页服务端口");
+        deny("http://example.com:0/", "端口无效");
+        deny("http://example.com:70000/", "端口无效");
+        allow("http://example.com:8080/");
+        allow("https://example.com:8443/");
     }
 
     @Test
@@ -80,6 +94,42 @@ class SsrfGuardTest {
     }
 
     @Test
+    void rejectsUnresolvableHostnamesInsteadOfFailingOpen() {
+        var verdict = SsrfGuard.check("https://host-that-must-not-exist.invalid/");
+        assertFalse(verdict.allowed());
+        assertTrue(verdict.reason().contains("无法解析主机名"), verdict.reason());
+    }
+
+    @Test
+    void rejectsDocumentationAndBenchmarkAddressRanges() {
+        deny("http://192.0.2.1/", "TEST-NET-1");
+        deny("http://198.51.100.2/", "TEST-NET-2");
+        deny("http://203.0.113.9/", "TEST-NET-3");
+        deny("http://198.18.0.1/", "基准测试");
+        deny("http://[2001:db8::1]/", "2001:db8::/32");
+    }
+
+    @Test
+    void rejectsIpv6BenchmarkingAndOrchidRanges() {
+        deny("http://[2001:2::1]/", "benchmarking");
+        deny("http://[2001:10::1]/", "ORCHID");
+        deny("http://[2001:20::1]/", "ORCHID");
+    }
+
+    @Test
+    void rejectsIpv4CompatibleAndMappedIpv6Addresses() {
+        deny("http://[::127.0.0.1]/", "IPv4-compatible");
+        deny("http://[::ffff:192.168.1.1]/", null);
+    }
+
+    @Test
+    void rejectsIpv6TransitionAndNat64Addresses() {
+        deny("http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/", "Teredo");
+        deny("http://[2002:7f00:1::1]/", "6to4");
+        deny("http://[64:ff9b::7f00:1]/", "NAT64");
+    }
+
+    @Test
     void rejectsMalformed() {
         deny("", null);
         deny("不是URL", null);
@@ -91,4 +141,24 @@ class SsrfGuardTest {
         allow("http://172.15.0.1/");
         allow("http://172.32.0.1/");
     }
+    @Test
+    void slowDnsResolutionIsRejectedWithinConfiguredDeadline() throws Exception {
+        long started = System.nanoTime();
+        var verdict = SsrfGuard.check("https://slow.example/",
+            host -> {
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new java.net.UnknownHostException("resolver interrupted");
+                }
+                return new InetAddress[] { InetAddress.getByAddress(new byte[] {8, 8, 8, 8}) };
+            }, Duration.ofMillis(40));
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+
+        assertFalse(verdict.allowed());
+        assertTrue(verdict.reason().contains("DNS 解析超时"), verdict.reason());
+        assertTrue(elapsedMs < 350, "DNS guard should return near its deadline, elapsed=" + elapsedMs);
+    }
+
 }

@@ -57,7 +57,13 @@ public final class SessionHub {
             var sub = new Sub(accountId, sessionId, subscriber);
             subscribers.computeIfAbsent(key(accountId, sessionId),
                 k -> ConcurrentHashMap.newKeySet()).add(sub);
-            subscriber.onSubscribe(sub);
+            try {
+                subscriber.onSubscribe(sub);
+            } catch (Throwable subscriberFailure) {
+                // A subscriber that throws from onSubscribe is already unusable; detach it.
+                sub.cancel();
+                return;
+            }
 
             // 先回放历史再直播。**不能直接让直播事件和回放抢同一条队列**：
             // 订阅注册在前，回放期间产生的直播事件会先入队，旧历史随后才追上来，
@@ -69,8 +75,17 @@ public final class SessionHub {
                     if (SessionEventType.isInternal(e.type())) continue;
                     sub.replay(e);
                 }
+            } catch (Throwable historyFailure) {
+                // Flow publishers signal failures to the subscriber; they must not throw from
+                // subscribe() after registering a live subscription that would keep emitting.
+                sub.cancel();
+                try {
+                    subscriber.onError(historyFailure);
+                } catch (Throwable ignored) {
+                    // Subscriber callbacks are outside the publisher's control.
+                }
             } finally {
-                // 即使历史读取异常，也要解除“回放中”，否则直播事件会一直被暂存。
+                // Always release replay staging, including the error path.
                 sub.finishReplay();
             }
         };
@@ -187,14 +202,26 @@ public final class SessionHub {
 
         private void drain() {
             if (!draining.compareAndSet(false, true)) return;
+            boolean ownsDrain = true;
             try {
-                EventProtocol.Envelope e;
-                while (!cancelled.get() && demand.get() > 0 && (e = buffer.poll()) != null) {
-                    demand.decrementAndGet();
-                    emit(e);
+                while (true) {
+                    EventProtocol.Envelope e;
+                    while (!cancelled.get() && demand.get() > 0 && (e = buffer.poll()) != null) {
+                        demand.decrementAndGet();
+                        emit(e);
+                    }
+
+                    // Release, then re-check. A concurrent request()/push() may have
+                    // observed draining=true just before this release and returned.
+                    draining.set(false);
+                    ownsDrain = false;
+                    if (cancelled.get() || demand.get() <= 0 || buffer.isEmpty()) return;
+                    if (!draining.compareAndSet(false, true)) return;
+                    ownsDrain = true;
                 }
             } finally {
-                draining.set(false);
+                // Do not clear another thread's drain ownership after a successful handoff.
+                if (ownsDrain) draining.set(false);
             }
         }
 
@@ -222,14 +249,18 @@ public final class SessionHub {
         @Override public void request(long n) {
             if (n <= 0 || cancelled.get()) return;
             // 上限保护：下游狂要也不让内部计数无限增长
-            demand.updateAndGet(d -> Math.min(d + n, (long) BUFFER * 4));
+            long cap = (long) BUFFER * 4;
+            demand.updateAndGet(d -> n >= cap - d ? cap : d + n);
             drain();
         }
 
         @Override public void cancel() {
             if (!cancelled.compareAndSet(false, true)) return;
-            var set = subscribers.get(key(accountId, sessionId));
-            if (set != null) set.remove(this);
+            var subscriberKey = key(accountId, sessionId);
+            subscribers.computeIfPresent(subscriberKey, (ignored, set) -> {
+                set.remove(this);
+                return set.isEmpty() ? null : set;
+            });
             buffer.clear();
         }
     }
