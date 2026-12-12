@@ -217,6 +217,35 @@ class MarketDataToolsTest {
     }
 
     @Test
+    void recentHistoricalRangeDoesNotCompareOldCloseWithTodaysQuote(@TempDir Path home) {
+        var today = java.time.Instant.now().atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+        var historicalDate = today.minusDays(3);
+        var k = new FakeKlines();
+        k.bars = List.of(new KlineStore.Bar(historicalDate, new BigDecimal("100"),
+            new BigDecimal("105"), new BigDecimal("95"), new BigDecimal("102"),
+            1000L, new BigDecimal("100")));
+        k.latest = historicalDate;
+        var q = GlobalQuote.builder(StockIdentity.of("600519", Market.CN))
+            .name("贵州茅台").curPrice(new BigDecimal("110"))
+            .lastClose(new BigDecimal("108")).timestamp(java.time.Instant.now()).build();
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return q; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+        };
+        var ability = new MarketAbility(quotes, null, null, null, k,
+            new FakeFundamentals(), new AlertService(new FileAlertStore(home)));
+        var r = registry(ability).invoke("get_price_history",
+            Map.of("code", "600519", "from", historicalDate.toString(),
+                "to", historicalDate.toString()));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertFalse(r.text().contains("上一交易日日线收盘"),
+            "三日前的历史 K 线不得与今天的昨收快照做 mismatch 比较");
+    }
+
+    @Test
     void priceHistoryOverlaysTodayBarWithQuoteSnapshot(@TempDir Path home) {
         var today = LocalDate.now();
         var k = new FakeKlines();
