@@ -112,10 +112,10 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
                 + "                    WHEN failure_count + 1 >= ? THEN 0 ELSE ? END, "
                 + "last_fired_at = ?, last_status = ?, last_error = ?, "
                 + "lease_owner = NULL, lease_expires_at = 0 "
-                + "WHERE account_id = ? AND id = ? AND (? IS NULL OR lease_owner = ?)",
+                + "WHERE account_id = ? AND id = ? AND COALESCE(lease_owner, '') = COALESCE(?, COALESCE(lease_owner, ''))",
             ok ? 1 : 0, ok ? 1 : 0, SchedulerRules.MAX_CONSECUTIVE_FAILURES,
             ok ? 1 : 0, nextFireAt, SchedulerRules.MAX_CONSECUTIVE_FAILURES, nextFireAt,
-            System.currentTimeMillis(), ok ? "ok" : "failed", error, accountId, id, owner, owner);
+            System.currentTimeMillis(), ok ? "ok" : "failed", error, accountId, id, owner);
     }
 
     @Override
