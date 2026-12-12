@@ -172,27 +172,34 @@ class PortfolioServiceTest {
     // ── 缺陷 1：损坏文件 → 静默重置 → 下次写覆盖原文件 ──────────
 
     @Test
-    void corruptFile_shouldNotSilentlyResetToInitialCash(@TempDir Path homeDir) throws Exception {
-        // 账户分区后持仓落在 store/accounts/<local>/portfolio.json
+    void corruptFileFailsClosedAfterPreservingOriginalAndBackup(@TempDir Path homeDir) throws Exception {
         Path file = homeDir.resolve(com.jujin.agent.config.StoragePaths.accountPath(
             com.jujin.agent.storage.AccountContext.LOCAL_ID, "portfolio.json"));
         Files.createDirectories(file.getParent());
-        Files.writeString(file, "{ 这不是合法 JSON");
+        String original = "{ 这不是合法 JSON";
+        Files.writeString(file, original);
 
         var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var error = assertThrows(IllegalStateException.class, () -> svc.state(ACC));
 
-        // 现状：静默回到初始现金（100 万），且没有任何备份
-        assertEquals(0, svc.state(ACC).cash().compareTo(new BigDecimal("1000000")),
-            "现状：损坏文件被静默当成全新组合（初始 100 万现金）");
-        assertTrue(Files.exists(file), "原文件仍在（但下次 save 会被覆盖）");
-
-        // 期望（修复后）：原始内容必须被备份，且不应伪装成"全新组合"而不留痕迹
+        assertTrue(error.getMessage().contains("持仓文件损坏"), error.getMessage());
+        assertEquals(original, Files.readString(file), "原始损坏文件不得被覆盖");
         try (var s = Files.list(file.getParent())) {
-            var backups = s.filter(p -> p.getFileName().toString().contains("corrupt")).toList();
-            assertFalse(backups.isEmpty(),
-                "缺陷 1：损坏的组合文件必须先备份（WatchlistStore 就是这么做的），"
-                    + "否则下一次 save 会覆盖原文件，持仓永久丢失");
+            var backups = s.filter(p -> p.getFileName().toString().contains(".corrupt-")).toList();
+            assertFalse(backups.isEmpty(), "损坏文件必须先备份");
+            assertEquals(original, Files.readString(backups.getFirst()));
         }
+    }
+
+    @Test
+    void saveFailureIsPropagatedInsteadOfReportedAsSuccess(@TempDir Path homeDir) throws Exception {
+        Path blocker = homeDir.resolve("not-a-directory");
+        Files.writeString(blocker, "file blocks creation of portfolio parent directory");
+        var repository = new FilePortfolioRepository(blocker);
+        var snapshot = new PortfolioSnapshot(new BigDecimal("1000000"), List.of(), List.of());
+
+        assertThrows(IllegalStateException.class, () -> repository.save(ACC, snapshot),
+            "底层原子写失败必须传播给 PortfolioService，不能伪装成成功");
     }
 
     // ── 缺陷 3：多 lot 估值必须按股数加权 ─────────────────────
