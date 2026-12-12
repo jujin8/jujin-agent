@@ -254,6 +254,24 @@ describe('useSessionStream', () => {
       .toBe('/api/sessions/sess%201/events?after=0')
   })
 
+  it('does not advance the replay cursor when an event handler throws', () => {
+    vi.useFakeTimers()
+    const { stream, handlers } = setup()
+    handlers.onDelta.mockImplementationOnce(() => { throw new Error('render failed') })
+    stream.start('s-handler-failure')
+    const first = FakeEventSource.all.at(-1)!
+    first.emit('agent', 'message', {
+      v: 1, seq: 55, type: 'model_delta', at: Date.now(),
+      data: { text: 'retry me', turnId: 't-handler' },
+    })
+    first.fail()
+    vi.advanceTimersByTime(400)
+
+    const retry = FakeEventSource.all.at(-1)!
+    expect(retry.url).toContain('after=0')
+    stream.stop()
+  })
+
   it('malformed SSE frames do not reset the bounded retry budget', () => {
     vi.useFakeTimers()
     const { stream, handlers } = setup()
