@@ -125,13 +125,25 @@ public final class SsrfGuard {
             int first = b[0] & 0xFF;
             int second = b[1] & 0xFF;
             // 云元数据服务（AWS/GCP/阿里云等统一在 169.254.169.254，已由链路本地覆盖）
+            int third = b[2] & 0xFF;
             if (first == 100 && second >= 64 && second <= 127) return "CGNAT(100.64/10)";
             if (first == 0) return "保留段 0/8";
             if (first >= 240) return "保留段 240/4";
-            if (first == 192 && second == 0 && (b[2] & 0xFF) == 0) return "保留段 192.0.0/24";
+            if (first == 192 && second == 0 && (third == 0 || third == 2)) {
+                return "保留段 192.0.0/24 或 TEST-NET-1";
+            }
+            if (first == 192 && second == 88 && third == 99) return "保留段 192.88.99/24";
+            if (first == 198 && (second == 18 || second == 19)) return "基准测试保留段 198.18/15";
+            if (first == 198 && second == 51 && third == 100) return "文档保留段 TEST-NET-2";
+            if (first == 203 && second == 0 && third == 113) return "文档保留段 TEST-NET-3";
         } else if (b.length == 16) {
             // IPv6 唯一本地地址 fc00::/7
             if ((b[0] & 0xFE) == 0xFC) return "IPv6 唯一本地";
+            // 文档用途地址 2001:db8::/32 不属于可抓取公网目标。
+            if ((b[0] & 0xFF) == 0x20 && (b[1] & 0xFF) == 0x01
+                    && (b[2] & 0xFF) == 0x0D && (b[3] & 0xFF) == 0xB8) {
+                return "IPv6 文档保留段 2001:db8::/32";
+            }
         }
         return null;
     }
