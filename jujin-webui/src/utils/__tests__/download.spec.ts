@@ -5,7 +5,6 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  document.body.innerHTML = ''
 })
 
 describe('downloadBlob', () => {
@@ -13,13 +12,27 @@ describe('downloadBlob', () => {
     vi.useFakeTimers()
     const create = vi.fn().mockReturnValue('blob:test-download')
     const revoke = vi.fn()
+    const click = vi.fn()
+    const remove = vi.fn()
+    const appendChild = vi.fn()
+    const anchor = { href: '', download: '', style: {}, click, remove }
+
     vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke })
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    vi.stubGlobal('document', {
+      createElement: vi.fn().mockReturnValue(anchor),
+      body: { appendChild },
+    })
+    vi.stubGlobal('window', {
+      setTimeout: (callback: () => void, delayMs: number) => setTimeout(callback, delayMs),
+    })
 
     downloadBlob(new Blob(['hello']), 'chat.txt', 1000)
 
     expect(create).toHaveBeenCalledOnce()
+    expect(appendChild).toHaveBeenCalledWith(anchor)
+    expect(anchor.download).toBe('chat.txt')
     expect(click).toHaveBeenCalledOnce()
+    expect(remove).toHaveBeenCalledOnce()
     expect(revoke).not.toHaveBeenCalled()
     vi.advanceTimersByTime(999)
     expect(revoke).not.toHaveBeenCalled()
