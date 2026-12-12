@@ -35,8 +35,12 @@ class FakeEventSource {
 
   /** 模拟一帧 SSE：event 名 + JSON envelope（后端 Envelope.toMap 形状）。 */
   emit(eventName: string, type: string, data: any, seq = 1) {
-    const frame = { v: 1, seq, type, at: Date.now(), data }
-    const e = { data: JSON.stringify(frame) }
+    this.emitRaw(eventName, JSON.stringify({ v: 1, seq, type, at: Date.now(), data }))
+  }
+
+  /** 模拟任意原始 SSE data（用于 malformed 帧测试）。 */
+  emitRaw(eventName: string, raw: string) {
+    const e = { data: raw }
     this.listeners.get(eventName)?.forEach(cb => cb(e))
     if (eventName === 'message') this.onmessage?.(e)
   }
@@ -260,10 +264,7 @@ describe('useSessionStream', () => {
     handlers.onDelta.mockImplementationOnce(() => { throw new Error('render failed') })
     stream.start('s-handler-failure')
     const first = FakeEventSource.all.at(-1)!
-    first.emit('agent', 'message', {
-      v: 1, seq: 55, type: 'model_delta', at: Date.now(),
-      data: { text: 'retry me', turnId: 't-handler' },
-    })
+    first.emit('agent', 'model_delta', { text: 'retry me', turnId: 't-handler' }, 55)
     first.fail()
     vi.advanceTimersByTime(400)
 
@@ -281,7 +282,7 @@ describe('useSessionStream', () => {
     vi.advanceTimersByTime(400)
 
     const second = FakeEventSource.all.at(-1)!
-    second.emit('agent', 'message', 'not-json')
+    second.emitRaw('agent', 'not-json')
     second.fail()
 
     expect(handlers.onStreamError).toHaveBeenCalledOnce()
