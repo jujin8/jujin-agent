@@ -10,6 +10,7 @@ import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,6 +102,37 @@ class WebFetcherTest {
             () -> fetcher(url -> SsrfGuard.Verdict.ok())
                 .fetch(base() + "/loop", Duration.ofSeconds(5)));
         assertTrue(error.getMessage().contains("重定向次数"), error.getMessage());
+    }
+
+    @Test
+    void slowStreamingBodyCannotOutliveRequestDeadline() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/slow", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write('a');
+                out.flush();
+                Thread.sleep(700);
+                out.write('b');
+                out.flush();
+            } catch (IOException | InterruptedException ignored) {
+                // Client closes the body when its total request deadline expires.
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+
+        long started = System.nanoTime();
+        var error = assertThrows(IOException.class,
+            () -> fetcher(url -> SsrfGuard.Verdict.ok())
+                .fetch(base() + "/slow", Duration.ofMillis(120)));
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+
+        assertTrue(error.getMessage().contains("超时"), error.getMessage());
+        assertTrue(elapsedMs < 1_000, "body read must obey the request deadline, elapsed=" + elapsedMs);
     }
 
     @Test
