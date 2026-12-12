@@ -254,6 +254,24 @@ describe('useSessionStream', () => {
       .toBe('/api/sessions/sess%201/events?after=0')
   })
 
+  it('switching sessions cancels a pending retry for the previous session', () => {
+    vi.useFakeTimers()
+    const { stream } = setup()
+    stream.start('old-session')
+    const oldSource = FakeEventSource.all.at(-1)!
+    oldSource.fail()
+
+    stream.start('new-session')
+    const newSource = FakeEventSource.all.at(-1)!
+    vi.advanceTimersByTime(400)
+
+    expect(FakeEventSource.all).toHaveLength(2,
+      '旧会话的延迟重连不能在新会话 start 后重新打开旧流')
+    expect(newSource.url).toContain('/new-session/events')
+    expect(oldSource.closed).toBe(true)
+    stream.stop()
+  })
+
   it('断流重连一次仍失败才 onStreamError，并解锁进度', () => {
     vi.useFakeTimers()
     const { stream, handlers } = setup()

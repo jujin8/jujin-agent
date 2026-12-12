@@ -40,6 +40,7 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
   let abortController: AbortController | null = null
   let lastSeq = 0
   let retryUsed = false
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
 
   function closeStream() {
@@ -56,6 +57,10 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
   function stop() {
     stopped = true
     retryUsed = true // 关流后不再安排重连（start 会重新置 false）
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
     closeStream()
   }
 
@@ -180,7 +185,8 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
     closeStream()
     if (!retryUsed) {
       retryUsed = true
-      setTimeout(() => {
+      retryTimer = setTimeout(() => {
+        retryTimer = null
         if (!stopped && progress.active) open(sessionId)
       }, 400)
       return
