@@ -275,6 +275,44 @@ describe('useSessionStream', () => {
 })
 
 describe('cloud fetch SSE', () => {
+  it('parses CRLF frames even when the blank-line separator crosses chunks', async () => {
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.0' },
+    } as any)
+    const frame = 'event: agent\r\n' + 'data: ' + JSON.stringify({
+      v: 1, seq: 8, type: 'model_delta', at: Date.now(),
+      data: { text: 'CRLF 增量', turnId: 't-crlf' },
+    }) + '\r\n\r\n'
+    const separator = frame.lastIndexOf('\r\n\r\n')
+    const streamBody = new ReadableStream({
+      start(controller) {
+        // Split between the two CRLF line terminators of the blank separator.
+        controller.enqueue(new TextEncoder().encode(frame.slice(0, separator + 2)))
+        controller.enqueue(new TextEncoder().encode(frame.slice(separator + 2)))
+        controller.close()
+      },
+    })
+    vi.spyOn(api, 'stream').mockResolvedValue(new Response(streamBody, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    const { stream, handlers } = setup()
+
+    stream.start('s-crlf')
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(handlers.onDelta).toHaveBeenCalledWith({ text: 'CRLF 增量', turnId: 't-crlf' })
+    expect(stream.progress.status).toBe('正在回答…')
+    stream.stop()
+  })
+
   it('uses fetch stream and parses named agent frames', async () => {
     configureApiHost({
       schemaVersion: 1,
