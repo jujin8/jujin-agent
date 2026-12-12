@@ -103,6 +103,20 @@ class PortfolioServiceTest {
     }
 
     @Test
+    void applyRejectsMissingDecisionInsteadOfTreatingItAsSell(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var missingDecision = new TradeIntent("2026-11-04", "600519", "贵州茅台",
+            null, 50, new BigDecimal("100.00"), "测试理由");
+
+        assertThrows(IllegalArgumentException.class,
+            () -> svc.apply(ACC, missingDecision, Market.CN));
+        var after = svc.state(ACC);
+        assertEquals(0, after.cash().compareTo(new BigDecimal("1000000")));
+        assertTrue(after.holdings().isEmpty());
+        assertTrue(after.trades().isEmpty());
+    }
+
+    @Test
     void applyInfersMarketWhenCallerOmitsIt(@TempDir Path homeDir) {
         var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
         var usIntent = new TradeIntent("2026-11-04", "AAPL", "Apple",
