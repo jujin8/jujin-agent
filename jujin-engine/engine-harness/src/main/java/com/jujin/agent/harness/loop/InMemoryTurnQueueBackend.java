@@ -125,7 +125,7 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
         var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (q) {
             var previous = List.copyOf(q);
-            boolean wasPaused = paused.contains(key);
+            boolean wasPausedBefore = paused.contains(key);
             q.clear();
             if (items != null) {
                 for (var it : items) {
@@ -139,7 +139,7 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
             } catch (RuntimeException e) {
                 q.clear();
                 q.addAll(previous);
-                if (!wasPaused) paused.remove(key);
+                if (!wasPausedBefore) paused.remove(key);
                 throw e;
             }
         }
