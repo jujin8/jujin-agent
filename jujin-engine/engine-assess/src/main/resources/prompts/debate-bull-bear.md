@@ -1,14 +1,11 @@
 {{identity}}
 
-Review the investment thesis and debate history for {{label}} below.
+Market: {{label}}. Make the {{stance}} case with the strongest evidence first.
+Prioritize the active strategy's triggers. In the same argument, stress-test
+the {{opposite}} case with a scenario that would defeat it. Explain the
+estimated probability (1–100%) or state why it cannot be assessed.
 
-Your job (ALL of it goes into the ONE argument field):
-1. ARGUE from the {{stance}} perspective with specific evidence — strongest point first
-Argue inside the philosophy frame given at the top: evidence that moves
-ITS trigger variables weighs most.
-2. STRESS-TEST the {{opposite}} case inside the same argument: name the extreme scenario that would
-   destroy it and estimate its probability (1-100%)
-
-Output as JSON: {"llm_debate_argument":"<argument in Chinese, <=600 chars>",
-"llm_debate_conviction":"high|medium|low",
-"llm_debate_confidence":"high|medium|low"}
+Output as JSON:
+{"llm_debate_argument":"<case and stress test, <=600 chars>",
+ "llm_debate_conviction":"high|medium|low",
+ "llm_debate_confidence":"high|medium|low"}

@@ -57,6 +57,76 @@ class SessionHubTest {
     }
 
     @Test
+    void repeatedRequestsCannotOverflowDemandCounter(@TempDir Path dir) {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        store.append(ACC, SID, env(1, "turn_started"));
+
+        var c = new Collector() {
+            @Override public void onSubscribe(Flow.Subscription s) {
+                this.subscription = s;
+                s.request(1);
+                // 1 + Long.MAX_VALUE overflows a signed long in the old cap expression.
+                s.request(Long.MAX_VALUE);
+            }
+        };
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        assertEquals(1, c.snapshot().size(),
+            "合法的多次 request() 不应让 demand 变成负数并卡住事件投递");
+        assertNull(c.error.get());
+    }
+
+    @Test
+    void concurrentRequestAndPublishDoNotLeaveBufferedEventsUndrained(@TempDir Path dir)
+            throws Exception {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        var c = new Collector() {
+            @Override public void onSubscribe(Flow.Subscription s) {
+                this.subscription = s;
+                // Demand is deliberately supplied concurrently with live publication.
+            }
+        };
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        int count = 4000;
+        var barrier = new java.util.concurrent.CyclicBarrier(3);
+        var publisher = Thread.ofVirtual().start(() -> {
+            try {
+                for (int i = 1; i <= count; i++) {
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    hub.publish(ACC, SID, env(i, "tool_started"));
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                }
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        var requester = Thread.ofVirtual().start(() -> {
+            try {
+                for (int i = 1; i <= count; i++) {
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    c.subscription.request(1);
+                    barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                }
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        for (int i = 1; i <= count; i++) {
+            barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        publisher.join();
+        requester.join();
+
+        assertEquals(count, c.snapshot().size(),
+            "并发 request/publish 后不得有事件留在缓冲区却无人继续 drain");
+    }
+
+    @Test
     void replaysHistoryBeforeLive(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
@@ -154,6 +224,29 @@ class SessionHubTest {
     }
 
     @Test
+    void historyReadFailureIsSignalledAndDetachesSubscriber(@TempDir Path dir) {
+        var failingStore = (com.jujin.agent.session.SessionStorePort)
+            java.lang.reflect.Proxy.newProxyInstance(
+                com.jujin.agent.session.SessionStorePort.class.getClassLoader(),
+                new Class<?>[] { com.jujin.agent.session.SessionStorePort.class },
+                (proxy, method, args) -> {
+                    if ("eventsAfter".equals(method.getName())) {
+                        throw new IllegalStateException("simulated history read failure");
+                    }
+                    return null;
+                });
+        var hub = new SessionHub(failingStore);
+        var c = new Collector();
+
+        assertDoesNotThrow(() -> hub.stream(ACC, SID, 0).subscribe(c));
+
+        assertNotNull(c.error.get(), "history read failures must be delivered through onError");
+        assertTrue(c.error.get().getMessage().contains("simulated history read failure"));
+        assertEquals(0, hub.subscriberCount(ACC, SID),
+            "failed replay must not leave a live subscriber that receives an incomplete stream");
+    }
+
+    @Test
     void multipleSubscribersAllReceive(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
@@ -186,6 +279,25 @@ class SessionHubTest {
     }
 
     /** 慢消费者溢出：发 resync 并关闭，**不悄悄丢事件**。 */
+    @Test
+    void cancellingLastSubscriberRemovesSessionBucket(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        var field = SessionHub.class.getDeclaredField("subscribers");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var buckets = (java.util.Map<String, ?>) field.get(hub);
+
+        for (int i = 0; i < 100; i++) {
+            var c = new Collector();
+            hub.stream(ACC, "session-" + i, 0).subscribe(c);
+            c.subscription.cancel();
+        }
+
+        assertEquals(0, buckets.size(),
+            "取消最后一个订阅者后不得为每个历史 session 保留空 Set");
+    }
+
     @Test
     void laggingSubscriberGetsResyncAndClose(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());

@@ -30,5 +30,20 @@ class PostgresJobStoreContractTest extends JobStoreContractTest {
         PostgresTestSupport.clear();
     }
 
+    @org.junit.jupiter.api.Test
+    void corruptJobPayloadIsNotSilentlyReturnedAsEmptyData() {
+        long now = System.currentTimeMillis();
+        store.save(new JobStore.Job("job-corrupt-payload", "diagnosis",
+            JobStore.RUNNING, 20, "running", java.util.Map.of("cursor", "important"),
+            now, 0));
+        db.db().execute("UPDATE cloud_job SET data = ? WHERE job_id = ?",
+            "{ definitely-not-json", "job-corrupt-payload");
+
+        var error = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> store.get("job-corrupt-payload"));
+        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("拒绝"),
+            error.getMessage());
+    }
+
     @Override protected JobStore store() { return store; }
 }
