@@ -119,9 +119,6 @@ class MarketMarketDataFeedTest {
             feed.close();
         }
     }
-            feed.close();
-        }
-    }
 
     @Test
     void failingAdapterIsDisabledAfterThreeFailuresAndRecovers() throws Exception {
