@@ -187,14 +187,26 @@ public final class SessionHub {
 
         private void drain() {
             if (!draining.compareAndSet(false, true)) return;
+            boolean ownsDrain = true;
             try {
-                EventProtocol.Envelope e;
-                while (!cancelled.get() && demand.get() > 0 && (e = buffer.poll()) != null) {
-                    demand.decrementAndGet();
-                    emit(e);
+                while (true) {
+                    EventProtocol.Envelope e;
+                    while (!cancelled.get() && demand.get() > 0 && (e = buffer.poll()) != null) {
+                        demand.decrementAndGet();
+                        emit(e);
+                    }
+
+                    // Release, then re-check. A concurrent request()/push() may have
+                    // observed draining=true just before this release and returned.
+                    draining.set(false);
+                    ownsDrain = false;
+                    if (cancelled.get() || demand.get() <= 0 || buffer.isEmpty()) return;
+                    if (!draining.compareAndSet(false, true)) return;
+                    ownsDrain = true;
                 }
             } finally {
-                draining.set(false);
+                // Do not clear another thread's drain ownership after a successful handoff.
+                if (ownsDrain) draining.set(false);
             }
         }
 
