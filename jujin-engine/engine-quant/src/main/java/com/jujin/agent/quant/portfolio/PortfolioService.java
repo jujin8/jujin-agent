@@ -165,12 +165,14 @@ public final class PortfolioService implements PortfolioPort {
                     + cash.setScale(2, RoundingMode.HALF_UP).toPlainString() + " 元");
             }
             cash = cash.subtract(cost);
+            if ((long) totalShares(code) + shares > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("单标的持仓股数超过支持上限");
+            }
             holdings.computeIfAbsent(code, k -> new ArrayList<>())
                 .add(new Holding(code, name, shares, price));
             trade = new Trade(LocalDate.now().toString(), code, name, dec, 0, price, shares, fee, why);
         } else {
-            var lots = holdings.get(code);
-            int held = lots == null ? 0 : lots.stream().mapToInt(Holding::shares).sum();
+            int held = totalShares(code);
             if (shares > held) {
                 throw new IllegalArgumentException("持仓不足：持有 " + held + " 股，不能卖出 "
                     + shares + " 股（禁止卖空/超卖）");
@@ -220,7 +222,7 @@ public final class PortfolioService implements PortfolioPort {
             // 买入：以可用现金为基数；股数向下取整，绝不因四舍五入超过可用现金。
             BigDecimal alloc = cash.multiply(BigDecimal.valueOf(positionPct))
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            shares = alloc.divide(price, 0, RoundingMode.DOWN).intValue();
+            shares = exactShareCount(alloc.divide(price, 0, RoundingMode.DOWN), "买入股数");
             // 佣金/过户费也必须能从可用现金支付（尤其 100% 仓位与最低佣金场景）。
             while (shares > 0) {
                 BigDecimal amount = price.multiply(BigDecimal.valueOf(shares));
@@ -230,12 +232,11 @@ public final class PortfolioService implements PortfolioPort {
             }
         } else {
             // 卖出：以现有持仓股数为基数
-            var lots = holdings.get(intent.code());
-            int held = lots == null ? 0 : lots.stream().mapToInt(Holding::shares).sum();
+            int held = totalShares(intent.code());
             if (held <= 0) return null; // 无持仓卖出不成交
-            shares = BigDecimal.valueOf(held).multiply(BigDecimal.valueOf(positionPct))
-                .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP).intValue();
-            shares = Math.min(Math.max(shares, 0), held);
+            BigDecimal requested = BigDecimal.valueOf(held).multiply(BigDecimal.valueOf(positionPct))
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
+            shares = exactShareCount(requested.min(BigDecimal.valueOf(held)).max(BigDecimal.ZERO), "卖出股数");
         }
         if (shares == 0) return null;
 
@@ -244,6 +245,9 @@ public final class PortfolioService implements PortfolioPort {
 
         if (isBuy) {
             BigDecimal cost = price.multiply(BigDecimal.valueOf(shares)).add(fee);
+            if ((long) totalShares(intent.code()) + shares > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("单标的持仓股数超过支持上限");
+            }
             cash = cash.subtract(cost);
             holdings.computeIfAbsent(intent.code(), k -> new ArrayList<>())
                 .add(new Holding(intent.code(), intent.name(), shares, price));
@@ -271,7 +275,7 @@ public final class PortfolioService implements PortfolioPort {
         BigDecimal holdingsValue = BigDecimal.ZERO;
         for (var entry : holdings.entrySet()) {
             var lots = entry.getValue();
-            int totalShares = lots.stream().mapToInt(Holding::shares).sum();
+            int totalShares = totalShares(entry.getKey());
             if (totalShares <= 0) continue;
             // 成本价必须按股数加权：各 lot 成本价的算术平均，在"先小仓试探、后加仓"这类
             // 股数差异大的形态下会把持仓市值算高/算低（实测两笔 lot 偏差可达 0.2%+）。
@@ -308,6 +312,24 @@ public final class PortfolioService implements PortfolioPort {
     }
 
     // ── Persistence ──────────────────────────────────────
+
+    /** 单标的累计持仓以 long 汇总，拒绝 int 溢出后再参与交易计算。 */
+    private int totalShares(String code) {
+        var lots = holdings.get(code);
+        long total = lots == null ? 0L : lots.stream().mapToLong(Holding::shares).sum();
+        if (total > Integer.MAX_VALUE) {
+            throw new IllegalStateException("单标的持仓股数已超过支持上限: " + code);
+        }
+        return (int) total;
+    }
+
+    private static int exactShareCount(BigDecimal value, String label) {
+        try {
+            return value.intValueExact();
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException(label + " 超出支持范围（最大 " + Integer.MAX_VALUE + "）", e);
+        }
+    }
 
     private void save() {
         try {
