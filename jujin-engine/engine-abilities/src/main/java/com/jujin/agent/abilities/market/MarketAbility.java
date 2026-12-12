@@ -178,7 +178,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         }
         var sb = new StringBuilder();
         sb.append(q.name() == null ? code : q.name()).append("（").append(q.code()).append("）\n");
-        appendQuoteTime(sb, q);
+        appendQuoteTime(sb, q, market);
         sb.append("现价：").append(q.curPrice()).append("\n");
         if (q.changePctComputed() != null) sb.append("涨跌幅：").append(q.changePctComputed()).append("%\n");
         if (q.open() != null) sb.append("今开：").append(q.open()).append("  昨收：").append(q.lastClose()).append("\n");
@@ -428,11 +428,22 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
 
     /** 统一行情快照时间（Asia/Shanghai），避免把估值日/日线日混成当前。 */
     private static void appendQuoteTime(StringBuilder sb,
-                                        com.jujin.agent.market.model.GlobalQuote q) {
+                                        com.jujin.agent.market.model.GlobalQuote q,
+                                        Market market) {
         if (q == null || q.timestamp() == null) return;
+        ZoneId zone = marketZone(market);
         sb.append("数据时间：")
-            .append(QUOTE_TIME.format(q.timestamp().atZone(ZoneId.of("Asia/Shanghai"))))
-            .append("（Asia/Shanghai）\n");
+            .append(QUOTE_TIME.format(q.timestamp().atZone(zone)))
+            .append("（").append(zone.getId()).append("）\n");
+    }
+
+    /** 行情快照日期必须按标的交易所时区解释，不能把美股/港股时间强行折算成上海日期。 */
+    private static ZoneId marketZone(Market market) {
+        return switch (market == null ? Market.CN : market) {
+            case CN -> ZoneId.of("Asia/Shanghai");
+            case HK -> ZoneId.of("Asia/Hong_Kong");
+            case US -> ZoneId.of("America/New_York");
+        };
     }
 
     /** 成交额（万元）转亿元，供日线/快照对照；缺失返回 —。 */
@@ -455,13 +466,15 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         if (quotes == null || bars == null || bars.isEmpty()) return null;
         var last = bars.get(bars.size() - 1);
         // 只对最近几天的日线查询快照，避免历史查询无条件联网。
-        if (last.date().isBefore(LocalDate.now().minusDays(4))) return null;
+        ZoneId zone = marketZone(market);
+        LocalDate marketToday = LocalDate.now(zone);
+        if (last.date().isBefore(marketToday.minusDays(4))) return null;
         try {
             var q = quotes.latest(StockIdentity.of(code, market));
             if (q == null || q.curPrice() == null) return null;
             LocalDate quoteDate = q.timestamp() == null
-                ? LocalDate.now(ZoneId.of("Asia/Shanghai"))
-                : q.timestamp().atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
+                ? marketToday
+                : q.timestamp().atZone(zone).toLocalDate();
             if (quoteDate.isBefore(last.date())) return null;
             if (!quoteDate.equals(last.date())) {
                 return new QuoteCheck(null, q, true);
