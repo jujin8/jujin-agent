@@ -208,11 +208,12 @@ class SessionHubTest {
         var hub = new SessionHub(store);
         store.append(ACC, SID, env(1, "turn_started"));
 
-        // 一个从不消费的订阅者（request(0) → 缓冲只进不出）
+        // 一个只消费一条、之后不再请求的订阅者（request(1) 后 demand 归零）：
+        // 不能再用 request(0) 模拟“不消费”，新语义下 request(0) 会按 Flow 契约终止订阅。
         var lagging = new Collector() {
             @Override public void onSubscribe(Flow.Subscription s) {
                 this.subscription = s;
-                s.request(0);      // 不请求任何事件 → 缓冲不会被消费
+                s.request(1);      // 只消费一条，之后缓冲只进不出
             }
         };
         hub.stream(ACC, SID, 0).subscribe(lagging);
