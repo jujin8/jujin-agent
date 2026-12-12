@@ -57,6 +57,22 @@ class SessionHubTest {
     }
 
     @Test
+    void nonPositiveDemandSignalsOnErrorAndDetachesSubscriber(@TempDir Path dir) {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        var c = new Collector() {
+            @Override public void onSubscribe(Flow.Subscription subscription) {
+                this.subscription = subscription;
+                subscription.request(0);
+            }
+        };
+
+        assertDoesNotThrow(() -> hub.stream(ACC, SID, 0).subscribe(c));
+        assertInstanceOf(IllegalArgumentException.class, c.error.get());
+        assertEquals(0, hub.subscriberCount(ACC, SID));
+    }
+
+    @Test
     void replaysHistoryBeforeLive(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
