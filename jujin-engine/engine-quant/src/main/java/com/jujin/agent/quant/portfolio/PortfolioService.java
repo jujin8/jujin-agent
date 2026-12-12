@@ -67,18 +67,27 @@ public final class PortfolioService implements PortfolioPort {
 
     /** 从指定账户快照重载内存态（先清空，避免两个账户的数据叠加）。 */
     private void reload(String accountId) {
-        trades.clear();
-        holdings.clear();
+        // Read and validate the complete snapshot before touching the currently bound account.
+        // A transient read failure while switching A -> B must not clear A's cache while leaving
+        // loadedAccountId=A; otherwise the next A request would trust the now-empty cache.
         var snapshot = repository.load(accountId);
+        if (snapshot == null) {
+            throw new IllegalStateException("组合仓储返回空快照: " + accountId);
+        }
+        var nextTrades = snapshot.trades() == null ? List.<Trade>of() : snapshot.trades();
+        var nextHoldings = snapshot.holdings() == null ? List.<Holding>of() : snapshot.holdings();
+        var groupedHoldings = new LinkedHashMap<String, List<Holding>>();
+        for (var holding : nextHoldings) {
+            groupedHoldings.computeIfAbsent(holding.code(), k -> new ArrayList<>()).add(holding);
+        }
+
+        trades.clear();
+        trades.addAll(nextTrades);
+        holdings.clear();
+        holdings.putAll(groupedHoldings);
         cash = snapshot.cash() == null ? PortfolioCodec.INITIAL_CASH : snapshot.cash();
         loadedVersion = snapshot.version();
         loadedAccountId = accountId;
-        if (snapshot.trades() != null) trades.addAll(snapshot.trades());
-        if (snapshot.holdings() != null) {
-            for (var h : snapshot.holdings()) {
-                holdings.computeIfAbsent(h.code(), k -> new ArrayList<>()).add(h);
-            }
-        }
     }
 
     /**
