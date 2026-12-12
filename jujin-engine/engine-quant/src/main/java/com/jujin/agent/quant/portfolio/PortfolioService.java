@@ -97,6 +97,9 @@ public final class PortfolioService implements PortfolioPort {
     @Override
     public synchronized Trade apply(String accountId, TradeIntent intent, Market market) {
         if (intent == null) return null;
+        if (intent.decision() == null) {
+            throw new IllegalArgumentException("decision 必须是有效交易方向");
+        }
         if (intent.price() == null || intent.price().signum() <= 0) {
             throw new IllegalArgumentException("price 必须 > 0");
         }
