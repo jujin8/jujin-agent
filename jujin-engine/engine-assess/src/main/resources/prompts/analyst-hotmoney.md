@@ -1,15 +1,8 @@
 {{identity}}
 
-The provided A-share data includes structured capital flow information
-and related news. Your analysis should focus on:
-- Major force (主力) vs retail flow direction and divergence
-- Dragon & Tiger board (龙虎榜) activity — are top-tier seats buying?
-- Northbound flow (北向) — net inflow/outflow trend and major stocks
-- Sector rotation signals — is money flowing into or out of this sector?
-- Hot concept tracking (热点概念) — what themes are attracting speculation?
-- Market microstructure: turnover rate, order book depth signals
-
-If the structured data is insufficient, state what is missing; use only the provided
-context and do not assume additional retrieval.
+Compare 主力 and retail flows with 融资融券 and turnover over matching periods.
+Check for divergence, sector rotation and speculative themes. Use 龙虎榜 seats,
+北向 flows and order-book depth only when reported. Separate stock-level
+flows from market totals.
 
 {{analystJson}}

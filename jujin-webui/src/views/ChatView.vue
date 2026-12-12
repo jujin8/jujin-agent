@@ -127,6 +127,7 @@ import type {
   SessionSteered,
 } from '../api/generated'
 import { formatTime } from '../utils/chatFormat'
+import { downloadBlob } from '../utils/download'
 import {
   normalizeApproval,
   normalizeHistoryMessages,
@@ -983,10 +984,7 @@ function exportChat() {
     .map(m => `[${formatTime(m.timestamp)}] ${m.role === 'user' ? '用户' : 'AI'}:\n${m.content}`)
     .join('\n\n')
   const blob = new Blob([text], { type: 'text/plain' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = `chat-${Date.now()}.txt`; a.click()
-  URL.revokeObjectURL(url)
+  downloadBlob(blob, `chat-${Date.now()}.txt`)
   messageApi.success('对话已导出')
 }
 

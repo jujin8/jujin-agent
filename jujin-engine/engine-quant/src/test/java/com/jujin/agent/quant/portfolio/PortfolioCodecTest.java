@@ -40,4 +40,32 @@ class PortfolioCodecTest {
         assertTrue(decoded.trades().isEmpty());
         assertTrue(decoded.holdings().isEmpty());
     }
+    @Test
+    void malformedTradeCollectionIsRejectedInsteadOfBecomingEmptyHistory() {
+        var json = JsonUtils.parseObject("""
+            {"cash":"1000000","trades":"corrupt","holdings":[]}
+            """);
+        var error = assertThrows(IllegalStateException.class,
+            () -> PortfolioCodec.decode(json, 1));
+        assertTrue(error.getMessage().contains("trades"), error.getMessage());
+    }
+
+    @Test
+    void malformedHoldingCollectionIsRejectedInsteadOfBecomingEmptyPositions() {
+        var json = JsonUtils.parseObject("""
+            {"cash":"1000000","trades":[],"holdings":{"code":"600519"}}
+            """);
+        var error = assertThrows(IllegalStateException.class,
+            () -> PortfolioCodec.decode(json, 1));
+        assertTrue(error.getMessage().contains("holdings"), error.getMessage());
+    }
+
+    @Test
+    void absentCollectionsRemainCompatibleWithLegacyEmptySnapshots() {
+        var json = JsonUtils.parseObject("{\"cash\":\"1000000\"}");
+        var snapshot = PortfolioCodec.decode(json, 1);
+        assertTrue(snapshot.trades().isEmpty());
+        assertTrue(snapshot.holdings().isEmpty());
+    }
+
 }

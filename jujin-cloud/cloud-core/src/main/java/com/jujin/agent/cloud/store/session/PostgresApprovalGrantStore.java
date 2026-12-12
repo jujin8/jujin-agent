@@ -27,7 +27,7 @@ public final class PostgresApprovalGrantStore implements ApprovalGrantStore {
     public void grant(SessionKey key, String toolName, long ttlMs) {
         if (key == null || toolName == null || toolName.isBlank()) return;
         long now = System.currentTimeMillis();
-        long expires = ttlMs <= 0 ? now : now + ttlMs;
+        long expires = expiresAt(now, ttlMs);
         String sql = "INSERT INTO cloud_approval_grant(account_id, session_id, tool, created_at, expires_at) "
             + "VALUES (?, ?, ?, ?, ?)";
         if ("postgresql".equals(db.dialect().dialectId())) {
@@ -35,12 +35,29 @@ public final class PostgresApprovalGrantStore implements ApprovalGrantStore {
                     + "DO UPDATE SET expires_at = EXCLUDED.expires_at",
                 key.accountId(), key.sessionId(), toolName, now, expires);
         } else {
-            try {
-                db.execute(sql, key.accountId(), key.sessionId(), toolName, now, expires);
-            } catch (RuntimeException ignored) {
-                // 已存在，幂等
+            // Portable fallback for non-Postgres test/embedded dialects: update first, then
+            // insert. If another writer wins the insert race, retry the update; never swallow
+            // connection/schema/constraint failures as though the grant already existed.
+            int updated = db.execute("UPDATE cloud_approval_grant SET expires_at = ? "
+                    + "WHERE account_id = ? AND session_id = ? AND tool = ?",
+                expires, key.accountId(), key.sessionId(), toolName).rows();
+            if (updated == 0) {
+                try {
+                    db.execute(sql, key.accountId(), key.sessionId(), toolName, now, expires);
+                } catch (RuntimeException insertFailure) {
+                    int retried = db.execute("UPDATE cloud_approval_grant SET expires_at = ? "
+                            + "WHERE account_id = ? AND session_id = ? AND tool = ?",
+                        expires, key.accountId(), key.sessionId(), toolName).rows();
+                    if (retried == 0) throw insertFailure;
+                }
             }
         }
+    }
+
+
+    static long expiresAt(long now, long ttlMs) {
+        if (ttlMs <= 0) return now;
+        return ttlMs > Long.MAX_VALUE - now ? Long.MAX_VALUE : now + ttlMs;
     }
 
     @Override

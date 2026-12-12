@@ -436,7 +436,8 @@ public final class MarketDataFeed {
         if (candidates.isEmpty()) return null;
 
         var allItems = new ArrayList<DataItem>();
-        try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+        var exec = Executors.newVirtualThreadPerTaskExecutor();
+        try {
             var pending = new ArrayList<Pending>();
             for (var a : candidates) {
                 long started = System.nanoTime();
@@ -512,6 +513,11 @@ public final class MarketDataFeed {
                     break;
                 }
             }
+        } finally {
+            // ExecutorService.close() performs an orderly shutdown and waits for every task.
+            // A provider that ignores interruption can therefore defeat collectDeadline.
+            // shutdownNow() requests cancellation without making the caller wait for that provider.
+            exec.shutdownNow();
         }
         return TopicNormalizer.normalize(topic, allItems);
     }
@@ -746,13 +752,23 @@ public final class MarketDataFeed {
             }
 
             try {
-                // 探测不写台账统计：healthCheck 只是读一眼，不能改动业务成功/失败与熔断状态。
-                var items = fetchFirstHit(topic, HEALTH_PROBE_CODE, Market.CN, null, Set.of(), false);
-                if (!items.isEmpty()) {
-                    result.put(t, Map.of("registered", true, "available", true));
-                } else {
-                    result.put(t, Map.of("registered", true, "available", false));
+                // 探测每个已注册市场，而不是只用 CN 的 600519。否则 US/HK-only
+                // topics 被错误标记为 unavailable，即使其适配器完全健康。
+                boolean available = false;
+                var markets = adapters.stream()
+                    .filter(a -> a.isEnabled() && !disabled.contains(a.name()) && a.topics().contains(topic))
+                    .flatMap(a -> a.markets().stream())
+                    .distinct()
+                    .toList();
+                for (var market : markets) {
+                    String code = healthProbeCode(market);
+                    var items = fetchFirstHit(topic, code, market, null, Set.of(), false);
+                    if (!items.isEmpty()) {
+                        available = true;
+                        break;
+                    }
                 }
+                result.put(t, Map.of("registered", true, "available", available));
             } catch (Exception e) {
                 LOG.warn("Health probe failed for {}: {}", t, e.getMessage());
                 result.put(t, Map.of("registered", true, "available", false, "error", e.getMessage()));
@@ -761,8 +777,19 @@ public final class MarketDataFeed {
         return result;
     }
 
+
+    /** 代表性只读探针代码；每个市场都必须用该市场自己的代码/适配器路径。 */
+    private static String healthProbeCode(Market market) {
+        return switch (market) {
+            case CN -> HEALTH_PROBE_CODE;
+            case US -> "AAPL";
+            case HK -> "00700";
+        };
+    }
+
     /** 关闭健康探测调度器 — 热重启时防平台线程泄漏（此前无人关闭）。 */
     public void close() {
         recoveryScheduler.shutdownNow();
     }
 }
+

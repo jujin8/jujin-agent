@@ -55,6 +55,12 @@ class ContextDigestTest {
     }
 
     @Test
+    void emptyDigestUsesTheSameStructuredResponseAsARealSummary() {
+        String empty = "{\"summary\":\"" + ContextDigest.NOTHING + "\"}";
+        assertTrue(ContextDigest.SYSTEM_PROMPT.replaceAll("\\s+", "").contains(empty));
+    }
+
+    @Test
     void keepsRealSummary() {
         var s = ContextDigest.parse("用户问 600519；现价 1444.99 元（-0.55%）；结论：企稳");
         assertNotNull(s);
