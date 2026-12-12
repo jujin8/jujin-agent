@@ -31,6 +31,16 @@ class SsrfGuardTest {
     }
 
     @Test
+    void rejectsNonWebServicePortsButAllowsWebPorts() {
+        deny("http://example.com:5432/", "非网页服务端口");
+        deny("https://example.com:27017/", "非网页服务端口");
+        deny("http://example.com:0/", "端口无效");
+        deny("http://example.com:70000/", "端口无效");
+        allow("http://example.com:8080/");
+        allow("https://example.com:8443/");
+    }
+
+    @Test
     void rejectsNonHttpSchemes() {
         deny("file:///etc/passwd", "http");
         deny("ftp://example.com/x", "http");
