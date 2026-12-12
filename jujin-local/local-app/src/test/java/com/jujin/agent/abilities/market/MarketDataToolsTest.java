@@ -218,7 +218,8 @@ class MarketDataToolsTest {
 
     @Test
     void priceHistoryOverlaysTodayBarWithQuoteSnapshot(@TempDir Path home) {
-        var today = LocalDate.now();
+        var now = Instant.now();
+        var today = now.atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
         var k = new FakeKlines();
         k.bars = List.of(
             new KlineStore.Bar(today.minusDays(1), new BigDecimal("201.25"),
@@ -232,7 +233,7 @@ class MarketDataToolsTest {
             .name("宁德时代").curPrice(new BigDecimal("199.58"))
             .open(new BigDecimal("199.00")).high(new BigDecimal("202.35"))
             .low(new BigDecimal("197.66")).amount(new BigDecimal("791447"))
-            .volume(291950).timestamp(Instant.now()).build();
+            .volume(291950).timestamp(now).build();
         var quotes = new LatestQuotePort() {
             @Override public GlobalQuote latest(StockIdentity stock) { return q; }
             @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
