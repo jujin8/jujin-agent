@@ -34,6 +34,11 @@ public final class SsrfGuard {
     private static final Pattern BLOCKED_HOST_SUFFIX = Pattern.compile(
         "(^|\\.)(localhost|local|internal|home\\.arpa)$", Pattern.CASE_INSENSITIVE);
 
+    /** TCP ports for non-web services; a URL scheme alone must not turn SSRF into a port scanner. */
+    private static final java.util.Set<Integer> NON_WEB_SERVICE_PORTS = java.util.Set.of(
+        21, 22, 23, 25, 53, 110, 111, 135, 139, 143, 445, 465, 587, 993, 995,
+        1433, 1521, 2049, 2375, 2376, 3306, 3389, 5432, 5900, 6379, 9200, 11211, 27017);
+
     private SsrfGuard() {}
 
     /** 判定结果（带原因，便于回灌给模型 / 记日志）。 */
@@ -66,6 +71,13 @@ public final class SsrfGuard {
         }
         if (uri.getUserInfo() != null && !uri.getUserInfo().isBlank()) {
             return Verdict.deny("URL 不得内嵌凭据（user:pass@host）");
+        }
+        int port = uri.getPort();
+        if (port == 0 || port > 65535) {
+            return Verdict.deny("URL 端口无效: " + port);
+        }
+        if (port >= 0 && NON_WEB_SERVICE_PORTS.contains(port)) {
+            return Verdict.deny("拒绝非网页服务端口: " + port);
         }
         String host = uri.getHost();
         if (host == null || host.isBlank()) {
