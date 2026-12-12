@@ -80,6 +80,21 @@ afterEach(() => {
 })
 
 describe('useSessionStream', () => {
+  it('ignores queued EventSource callbacks from the previous session', () => {
+    const { stream, handlers } = setup()
+    stream.start('old-session')
+    const oldSource = FakeEventSource.all.at(-1)!
+    stream.start('new-session')
+    const newSource = FakeEventSource.all.at(-1)!
+
+    oldSource.emit('agent', 'model_delta', { text: 'STALE', turnId: 'old-turn' })
+    expect(handlers.onDelta).not.toHaveBeenCalled()
+
+    newSource.emit('agent', 'model_delta', { text: 'CURRENT', turnId: 'new-turn' })
+    expect(handlers.onDelta).toHaveBeenCalledWith({ text: 'CURRENT', turnId: 'new-turn' })
+    stream.stop()
+  })
+
   it('接收命名事件 agent（不能只依赖 onmessage）', () => {
     const { stream, handlers } = setup()
     stream.start('s1')
