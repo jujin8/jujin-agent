@@ -460,7 +460,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             var q = quotes.latest(StockIdentity.of(code, market));
             if (q == null || q.curPrice() == null) return null;
             LocalDate quoteDate = q.timestamp() == null
-                ? LocalDate.now()
+                ? LocalDate.now(ZoneId.of("Asia/Shanghai"))
                 : q.timestamp().atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
             if (quoteDate.isBefore(last.date())) return null;
             if (!quoteDate.equals(last.date())) {
