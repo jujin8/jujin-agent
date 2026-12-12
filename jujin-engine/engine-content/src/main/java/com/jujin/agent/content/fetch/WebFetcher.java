@@ -107,6 +107,9 @@ public final class WebFetcher implements UrlFetcher {
         long deadlineNanos = System.nanoTime() + t.toNanos();
         URI uri = URI.create(rawUrl.trim());
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0) throw new IOException("网页请求超时");
+            Duration remainingTimeout = Duration.ofNanos(remainingNanos);
             // **每一跳都复查**：只查首跳时，公网 URL 可以 302 到 127.0.0.1/元数据端点。
             var verdict = ssrf.apply(uri.toString());
             if (!verdict.allowed()) {
@@ -117,7 +120,7 @@ public final class WebFetcher implements UrlFetcher {
                 .header("User-Agent", UA)
                 .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8")
                 .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-                .timeout(t)
+                .timeout(remainingTimeout)
                 .GET()
                 .build();
 
