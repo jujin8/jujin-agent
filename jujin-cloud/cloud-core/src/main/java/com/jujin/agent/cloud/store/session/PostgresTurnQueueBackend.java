@@ -41,6 +41,9 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
 
     @Override
     public int offer(TurnQueue.Item item) {
+        if (item == null || item.message() == null) {
+            throw new IllegalArgumentException("队列条目和消息不得为空");
+        }
         var key = SessionKey.of(item.accountId(), item.sessionId());
         ensureState(key);
         synchronized (this) {
@@ -55,7 +58,7 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
                         + "SELECT ?, ?, allocated.pos, ?, ?, ?, ? FROM allocated RETURNING pos",
                     key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION,
                     key.accountId(), key.sessionId(), item.message(), item.hitl() ? 1 : 0,
-                    item.at(), item.messageWritten()).one(Long.class);
+                    item.at(), item.messageWritten() ? 1 : 0).one(Long.class);
                 return inserted.isEmpty() ? -1 : size(key);
             }
             int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
@@ -70,13 +73,16 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
             db.execute("INSERT INTO cloud_turn_queue(account_id, session_id, pos, message, hitl, at, written) "
                     + "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 key.accountId(), key.sessionId(), pos, item.message(), item.hitl() ? 1 : 0,
-                item.at(), item.messageWritten());
+                item.at(), item.messageWritten() ? 1 : 0);
             return size(key);
         }
     }
 
     @Override
     public void offerFront(TurnQueue.Item item) {
+        if (item == null || item.message() == null) {
+            throw new IllegalArgumentException("队列条目和消息不得为空");
+        }
         var key = SessionKey.of(item.accountId(), item.sessionId());
         ensureState(key);
         synchronized (this) {
@@ -89,7 +95,7 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
                         + "SELECT ?, ?, allocated.pos, ?, ?, ?, ? FROM allocated RETURNING pos",
                     key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION,
                     key.accountId(), key.sessionId(), item.message(), item.hitl() ? 1 : 0,
-                    item.at(), item.messageWritten());
+                    item.at(), item.messageWritten() ? 1 : 0);
                 return;
             }
             int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
@@ -104,7 +110,7 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
             db.execute("INSERT INTO cloud_turn_queue(account_id, session_id, pos, message, hitl, at, written) "
                     + "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 key.accountId(), key.sessionId(), pos, item.message(), item.hitl() ? 1 : 0,
-                item.at(), item.messageWritten());
+                item.at(), item.messageWritten() ? 1 : 0);
         }
     }
 
