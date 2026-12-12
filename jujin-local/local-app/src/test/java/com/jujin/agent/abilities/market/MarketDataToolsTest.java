@@ -282,6 +282,38 @@ class MarketDataToolsTest {
     }
 
     @Test
+    void partialQuoteSnapshotKeepsKlineClose(@TempDir Path home) {
+        var now = Instant.now();
+        var today = now.atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+        var k = new FakeKlines();
+        k.bars = List.of(new KlineStore.Bar(today, new BigDecimal("199"),
+            new BigDecimal("202.28"), new BigDecimal("197.66"),
+            new BigDecimal("201.45"), 291950L, new BigDecimal("584381.9")));
+        k.latest = today;
+        var q = GlobalQuote.builder(StockIdentity.of("300750", Market.CN))
+            .name("宁德时代")
+            .open(new BigDecimal("199.00")).high(new BigDecimal("202.35"))
+            .low(new BigDecimal("197.66")).amount(new BigDecimal("791447"))
+            .volume(291950).timestamp(now).build();
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return q; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+        };
+
+        var r = registry(new MarketAbility(quotes, null, null, null, k,
+            new FakeFundamentals(), new AlertService(new FileAlertStore(home))))
+            .invoke("get_price_history", Map.of("code", "300750",
+                "from", today.toString(), "to", today.toString()));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("已用实时快照覆盖"), r.text());
+        assertTrue(r.text().split("201.45", -1).length - 1 >= 2,
+            "部分快照缺少现价时，覆盖 bar 仍应保留 K 线收盘价: " + r.text());
+    }
+
+    @Test
     void priceHistoryUsesShanghaiDateWhenQuoteTimestampIsMissing(@TempDir Path home) {
         var today = java.time.Instant.now().atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
         var k = new FakeKlines();
