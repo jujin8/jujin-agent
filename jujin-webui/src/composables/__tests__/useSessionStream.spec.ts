@@ -254,6 +254,24 @@ describe('useSessionStream', () => {
       .toBe('/api/sessions/sess%201/events?after=0')
   })
 
+  it('malformed SSE frames do not reset the bounded retry budget', () => {
+    vi.useFakeTimers()
+    const { stream, handlers } = setup()
+    stream.start('s-malformed')
+    const first = FakeEventSource.all.at(-1)!
+    first.fail()
+    vi.advanceTimersByTime(400)
+
+    const second = FakeEventSource.all.at(-1)!
+    second.emit('agent', 'message', 'not-json')
+    second.fail()
+
+    expect(handlers.onStreamError).toHaveBeenCalledOnce()
+    expect(FakeEventSource.all).toHaveLength(2,
+      'malformed payload must not grant another retry')
+    stream.stop()
+  })
+
   it('断流重连一次仍失败才 onStreamError，并解锁进度', () => {
     vi.useFakeTimers()
     const { stream, handlers } = setup()
