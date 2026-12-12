@@ -75,6 +75,35 @@ class PortfolioServiceTest {
     }
 
     @Test
+    void applyRejectsShareCountOverflowFromTinyPositivePrice(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+
+        assertThrows(IllegalArgumentException.class,
+            () -> svc.apply(ACC, intent(TradeDecision.BUY, 100, "0.000001"), Market.US));
+
+        var after = svc.state(ACC);
+        assertEquals(0, after.cash().compareTo(new BigDecimal("1000000")));
+        assertTrue(after.holdings().isEmpty());
+    }
+
+    @Test
+    void manualTradesCannotOverflowAccumulatedShareCount(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var price = new BigDecimal("0.0000001");
+
+        svc.recordTrade(ACC, "PENNY", "Penny", TradeSide.BUY,
+            1_500_000_000, price, Market.US, "test");
+        assertThrows(IllegalArgumentException.class, () ->
+            svc.recordTrade(ACC, "PENNY", "Penny", TradeSide.BUY,
+                1_000_000_000, price, Market.US, "overflow"));
+
+        assertEquals(1_500_000_000,
+            svc.state(ACC).holdings().stream()
+                .filter(h -> h.code().equals("PENNY"))
+                .mapToInt(Holding::shares).sum());
+    }
+
+    @Test
     void holdOrZeroPosition_isNoOp(@TempDir Path homeDir) {
         var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
         assertNull(svc.apply(ACC, intent(TradeDecision.HOLD, 50, "100"), Market.CN),
