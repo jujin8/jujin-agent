@@ -251,6 +251,39 @@ class MarketDataToolsTest {
         assertTrue(r.text().contains("79.14亿"), r.text());
     }
 
+    @Test
+    void priceHistoryUsesShanghaiDateWhenQuoteTimestampIsMissing(@TempDir Path home) {
+        var today = java.time.Instant.now().atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+        var k = new FakeKlines();
+        k.bars = List.of(
+            new KlineStore.Bar(today.minusDays(1), new BigDecimal("201.25"),
+                new BigDecimal("202"), new BigDecimal("201"), new BigDecimal("201.25"),
+                1000L, new BigDecimal("100")),
+            new KlineStore.Bar(today, new BigDecimal("199"), new BigDecimal("202"),
+                new BigDecimal("197"), new BigDecimal("200"), 1000L, new BigDecimal("100")));
+        k.latest = today;
+        var q = GlobalQuote.builder(StockIdentity.of("300750", Market.CN))
+            .name("宁德时代").curPrice(new BigDecimal("201.45"))
+            .open(new BigDecimal("199.00")).high(new BigDecimal("202.35"))
+            .low(new BigDecimal("197.66")).amount(new BigDecimal("584381.9"))
+            .volume(291950).timestamp(null).build();
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return q; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+        };
+        var ability = new MarketAbility(quotes, null, null, null, k,
+            new FakeFundamentals(), new AlertService(new FileAlertStore(home)));
+        var r = registry(ability).invoke("get_price_history",
+            Map.of("code", "300750", "from", today.minusDays(1).toString(),
+                "to", today.toString()));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("已用实时快照覆盖"), r.text());
+        assertTrue(r.text().contains("201.45"), r.text());
+    }
+
     private static KLineBar indexBar(LocalDate date, String close, String amountWan) {
         return new KlineStore.Bar(date, new BigDecimal(close), new BigDecimal(close),
             new BigDecimal(close), new BigDecimal(close), 1000L, new BigDecimal(amountWan));
