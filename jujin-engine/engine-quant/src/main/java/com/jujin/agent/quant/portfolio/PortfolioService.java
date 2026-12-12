@@ -217,10 +217,17 @@ public final class PortfolioService implements PortfolioPort {
         int shares;
 
         if (isBuy) {
-            // 买入：以可用现金为基数
+            // 买入：以可用现金为基数；股数向下取整，绝不因四舍五入超过可用现金。
             BigDecimal alloc = cash.multiply(BigDecimal.valueOf(positionPct))
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            shares = alloc.divide(price, 0, RoundingMode.HALF_UP).intValue();
+            shares = alloc.divide(price, 0, RoundingMode.DOWN).intValue();
+            // 佣金/过户费也必须能从可用现金支付（尤其 100% 仓位与最低佣金场景）。
+            while (shares > 0) {
+                BigDecimal amount = price.multiply(BigDecimal.valueOf(shares));
+                BigDecimal fee = computeFee(price, shares, dec, market);
+                if (amount.add(fee).compareTo(cash) <= 0) break;
+                shares--;
+            }
         } else {
             // 卖出：以现有持仓股数为基数
             var lots = holdings.get(intent.code());

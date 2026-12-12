@@ -62,6 +62,19 @@ class PortfolioServiceTest {
     }
 
     @Test
+    void fullCashBuyNeverSpendsMoreThanCashAfterFees(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var before = svc.state(ACC);
+
+        var trade = svc.apply(ACC, intent(TradeDecision.BUY, 100, "100.00"), Market.CN);
+
+        assertNotNull(trade, "100% 现金买在有效价格下应产生成交，而不是被弱断言放过");
+        assertTrue(trade.fee().add(trade.price().multiply(BigDecimal.valueOf(trade.shares())))
+            .compareTo(before.cash()) <= 0, "成交额 + 费用不得超过可用现金");
+        assertTrue(svc.state(ACC).cash().signum() >= 0, "虚拟组合现金不得因费用变成负数");
+    }
+
+    @Test
     void holdOrZeroPosition_isNoOp(@TempDir Path homeDir) {
         var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
         assertNull(svc.apply(ACC, intent(TradeDecision.HOLD, 50, "100"), Market.CN),
