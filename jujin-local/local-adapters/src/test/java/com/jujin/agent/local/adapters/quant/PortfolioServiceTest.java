@@ -103,6 +103,24 @@ class PortfolioServiceTest {
     }
 
     @Test
+    void applyNormalizesMissingTradeNameAndDateBeforePersistence(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var missingMetadata = new TradeIntent(null, " 600519 ", null, TradeDecision.BUY,
+            10, new BigDecimal("100.00"), null);
+
+        var trade = svc.apply(ACC, missingMetadata, Market.CN);
+
+        assertNotNull(trade);
+        assertEquals("600519", trade.code());
+        assertEquals("600519", trade.name());
+        assertNotNull(trade.date());
+        assertFalse(trade.date().isBlank());
+        var reloaded = new PortfolioService(new FilePortfolioRepository(homeDir)).state(ACC);
+        assertEquals(1, reloaded.trades().size());
+        assertEquals("600519", reloaded.trades().getFirst().name());
+    }
+
+    @Test
     void applyRejectsMissingDecisionInsteadOfTreatingItAsSell(@TempDir Path homeDir) {
         var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
         var missingDecision = new TradeIntent("2026-11-04", "600519", "贵州茅台",
