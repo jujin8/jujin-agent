@@ -211,6 +211,48 @@ class SessionHubTest {
         assertEquals(0, hub.subscriberCount(ACC, SID), "已移除订阅");
     }
 
+    @Test
+    void overflowResyncDoesNotRaceAnInFlightOnNext(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var active = new java.util.concurrent.atomic.AtomicInteger();
+        var maxActive = new java.util.concurrent.atomic.AtomicInteger();
+        var c = new Collector() {
+            @Override public void onNext(SseEvent item) {
+                int now = active.incrementAndGet();
+                maxActive.accumulateAndGet(now, Math::max);
+                try {
+                    if (item.data().contains("\\"seq\\":1")) {
+                        entered.countDown();
+                        try { release.await(2, java.util.concurrent.TimeUnit.SECONDS); }
+                        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    }
+                    super.onNext(item);
+                } finally {
+                    active.decrementAndGet();
+                }
+            }
+        };
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        var first = Thread.ofVirtual().start(() -> hub.publish(ACC, SID, env(1, "turn_started")));
+        assertTrue(entered.await(1, java.util.concurrent.TimeUnit.SECONDS));
+        var overflowing = Thread.ofVirtual().start(() -> {
+            for (int i = 2; i <= SessionHub.BUFFER + 2; i++) {
+                hub.publish(ACC, SID, env(i, "tool_started"));
+            }
+        });
+        release.countDown();
+        first.join();
+        overflowing.join();
+
+        assertEquals(1, maxActive.get(),
+            "resync/onComplete must not be signalled concurrently with an in-flight onNext");
+        assertEquals(1, c.completed.get());
+    }
+
     /** SSE 帧的 id 用 seq —— EventSource 的 Last-Event-ID 续传就靠它。 */
     @Test
     void sseFrameCarriesSeqAsId(@TempDir Path dir) {
