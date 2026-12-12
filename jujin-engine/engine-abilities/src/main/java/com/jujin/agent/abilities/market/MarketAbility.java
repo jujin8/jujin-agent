@@ -471,7 +471,9 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         if (last.date().isBefore(marketToday.minusDays(4))) return null;
         try {
             var q = quotes.latest(StockIdentity.of(code, market));
-            if (q == null || q.curPrice() == null) return null;
+            if (q == null) return null;
+            if (q.curPrice() == null && q.open() == null && q.high() == null
+                    && q.low() == null && q.volume() == 0 && q.amount() == null) return null;
             LocalDate quoteDate = q.timestamp() == null
                 ? marketToday
                 : q.timestamp().atZone(zone).toLocalDate();
@@ -485,8 +487,8 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                 }
                 return null;
             }
-            boolean closeDiff = last.close() == null
-                || q.curPrice().compareTo(last.close()) != 0;
+            boolean closeDiff = q.curPrice() != null && (last.close() == null
+                || q.curPrice().compareTo(last.close()) != 0);
             boolean amountDiff = q.amount() != null && (last.amount() == null
                 || q.amount().compareTo(last.amount()) != 0);
             if (!closeDiff && !amountDiff) return new QuoteCheck(null, q, false);
@@ -494,7 +496,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                 q.open() != null ? q.open() : last.open(),
                 q.high() != null ? q.high() : last.high(),
                 q.low() != null ? q.low() : last.low(),
-                q.curPrice(),
+                q.curPrice() != null ? q.curPrice() : last.close(),
                 q.volume() > 0 ? q.volume() : last.volume(),
                 q.amount() != null ? q.amount() : last.amount());
             return new QuoteCheck(new BarOverlay(bar, last.close(), last.amount(), q), q, false);
