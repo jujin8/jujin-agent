@@ -78,6 +78,55 @@ class SessionHubTest {
     }
 
     @Test
+    void concurrentRequestAndPublishDoNotLeaveBufferedEventsUndrained(@TempDir Path dir)
+            throws Exception {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        var c = new Collector() {
+            @Override public void onSubscribe(Flow.Subscription s) {
+                this.subscription = s;
+                // Demand is deliberately supplied concurrently with live publication.
+            }
+        };
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        int count = 4000;
+        var barrier = new java.util.concurrent.CyclicBarrier(3);
+        var publisher = Thread.ofVirtual().start(() -> {
+            try {
+                for (int i = 1; i <= count; i++) {
+                    barrier.await();
+                    hub.publish(ACC, SID, env(i, "tool_started"));
+                    barrier.await();
+                }
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        var requester = Thread.ofVirtual().start(() -> {
+            try {
+                for (int i = 1; i <= count; i++) {
+                    barrier.await();
+                    c.subscription.request(1);
+                    barrier.await();
+                }
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        for (int i = 1; i <= count; i++) {
+            barrier.await();
+            barrier.await();
+        }
+        publisher.join();
+        requester.join();
+
+        assertEquals(count, c.snapshot().size(),
+            "并发 request/publish 后不得有事件留在缓冲区却无人继续 drain");
+    }
+
+    @Test
     void replaysHistoryBeforeLive(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
