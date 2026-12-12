@@ -95,7 +95,7 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
                         + "SELECT ?, ?, allocated.pos, ?, ?, ?, ? FROM allocated RETURNING pos",
                     key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION,
                     key.accountId(), key.sessionId(), item.message(), item.hitl() ? 1 : 0,
-                    item.at(), item.messageWritten() ? 1 : 0);
+                    item.at(), item.messageWritten() ? 1 : 0).one(Long.class);
                 return;
             }
             int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
