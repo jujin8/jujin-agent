@@ -256,8 +256,11 @@ public final class SessionHub {
 
         @Override public void cancel() {
             if (!cancelled.compareAndSet(false, true)) return;
-            var set = subscribers.get(key(accountId, sessionId));
-            if (set != null) set.remove(this);
+            var subscriberKey = key(accountId, sessionId);
+            subscribers.computeIfPresent(subscriberKey, (ignored, set) -> {
+                set.remove(this);
+                return set.isEmpty() ? null : set;
+            });
             buffer.clear();
         }
     }

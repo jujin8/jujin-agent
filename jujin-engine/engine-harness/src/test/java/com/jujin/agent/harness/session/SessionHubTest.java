@@ -280,6 +280,25 @@ class SessionHubTest {
 
     /** 慢消费者溢出：发 resync 并关闭，**不悄悄丢事件**。 */
     @Test
+    void cancellingLastSubscriberRemovesSessionBucket(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        var field = SessionHub.class.getDeclaredField("subscribers");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var buckets = (java.util.Map<String, ?>) field.get(hub);
+
+        for (int i = 0; i < 100; i++) {
+            var c = new Collector();
+            hub.stream(ACC, "session-" + i, 0).subscribe(c);
+            c.subscription.cancel();
+        }
+
+        assertEquals(0, buckets.size(),
+            "取消最后一个订阅者后不得为每个历史 session 保留空 Set");
+    }
+
+    @Test
     void laggingSubscriberGetsResyncAndClose(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
