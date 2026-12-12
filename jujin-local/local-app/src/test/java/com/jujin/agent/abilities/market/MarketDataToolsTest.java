@@ -284,6 +284,37 @@ class MarketDataToolsTest {
         assertTrue(r.text().contains("201.45"), r.text());
     }
 
+    @Test
+    void priceHistoryUsesNewYorkTradingDateForUsQuote() {
+        var tradingDate = java.time.LocalDate.of(2026, 12, 11);
+        var k = new FakeKlines();
+        k.bars = List.of(new KlineStore.Bar(tradingDate,
+            new BigDecimal("200"), new BigDecimal("202"), new BigDecimal("198"),
+            new BigDecimal("200"), 1000L, new BigDecimal("100")));
+        k.latest = tradingDate;
+        var q = GlobalQuote.builder(StockIdentity.of("AAPL", Market.US))
+            .name("Apple").curPrice(new BigDecimal("201.45"))
+            .open(new BigDecimal("199.00")).high(new BigDecimal("202.35"))
+            .low(new BigDecimal("197.66")).amount(new BigDecimal("584381.9"))
+            .volume(291950)
+            // 02:00 UTC on Dec 12 is still Dec 11 in New York, but Dec 12 in Shanghai.
+            .timestamp(java.time.Instant.parse("2026-12-12T02:00:00Z")).build();
+        var quotes = new LatestQuotePort() {
+            @Override public GlobalQuote latest(StockIdentity stock) { return q; }
+            @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {
+                return Map.of();
+            }
+        };
+        var ability = new MarketAbility(quotes, null, null, null, k,
+            new FakeFundamentals(), null);
+        var r = registry(ability).invoke("get_price_history",
+            Map.of("code", "AAPL", "from", tradingDate.toString(), "to", tradingDate.toString()));
+
+        assertEquals(ToolStatus.OK, r.status(), r.text());
+        assertTrue(r.text().contains("已用实时快照覆盖"), r.text());
+        assertTrue(r.text().contains("201.45"), r.text());
+    }
+
     private static KLineBar indexBar(LocalDate date, String close, String amountWan) {
         return new KlineStore.Bar(date, new BigDecimal(close), new BigDecimal(close),
             new BigDecimal(close), new BigDecimal(close), 1000L, new BigDecimal(amountWan));
