@@ -464,7 +464,13 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
                 : q.timestamp().atZone(ZoneId.of("Asia/Shanghai")).toLocalDate();
             if (quoteDate.isBefore(last.date())) return null;
             if (!quoteDate.equals(last.date())) {
-                return new QuoteCheck(null, q, true);
+                // Only compare yesterday's close with today's lastClose. A recent but older
+                // historical query (e.g. ending three days ago) must not be labelled as a
+                // stale daily-bar mismatch against today's quote snapshot.
+                if (last.date().equals(quoteDate.minusDays(1))) {
+                    return new QuoteCheck(null, q, true);
+                }
+                return null;
             }
             boolean closeDiff = last.close() == null
                 || q.curPrice().compareTo(last.close()) != 0;
