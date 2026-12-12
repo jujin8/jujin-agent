@@ -103,8 +103,9 @@ public final class SsrfGuard {
                 }
             }
         } catch (UnknownHostException e) {
-            // 解析不了不等于危险 —— 交给真正的 HTTP 调用去失败并显式报错
-            return Verdict.ok();
+            // DNS 失败必须 fail-closed：否则攻击者可在校验阶段返回 NXDOMAIN，
+            // 再于 HTTP 连接阶段把同一主机解析到内网地址。
+            return Verdict.deny("无法解析主机名，拒绝抓取: " + host);
         }
         return Verdict.ok();
     }
