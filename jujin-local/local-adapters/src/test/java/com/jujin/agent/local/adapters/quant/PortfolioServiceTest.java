@@ -5,6 +5,7 @@ import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.agent.quant.portfolio.PortfolioSnapshot;
 import com.jujin.agent.quant.portfolio.TradeDecision;
 import com.jujin.agent.quant.portfolio.TradeIntent;
+import com.jujin.agent.quant.portfolio.TradeSide;
 
 import com.jujin.agent.storage.Market;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,38 @@ class PortfolioServiceTest {
         assertTrue(trade.fee().add(trade.price().multiply(BigDecimal.valueOf(trade.shares())))
             .compareTo(before.cash()) <= 0, "成交额 + 费用不得超过可用现金");
         assertTrue(svc.state(ACC).cash().signum() >= 0, "虚拟组合现金不得因费用变成负数");
+    }
+
+    @Test
+    void applyRejectsShareCountOverflowFromTinyPositivePrice(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+
+        assertThrows(IllegalArgumentException.class,
+            () -> svc.apply(ACC, intent(TradeDecision.BUY, 100, "0.000001"), Market.US));
+
+        var after = svc.state(ACC);
+        assertEquals(0, after.cash().compareTo(new BigDecimal("1000000")));
+        assertTrue(after.holdings().isEmpty());
+    }
+
+    @Test
+    void manualTradesCannotOverflowAccumulatedShareCount(@TempDir Path homeDir) {
+        var svc = new PortfolioService(new FilePortfolioRepository(homeDir));
+        var price = new BigDecimal("0.0000001");
+
+        svc.recordTrade(ACC, "PENNY", "Penny", TradeSide.BUY,
+            1_500_000_000, price, Market.US, "test");
+        assertThrows(IllegalArgumentException.class, () ->
+            svc.recordTrade(ACC, "PENNY", "Penny", TradeSide.BUY,
+                1_000_000_000, price, Market.US, "overflow"));
+
+        var after = svc.state(ACC);
+        assertEquals(1_500_000_000,
+            after.holdings().stream()
+                .filter(h -> h.code().equals("PENNY"))
+                .mapToInt(Holding::shares).sum());
+        assertEquals(0, after.cash().compareTo(new BigDecimal("999850.00")),
+            "被拒绝的第二笔买入不得提前扣减现金");
     }
 
     @Test
