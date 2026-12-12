@@ -146,7 +146,12 @@ class SsrfGuardTest {
         long started = System.nanoTime();
         var verdict = SsrfGuard.check("https://slow.example/",
             host -> {
-                Thread.sleep(500);
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new java.net.UnknownHostException("resolver interrupted");
+                }
                 return new InetAddress[] { InetAddress.getByAddress(new byte[] {8, 8, 8, 8}) };
             }, Duration.ofMillis(40));
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
