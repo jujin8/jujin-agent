@@ -4,14 +4,16 @@ import { downloadBlob } from '../download'
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   document.body.innerHTML = ''
 })
 
 describe('downloadBlob', () => {
   it('keeps the object URL alive until after the browser click has started', () => {
     vi.useFakeTimers()
-    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test-download')
-    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const create = vi.fn().mockReturnValue('blob:test-download')
+    const revoke = vi.fn()
+    vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     downloadBlob(new Blob(['hello']), 'chat.txt', 1000)
