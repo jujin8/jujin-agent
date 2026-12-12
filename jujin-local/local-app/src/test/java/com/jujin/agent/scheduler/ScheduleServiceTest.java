@@ -33,6 +33,29 @@ class ScheduleServiceTest {
     }
 
     @Test
+    void staleScheduleWorkerCannotFinishAfterLeaseWasReclaimed(@TempDir Path dir) {
+        var schedules = new ScheduleStore(new AccountDatabases(dir));
+        long due = System.currentTimeMillis() + 1_000;
+        schedules.create(ACC, "sch-lease", "任务", "p", "0 9 * * *", due);
+
+        assertTrue(schedules.claimDue(ACC, "sch-lease", due, "worker-a", 1_000));
+        assertEquals(1, schedules.reclaimExpiredLeases(ACC, System.currentTimeMillis() + 2_000));
+        var reclaimed = schedules.get(ACC, "sch-lease");
+        assertNotNull(reclaimed);
+        assertTrue(reclaimed.nextFireAt() > 0);
+        assertTrue(schedules.claimDue(ACC, "sch-lease", reclaimed.nextFireAt(), "worker-b", 60_000));
+
+        long workerANext = System.currentTimeMillis() + 120_000;
+        schedules.finish(ACC, "sch-lease", "worker-a", workerANext, true, null);
+        assertEquals(0, schedules.get(ACC, "sch-lease").nextFireAt(),
+            "旧 worker 不得清除 worker-b 的租约或重排任务");
+
+        long workerBNext = System.currentTimeMillis() + 180_000;
+        schedules.finish(ACC, "sch-lease", "worker-b", workerBNext, true, null);
+        assertEquals(workerBNext, schedules.get(ACC, "sch-lease").nextFireAt());
+    }
+
+    @Test
     void runReportsMissingTaskAndUnsupportedRuntime(@TempDir Path dir) {
         var schedules = new ScheduleStore(new AccountDatabases(dir));
         var service = new ScheduleService(schedules);
