@@ -224,7 +224,7 @@ class SessionHubTest {
                 int now = active.incrementAndGet();
                 maxActive.accumulateAndGet(now, Math::max);
                 try {
-                    if (item.data().contains("\\"seq\\":1")) {
+                    if (item.data().contains("\"seq\":1")) {
                         entered.countDown();
                         try { release.await(2, java.util.concurrent.TimeUnit.SECONDS); }
                         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
@@ -244,6 +244,9 @@ class SessionHubTest {
                 hub.publish(ACC, SID, env(i, "tool_started"));
             }
         });
+        // Give the publisher time to fill the bounded buffer while the first onNext is
+        // intentionally blocked; otherwise this test races the drain and never overflows.
+        Thread.sleep(100);
         release.countDown();
         first.join();
         overflowing.join();
