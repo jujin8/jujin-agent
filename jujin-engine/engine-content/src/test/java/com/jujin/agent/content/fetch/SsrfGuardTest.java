@@ -90,6 +90,13 @@ class SsrfGuardTest {
     }
 
     @Test
+    void rejectsUnresolvableHostnamesInsteadOfFailingOpen() {
+        var verdict = SsrfGuard.check("https://host-that-must-not-exist.invalid/");
+        assertFalse(verdict.allowed());
+        assertTrue(verdict.reason().contains("无法解析主机名"), verdict.reason());
+    }
+
+    @Test
     void rejectsDocumentationAndBenchmarkAddressRanges() {
         deny("http://192.0.2.1/", "TEST-NET-1");
         deny("http://198.51.100.2/", "TEST-NET-2");
