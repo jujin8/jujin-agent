@@ -307,10 +307,10 @@ describe('cloud fetch SSE', () => {
     stream.start('new-session')
     await Promise.resolve()
 
-    oldController!.enqueue(new TextEncoder().encode('event: agent\\ndata: ' + JSON.stringify({
+    oldController!.enqueue(new TextEncoder().encode('event: agent\ndata: ' + JSON.stringify({
       v: 1, seq: 99, type: 'model_delta', at: Date.now(),
       data: { text: 'STALE OLD SESSION', turnId: 'old-turn' },
-    }) + '\\n\\n'))
+    }) + '\n\n'))
     await new Promise(resolve => setTimeout(resolve, 20))
 
     expect(handlers.onDelta).not.toHaveBeenCalled()
