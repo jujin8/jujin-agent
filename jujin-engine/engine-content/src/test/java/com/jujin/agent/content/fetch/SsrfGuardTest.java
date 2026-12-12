@@ -113,7 +113,7 @@ class SsrfGuardTest {
 
     @Test
     void rejectsIpv6TransitionAndNat64Addresses() {
-        deny("http://[2001:0:0:4136:e378:8000:63bf:3fff:fdd2]/", "Teredo");
+        deny("http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/", "Teredo");
         deny("http://[2002:7f00:1::1]/", "6to4");
         deny("http://[64:ff9b::7f00:1]/", "NAT64");
     }
