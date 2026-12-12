@@ -89,6 +89,12 @@ class SsrfGuardTest {
     }
 
     @Test
+    void rejectsIpv4CompatibleAndMappedIpv6Addresses() {
+        deny("http://[::127.0.0.1]/", "IPv4-compatible");
+        deny("http://[::ffff:192.168.1.1]/", null);
+    }
+
+    @Test
     void rejectsIpv6TransitionAndNat64Addresses() {
         deny("http://[2001:0:0:4136:e378:8000:63bf:3fff:fdd2]/", "Teredo");
         deny("http://[2002:7f00:1::1]/", "6to4");
