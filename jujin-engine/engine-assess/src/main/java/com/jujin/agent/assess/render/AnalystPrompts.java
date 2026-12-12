@@ -93,10 +93,10 @@ public final class AnalystPrompts {
     private static String market(Market m) {
         String label = MarketLabels.marketLabel(m);
         String extra = m == Market.US
-            ? "\n- Compare valuation to S&P 500 peers and sector averages"
+            ? "\n- Compare with sector peers when data is available."
             : m == Market.HK
-              ? "\n- Consider AH premium/discount and Southbound flow"
-              : "\n- Consider A-share policy and sector rotation";
+              ? "\n- Use any supplied AH premium and Southbound flow."
+              : "\n- Consider relevant A-share policy and sector rotation.";
         return prompt("analyst-market.md", Map.of("identity", RoleCatalog.STANDARD.identity(AnalystRole.TECHNICAL), "label", label, "extra", extra,
             "analystJson", PromptRules.ANALYST_JSON));
     }
@@ -116,7 +116,7 @@ public final class AnalystPrompts {
                 "analystJson", PromptRules.analystJson("<2-3 sentences with PEG and industry context>")));
             default -> prompt("analyst-value.md", Map.of(
                 "identity", identity, "label", label,
-                "analystJson", PromptRules.analystJson("<2-3 sentences in Chinese, <=200 chars: intrinsic value estimate, margin of safety, catalyst, and position sizing signal>")));
+                "analystJson", PromptRules.analystJson("<2-3 sentences on value, safety margin, catalyst and sizing>")));
         };
     }
 
