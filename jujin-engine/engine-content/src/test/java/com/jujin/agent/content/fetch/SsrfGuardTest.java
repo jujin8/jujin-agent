@@ -2,6 +2,10 @@ package com.jujin.agent.content.fetch;
 
 import org.junit.jupiter.api.Test;
 
+import java.net.InetAddress;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -137,4 +141,19 @@ class SsrfGuardTest {
         allow("http://172.15.0.1/");
         allow("http://172.32.0.1/");
     }
+    @Test
+    void slowDnsResolutionIsRejectedWithinConfiguredDeadline() throws Exception {
+        long started = System.nanoTime();
+        var verdict = SsrfGuard.check("https://slow.example/",
+            host -> {
+                Thread.sleep(500);
+                return new InetAddress[] { InetAddress.getByAddress(new byte[] {8, 8, 8, 8}) };
+            }, Duration.ofMillis(40));
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+
+        assertFalse(verdict.allowed());
+        assertTrue(verdict.reason().contains("DNS 解析超时"), verdict.reason());
+        assertTrue(elapsedMs < 350, "DNS guard should return near its deadline, elapsed=" + elapsedMs);
+    }
+
 }
