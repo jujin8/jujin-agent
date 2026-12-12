@@ -105,6 +105,37 @@ class WebFetcherTest {
     }
 
     @Test
+    void redirectChainSharesOneOverallRequestDeadline() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/r1", exchange -> {
+            try { Thread.sleep(80); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            exchange.getResponseHeaders().add("Location", "/r2");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.createContext("/r2", exchange -> {
+            try { Thread.sleep(80); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            exchange.getResponseHeaders().add("Location", "/done");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.createContext("/done", exchange -> {
+            byte[] body = "done".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) { out.write(body); }
+        });
+        server.start();
+
+        long started = System.nanoTime();
+        assertThrows(IOException.class,
+            () -> fetcher(url -> SsrfGuard.Verdict.ok())
+                .fetch(base() + "/r1", Duration.ofMillis(120)));
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertTrue(elapsedMs < 500,
+            "redirect chain must not reset timeout at every hop, elapsed=" + elapsedMs);
+    }
+
+    @Test
     void slowStreamingBodyCannotOutliveRequestDeadline() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/slow", exchange -> {
