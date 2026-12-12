@@ -112,14 +112,20 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
     const es = new EventSource(path)
     source = es
 
-    const onAgentEvent = (e: MessageEvent) => applyAgentFrame(e.data)
+    const isCurrent = () => source === es && !stopped
+    const onAgentEvent = (e: MessageEvent) => {
+      // close() cannot retract an event callback already queued by the browser.
+      // Ignore callbacks from a previous session/connection after source replacement.
+      if (!isCurrent()) return
+      applyAgentFrame(e.data)
+    }
     // 后端 SSE 使用 `event: agent`；EventSource.onmessage 只收默认 message 事件，
     // 必须显式监听命名事件，否则实时正文/工具进度一条都到不了。
     es.addEventListener('agent', onAgentEvent)
     es.onmessage = onAgentEvent
 
     es.onerror = () => {
-      if (stopped || !progress.active) return
+      if (!isCurrent() || !progress.active) return
       closeStream()
       retryOrFail(sessionId)
     }
