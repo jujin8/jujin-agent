@@ -100,13 +100,23 @@ public final class PostgresWatchlistStore implements WatchlistPort {
     }
 
     private static Set<String> parse(String json) {
-        var out = new LinkedHashSet<String>();
         try {
             JsonArray arr = JsonUtils.parseArray(json);
-            if (arr != null) for (int i = 0; i < arr.size(); i++) out.add(arr.getString(i));
-        } catch (RuntimeException ignored) {
-            // 坏行按空处理：下一次 save 会覆盖，但不能把坏 JSON 抛成 500
+            if (arr == null) {
+                throw new IllegalStateException("cloud_watchlist stocks 必须是 JSON 数组");
+            }
+            var out = new LinkedHashSet<String>();
+            for (int i = 0; i < arr.size(); i++) {
+                String stock = arr.getString(i);
+                if (stock == null || stock.isBlank()) {
+                    throw new IllegalStateException("cloud_watchlist stocks 含空代码");
+                }
+                out.add(stock);
+            }
+            return out;
+        } catch (RuntimeException e) {
+            // 不得把损坏数据伪装成空自选：调用方后续 update/save 会永久覆盖原始快照。
+            throw new IllegalStateException("cloud_watchlist stocks 数据损坏，拒绝覆盖原始快照", e);
         }
-        return out;
     }
 }
