@@ -139,12 +139,15 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
         const { value, done } = await reader.read()
         if (done) break
         buffer += decoder.decode(value, { stream: true })
-        let boundary = buffer.indexOf('\n\n')
-        while (boundary >= 0) {
-          const frame = buffer.slice(0, boundary)
-          buffer = buffer.slice(boundary + 2)
+        // SSE permits LF, CRLF and CR line endings. A CRLF separator may also
+        // be split across network chunks, so search the accumulated buffer each time.
+        let separator = /(?:\r\n|\r|\n){2}/
+        let match = separator.exec(buffer)
+        while (match) {
+          const frame = buffer.slice(0, match.index)
+          buffer = buffer.slice(match.index + match[0].length)
           dispatchFrame(frame)
-          boundary = buffer.indexOf('\n\n')
+          match = separator.exec(buffer)
         }
       }
       if (!stopped && progress.active) retryOrFail(sessionId)
