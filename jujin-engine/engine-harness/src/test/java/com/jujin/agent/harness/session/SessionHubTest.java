@@ -57,6 +57,27 @@ class SessionHubTest {
     }
 
     @Test
+    void repeatedRequestsCannotOverflowDemandCounter(@TempDir Path dir) {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var hub = new SessionHub(store);
+        store.append(ACC, SID, env(1, "turn_started"));
+
+        var c = new Collector() {
+            @Override public void onSubscribe(Flow.Subscription s) {
+                this.subscription = s;
+                s.request(1);
+                // 1 + Long.MAX_VALUE overflows a signed long in the old cap expression.
+                s.request(Long.MAX_VALUE);
+            }
+        };
+        hub.stream(ACC, SID, 0).subscribe(c);
+
+        assertEquals(1, c.snapshot().size(),
+            "合法的多次 request() 不应让 demand 变成负数并卡住事件投递");
+        assertNull(c.error.get());
+    }
+
+    @Test
     void replaysHistoryBeforeLive(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());
         var hub = new SessionHub(store);
