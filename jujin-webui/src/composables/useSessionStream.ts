@@ -150,6 +150,12 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
           match = separator.exec(buffer)
         }
       }
+      // A final SSE event is valid even when the server closes without a blank-line
+      // terminator. Flush any buffered UTF-8 bytes before dispatching that last frame.
+      if (!stopped && buffer.length > 0) {
+        buffer += decoder.decode()
+        if (buffer.length > 0) dispatchFrame(buffer)
+      }
       if (!stopped && progress.active) retryOrFail(sessionId)
     } catch (e: any) {
       if (stopped || controller.signal.aborted || e?.name === 'AbortError') return
