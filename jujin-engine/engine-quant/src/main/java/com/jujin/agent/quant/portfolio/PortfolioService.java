@@ -108,6 +108,7 @@ public final class PortfolioService implements PortfolioPort {
         if (buy && intent.positionPct() > 100) {
             throw new IllegalArgumentException("买入 positionPct 不得超过 100");
         }
+        if (intent.code() == null || intent.code().isBlank()) return null;
         Market effectiveMarket = market == null ? Market.detect(intent.code()) : market;
         for (int attempt = 0; attempt < 8; attempt++) {
             bind(accountId);
