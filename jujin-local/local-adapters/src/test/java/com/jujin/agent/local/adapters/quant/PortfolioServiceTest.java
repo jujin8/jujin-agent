@@ -294,6 +294,38 @@ class PortfolioServiceTest {
         assertTrue(svc.state("family").holdings().get(0).shares() > 0);
     }
 
+    @Test
+    void failedAccountReloadDoesNotCorruptPreviouslyBoundPortfolio(@TempDir Path homeDir) {
+        var backing = new com.jujin.agent.quant.portfolio.InMemoryPortfolioRepository();
+        var repository = new com.jujin.agent.quant.portfolio.PortfolioRepository() {
+            private boolean failFamilyLoad = true;
+
+            @Override public com.jujin.agent.quant.portfolio.PortfolioSnapshot load(String accountId) {
+                if ("family".equals(accountId) && failFamilyLoad) {
+                    failFamilyLoad = false;
+                    throw new IllegalStateException("simulated transient read failure");
+                }
+                return backing.load(accountId);
+            }
+
+            @Override public void save(String accountId,
+                    com.jujin.agent.quant.portfolio.PortfolioSnapshot snapshot) {
+                backing.save(accountId, snapshot);
+            }
+        };
+        var svc = new PortfolioService(repository);
+        svc.apply(ACC, intent(TradeDecision.BUY, 50, "100.00"), Market.CN);
+        var before = svc.state(ACC);
+
+        assertThrows(IllegalStateException.class, () -> svc.state("family"));
+
+        var after = svc.state(ACC);
+        assertEquals(before.cash(), after.cash());
+        assertEquals(before.trades(), after.trades());
+        assertEquals(before.holdings(), after.holdings(),
+            "失败的跨账户 reload 不得清空仍绑定账户的内存快照");
+    }
+
     // ── helpers ─────────────────────────────────────────────
 
     private static TradeIntent intent(TradeDecision decision, int positionPct, String price) {
