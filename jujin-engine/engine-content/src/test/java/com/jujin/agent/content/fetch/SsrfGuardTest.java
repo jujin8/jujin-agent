@@ -80,6 +80,15 @@ class SsrfGuardTest {
     }
 
     @Test
+    void rejectsDocumentationAndBenchmarkAddressRanges() {
+        deny("http://192.0.2.1/", "TEST-NET-1");
+        deny("http://198.51.100.2/", "TEST-NET-2");
+        deny("http://203.0.113.9/", "TEST-NET-3");
+        deny("http://198.18.0.1/", "基准测试");
+        deny("http://[2001:db8::1]/", "2001:db8::/32");
+    }
+
+    @Test
     void rejectsMalformed() {
         deny("", null);
         deny("不是URL", null);
