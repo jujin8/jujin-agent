@@ -89,7 +89,7 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
             if ("postgresql".equals(db.dialect().dialectId())) {
                 db.query("WITH allocated AS ("
                         + " UPDATE cloud_turn_queue_state SET front_pos = front_pos - 1, queued = queued + 1 "
-                        + " WHERE account_id = ? AND session_id = ? AND queued < ? "
+                        + " WHERE account_id = ? AND session_id = ? AND queued <= ? "
                         + " RETURNING front_pos AS pos"
                         + ") INSERT INTO cloud_turn_queue(account_id, session_id, pos, message, hitl, at, written) "
                         + "SELECT ?, ?, allocated.pos, ?, ?, ?, ? FROM allocated RETURNING pos",
