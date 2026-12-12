@@ -263,7 +263,19 @@ public final class SessionHub {
         }
 
         @Override public void request(long n) {
-            if (n <= 0 || cancelled.get()) return;
+            if (cancelled.get()) return;
+            if (n <= 0) {
+                if (!cancelled.compareAndSet(false, true)) return;
+                detach();
+                buffer.clear();
+                synchronized (signalLock) {
+                    try {
+                        downstream.onError(new IllegalArgumentException(
+                            "Flow.Subscription.request(n) requires n > 0"));
+                    } catch (RuntimeException ignored) { }
+                }
+                return;
+            }
             // 上限保护：下游狂要也不让内部计数无限增长
             long cap = (long) BUFFER * 4;
             demand.updateAndGet(d -> n >= cap - d ? cap : d + n);
