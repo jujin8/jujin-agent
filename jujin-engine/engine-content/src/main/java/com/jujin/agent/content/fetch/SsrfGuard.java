@@ -143,6 +143,12 @@ public final class SsrfGuard {
             if (first == 198 && second == 51 && third == 100) return "文档保留段 TEST-NET-2";
             if (first == 203 && second == 0 && third == 113) return "文档保留段 TEST-NET-3";
         } else if (b.length == 16) {
+            // IPv4-mapped (::ffff:0:0/96) and deprecated IPv4-compatible (::/96)
+            // forms must not bypass IPv4 loopback/private-range checks.
+            if (allZero(b, 0, 10) && (b[10] & 0xFF) == 0xFF && (b[11] & 0xFF) == 0xFF) {
+                return "IPv4-mapped IPv6";
+            }
+            if (allZero(b, 0, 12)) return "IPv4-compatible IPv6";
             // IPv6 唯一本地地址 fc00::/7
             if ((b[0] & 0xFE) == 0xFC) return "IPv6 唯一本地";
             int b0 = b[0] & 0xFF;
