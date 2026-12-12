@@ -41,6 +41,12 @@ public interface ScheduleStorePort {
 
     void finish(String accountId, String id, long nextFireAt, boolean ok, String error);
 
+    /** Finish only if this worker still owns the schedule lease. */
+    default void finish(String accountId, String id, String owner, long nextFireAt,
+                        boolean ok, String error) {
+        finish(accountId, id, nextFireAt, ok, error);
+    }
+
     void recordRun(String accountId, Run run);
 
     void beginRun(String accountId, String runId, String scheduleId, long firedAt);
