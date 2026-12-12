@@ -41,29 +41,35 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
 
     @Override
     public int offer(TurnQueue.Item item) {
+        if (item == null || item.message() == null) {
+            throw new IllegalArgumentException("队列条目和消息不得为空");
+        }
         var key = SessionKey.of(item.accountId(), item.sessionId());
         ensureState(key);
         synchronized (this) {
-            long pos;
             if ("postgresql".equals(db.dialect().dialectId())) {
-                pos = db.query("UPDATE cloud_turn_queue_state SET next_pos = next_pos + 1, "
-                        + "queued = queued + 1 WHERE account_id = ? AND session_id = ? "
-                        + "AND queued < ? RETURNING next_pos - 1",
-                    key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION)
-                    .one(Long.class).orElse(-1L);
-                if (pos < 0) return -1;
-            } else {
-                int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
-                        + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
-                    .one(Integer.class).orElse(0);
-                if (queued >= TurnQueue.MAX_PER_SESSION) return -1;
-                pos = db.query("SELECT next_pos FROM cloud_turn_queue_state "
-                        + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
-                    .one(Long.class).orElse(1L);
-                db.execute("UPDATE cloud_turn_queue_state SET next_pos = ?, queued = queued + 1 "
-                        + "WHERE account_id = ? AND session_id = ?",
-                    pos + 1, key.accountId(), key.sessionId());
+                // Allocation and insert are one statement: a failed insert must not consume
+                // the durable queued counter or permanently reduce the session's capacity.
+                var inserted = db.query("WITH allocated AS ("
+                        + " UPDATE cloud_turn_queue_state SET next_pos = next_pos + 1, queued = queued + 1 "
+                        + " WHERE account_id = ? AND session_id = ? AND queued < ? "
+                        + " RETURNING next_pos - 1 AS pos"
+                        + ") INSERT INTO cloud_turn_queue(account_id, session_id, pos, message, hitl, at, written) "
+                        + "SELECT ?, ?, allocated.pos, ?, ?, ?, ? FROM allocated RETURNING pos",
+                    key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION,
+                    key.accountId(), key.sessionId(), item.message(), item.hitl() ? 1 : 0,
+                    item.at(), item.messageWritten() ? 1 : 0).one(Long.class);
+                return inserted.isEmpty() ? -1 : size(key);
             }
+            int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
+                    + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
+                .one(Integer.class).orElse(0);
+            if (queued >= TurnQueue.MAX_PER_SESSION) return -1;
+            long pos = db.query("SELECT next_pos FROM cloud_turn_queue_state "
+                    + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
+                .one(Long.class).orElse(1L);
+            db.execute("UPDATE cloud_turn_queue_state SET next_pos = ?, queued = queued + 1 "
+                    + "WHERE account_id = ? AND session_id = ?", pos + 1, key.accountId(), key.sessionId());
             db.execute("INSERT INTO cloud_turn_queue(account_id, session_id, pos, message, hitl, at, written) "
                     + "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 key.accountId(), key.sessionId(), pos, item.message(), item.hitl() ? 1 : 0,
@@ -74,29 +80,33 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
 
     @Override
     public void offerFront(TurnQueue.Item item) {
+        if (item == null || item.message() == null) {
+            throw new IllegalArgumentException("队列条目和消息不得为空");
+        }
         var key = SessionKey.of(item.accountId(), item.sessionId());
         ensureState(key);
         synchronized (this) {
-            long pos;
             if ("postgresql".equals(db.dialect().dialectId())) {
-                pos = db.query("UPDATE cloud_turn_queue_state SET front_pos = front_pos - 1, "
-                        + "queued = queued + 1 WHERE account_id = ? AND session_id = ? "
-                        + "AND queued < ? RETURNING front_pos",
-                    key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION)
-                    .one(Long.class).orElse(Long.MIN_VALUE);
-                if (pos == Long.MIN_VALUE) return;
-            } else {
-                int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
-                        + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
-                    .one(Integer.class).orElse(0);
-                if (queued >= TurnQueue.MAX_PER_SESSION) return;
-                pos = db.query("SELECT front_pos FROM cloud_turn_queue_state "
-                        + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
-                    .one(Long.class).orElse(0L) - 1;
-                db.execute("UPDATE cloud_turn_queue_state SET front_pos = ?, queued = queued + 1 "
-                        + "WHERE account_id = ? AND session_id = ?",
-                    pos, key.accountId(), key.sessionId());
+                db.query("WITH allocated AS ("
+                        + " UPDATE cloud_turn_queue_state SET front_pos = front_pos - 1, queued = queued + 1 "
+                        + " WHERE account_id = ? AND session_id = ? AND queued < ? "
+                        + " RETURNING front_pos AS pos"
+                        + ") INSERT INTO cloud_turn_queue(account_id, session_id, pos, message, hitl, at, written) "
+                        + "SELECT ?, ?, allocated.pos, ?, ?, ?, ? FROM allocated RETURNING pos",
+                    key.accountId(), key.sessionId(), TurnQueue.MAX_PER_SESSION,
+                    key.accountId(), key.sessionId(), item.message(), item.hitl() ? 1 : 0,
+                    item.at(), item.messageWritten() ? 1 : 0).one(Long.class);
+                return;
             }
+            int queued = db.query("SELECT queued FROM cloud_turn_queue_state "
+                    + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
+                .one(Integer.class).orElse(0);
+            if (queued >= TurnQueue.MAX_PER_SESSION) return;
+            long pos = db.query("SELECT front_pos FROM cloud_turn_queue_state "
+                    + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
+                .one(Long.class).orElse(0L) - 1;
+            db.execute("UPDATE cloud_turn_queue_state SET front_pos = ?, queued = queued + 1 "
+                    + "WHERE account_id = ? AND session_id = ?", pos, key.accountId(), key.sessionId());
             db.execute("INSERT INTO cloud_turn_queue(account_id, session_id, pos, message, hitl, at, written) "
                     + "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 key.accountId(), key.sessionId(), pos, item.message(), item.hitl() ? 1 : 0,
@@ -127,8 +137,33 @@ public final class PostgresTurnQueueBackend implements TurnQueueBackend {
 
     @Override
     public TurnQueue.Item poll(SessionKey key) {
-        if (key == null || isPaused(key)) return null;
+        if (key == null) return null;
         synchronized (this) {
+            if ("postgresql".equals(db.dialect().dialectId())) {
+                var row = db.query("WITH candidate AS ("
+                        + " SELECT q.pos FROM cloud_turn_queue q "
+                        + " JOIN cloud_turn_queue_state s ON s.account_id = q.account_id "
+                        + " AND s.session_id = q.session_id "
+                        + " WHERE q.account_id = ? AND q.session_id = ? AND s.paused = 0 "
+                        + " ORDER BY q.pos LIMIT 1 FOR UPDATE OF q SKIP LOCKED"
+                        + "), removed AS ("
+                        + " DELETE FROM cloud_turn_queue q USING candidate c "
+                        + " WHERE q.account_id = ? AND q.session_id = ? AND q.pos = c.pos "
+                        + " RETURNING q.*"
+                        + "), updated AS ("
+                        + " UPDATE cloud_turn_queue_state s SET queued = GREATEST(s.queued - 1, 0) "
+                        + " FROM removed r WHERE s.account_id = r.account_id AND s.session_id = r.session_id "
+                        + " RETURNING s.account_id"
+                        + ") SELECT r.pos, r.message, r.hitl, r.at, r.written "
+                        + "FROM removed r JOIN updated u ON u.account_id = r.account_id",
+                    key.accountId(), key.sessionId(), key.accountId(), key.sessionId())
+                    .one(Row.class).orElse(null);
+                if (row == null) return null;
+                return new TurnQueue.Item(key.accountId(), key.sessionId(), row.asString("message"),
+                    row.asInt("hitl") != null && row.asInt("hitl") == 1, row.asLong("at"),
+                    row.asInt("written") != null && row.asInt("written") == 1);
+            }
+            if (isPaused(key)) return null;
             var row = db.query("SELECT pos, message, hitl, at, written FROM cloud_turn_queue "
                     + "WHERE account_id = ? AND session_id = ? ORDER BY pos LIMIT 1",
                     key.accountId(), key.sessionId()).one(Row.class).orElse(null);
