@@ -114,7 +114,7 @@ public final class ScheduleRunner implements AutoCloseable {
                 store.beginRun(accountId, runId, s.id(), firedAt);
                 store.closeRun(accountId, runId, "skipped", true, null, null, true,
                     verdict.reason());
-                store.finish(accountId, s.id(),
+                finishSchedule(accountId, s, leaseOwner,
                     ScheduleStore.nextFireAt(s.cron(), System.currentTimeMillis()), true, null);
             } catch (RuntimeException e) {
                 LOG.warn("[schedule] 记录跳过失败 {}: {}", s.id(), e.getMessage());
@@ -174,7 +174,7 @@ public final class ScheduleRunner implements AutoCloseable {
         try {
             store.closeRun(accountId, runId, ok ? "ok" : "failed", ok, text, error, silent, null);
             store.setFingerprints(accountId, s.id(), resultHash, dataSig);
-            store.finish(accountId, s.id(), next, ok, error);
+            finishSchedule(accountId, s, leaseOwner, next, ok, error);
         } catch (RuntimeException e) {
             LOG.warn("[schedule] 记录结果失败 {}: {}", s.id(), e.getMessage());
         }
@@ -192,6 +192,16 @@ public final class ScheduleRunner implements AutoCloseable {
                 text == null ? 0 : text.length(), next > 0 ? Instant.ofEpochMilli(next) : "未排期");
         }
         return text;
+    }
+
+    private void finishSchedule(String accountId, ScheduleStorePort.Schedule schedule, String owner,
+                                long nextFireAt, boolean ok, String error) {
+        // Manual runs do not claim the cron lease; scheduled workers must prove ownership.
+        if (owner == null || owner.isBlank() || "manual".equals(owner)) {
+            store.finish(accountId, schedule.id(), nextFireAt, ok, error);
+        } else {
+            store.finish(accountId, schedule.id(), owner, nextFireAt, ok, error);
+        }
     }
 
     private void safeHeartbeat(String accountId, String runId, String scheduleId, String owner) {

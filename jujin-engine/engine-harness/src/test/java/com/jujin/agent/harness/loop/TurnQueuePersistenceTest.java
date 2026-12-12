@@ -151,15 +151,15 @@ class TurnQueuePersistenceTest {
         assertEquals(TurnQueue.MAX_PER_SESSION, q.size(key("s1")));
     }
 
-    /** 落盘失败不能反过来把队列搞死（内存里那份还在）。 */
+    /** 落盘失败必须回滚并报告，不能把未持久化的输入伪装成已接收。 */
     @Test
-    void sinkFailureIsNotFatal() {
+    void sinkFailureIsReportedAndRolledBack() {
         var q = TurnQueue.withSink((a, s, items, paused) -> {
             throw new IllegalStateException("磁盘满了");
         });
 
-        assertDoesNotThrow(() -> q.offer(item("s1", "A", false)));
-        assertEquals(1, q.size(key("s1")), "落盘失败只丢持久性，不能丢内存里的队列");
+        assertThrows(IllegalStateException.class, () -> q.offer(item("s1", "A", false)));
+        assertEquals(0, q.size(key("s1")), "落盘失败不得留下内存中的幽灵条目");
     }
 
     /** 不装配 Sink 时行为与从前完全一致（纯内存）。 */

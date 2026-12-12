@@ -59,6 +59,71 @@ class MarketMarketDataFeedTest {
     }
 
     @Test
+    void healthCheckProbesUsOnlyTopicsWithUsSymbols() {
+        var us = new SourceAdapter() {
+            public String name() { return "us-news"; }
+            public Set<DataTopic> topics() { return Set.of(DataTopic.NEWS); }
+            public Set<Market> markets() { return Set.of(Market.US); }
+            public List<DataItem> fetch(DataTopic topic, String code, Market market) {
+                assertEquals("AAPL", code);
+                assertEquals(Market.US, market);
+                return List.of(new DataItem(DataCategory.NEWS, "news", "us-news", 8,
+                    Instant.now(), code, "US probe result"));
+            }
+        };
+        var feed = new MarketDataFeed(List.of(us), Duration.ofSeconds(1));
+        try {
+            var status = (java.util.Map<?, ?>) feed.healthCheck().get("NEWS");
+            assertEquals(Boolean.TRUE, status.get("available"),
+                "US-only topic must not be probed only with the CN 600519 symbol");
+        } finally {
+            feed.close();
+        }
+    }
+
+    @Test
+    void collectDeadlineDoesNotWaitForAdapterThatIgnoresInterrupts() throws Exception {
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var blocked = new SourceAdapter() {
+            public String name() { return "interrupt-ignoring"; }
+            public Set<DataTopic> topics() { return Set.of(DataTopic.NEWS); }
+            public Set<Market> markets() { return Set.of(Market.CN); }
+            public List<DataItem> fetch(DataTopic topic, String code, Market market) {
+                started.countDown();
+                while (true) {
+                    try {
+                        release.await();
+                        return List.of(item("interrupt-ignoring", 5, "released"));
+                    } catch (InterruptedException ignored) {
+                        // Simulate a provider/client that does not stop on interruption.
+                    }
+                }
+            }
+        };
+        var feed = new MarketDataFeed(List.of(blocked), Duration.ofMillis(50));
+        var done = new java.util.concurrent.CountDownLatch(1);
+        try {
+            Thread.ofVirtual().start(() -> {
+                try {
+                    feed.collect(DataTopic.NEWS, "600519", Market.CN);
+                } finally {
+                    done.countDown();
+                }
+            });
+            assertTrue(started.await(1, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS),
+                "collect must return at its deadline instead of waiting in ExecutorService.close()");
+        } finally {
+            release.countDown();
+            feed.close();
+        }
+    }
+            feed.close();
+        }
+    }
+
+    @Test
     void failingAdapterIsDisabledAfterThreeFailuresAndRecovers() throws Exception {
         var bad = adapter("bad", true);
         var feed = new MarketDataFeed(List.of(bad), Duration.ofSeconds(1));

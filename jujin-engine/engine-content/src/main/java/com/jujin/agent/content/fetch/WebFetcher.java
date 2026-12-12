@@ -17,6 +17,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.Locale;
 
@@ -100,8 +104,12 @@ public final class WebFetcher implements UrlFetcher {
             ? DEFAULT_TIMEOUT
             : (timeout.compareTo(MAX_TIMEOUT) > 0 ? MAX_TIMEOUT : timeout);
 
+        long deadlineNanos = System.nanoTime() + t.toNanos();
         URI uri = URI.create(rawUrl.trim());
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0) throw new IOException("网页请求超时");
+            Duration remainingTimeout = Duration.ofNanos(remainingNanos);
             // **每一跳都复查**：只查首跳时，公网 URL 可以 302 到 127.0.0.1/元数据端点。
             var verdict = ssrf.apply(uri.toString());
             if (!verdict.allowed()) {
@@ -112,7 +120,7 @@ public final class WebFetcher implements UrlFetcher {
                 .header("User-Agent", UA)
                 .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8")
                 .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-                .timeout(t)
+                .timeout(remainingTimeout)
                 .GET()
                 .build();
 
@@ -128,7 +136,7 @@ public final class WebFetcher implements UrlFetcher {
                 continue;
             }
 
-            var bounded = readBounded(resp.body(), MAX_BYTES);
+            var bounded = readBoundedWithDeadline(resp.body(), MAX_BYTES, deadlineNanos);
             byte[] body = bounded.body();
             String contentType = resp.headers().firstValue("content-type").orElse("");
             String charsetName = Charsets.detectCharset(contentType, body);
@@ -156,6 +164,38 @@ public final class WebFetcher implements UrlFetcher {
 
     private static boolean isRedirect(int status) {
         return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    /**
+     * BodyHandlers.ofInputStream() completes its response stage when headers arrive; the
+     * HttpRequest timeout therefore does not reliably bound a server that stalls mid-body.
+     * Read on a virtual thread with the original request deadline and close the stream on timeout.
+     */
+    private static Bounded readBoundedWithDeadline(InputStream in, int max, long deadlineNanos)
+            throws IOException, InterruptedException {
+        long remaining = deadlineNanos - System.nanoTime();
+        if (remaining <= 0) {
+            closeQuietly(in);
+            throw new IOException("网页响应体读取超时");
+        }
+        var task = new FutureTask<>(() -> readBounded(in, max));
+        Thread.ofVirtual().name("web-fetch-body").start(task);
+        try {
+            return task.get(remaining, TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            closeQuietly(in);
+            task.cancel(true);
+            throw new IOException("网页响应体读取超时", e);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException io) throw io;
+            throw new IOException("读取网页响应体失败", cause);
+        } catch (InterruptedException e) {
+            closeQuietly(in);
+            task.cancel(true);
+            Thread.currentThread().interrupt();
+            throw e;
+        }
     }
 
     /** 只读到 max+1 字节：Content-Length 不可信，无限流也不会把内存打爆。 */

@@ -25,13 +25,21 @@ public final class PortfolioCodec {
 
     /** 解析快照；{@code cash} 缺失按初始现金（cloud 旧数据的兼容口径）。 */
     public static PortfolioSnapshot decode(JsonObject obj, long version) {
+        if (obj == null) throw new IllegalArgumentException("组合快照 JSON object 不得为空");
         BigDecimal cash = obj.getString("cash") == null
             ? INITIAL_CASH : new BigDecimal(obj.getString("cash"));
         var trades = new ArrayList<Trade>();
-        JsonArray arr = obj.getArray("trades");
+        Object rawTrades = obj.get("trades");
+        if (rawTrades != null && !(rawTrades instanceof JsonArray)) {
+            throw new IllegalStateException("组合快照 trades 字段必须是 JSON 数组");
+        }
+        JsonArray arr = rawTrades instanceof JsonArray a ? a : null;
         if (arr != null) {
             for (int i = 0; i < arr.size(); i++) {
-                JsonObject t = arr.getObject(i);
+                Object rawTrade = arr.get(i);
+                if (!(rawTrade instanceof JsonObject t)) {
+                    throw new IllegalStateException("组合快照 trades[" + i + "] 必须是 JSON object");
+                }
                 trades.add(new Trade(t.getString("date"), t.getString("code"),
                     t.getString("name"), TradeDecision.valueOf(t.getString("decision")),
                     t.getInt("position"), new BigDecimal(t.getString("price")),
@@ -39,10 +47,17 @@ public final class PortfolioCodec {
             }
         }
         var holdings = new ArrayList<Holding>();
-        JsonArray hArr = obj.getArray("holdings");
+        Object rawHoldings = obj.get("holdings");
+        if (rawHoldings != null && !(rawHoldings instanceof JsonArray)) {
+            throw new IllegalStateException("组合快照 holdings 字段必须是 JSON 数组");
+        }
+        JsonArray hArr = rawHoldings instanceof JsonArray a ? a : null;
         if (hArr != null) {
             for (int i = 0; i < hArr.size(); i++) {
-                JsonObject h = hArr.getObject(i);
+                Object rawHolding = hArr.get(i);
+                if (!(rawHolding instanceof JsonObject h)) {
+                    throw new IllegalStateException("组合快照 holdings[" + i + "] 必须是 JSON object");
+                }
                 holdings.add(new Holding(h.getString("code"), h.getString("name"),
                     h.getInt("shares"), new BigDecimal(h.getString("costBasis"))));
             }

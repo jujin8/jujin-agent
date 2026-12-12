@@ -84,6 +84,21 @@ afterEach(() => {
 })
 
 describe('useSessionStream', () => {
+  it('ignores queued EventSource callbacks from the previous session', () => {
+    const { stream, handlers } = setup()
+    stream.start('old-session')
+    const oldSource = FakeEventSource.all.at(-1)!
+    stream.start('new-session')
+    const newSource = FakeEventSource.all.at(-1)!
+
+    oldSource.emit('agent', 'model_delta', { text: 'STALE', turnId: 'old-turn' })
+    expect(handlers.onDelta).not.toHaveBeenCalled()
+
+    newSource.emit('agent', 'model_delta', { text: 'CURRENT', turnId: 'new-turn' })
+    expect(handlers.onDelta).toHaveBeenCalledWith({ text: 'CURRENT', turnId: 'new-turn' })
+    stream.stop()
+  })
+
   it('接收命名事件 agent（不能只依赖 onmessage）', () => {
     const { stream, handlers } = setup()
     stream.start('s1')
@@ -291,6 +306,24 @@ describe('useSessionStream', () => {
     stream.stop()
   })
 
+  it('switching sessions cancels a pending retry for the previous session', () => {
+    vi.useFakeTimers()
+    const { stream } = setup()
+    stream.start('old-session')
+    const oldSource = FakeEventSource.all.at(-1)!
+    oldSource.fail()
+
+    stream.start('new-session')
+    const newSource = FakeEventSource.all.at(-1)!
+    vi.advanceTimersByTime(400)
+
+    expect(FakeEventSource.all).toHaveLength(2,
+      '旧会话的延迟重连不能在新会话 start 后重新打开旧流')
+    expect(newSource.url).toContain('/new-session/events')
+    expect(oldSource.closed).toBe(true)
+    stream.stop()
+  })
+
   it('断流重连一次仍失败才 onStreamError，并解锁进度', () => {
     vi.useFakeTimers()
     const { stream, handlers } = setup()
@@ -312,6 +345,156 @@ describe('useSessionStream', () => {
 })
 
 describe('cloud fetch SSE', () => {
+  it('ignores a late fetch SSE frame after switching sessions', async () => {
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.0' },
+    } as any)
+    let oldController: ReadableStreamDefaultController<Uint8Array> | undefined
+    const oldBody = new ReadableStream<Uint8Array>({
+      start(controller) { oldController = controller },
+    })
+    const newBody = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode('')); },
+    })
+    vi.spyOn(api, 'stream')
+      .mockResolvedValueOnce(new Response(oldBody, {
+        status: 200, headers: { 'Content-Type': 'text/event-stream' },
+      }))
+      .mockResolvedValueOnce(new Response(newBody, {
+        status: 200, headers: { 'Content-Type': 'text/event-stream' },
+      }))
+    const { stream, handlers } = setup()
+
+    stream.start('old-session')
+    await Promise.resolve()
+    stream.start('new-session')
+    await Promise.resolve()
+
+    oldController!.enqueue(new TextEncoder().encode('event: agent\ndata: ' + JSON.stringify({
+      v: 1, seq: 99, type: 'model_delta', at: Date.now(),
+      data: { text: 'STALE OLD SESSION', turnId: 'old-turn' },
+    }) + '\n\n'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(handlers.onDelta).not.toHaveBeenCalled()
+    expect(stream.progress.turnId).not.toBe('old-turn')
+    stream.stop()
+  })
+
+  it('parses CRLF frames even when the blank-line separator crosses chunks', async () => {
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.0' },
+    } as any)
+    const frame = 'event: agent\r\n' + 'data: ' + JSON.stringify({
+      v: 1, seq: 8, type: 'model_delta', at: Date.now(),
+      data: { text: 'CRLF 增量', turnId: 't-crlf' },
+    }) + '\r\n\r\n'
+    const separator = frame.lastIndexOf('\r\n\r\n')
+    const streamBody = new ReadableStream({
+      start(controller) {
+        // Split between the two CRLF line terminators of the blank separator.
+        controller.enqueue(new TextEncoder().encode(frame.slice(0, separator + 2)))
+        controller.enqueue(new TextEncoder().encode(frame.slice(separator + 2)))
+        controller.close()
+      },
+    })
+    vi.spyOn(api, 'stream').mockResolvedValue(new Response(streamBody, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    const { stream, handlers } = setup()
+
+    stream.start('s-crlf')
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(handlers.onDelta).toHaveBeenCalledWith({ text: 'CRLF 增量', turnId: 't-crlf' })
+    expect(stream.progress.status).toBe('正在回答…')
+    stream.stop()
+  })
+
+  it('parses CR-only SSE line endings', async () => {
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.0' },
+    } as any)
+    const frame = 'event: agent\r' + 'data: ' + JSON.stringify({
+      v: 1, seq: 9, type: 'model_delta', at: Date.now(),
+      data: { text: 'CR-only 增量', turnId: 't-cr' },
+    }) + '\r\r'
+    const streamBody = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(frame))
+        controller.close()
+      },
+    })
+    vi.spyOn(api, 'stream').mockResolvedValue(new Response(streamBody, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    const { stream, handlers } = setup()
+
+    stream.start('s-cr')
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(handlers.onDelta).toHaveBeenCalledWith({ text: 'CR-only 增量', turnId: 't-cr' })
+    stream.stop()
+  })
+
+  it('dispatches the final SSE frame when the stream ends without a blank separator', async () => {
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.0' },
+    } as any)
+    const finalFrame = 'event: agent\r\ndata: ' + JSON.stringify({
+      v: 1, seq: 10, type: 'turn_state', at: Date.now(),
+      data: { state: 'IDLE', turnId: 't-eof' },
+    })
+    const streamBody = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(finalFrame))
+        controller.close()
+      },
+    })
+    vi.spyOn(api, 'stream').mockResolvedValue(new Response(streamBody, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    const { stream, handlers } = setup()
+
+    stream.start('s-eof')
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(handlers.onTurnState).toHaveBeenCalledWith({ state: 'IDLE', turnId: 't-eof' })
+    expect(stream.progress.active).toBe(false)
+    expect(stream.progress.status).toBe('完成')
+  })
+
   it('uses fetch stream and parses named agent frames', async () => {
     configureApiHost({
       schemaVersion: 1,
