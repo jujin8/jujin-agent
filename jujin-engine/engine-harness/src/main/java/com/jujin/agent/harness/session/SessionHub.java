@@ -119,6 +119,8 @@ public final class SessionHub {
             new java.util.concurrent.LinkedBlockingQueue<>(BUFFER);
         private final AtomicBoolean cancelled = new AtomicBoolean();
         private final AtomicBoolean draining = new AtomicBoolean();
+        /** Flow requires serialized downstream signals; overflow can race an in-flight drain. */
+        private final Object signalLock = new Object();
         private final java.util.concurrent.atomic.AtomicLong demand =
             new java.util.concurrent.atomic.AtomicLong();
         private volatile long lastSeq;
@@ -199,24 +201,36 @@ public final class SessionHub {
         }
 
         private void emit(EventProtocol.Envelope e) {
-            try {
-                lastSeq = Math.max(lastSeq, e.seq());
-                downstream.onNext(toSse(e));
-            } catch (RuntimeException ex) {
-                LOG.debug("下发事件失败，取消订阅: {}", ex.getMessage());
-                cancel();
+            synchronized (signalLock) {
+                if (cancelled.get()) return;
+                try {
+                    lastSeq = Math.max(lastSeq, e.seq());
+                    downstream.onNext(toSse(e));
+                } catch (RuntimeException ex) {
+                    LOG.debug("下发事件失败，取消订阅: {}", ex.getMessage());
+                    cancel();
+                }
             }
         }
 
-        /** 缓冲溢出：发 resync 然后关闭 —— 不让客户端以为"一切正常"。 */
+        /** 缓冲溢出：先原子取消并摘除，再串行发 resync/complete。 */
         private void onOverflow() {
-            try {
-                downstream.onNext(resyncEvent("lag", lastSeq));
-            } catch (RuntimeException ignored) { }
-            cancel();
-            try {
-                downstream.onComplete();
-            } catch (RuntimeException ignored) { }
+            if (!cancelled.compareAndSet(false, true)) return;
+            detach();
+            buffer.clear();
+            synchronized (signalLock) {
+                try {
+                    downstream.onNext(resyncEvent("lag", lastSeq));
+                } catch (RuntimeException ignored) { }
+                try {
+                    downstream.onComplete();
+                } catch (RuntimeException ignored) { }
+            }
+        }
+
+        private void detach() {
+            var set = subscribers.get(key(accountId, sessionId));
+            if (set != null) set.remove(this);
         }
 
         @Override public void request(long n) {
@@ -228,8 +242,7 @@ public final class SessionHub {
 
         @Override public void cancel() {
             if (!cancelled.compareAndSet(false, true)) return;
-            var set = subscribers.get(key(accountId, sessionId));
-            if (set != null) set.remove(this);
+            detach();
             buffer.clear();
         }
     }
