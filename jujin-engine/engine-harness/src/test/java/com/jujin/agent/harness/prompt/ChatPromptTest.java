@@ -130,4 +130,14 @@ class ChatPromptTest {
         assertTrue(ChatPrompt.CORE.contains("你是聚金"), "缺角色定义");
         assertTrue(ChatPrompt.CORE.contains("A 股"), "缺市场范围");
     }
+
+    @Test
+    void coreKeepsTheRequiredSourcesForNumericClaims() {
+        for (String tool : java.util.List.of("get_quotes", "get_price_history", "sector_trend",
+                "get_valuation", "get_fundamentals", "get_profile")) {
+            assertTrue(ChatPrompt.CORE.contains(tool), "取数指引缺少 " + tool);
+        }
+        assertTrue(ChatPrompt.CORE.contains("单季反推"));
+        assertTrue(ChatPrompt.CORE.contains("通用决策阈值"));
+    }
 }

@@ -67,18 +67,27 @@ public final class PortfolioService implements PortfolioPort {
 
     /** 从指定账户快照重载内存态（先清空，避免两个账户的数据叠加）。 */
     private void reload(String accountId) {
-        trades.clear();
-        holdings.clear();
+        // Read and validate the complete snapshot before touching the currently bound account.
+        // A transient read failure while switching A -> B must not clear A's cache while leaving
+        // loadedAccountId=A; otherwise the next A request would trust the now-empty cache.
         var snapshot = repository.load(accountId);
+        if (snapshot == null) {
+            throw new IllegalStateException("组合仓储返回空快照: " + accountId);
+        }
+        var nextTrades = snapshot.trades() == null ? List.<Trade>of() : snapshot.trades();
+        var nextHoldings = snapshot.holdings() == null ? List.<Holding>of() : snapshot.holdings();
+        var groupedHoldings = new LinkedHashMap<String, List<Holding>>();
+        for (var holding : nextHoldings) {
+            groupedHoldings.computeIfAbsent(holding.code(), k -> new ArrayList<>()).add(holding);
+        }
+
+        trades.clear();
+        trades.addAll(nextTrades);
+        holdings.clear();
+        holdings.putAll(groupedHoldings);
         cash = snapshot.cash() == null ? PortfolioCodec.INITIAL_CASH : snapshot.cash();
         loadedVersion = snapshot.version();
         loadedAccountId = accountId;
-        if (snapshot.trades() != null) trades.addAll(snapshot.trades());
-        if (snapshot.holdings() != null) {
-            for (var h : snapshot.holdings()) {
-                holdings.computeIfAbsent(h.code(), k -> new ArrayList<>()).add(h);
-            }
-        }
     }
 
     /**
@@ -96,11 +105,37 @@ public final class PortfolioService implements PortfolioPort {
      */
     @Override
     public synchronized Trade apply(String accountId, TradeIntent intent, Market market) {
-        if (intent == null || intent.price() == null) return null;
+        if (intent == null) return null;
+        if (intent.decision() == null) {
+            throw new IllegalArgumentException("decision 必须是有效交易方向");
+        }
+        if (intent.price() == null || intent.price().signum() <= 0) {
+            throw new IllegalArgumentException("price 必须 > 0");
+        }
+        if (intent.positionPct() < 0) {
+            throw new IllegalArgumentException("positionPct 不得小于 0");
+        }
+        boolean buy = intent.decision() == TradeDecision.BUY
+            || intent.decision() == TradeDecision.OVERWEIGHT;
+        if (buy && intent.positionPct() > 100) {
+            throw new IllegalArgumentException("买入 positionPct 不得超过 100");
+        }
+        if (intent.code() == null || intent.code().isBlank()) return null;
+        String code = intent.code().strip();
+        // Map-based persistence rejects null values. Normalize optional display metadata before
+        // mutating the portfolio so a missing upstream name/date cannot turn a valid trade into
+        // a post-mutation serialization failure.
+        String name = intent.name() == null || intent.name().isBlank()
+            ? code : intent.name().strip();
+        String date = intent.date() == null || intent.date().isBlank()
+            ? LocalDate.now().toString() : intent.date().strip();
+        var normalized = new TradeIntent(date, code, name, intent.decision(),
+            intent.positionPct(), intent.price(), intent.reason());
+        Market effectiveMarket = market == null ? Market.detect(code) : market;
         for (int attempt = 0; attempt < 8; attempt++) {
             bind(accountId);
             try {
-                return applyOnce(intent, market);
+                return applyOnce(normalized, effectiveMarket);
             } catch (PortfolioRepository.ConflictException conflict) {
                 // 另一个副本先写了：丢掉本地快照，重载后重放这次交易。
                 loadedAccountId = null;
@@ -164,13 +199,15 @@ public final class PortfolioService implements PortfolioPort {
                     + " 元（含费用 " + fee.toPlainString() + "），可用现金 "
                     + cash.setScale(2, RoundingMode.HALF_UP).toPlainString() + " 元");
             }
+            if ((long) totalShares(code) + shares > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("单标的持仓股数超过支持上限");
+            }
             cash = cash.subtract(cost);
             holdings.computeIfAbsent(code, k -> new ArrayList<>())
                 .add(new Holding(code, name, shares, price));
             trade = new Trade(LocalDate.now().toString(), code, name, dec, 0, price, shares, fee, why);
         } else {
-            var lots = holdings.get(code);
-            int held = lots == null ? 0 : lots.stream().mapToInt(Holding::shares).sum();
+            int held = totalShares(code);
             if (shares > held) {
                 throw new IllegalArgumentException("持仓不足：持有 " + held + " 股，不能卖出 "
                     + shares + " 股（禁止卖空/超卖）");
@@ -217,18 +254,24 @@ public final class PortfolioService implements PortfolioPort {
         int shares;
 
         if (isBuy) {
-            // 买入：以可用现金为基数
+            // 买入：以可用现金为基数；股数向下取整，绝不因四舍五入超过可用现金。
             BigDecimal alloc = cash.multiply(BigDecimal.valueOf(positionPct))
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            shares = alloc.divide(price, 0, RoundingMode.HALF_UP).intValue();
+            shares = exactShareCount(alloc.divide(price, 0, RoundingMode.DOWN), "买入股数");
+            // 佣金/过户费也必须能从可用现金支付（尤其 100% 仓位与最低佣金场景）。
+            while (shares > 0) {
+                BigDecimal amount = price.multiply(BigDecimal.valueOf(shares));
+                BigDecimal fee = computeFee(price, shares, dec, market);
+                if (amount.add(fee).compareTo(cash) <= 0) break;
+                shares--;
+            }
         } else {
             // 卖出：以现有持仓股数为基数
-            var lots = holdings.get(intent.code());
-            int held = lots == null ? 0 : lots.stream().mapToInt(Holding::shares).sum();
+            int held = totalShares(intent.code());
             if (held <= 0) return null; // 无持仓卖出不成交
-            shares = BigDecimal.valueOf(held).multiply(BigDecimal.valueOf(positionPct))
-                .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP).intValue();
-            shares = Math.min(Math.max(shares, 0), held);
+            BigDecimal requested = BigDecimal.valueOf(held).multiply(BigDecimal.valueOf(positionPct))
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
+            shares = exactShareCount(requested.min(BigDecimal.valueOf(held)).max(BigDecimal.ZERO), "卖出股数");
         }
         if (shares == 0) return null;
 
@@ -237,6 +280,9 @@ public final class PortfolioService implements PortfolioPort {
 
         if (isBuy) {
             BigDecimal cost = price.multiply(BigDecimal.valueOf(shares)).add(fee);
+            if ((long) totalShares(intent.code()) + shares > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("单标的持仓股数超过支持上限");
+            }
             cash = cash.subtract(cost);
             holdings.computeIfAbsent(intent.code(), k -> new ArrayList<>())
                 .add(new Holding(intent.code(), intent.name(), shares, price));
@@ -264,7 +310,7 @@ public final class PortfolioService implements PortfolioPort {
         BigDecimal holdingsValue = BigDecimal.ZERO;
         for (var entry : holdings.entrySet()) {
             var lots = entry.getValue();
-            int totalShares = lots.stream().mapToInt(Holding::shares).sum();
+            int totalShares = totalShares(entry.getKey());
             if (totalShares <= 0) continue;
             // 成本价必须按股数加权：各 lot 成本价的算术平均，在"先小仓试探、后加仓"这类
             // 股数差异大的形态下会把持仓市值算高/算低（实测两笔 lot 偏差可达 0.2%+）。
@@ -302,6 +348,24 @@ public final class PortfolioService implements PortfolioPort {
 
     // ── Persistence ──────────────────────────────────────
 
+    /** 单标的累计持仓以 long 汇总，拒绝 int 溢出后再参与交易计算。 */
+    private int totalShares(String code) {
+        var lots = holdings.get(code);
+        long total = lots == null ? 0L : lots.stream().mapToLong(Holding::shares).sum();
+        if (total > Integer.MAX_VALUE) {
+            throw new IllegalStateException("单标的持仓股数已超过支持上限: " + code);
+        }
+        return (int) total;
+    }
+
+    private static int exactShareCount(BigDecimal value, String label) {
+        try {
+            return value.intValueExact();
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException(label + " 超出支持范围（最大 " + Integer.MAX_VALUE + "）", e);
+        }
+    }
+
     private void save() {
         try {
             loadedVersion = repository.save(loadedAccountId, new PortfolioSnapshot(
@@ -309,7 +373,11 @@ public final class PortfolioService implements PortfolioPort {
         } catch (PortfolioRepository.ConflictException e) {
             throw e;
         } catch (RuntimeException e) {
-            LOG.error("持仓保存失败 {} —— 本次交易未落盘", loadedAccountId, e);
+            // 内存中的 cash/trades/holdings 已在 save() 前变更。写入失败后必须失效缓存，
+            // 否则同一 service 的下一次 state()/apply() 会把未落盘交易当成真实持仓继续计算。
+            String failedAccount = loadedAccountId;
+            loadedAccountId = null;
+            LOG.error("持仓保存失败 {} —— 本次交易未确认落盘，后续操作将重载仓储", failedAccount, e);
             throw e;
         }
     }

@@ -89,4 +89,47 @@ class TurnQueueTest {
         assertEquals("B", q.poll(key("s2")).message());
         assertEquals(1, q.size(key("s1")), "取 s2 不该动 s1");
     }
+    @Test
+    void sinkFailureRejectsOfferAndRollsBackInMemoryQueue() {
+        var backend = new InMemoryTurnQueueBackend((account, session, items, paused) -> {
+            throw new IllegalStateException("disk full");
+        });
+        var key = key("sink-failure");
+
+        var error = assertThrows(IllegalStateException.class,
+            () -> backend.offer(item("sink-failure", "must-not-be-accepted")));
+        assertTrue(error.getMessage().contains("持久化失败"), error.getMessage());
+        assertEquals(0, backend.size(key),
+            "持久化失败后不能继续把未落盘的输入当作已接收");
+    }
+
+    @Test
+    void sinkFailureDuringPollRestoresTheRemovedHead() {
+        var fail = new java.util.concurrent.atomic.AtomicBoolean(false);
+        var backend = new InMemoryTurnQueueBackend((account, session, items, paused) -> {
+            if (fail.get()) throw new IllegalStateException("disk full");
+        });
+        backend.offer(item("poll-failure", "A"));
+        fail.set(true);
+
+        assertThrows(IllegalStateException.class, () -> backend.poll(key("poll-failure")));
+        assertEquals(1, backend.size(key("poll-failure")));
+        assertEquals("A", backend.peekAll(key("poll-failure")).getFirst().message());
+    }
+
+    @Test
+    void drainedSessionsReleaseEmptyQueueBuckets() throws Exception {
+        var backend = new InMemoryTurnQueueBackend(null);
+        var field = InMemoryTurnQueueBackend.class.getDeclaredField("queues");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var buckets = (java.util.Map<SessionKey, ?>) field.get(backend);
+        for (int i = 0; i < 100; i++) {
+            String sid = "drained-" + i;
+            backend.offer(item(sid, "A"));
+            assertEquals("A", backend.poll(key(sid)).message());
+        }
+        assertTrue(buckets.isEmpty(), "空队列不得按历史 session 永久保留");
+    }
+
 }
