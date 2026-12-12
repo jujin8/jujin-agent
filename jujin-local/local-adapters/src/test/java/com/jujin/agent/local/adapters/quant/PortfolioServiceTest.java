@@ -5,6 +5,7 @@ import com.jujin.agent.quant.portfolio.PortfolioService;
 import com.jujin.agent.quant.portfolio.PortfolioSnapshot;
 import com.jujin.agent.quant.portfolio.TradeDecision;
 import com.jujin.agent.quant.portfolio.TradeIntent;
+import com.jujin.agent.quant.portfolio.TradeSide;
 
 import com.jujin.agent.storage.Market;
 import org.junit.jupiter.api.Test;
