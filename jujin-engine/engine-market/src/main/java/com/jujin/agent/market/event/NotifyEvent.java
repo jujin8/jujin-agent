@@ -19,16 +19,26 @@ import java.util.LinkedHashMap;
  */
 public sealed interface NotifyEvent {
 
+    /**
+     * 事件所属账户；{@code null} = 全局事件（采集进度等）。
+     *
+     * <p>SSE 按账户投递（见 {@code SseBroadcaster}）；{@link #toSse()} **不输出**
+     * 这个字段 —— 客户端不需要，也不能靠它做跨账户路由。
+     */
+    default String accountId() { return null; }
+
     record DataCollectStarted(int watchlistSize) implements NotifyEvent {}
     record DataCollectProgress(String code, int current, int total, String name) implements NotifyEvent {}
     record DataCollectDone(int collected, int stocks) implements NotifyEvent {}
     record DataCollectFailed(String error) implements NotifyEvent {}
 
-    record DiagnosisStarted(String code, String market) implements NotifyEvent {}
-    record DiagnosisDone(String code, String market, String decision, int confidence, int position) implements NotifyEvent {}
-    record DiagnosisFailed(String code, String error) implements NotifyEvent {}
+    record DiagnosisStarted(String accountId, String code, String market) implements NotifyEvent {}
+    record DiagnosisDone(String accountId, String code, String market, String decision,
+                         int confidence, int position) implements NotifyEvent {}
+    record DiagnosisFailed(String accountId, String code, String error) implements NotifyEvent {}
     record FreshnessAlert(String code, String latestDate) implements NotifyEvent {}
-    record PriceAlert(String code, String name, String direction, java.math.BigDecimal targetPrice, String message) implements NotifyEvent {}
+    record PriceAlert(String accountId, String code, String name, String direction,
+                      java.math.BigDecimal targetPrice, String message) implements NotifyEvent {}
 
     /** 内容索引一致性审计告警（账户库索引 vs 对象正文）。 */
     record ContentIndexAlert(int accounts, int issues, String summary) implements NotifyEvent {}

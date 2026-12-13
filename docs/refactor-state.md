@@ -126,7 +126,7 @@ jujin-bff    -> contracts/HTTP only
 | `check-unused-deps.sh` | 外部依赖声明了却不用或未登记 |
 | `check-format.py` | 行尾空白 / EOF 换行 / Java 制表符 |
 | `check-pom-versions.py` | 模块 POM 不得出现字面依赖版本 |
-| `check-contracts.py` | 三份 OpenAPI 与真实 Route/BffRoutes 对齐 |
+| `check-contracts.py` | 三份 OpenAPI 与真实 Route/BffRoutes 对齐；BFF 代理白名单（ALLOWED/DENIED）必须存在于 cloud 契约且无交集 |
 | `check-docs.py` | 4 顶层工程 / reactor 数 / DAG / 路由 / 分析师数 |
 | `check-coverage.py` | 分模块覆盖率下限（`-Pcoverage` 可选） |
 

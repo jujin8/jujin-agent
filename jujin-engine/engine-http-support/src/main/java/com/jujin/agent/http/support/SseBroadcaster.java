@@ -27,12 +27,21 @@ public final class SseBroadcaster implements AutoCloseable {
     /** 有界队列 — 挂死/慢客户端不无限堆积内存（溢出即丢弃，SSE 容忍丢事件）。 */
     private static final int QUEUE_CAPACITY = 1000;
 
-    private final Map<SseEmitter, LinkedBlockingQueue<Object>> clients = new ConcurrentHashMap<>();
+    /** 订阅者：队列 + 账户作用域（{@code null} = 只收全局事件）。 */
+    private record Client(LinkedBlockingQueue<Object> queue, String accountId) {}
 
-    /** 注册客户端，启动其专属消费者线程。 */
-    public void register(SseEmitter emitter) {
+    private final Map<SseEmitter, Client> clients = new ConcurrentHashMap<>();
+
+    /**
+     * 注册客户端，启动其专属消费者线程。
+     *
+     * @param accountId 该连接所属账户；{@code null} 只接收全局事件（{@code broadcast(null, …)}）。
+     *                  账户作用域在注册时固定，广播时按账户过滤，不能靠客户端参数切换。
+     */
+    public void register(SseEmitter emitter, String accountId) {
         var queue = new LinkedBlockingQueue<Object>(QUEUE_CAPACITY);
-        clients.put(emitter, queue);
+        String scope = accountId == null || accountId.isBlank() ? null : accountId;
+        clients.put(emitter, new Client(queue, scope));
         Thread.ofVirtual().name("sse-broadcast").start(() -> {
             try {
                 while (true) {
@@ -54,11 +63,30 @@ public final class SseBroadcaster implements AutoCloseable {
         });
     }
 
-    /** 广播一条 SSE 消息（有界队列 offer，绝不阻塞发布线程；溢出丢弃）。 */
-    public void broadcast(String sse) {
-        for (var queue : clients.values()) {
-            queue.offer(sse);
+    /**
+     * 按账户广播：{@code accountId == null} 投给所有订阅者（全局事件）；
+     * 否则只投给同一账户的订阅者。
+     *
+     * <p>不做"发给所有人再由客户端过滤"：那等于把其他账户的业务事件写到了
+     * 不该看到它的连接上。有界队列 offer，绝不阻塞发布线程；溢出丢弃。
+     */
+    public void broadcast(String accountId, String sse) {
+        boolean global = accountId == null || accountId.isBlank();
+        for (var client : clients.values()) {
+            if (global || accountId.equals(client.accountId())) {
+                client.queue().offer(sse);
+            }
         }
+    }
+
+    /**
+     * 只发给单个客户端（如 connected 握手）；未注册的 emitter 不投递。
+     *
+     * <p>不校验账户：调用方必须是从该连接自己的 handler 里拿到 emitter。
+     */
+    public void send(SseEmitter emitter, String sse) {
+        var client = clients.get(emitter);
+        if (client != null) client.queue().offer(sse);
     }
 
     /**
@@ -66,10 +94,10 @@ public final class SseBroadcaster implements AutoCloseable {
      * 消费者必然退出（旧实现纯 offer，死客户端队满时注销静默丢失致线程泄漏）。
      */
     public void unregister(SseEmitter emitter) {
-        var queue = clients.get(emitter);
-        if (queue != null) {
-            queue.clear();
-            queue.offer(POISON);
+        var client = clients.get(emitter);
+        if (client != null) {
+            client.queue().clear();
+            client.queue().offer(POISON);
         }
     }
 
@@ -83,9 +111,9 @@ public final class SseBroadcaster implements AutoCloseable {
 
     @Override
     public void close() {
-        for (var queue : clients.values()) {
-            queue.clear();
-            queue.offer(POISON);  // 让消费者线程退出
+        for (var client : clients.values()) {
+            client.queue().clear();
+            client.queue().offer(POISON);  // 让消费者线程退出
         }
         for (var emitter : clients.keySet()) {
             try { emitter.close(); } catch (IOException ignored) {}

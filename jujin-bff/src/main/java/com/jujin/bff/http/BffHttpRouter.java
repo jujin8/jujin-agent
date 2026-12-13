@@ -181,6 +181,15 @@ final class BffHttpRouter {
                 sendJson(exchange, 200, BffJson.object(result.toMap()));
                 return;
             }
+            // deny-by-default：只有白名单内的 Agent 路由才允许透传。
+            // 未命中与"不存在"同样返回 404，避免暴露运维端点/做端点枚举；
+            // 这条检查在鉴权+限流之后、mint 内部 JWT 之前，被拒请求不会打到 Agent。
+            String internalPath = BffApplication.INTERNAL_PREFIX
+                + path.substring(BffApplication.EXTERNAL_PREFIX.length());
+            if (!BffProxyRoutes.permits(exchange.getRequestMethod(), internalPath)) {
+                sendJson(exchange, 404, "{\"error\":\"not_found\"}");
+                return;
+            }
             String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
             if (requestId == null || requestId.isBlank()) requestId = UUID.randomUUID().toString();
             String internal = BffJwt.mint(config.agentJwtSecret(), config.agentIssuer(),

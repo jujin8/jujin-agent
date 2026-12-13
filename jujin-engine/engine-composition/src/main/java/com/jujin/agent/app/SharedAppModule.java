@@ -98,7 +98,8 @@ public final class SharedAppModule implements ModuleEx {
                     // EventBus 按具体类精确匹配 — 接口订阅永不触发（历史缺陷）。
                     // 必须对每个 record 类型分别订阅。
                     var handler = (java.util.function.Consumer<NotifyEvent>) event -> {
-                        sse.broadcast(event.toSse());
+                        // 账户内事件只投给该账户的 SSE 连接；null = 全局事件（采集进度等）。
+                        sse.broadcast(event.accountId(), event.toSse());
                         // WebHook notification for diagnosis done / collect done / alerts
                         String msg = toNotify(event);
                         if (msg != null) {
@@ -172,14 +173,14 @@ public final class SharedAppModule implements ModuleEx {
                         bus, c.get(com.jujin.agent.quant.score.BatchScoringService.class));
                     publisher.start();
                     bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.Started.class,
-                        e -> sse.broadcast(sseJson(e)));
+                        e -> sse.broadcast(null, sseJson(e)));
                     bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.Progress.class,
                         e -> {
-                            sse.broadcast(sseJson(e));
+                            sse.broadcast(null, sseJson(e));
                         });
                     bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.Completed.class,
                         e -> {
-                            sse.broadcast(sseJson(e));
+                            sse.broadcast(null, sseJson(e));
                             notify(c, "回测完成: " + e.strategyId() + " 收益 "
                                 + Math.round(e.metrics().totalReturn() * 10000) / 100.0 + "%");
                             // 写完就回填：回测本身有全部历史 K 线，**当下就能算出 T+N 收益**，
@@ -188,30 +189,30 @@ public final class SharedAppModule implements ModuleEx {
                         });
                     bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.Failed.class,
                         e -> {
-                            sse.broadcast(sseJson(e));
+                            sse.broadcast(null, sseJson(e));
                             notify(c, "回测失败: " + e.runId() + " — " + e.error());
                         });
                     bus.subscribeEvent(com.jujin.agent.quant.backtest.BacktestEvents.OrderExecuted.class,
-                        e -> sse.broadcast(sseJson(e)));
+                        e -> sse.broadcast(null, sseJson(e)));
                     bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.BatchScoresReady.class,
                         e -> {
-                            sse.broadcast(sseJson(e));
+                            sse.broadcast(null, sseJson(e));
                             notify(c, "批量评分完成: " + e.totalScored() + " 只");
                         });
                     bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeCompleted.class,
                         e -> {
-                            sse.broadcast(sseJson(e));
+                            sse.broadcast(null, sseJson(e));
                             notify(c, "预计算完成(" + e.kind() + "): " + e.from() + " ~ " + e.to());
                         });
                     bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeFailed.class,
                         e -> {
-                            sse.broadcast(sseJson(e));
+                            sse.broadcast(null, sseJson(e));
                             notify(c, "预计算失败(" + e.kind() + "): " + e.error());
                         });
                     bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.PrecomputeProgress.class,
-                        e -> sse.broadcast(sseJson(e)));
+                        e -> sse.broadcast(null, sseJson(e)));
                     bus.subscribeEvent(com.jujin.agent.analysis.event.AnalysisEvents.BatchStatusChanged.class,
-                        e -> sse.broadcast(sseJson(e)));
+                        e -> sse.broadcast(null, sseJson(e)));
                 }
 
                 @Override

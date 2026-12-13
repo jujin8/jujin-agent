@@ -882,3 +882,24 @@ V1 已经预留但不实现：
 6. BFF 代理已使用 `HttpClient` + `BodyHandlers.ofInputStream()` + `SseEmitter` 逐帧转发，不能用 `BodyHandlers.ofString()`。
 7. Nginx 必须关闭 `proxy_buffering`、`proxy_cache`、`gzip`，并放大 `proxy_read_timeout`。
 8. `turn_end` 之后 Agent 必须关闭流；BFF 不能继续等待。
+
+---
+
+## 18. 代理白名单与运维端点
+
+BFF 对 Agent 的转发是 **deny-by-default**：`BffProxyRoutes.ALLOWED` 是唯一可达面，
+不在表里的 `/bff/v1/**` 一律 `404 {"error":"not_found"}`，既不会打到 Agent，也不返回 403
+（避免暴露"端点存在但无权"、被用来枚举）。
+
+- `ALLOWED`：`CloudClientHttpModule` + `CloudInternalHttpModule` 的客户端面路由
+  （聊天/会话/行情/自选/报告/调度 CRUD 等），当前 97 条；
+- `DENIED`：运维/全局端点，当前 9 条：
+  `GET /internal/v1/scheduler`、`GET /internal/v1/scheduler/status`、
+  `POST /internal/v1/scheduler/{id}/run`、`GET /internal/v1/scheduler/{id}/status`、
+  `GET /internal/v1/metrics`、`GET /internal/v1/metrics/llm`、
+  `GET /internal/v1/metrics/debate`、`GET /internal/v1/metrics/storage`、
+  `GET /internal/v1/health/all`；这些只在私网由运维直连 Agent；
+- 模板段 `{id}` 匹配任意非空路径段；方法不匹配同样 404；
+- `scripts/check-contracts.py` 校验 ALLOWED∪DENIED 都存在于 cloud-internal 契约、
+  两表无交集，并输出 `bff-proxy=allow N / deny M`；
+- 新增 Agent 路由不会自动暴露：要加进 `BffProxyRoutes.ALLOWED` 才会经 BFF 可达。

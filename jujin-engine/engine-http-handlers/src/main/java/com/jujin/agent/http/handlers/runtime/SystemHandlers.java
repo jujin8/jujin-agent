@@ -262,13 +262,20 @@ public final class SystemHandlers {
     /** SSE event stream — GET /api/events/stream（原 AppModule 内联 lambda 类化）。 */
     public static final class SseStream implements RouteHandler {
         private final SseBroadcaster sse;
-        public SseStream(@Inject SseBroadcaster sse) { this.sse = sse; }
+        private final com.jujin.agent.http.support.RequestAccounts accounts;
+        public SseStream(@Inject SseBroadcaster sse,
+                         @Inject com.jujin.agent.http.support.RequestAccounts accounts) {
+            this.sse = sse;
+            this.accounts = accounts;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
             SseEmitter emitter = null;
             try {
                 emitter = ctx.sse();
-                sse.register(emitter);
-                sse.broadcast("{\"type\":\"connected\"}");
+                // 订阅作用域固定为当前请求账户：广播按账户过滤，不能再"谁连上听全站"。
+                sse.register(emitter, accounts.id());
+                // 握手只发给本连接；旧实现广播给所有客户端。
+                sse.send(emitter, "{\"type\":\"connected\"}");
                 // 存活探测由框架 emitter 内置 15s `: ping` 心跳承担（应用层不可再
                 // send 探活 — SseEvent 会包成 data: 行发给客户端造成脏事件，且
                 // closed 状态框架未公开）。静默断线时消费者线程在下次广播写失败

@@ -3,6 +3,19 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## SSE 账户隔离与 BFF 代理白名单（2026-12-14）
+
+- `SseBroadcaster` 注册时绑定账户，广播按账户过滤（`broadcast(accountId, sse)`），
+  另加只投单连接的 `send`；`SystemHandlers.SseStream` 用当前请求账户注册，
+  `connected` 改为只发本连接 —— 多租户下不再“谁连上听全站”。
+- `NotifyEvent` 增加 `accountId()`（null=全局）；诊断开始/完成/失败、价格预警由生产者
+  （`AnalyseGraph`、`WatchScanner`）携带账户；`toSse()` 不输出 accountId。
+- 新增 `BffProxyRoutes`：deny-by-default 白名单（97 allow / 9 deny），
+  `BffHttpRouter` 在鉴权/限流后、mint 前校验；运维端点与未白名单路径统一 404，
+  不得到达 Agent。`check-contracts.py` 校验白名单与 cloud-internal 契约一致。
+- 新增 BFF 测试：拒绝的运维/未匹配路径 404 且假 Agent 零请求；白名单路径仍透传。
+- `docs/bff-agent-chat-contract.md` 增加“代理白名单与运维端点”。
+
 ## 守卫 false-green 与 cwd 依赖修复（2026-12-13）
 
 - `check-retired.sh` 不再 grep 旧模块名 glob（拆分后匹配 0 却报绿），统一扫描

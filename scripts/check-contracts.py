@@ -5,7 +5,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from contract_routes import ROOT, bff_routes, cloud_routes, load_json, spec_operations
+from contract_routes import (
+    ROOT, bff_proxy_routes, bff_routes, cloud_routes, load_json, spec_operations,
+)
 
 failures: list[str] = []
 
@@ -35,6 +37,19 @@ cloud = check_spec("cloud-internal.openapi.json", cloud_expected)
 bff_expected = bff_routes()
 bff = check_spec("external-app.openapi.json", bff_expected)
 
+# BFF 代理白名单：deny-by-default 的唯一可达面必须真实存在，且 ALLOWED/DENIED 不相交。
+bff_allow, bff_deny = bff_proxy_routes()
+if not bff_allow or not bff_deny:
+    failures.append("BffProxyRoutes: 解析不到 ALLOWED/DENIED（白名单守卫等于没跑）")
+overlap = bff_allow & bff_deny
+if overlap:
+    failures.append("BffProxyRoutes: ALLOWED 与 DENIED 有交集 " + ", ".join(
+        f"{m} {p}" for m, p in sorted(overlap)))
+unknown = (bff_allow | bff_deny) - cloud_expected
+if unknown:
+    failures.append("BffProxyRoutes: 白名单包含 cloud-internal 不存在的路由 " + ", ".join(
+        f"{m} {p}" for m, p in sorted(unknown)))
+
 if failures:
     print("❌ contracts guard failed")
     for failure in failures:
@@ -46,5 +61,6 @@ print(
     "✅ contracts guard passed: "
     f"local={len(local.get('paths', {}))} paths, "
     f"cloud-internal={len(cloud_expected)} operations, "
-    f"external-app={len(bff_expected)} operations"
+    f"external-app={len(bff_expected)} operations, "
+    f"bff-proxy=allow {len(bff_allow)} / deny {len(bff_deny)}"
 )
