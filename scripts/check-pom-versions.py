@@ -9,11 +9,27 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def module_poms() -> list[Path]:
+    """从脚本自身位置解析 repo root，与调用时 cwd 无关。"""
+    poms = sorted(
+        list(ROOT.glob('jujin-engine/*/pom.xml'))
+        + list(ROOT.glob('jujin-local/*/pom.xml'))
+        + list(ROOT.glob('jujin-cloud/*/pom.xml'))
+        + [ROOT / 'jujin-bff/pom.xml']
+    )
+    return [p for p in poms if p.is_file()]
 
 
 def main() -> int:
+    poms = module_poms()
+    if not poms:
+        print(f'❌ 没有找到任何模块 POM（root={ROOT}）—— 版本断言等于没跑')
+        return 1
     violations = []
-    for pom in sorted(list(Path('jujin-engine').glob('*/pom.xml')) + list(Path('jujin-local').glob('*/pom.xml')) + list(Path('jujin-cloud').glob('*/pom.xml')) + [Path('jujin-bff/pom.xml')]):
+    for pom in poms:
         root = ET.parse(pom).getroot()
         for dep in root.findall('.//m:dependencies/m:dependency', NS):
             group = dep.findtext('m:groupId', default='', namespaces=NS)
@@ -27,7 +43,7 @@ def main() -> int:
         for v in violations:
             print('   ' + v)
         return 1
-    print('✅ 依赖版本唯一来源：模块 pom 无字面版本')
+    print(f'✅ 依赖版本唯一来源：模块 pom 无字面版本（扫描 {len(poms)} 个 POM）')
     return 0
 
 

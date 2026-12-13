@@ -109,20 +109,29 @@ jujin-bff    -> contracts/HTTP only
 
 - 归档 `project-inventory` 与旧 `refactor-state`，当前文档索引收口。
 
-## 3. 五道守卫
+## 3. 守卫清单（verify 阶段 11 道）
 
-实际数量会随拆分增加；核心断言如下：
+标题原先写“五道守卫”，与实际数量不符。当前 `mvn verify` 在根模块跑 **11 道**守卫
+（`check-coverage.py` 只在 `-Pcoverage` profile 下可选执行；`check-split-packages.py` /
+`check_fqn_edges.py` 由 `check-packages.sh` 内部串联）：
 
 | 守卫 | 作用 |
 |---|---|
+| `check-retired.sh` | 已退场符号/依赖方向的静态防复活；从真实主源码根扫描，目标为空即失败 |
+| `check-guard-cwd.sh` | 守卫自身的 cwd/空目标回归自测（防 false-green） |
 | `check-project-boundaries.sh` | engine/local/cloud/bff 项目级依赖方向 |
 | `check-deps.py` | 全部 reactor 模块的 main/test 直接依赖、scope、死依赖 |
 | `check-cycles.sh` | 包级 import 无环 |
 | `check-packages.sh` | 领域包方向、端口化、长活落点、业务时钟等 |
 | `check-unused-deps.sh` | 外部依赖声明了却不用或未登记 |
+| `check-format.py` | 行尾空白 / EOF 换行 / Java 制表符 |
+| `check-pom-versions.py` | 模块 POM 不得出现字面依赖版本 |
 | `check-contracts.py` | 三份 OpenAPI 与真实 Route/BffRoutes 对齐 |
 | `check-docs.py` | 4 顶层工程 / reactor 数 / DAG / 路由 / 分析师数 |
-| `check-coverage.py` | 分模块覆盖率下限 |
+| `check-coverage.py` | 分模块覆盖率下限（`-Pcoverage` 可选） |
+
+守卫统一从脚本自身位置解析 repo root，因此从任意 cwd 调用行为一致；扫描目标
+（主源码目录/Java 文件数、schema 表清单、POM 清单）为零时直接失败，不再静默报绿。
 
 `check-deps.py` 的匹配规则：
 
@@ -227,12 +236,16 @@ cloud data-backfill 未启用（无 handler），版本化数据面暂不适用�
 
 ```bash
 mvn -o -DskipFrontend=true test
+bash scripts/check-retired.sh
+bash scripts/check-guard-cwd.sh
 python3 scripts/check-deps.py
 bash scripts/check-project-boundaries.sh
 bash scripts/check-unused-deps.sh
 bash scripts/check-cycles.sh
 bash scripts/check-packages.sh
 python3 scripts/check-split-packages.py
+python3 scripts/check-format.py
+python3 scripts/check-pom-versions.py
 python3 scripts/check-contracts.py
 python3 scripts/check-docs.py
 python3 scripts/check-coverage.py   # 先跑 mvn -Pcoverage verify

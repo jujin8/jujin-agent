@@ -3,6 +3,19 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 守卫 false-green 与 cwd 依赖修复（2026-12-13）
+
+- `check-retired.sh` 不再 grep 旧模块名 glob（拆分后匹配 0 却报绿），统一扫描
+  `jujin-engine/*/src/main`、`jujin-local/*/src/main`、`jujin-cloud/*/src/main`、
+  `jujin-bff/src/main`；主源码目录/Java 文件/POM/表清单/ScheduledTasks 目标为空直接失败；
+  `ScheduledTasks` 路径修正到 `engine-composition/.../scheduler`。
+- `check-packages.sh`、`check-unused-deps.sh`、`check-pom-versions.py`、`check-format.py`
+  从脚本自身位置解析 repo root（任意 cwd 行为一致），并对源码目录/文件数、模块 POM、
+  外部依赖条数、git 文件清单做非零自检。
+- 新增 `scripts/check-guard-cwd.sh`：从临时 cwd 用绝对路径跑真实守卫应通过，把脚本复制到
+  无模块假 root 应失败；已接入根 `pom.xml` 的 verify。
+- `docs/refactor-state.md` 守卫章节改为实际 11 道并补 cwd 自测说明。
+
 ## 信息获取证据卡片与 CI/测试提速（2026-12-11）
 
 - `EvidenceLedger.promptBlock` 从会话 `evidence` 事件恢复跨轮 `[E#]` 证据卡片；

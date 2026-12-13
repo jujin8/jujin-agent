@@ -15,9 +15,20 @@
 # 用法：bash scripts/check-packages.sh    （绑在 mvn verify；命中即非零退出）
 
 set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 1
 fail=0
 
 SRC="jujin-engine/engine-quant/src/main/java/com/jujin/agent/quant"
+if [ ! -d "$SRC" ]; then
+    echo "❌ quant 主源码目录不存在: $SRC —— 包级断言等于没跑"
+    exit 1
+fi
+SRC_FILES=$(find "$SRC" -name '*.java' 2>/dev/null | wc -l | tr -d ' ')
+if [ "${SRC_FILES:-0}" -eq 0 ]; then
+    echo "❌ quant 主源码目录为空: $SRC —— 包级断言等于没跑"
+    exit 1
+fi
 
 # 层次：数字越小越底层。低层不得依赖高层（反向 = 底层认识上层，等于没分层）。
 #   contract / factor  同一个底层：Factor 既是"因子定义"也是契约里的词汇
@@ -54,6 +65,11 @@ find "$SRC" -name '*.java' | while read -r f; do
         done
     done
 done | sort -u > "$tmp"
+
+if [ ! -s "$tmp" ]; then
+    echo "❌ 没有扫到任何 quant 跨包依赖（$SRC_FILES 个源文件）—— 包级断言等于没跑"
+    fail=1
+fi
 
 # ── ① 环检测 ────────────────────────────────────────────────────
 cycles=$(awk '{print $1" -> "$2}' "$tmp" | sort -u | while read -r edge; do
@@ -404,6 +420,6 @@ fi
 
 if [ "$fail" -eq 0 ]; then
     n=$(wc -l < "$tmp" | tr -d ' ')
-    echo "✅ quant 包依赖是 DAG（$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词正文与装配只在 render；图机（flow）不认识节点；业务日期只来自注入时钟；模型调用的等待都有上限"
+    echo "✅ quant 包依赖是 DAG（扫描 $SRC_FILES 个源文件，$n 条跨包依赖，0 环），quant/assess 均不依赖 data.db；storage 契约面无反向依赖，端口化债务未增加；提示词正文与装配只在 render；图机（flow）不认识节点；业务日期只来自注入时钟；模型调用的等待都有上限"
 fi
 exit "$fail"

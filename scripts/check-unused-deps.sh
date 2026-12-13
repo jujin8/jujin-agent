@@ -15,6 +15,8 @@
 # 用法：bash scripts/check-unused-deps.sh    （绑在 mvn verify；命中即非零退出）
 
 set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 1
 fail=0
 mapfile="scripts/deps-packages.txt"
 
@@ -23,7 +25,18 @@ if [ ! -f "$mapfile" ]; then
     exit 1
 fi
 
+POMS=()
 for pom in jujin-local/*/pom.xml jujin-cloud/*/pom.xml jujin-engine/*/pom.xml jujin-bff/pom.xml; do
+    [ -f "$pom" ] && POMS+=("$pom")
+done
+if [ ${#POMS[@]} -eq 0 ]; then
+    echo "❌ 没有找到任何模块 POM（扫描目标为空）—— 外部依赖断言等于没跑"
+    exit 1
+fi
+SCANNED_MODULES=0
+SCANNED_ARTIFACTS=0
+
+for pom in "${POMS[@]}"; do
     mod=$(dirname "$pom")
     arts=$(perl -0777 -ne '
         while (/<dependency>(.*?)<\/dependency>/gs) {
@@ -38,6 +51,19 @@ for pom in jujin-local/*/pom.xml jujin-cloud/*/pom.xml jujin-engine/*/pom.xml ju
     [ -z "$arts" ] && continue
 
     # 剔除注释后的源码（main + test 一起）—— 注释里提到某个库不算"用了"
+    if [ ! -d "$mod/src" ]; then
+        echo "❌ $mod: 缺少 src 目录（扫描目标为空）—— 外部依赖断言等于没跑"
+        fail=1
+        continue
+    fi
+    mod_files=$(find "$mod/src" -name '*.java' 2>/dev/null | wc -l | tr -d ' ')
+    if [ "${mod_files:-0}" -eq 0 ]; then
+        echo "❌ $mod: src 下 0 个 Java 文件（扫描目标为空）—— 外部依赖断言等于没跑"
+        fail=1
+        continue
+    fi
+    SCANNED_MODULES=$((SCANNED_MODULES + 1))
+    SCANNED_ARTIFACTS=$((SCANNED_ARTIFACTS + $(printf '%s\n' "$arts" | wc -l | tr -d ' ')))
     srcs=$(mktemp)
     find "$mod/src" -name '*.java' -print0 2>/dev/null \
         | xargs -0 -r perl -0777 -ne 's{/\*.*?\*/}{}gs; s{(?<![:/])//[^\n]*}{}g; print' > "$srcs"
@@ -72,7 +98,12 @@ for pom in jujin-local/*/pom.xml jujin-cloud/*/pom.xml jujin-engine/*/pom.xml ju
     rm -f "$srcs"
 done
 
+if [ "$SCANNED_MODULES" -eq 0 ] || [ "$SCANNED_ARTIFACTS" -eq 0 ]; then
+    echo "❌ 未扫描到任何模块/外部依赖（模块 ${SCANNED_MODULES} 个，依赖 ${SCANNED_ARTIFACTS} 条）—— 外部依赖断言等于没跑"
+    fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
-    echo "✅ 外部依赖无「声明了却不用」（未登记也会红）"
+    echo "✅ 外部依赖无「声明了却不用」（未登记也会红；扫描 ${SCANNED_MODULES} 个模块 / ${SCANNED_ARTIFACTS} 条外部依赖）"
 fi
 exit "$fail"

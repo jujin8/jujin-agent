@@ -236,6 +236,23 @@
                       quant 里有 4 处环（strategy↔backtest.trade、backtest↔backtest.trade、
                       root↔backtest/strategy），靠约定维持不住，改成构建期断言。
                     -->
+                    <!--
+                      守卫脚本自身的 cwd/空目录自测：从任意 cwd 用绝对路径必须通过；
+                      把脚本复制到没有模块的假 root 必须失败（防 false-green）。
+                      2026-12-13 修复：check-retired 曾在模块拆分后 grep 到 0 个文件仍报绿。
+                    -->
+                    <execution>
+                        <id>check-guard-cwd</id>
+                        <phase>verify</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <executable>bash</executable>
+                            <arguments>
+                                <argument>${project.basedir}/scripts/check-guard-cwd.sh</argument>
+                            </arguments>
+                            <workingDirectory>${project.basedir}</workingDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>check-packages</id>
                         <phase>verify</phase>

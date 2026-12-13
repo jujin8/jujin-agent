@@ -7,7 +7,39 @@
 # 用法：bash scripts/check-retired.sh    （CI 里跑；命中即非零退出）
 
 set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 1
 fail=0
+
+# ── 扫描目标自检 ───────────────────────────────────────────────
+# 2026-12-13：原先多处仍 grep 旧模块名 glob（模块拆分后匹配 0），
+# 断言静默通过。现在统一从真实主源码根扫描，并在目标为空时直接失败 ——
+# 一条永不执行的断言比没有断言更危险。
+MAIN_DIRS=()
+for d in jujin-engine/*/src/main jujin-local/*/src/main jujin-cloud/*/src/main jujin-bff/src/main; do
+    [ -d "$d" ] && MAIN_DIRS+=("$d")
+done
+ALL_SRC_DIRS=()
+for d in jujin-engine/*/src jujin-local/*/src jujin-cloud/*/src jujin-bff/src; do
+    [ -d "$d" ] && ALL_SRC_DIRS+=("$d")
+done
+POM_FILES=()
+for p in pom.xml jujin-engine/*/pom.xml jujin-local/*/pom.xml jujin-cloud/*/pom.xml jujin-bff/pom.xml; do
+    [ -f "$p" ] && POM_FILES+=("$p")
+done
+if [ ${#MAIN_DIRS[@]} -eq 0 ]; then
+    echo "❌ 主源码扫描目标为空（没有 jujin-*/src/main 目录）—— 退场断言等于没跑"
+    exit 1
+fi
+MAIN_JAVA=$(find "${MAIN_DIRS[@]}" -name '*.java' 2>/dev/null | wc -l | tr -d ' ')
+if [ "${MAIN_JAVA:-0}" -eq 0 ]; then
+    echo "❌ 主源码扫描目标为空（${#MAIN_DIRS[@]} 个目录下 0 个 Java 文件）—— 退场断言等于没跑"
+    exit 1
+fi
+if [ ${#POM_FILES[@]} -eq 0 ]; then
+    echo "❌ POM 扫描目标为空 —— 依赖层断言等于没跑"
+    exit 1
+fi
 
 check() {
     local symbol="$1" why="$2"
@@ -21,7 +53,7 @@ check() {
     #      后者会让真正的复活也漏过去。
     # 注释形态要覆盖三种：`//`、续行 `* ...`、以及单行 `/** ... */`
     # （最后一种原先漏了 —— 断言一命中只在 Javadoc 里被提到的符号就会误报）
-    hits=$(grep -rn --include='*.java' "$symbol" jujin-engine/*/src/main jujin-local/*/src/main jujin-cloud/*/src/main jujin-bff/src/main 2>/dev/null \
+    hits=$(grep -rn --include='*.java' "$symbol" "${MAIN_DIRS[@]}" 2>/dev/null \
         | grep -vE ':[0-9]+: *(/\*|\*|//)' \
         | grep -v 'LegacyTables.java' || true)
     if [ -n "$hits" ]; then
@@ -125,7 +157,7 @@ check "initProgress"     "runId 由 BacktestJobService 生成，不再由引擎�
 # 装配点 = 唯一绑它的那个 wiring（C3 之前是 AnalysisModule 的单文件；
 # 拆分后这行搬到了 QuantWiring）。允许的**文件名**要跟着搬 ——
 # 否则断言拦下的只是搬家，不是第二套编排。
-orchestration=$(grep -rn --include='*.java' -E "\bBacktestEngine\b" jujin-agent-*/src/main 2>/dev/null \
+orchestration=$(grep -rn --include='*.java' -E "\bBacktestEngine\b" "${MAIN_DIRS[@]}" 2>/dev/null \
     | grep -v 'BacktestJobService.java' \
     | grep -v 'BacktestEngine.java' \
     | grep -v 'QuantWiring.java' \
@@ -157,7 +189,7 @@ if [ -z "$tables" ]; then
     fail=1
 fi
 for t in $tables; do
-    dup=$(grep -rn --include='*.java' "CREATE TABLE IF NOT EXISTS $t" jujin-agent-*/src/main 2>/dev/null \
+    dup=$(grep -rn --include='*.java' "CREATE TABLE IF NOT EXISTS $t" "${MAIN_DIRS[@]}" 2>/dev/null \
         | grep -vE ':[0-9]+: *(\*|//)' || true)
     if [ -n "$dup" ]; then
         echo "❌ 表 $t 在 Java 里又建了一次（schema 唯一来源是 db/schema/*/*.sql ——公开库与账户库都算）:"
@@ -199,9 +231,9 @@ check "ScriptHost"   "GraalJS 脚本宿主已删除：串联由模型直接多�
 check "run_script"   "脚本工具从未进能力目录；编排走 DAG 或 AgentLoop"
 
 # 依赖层断言：模块已删，pom 不得把 graalvm 引回来（否则又是 63MB）
-if grep -q "graalvm" pom.xml jujin-agent-*/pom.xml 2>/dev/null; then
+if grep -q "graalvm" "${POM_FILES[@]}" 2>/dev/null; then
     echo "❌ 已删除的 GraalJS 依赖被重新引入（约 63MB）:"
-    grep -n "graalvm" pom.xml jujin-agent-*/pom.xml 2>/dev/null | sed 's/^/   /'
+    grep -n "graalvm" "${POM_FILES[@]}" 2>/dev/null | sed 's/^/   /'
     fail=1
 fi
 
@@ -215,6 +247,11 @@ check "ApiSupport.fail"  "错误映射只有 ErrorHandler 一处；handler 直�
 layers() {
     local from="$1" to="$2" label="$3"
     local hits
+    if [ ! -d "$from/src/main" ]; then
+        echo "❌ 依赖方向扫描目标不存在: $from/src/main —— 这条断言等于没跑"
+        fail=1
+        return
+    fi
     hits=$(grep -rn --include='*.java' "import com\.jujin\.agent\.$to" "$from"/src/main 2>/dev/null \
         | grep -vE ':[0-9]+: *(\*|//)' || true)
     if [ -n "$hits" ]; then
@@ -245,9 +282,16 @@ done
 # 判据：ScheduledTasks 里不得再出现这些具体服务的类型名 —— 一旦出现，说明又有人在调度器里
 # 写业务步骤，换个入口（CLI/独立 worker）就得把这段抄一遍。
 # 反向验证过：塞一句 DataCollector 进去，脚本立刻红。
-sched_leaks=$(grep -nE 'DataCollector|SectorCollector|MarginCollector|ValuationCollector|ConsensusCollector|BatchScoringService|FactorPrecomputeService|PayloadStore' \
-    jujin-local/local-http/src/main/java/com/jujin/agent/scheduler/ScheduledTasks.java 2>/dev/null \
-    | grep -vE ':[0-9]+: *(\*|//)' || true)
+SCHED_TASKS="jujin-engine/engine-composition/src/main/java/com/jujin/agent/scheduler/ScheduledTasks.java"
+sched_leaks=""
+if [ ! -f "$SCHED_TASKS" ]; then
+    echo "❌ 调度器扫描目标不存在: $SCHED_TASKS —— 这条断言等于没跑"
+    fail=1
+else
+    sched_leaks=$(grep -nE 'DataCollector|SectorCollector|MarginCollector|ValuationCollector|ConsensusCollector|BatchScoringService|FactorPrecomputeService|PayloadStore' \
+        "$SCHED_TASKS" 2>/dev/null \
+        | grep -vE ':[0-9]+: *(\*|//)' || true)
+fi
 if [ -n "$sched_leaks" ]; then
     echo "❌ 调度器里出现了具体的域服务（任务定义应放在所属域，见 MarketCollectionTasks / PrecomputeTasks / RetentionSweep）:"
     echo "$sched_leaks" | sed 's/^/   /'
@@ -277,7 +321,7 @@ fi
 # 旧命名空间 com.jujin.agent.support.* 已并入 abilities.support（2026-11-10）。
 # 那里曾同时存在两个包，导致"support 下的服务超过 X 个就拆模块"这条判据永远数不到全部。
 support_leaks=$(grep -rln --include='*.java' '^package com\.jujin\.agent\.support' \
-    jujin-agent-*/src 2>/dev/null || true)
+    "${ALL_SRC_DIRS[@]}" 2>/dev/null || true)
 if [ -n "$support_leaks" ]; then
     echo "❌ 出现了已退役的命名空间 com.jujin.agent.support（应放 abilities.support）："
     echo "$support_leaks" | sed 's/^/   /'
@@ -303,6 +347,6 @@ if [ -n "$account_store_leaks" ]; then
 fi
 
 if [ "$fail" -eq 0 ]; then
-    echo "✅ 退场符号与依赖方向均合规"
+    echo "✅ 退场符号与依赖方向均合规（扫描 ${#MAIN_DIRS[@]} 个主源码目录 / ${MAIN_JAVA} 个 Java 文件，${#POM_FILES[@]} 个 POM）"
 fi
 exit "$fail"

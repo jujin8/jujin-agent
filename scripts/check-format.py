@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
+
 TEXT_EXTS = ('.java', '.xml', '.yml', '.yaml', '.sh', '.py', '.ts', '.vue',
              '.json', '.mjs', '.css', '.properties')
 # Markdown 只查 EOF 换行，不查尾随空格
@@ -19,14 +21,26 @@ MD_EXTS = ('.md',)
 
 
 def tracked_files():
-    out = subprocess.check_output(['git', 'ls-files']).decode('utf-8').splitlines()
+    try:
+        out = subprocess.check_output(
+            ['git', '-C', str(ROOT), 'ls-files'], stderr=subprocess.STDOUT
+        ).decode('utf-8').splitlines()
+    except subprocess.CalledProcessError as e:
+        print(f'❌ 无法读取 git 文件清单（root={ROOT}）：{e.output.decode("utf-8", "replace").strip()}')
+        return []
     return [f for f in out if f.endswith(TEXT_EXTS + MD_EXTS)]
 
 
 def main() -> int:
+    files = tracked_files()
+    java_files = [f for f in files if f.endswith('.java')]
+    poms = [f for f in files if f == 'pom.xml' or f.endswith('/pom.xml')]
+    if not files or not java_files or not poms:
+        print(f'❌ 格式门扫描目标为空（root={ROOT}，文件 {len(files)}、Java {len(java_files)}、POM {len(poms)}）—— 断言等于没跑')
+        return 1
     problems = []
-    for name in tracked_files():
-        path = Path(name)
+    for name in files:
+        path = ROOT / name
         try:
             raw = path.read_bytes()
         except OSError:
@@ -49,7 +63,7 @@ def main() -> int:
         if len(problems) > 40:
             print(f'   … 另有 {len(problems) - 40} 处')
         return 1
-    print('✅ 格式门通过（行尾空白 / EOF 换行 / Java 制表符）')
+    print(f'✅ 格式门通过（行尾空白 / EOF 换行 / Java 制表符；扫描 {len(files)} 个文件）')
     return 0
 
 
