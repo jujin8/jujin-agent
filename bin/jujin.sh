@@ -111,7 +111,8 @@ cmd_start() {
 }
 
 cmd_stop() {
-    pkill -f "exec:java" 2>/dev/null && echo "backend stopped" || echo "backend not running"
+    # 只杀本项目进程；裸 "exec:java" 会误伤本机其它 Maven exec 任务。
+    pkill -f "freeway.*exec:java\|com.jujin.agent" 2>/dev/null && echo "backend stopped" || echo "backend not running"
 }
 
 cmd_restart() {

@@ -78,8 +78,7 @@ public final class CloudJwtVerifier {
         if (nbf != null && nowEpochSeconds + clockSkewSeconds < nbf) {
             throw new InvalidTokenException("token 尚未生效");
         }
-        String aud = audienceOf(payload);
-        if (!audience.equals(aud)) {
+        if (!audienceMatches(payload)) {
             throw new InvalidTokenException("audience 不匹配");
         }
         if (!issuer.isEmpty()) {
@@ -141,14 +140,20 @@ public final class CloudJwtVerifier {
         return value == null ? "" : value.strip();
     }
 
-    private static String audienceOf(JsonObject payload) {
+    /**
+     * JWT 的 {@code aud} 可以是字符串或数组（RFC 7519）；数组中**任一**匹配即通过。
+     * 旧实现只取第一个元素，会让合法 token 在多 audience 场景下被误拒。
+     */
+    private boolean audienceMatches(JsonObject payload) {
         Object raw = payload.get("aud");
-        if (raw instanceof String direct && !direct.isBlank()) return direct;
-        if (raw instanceof JsonArray arr && arr.size() > 0) {
-            String first = arr.getString(0);
-            return first == null ? "" : first;
+        if (raw instanceof String direct) return audience.equals(direct.strip());
+        if (raw instanceof JsonArray arr) {
+            for (int i = 0; i < arr.size(); i++) {
+                String value = arr.getString(i);
+                if (value != null && audience.equals(value.strip())) return true;
+            }
         }
-        return "";
+        return false;
     }
 
     private static Set<String> scopes(JsonObject payload) {

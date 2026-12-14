@@ -67,18 +67,18 @@ public final class SettingsHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             if (body == null) {
-                ctx.sendJson(400, Map.of("error", "需要 JSON 请求体"));
+                ctx.sendJson(400, error(400, "需要 JSON 请求体"));
                 return;
             }
             Object rawScope = body.get("scope");
             String scope = rawScope == null ? "global" : String.valueOf(rawScope).trim();
             if (!scope.equals("global") && !scope.equals("account")) {
-                ctx.sendJson(400, Map.of("error", "scope 只能是 global 或 account"));
+                ctx.sendJson(400, error(400, "scope 只能是 global 或 account"));
                 return;
             }
             String account = currentAccount();
             if (scope.equals("account") && (account == null || account.isBlank())) {
-                ctx.sendJson(400, Map.of("error", "缺少账户上下文，无法保存账户配置"));
+                ctx.sendJson(400, error(400, "缺少账户上下文，无法保存账户配置"));
                 return;
             }
             var values = new LinkedHashMap<String, String>();
@@ -88,17 +88,17 @@ public final class SettingsHandlers {
             if (rawValues instanceof Map<?, ?> m) {
                 for (var e : m.entrySet()) {
                     if (!(e.getKey() instanceof String key)) {
-                        ctx.sendJson(400, Map.of("error", "values 的键必须是字符串"));
+                        ctx.sendJson(400, error(400, "values 的键必须是字符串"));
                         return;
                     }
                     if (e.getValue() != null && !(e.getValue() instanceof String)) {
-                        ctx.sendJson(400, Map.of("error", key + " 的值必须是字符串"));
+                        ctx.sendJson(400, error(400, key + " 的值必须是字符串"));
                         return;
                     }
                     values.put(key, e.getValue() == null ? "" : (String) e.getValue());
                 }
             } else if (rawValues != null) {
-                ctx.sendJson(400, Map.of("error", "values 必须是对象"));
+                ctx.sendJson(400, error(400, "values 必须是对象"));
                 return;
             }
 
@@ -108,7 +108,7 @@ public final class SettingsHandlers {
                 for (int i = 0; i < ja.size(); i++) {
                     String s = ja.getString(i);
                     if (s == null) {
-                        ctx.sendJson(400, Map.of("error", "clear 只能包含键名"));
+                        ctx.sendJson(400, error(400, "clear 只能包含键名"));
                         return;
                     }
                     clear.add(s);
@@ -117,12 +117,12 @@ public final class SettingsHandlers {
                 for (Object o : l) {
                     if (o instanceof String s) clear.add(s);
                     else {
-                        ctx.sendJson(400, Map.of("error", "clear 只能包含键名"));
+                        ctx.sendJson(400, error(400, "clear 只能包含键名"));
                         return;
                     }
                 }
             } else if (rawClear != null) {
-                ctx.sendJson(400, Map.of("error", "clear 必须是字符串数组"));
+                ctx.sendJson(400, error(400, "clear 必须是字符串数组"));
                 return;
             }
 
@@ -132,11 +132,11 @@ public final class SettingsHandlers {
                     !scope.equals("account") && snapshot.restartRequired(),
                     snapshot.configPath(), account, scope, fields(snapshot)));
             } catch (ApiKeyStore.GlobalWriteRejectedException e) {
-                ctx.sendJson(409, Map.of("error", e.getMessage()));
+                ctx.sendJson(409, error(409, e.getMessage()));
             } catch (IllegalArgumentException e) {
-                ctx.sendJson(400, Map.of("error", e.getMessage()));
+                ctx.sendJson(400, error(400, e.getMessage()));
             } catch (IllegalStateException e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, error(500, e.getMessage()));
             } finally {
                 // 账户级 LLM 配置保存/清除后，旧的 health/测试结果都不再可信。
                 // 部分字段写入失败也要失效，避免页面继续显示旧状态；搜索/抓取 key
@@ -167,5 +167,17 @@ public final class SettingsHandlers {
                 f.hint(), f.scope(), f.secret(), f.configured(), f.source(), f.value(),
                 f.masked(), f.immediate()))
             .toList();
+    }
+
+    private static Map<String, Object> error(int status, String message) {
+        String code = switch (status) {
+            case 400 -> "invalid_request";
+            case 401 -> "unauthorized";
+            case 404 -> "not_found";
+            case 409 -> "conflict";
+            case 500 -> "internal_error";
+            default -> "http_" + status;
+        };
+        return Map.of("error", message, "code", code);
     }
 }

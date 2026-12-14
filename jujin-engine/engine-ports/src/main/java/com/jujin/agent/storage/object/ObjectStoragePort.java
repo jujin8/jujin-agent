@@ -28,6 +28,26 @@ public interface ObjectStoragePort {
     /** 列出 bucket 下以 prefix 开头的对象。 */
     List<ObjectInfo> list(String bucket, String prefix) throws IOException;
 
+    /** 分页列举的默认上限（新调用方不指定时使用）。 */
+    int DEFAULT_LIST_LIMIT = 5_000;
+
+    /**
+     * 分页列举（可选能力）。
+     *
+     * <p>默认实现回退到 {@link #list(String, String)} 后内存切片，保持旧实现兼容；
+     * 存储实现应覆盖为 SQL/服务端分页。{@code limit <= 0} 使用
+     * {@link #DEFAULT_LIST_LIMIT}，{@code offset} 为跳过的条数。
+     */
+    default List<ObjectInfo> list(String bucket, String prefix, int limit, int offset)
+            throws IOException {
+        var all = list(bucket, prefix);
+        int skip = Math.max(0, offset);
+        int max = limit <= 0 ? DEFAULT_LIST_LIMIT : limit;
+        if (skip >= all.size()) return List.of();
+        int end = Math.min(all.size(), skip + max);
+        return List.copyOf(all.subList(skip, end));
+    }
+
     /**
      * 流式读取。调用方负责关闭返回的流。
      * 默认实现回退到 {@link #get}，文件实现会直接打开磁盘流。

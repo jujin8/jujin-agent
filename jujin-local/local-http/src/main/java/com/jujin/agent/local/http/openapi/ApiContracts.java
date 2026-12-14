@@ -1354,8 +1354,8 @@ public final class ApiContracts {
             Map.of("200", ref("SettingKeys")));
         op("PUT", "/api/settings/keys", "保存/清除密钥与 LLM 模型/网关"
                 + "（global 写 config.json 重启生效；account 立即生效）", ps(), ref("SettingsKeysBody"),
-            Map.of("200", ref("SettingKeysSaved"), "400", ref("ErrorText"),
-                "409", ref("ErrorText"), "500", ref("ErrorText")));
+            Map.of("200", ref("SettingKeysSaved"), "400", ref("ErrorBody"),
+                "409", ref("ErrorBody"), "500", ref("ErrorBody")));
     }
 
     // ── 单机首启向导 ───────────────────────────────────────
@@ -1420,13 +1420,13 @@ public final class ApiContracts {
         op("GET", "/api/setup/status",
             "单机首启状态（local + loopback；默认零网络，probe=1 才探测 /models）",
             ps(ApiParameter.query("probe", bool(), false, "1=执行 /models 健康探测")), null,
-            Map.of("200", ref("SetupStatus"), "404", ref("ErrorText")));
+            Map.of("200", ref("SetupStatus"), "404", ref("ErrorBody")));
         op("POST", "/api/setup/llm/test",
             "测试 LLM 网关/模型（不落库、不返回上游 body、不记录 key）",
             ps(), ref("SetupLlmTestBody"),
-            Map.of("200", ref("SetupLlmTestResult"), "400", ref("ErrorText"),
-                "404", ref("ErrorText"), "409", ref("ErrorText"),
-                "500", ref("ErrorText")));
+            Map.of("200", ref("SetupLlmTestResult"), "400", ref("ErrorBody"),
+                "404", ref("ErrorBody"), "409", ref("ErrorBody"),
+                "500", ref("ErrorBody")));
     }
 
     // ── 搜索 / 指标 / 系统指标 ─────────────────────────────

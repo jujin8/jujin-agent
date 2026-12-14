@@ -34,6 +34,21 @@ class CloudObjectStorageTest {
     }
 
     @Test
+    void listSupportsLimitAndOffset() throws Exception {
+        var symbols = SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties());
+        var storage = new CloudObjectStorage(db, symbols);
+        String bucket = "paged-" + java.util.UUID.randomUUID();
+        for (int i = 1; i <= 5; i++) {
+            storage.put(bucket, "k" + i, new byte[]{1}, "application/octet-stream");
+        }
+        var page = storage.list(bucket, "", 2, 1);
+        assertEquals(2, page.size());
+        assertEquals("k2", page.get(0).key());
+        assertEquals("k3", page.get(1).key());
+        assertEquals(5, storage.list(bucket, "", 0, 0).size(), "limit<=0 使用默认上限");
+    }
+
+    @Test
     void usesPostgresByDefaultAndRoundTrips() throws Exception {
         var symbols = SymbolSource.of(new CoercerDefault(), SymbolProvider.systemProperties());
         var storage = new CloudObjectStorage(db, symbols);

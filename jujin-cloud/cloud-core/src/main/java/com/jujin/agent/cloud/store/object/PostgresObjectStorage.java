@@ -123,12 +123,20 @@ public final class PostgresObjectStorage implements ObjectStoragePort {
 
     @Override
     public List<ObjectInfo> list(String bucket, String prefix) throws IOException {
+        return list(bucket, prefix, Integer.MAX_VALUE, 0);
+    }
+
+    @Override
+    public List<ObjectInfo> list(String bucket, String prefix, int limit, int offset)
+            throws IOException {
         if (bucket == null || bucket.isBlank()) throw new IOException("bucket 为空");
         String p = prefix == null ? "" : prefix;
+        int max = limit <= 0 ? ObjectStoragePort.DEFAULT_LIST_LIMIT : limit;
         try {
             List<Row> rows = database.db().query("SELECT object_key, size_bytes, updated_at "
-                    + "FROM cloud_object WHERE bucket = ? AND object_key LIKE ? ORDER BY object_key",
-                bucket, p + "%").list(Row.class);
+                    + "FROM cloud_object WHERE bucket = ? AND object_key LIKE ? "
+                    + "ORDER BY object_key LIMIT ? OFFSET ?",
+                bucket, p + "%", max, Math.max(0, offset)).list(Row.class);
             List<ObjectInfo> out = new ArrayList<>();
             for (Row r : rows) {
                 out.add(new ObjectInfo(r.asString("object_key"), r.asLong("size_bytes"),

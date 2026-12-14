@@ -525,16 +525,21 @@ public final class PostgresSessionStore implements SessionStorePort {
             String month = r.asString("partition_month");
             String t = table(month);
             long now = System.currentTimeMillis();
-            int rows = db.execute("INSERT INTO cloud_session_event_archive"
-                    + "(account_id, session_id, seq, type, at, data, archived_at) "
-                    + "SELECT e.account_id, e.session_id, e.seq, e.type, e.at, e.data, ? "
-                    + "FROM " + t + " e WHERE NOT EXISTS (SELECT 1 FROM cloud_session_event_archive a "
-                    + "WHERE a.account_id = e.account_id AND a.session_id = e.session_id "
-                    + "AND a.seq = e.seq)", now).rows();
-            archived += Math.max(0, rows);
-            db.execute("DROP TABLE IF EXISTS " + t);
-            db.execute("DELETE FROM cloud_session_event_month WHERE partition_month = ?", month);
-            db.execute("DELETE FROM cloud_session_event_partition WHERE partition_month = ?", month);
+            // 每个月一个事务：归档写入 + DROP + 两条元数据删除要么全成，要么全回滚。
+            // 否则崩溃可能留下“元数据指向已删分区”，在线读取直接报错。
+            long[] rows = new long[1];
+            db.transaction(() -> {
+                rows[0] = db.execute("INSERT INTO cloud_session_event_archive"
+                        + "(account_id, session_id, seq, type, at, data, archived_at) "
+                        + "SELECT e.account_id, e.session_id, e.seq, e.type, e.at, e.data, ? "
+                        + "FROM " + t + " e WHERE NOT EXISTS (SELECT 1 FROM cloud_session_event_archive a "
+                        + "WHERE a.account_id = e.account_id AND a.session_id = e.session_id "
+                        + "AND a.seq = e.seq)", now).rows();
+                db.execute("DROP TABLE IF EXISTS " + t);
+                db.execute("DELETE FROM cloud_session_event_month WHERE partition_month = ?", month);
+                db.execute("DELETE FROM cloud_session_event_partition WHERE partition_month = ?", month);
+            });
+            archived += Math.max(0, (int) rows[0]);
         }
         return archived;
     }

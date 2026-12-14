@@ -72,12 +72,12 @@ public final class SetupHandlers {
             } catch (Exception e) {
                 // bodyAsJson 对空/非 JSON 会抛解析异常；这是客户端输入问题，不是 500。
                 ctx.setHeader("Cache-Control", "no-store");
-                ctx.sendJson(400, Map.of("error", "需要合法的 JSON 请求体"));
+                ctx.sendJson(400, error(400, "需要合法的 JSON 请求体"));
                 return;
             }
             if (body == null) {
                 ctx.setHeader("Cache-Control", "no-store");
-                ctx.sendJson(400, Map.of("error", "需要 JSON 请求体"));
+                ctx.sendJson(400, error(400, "需要 JSON 请求体"));
                 return;
             }
 
@@ -95,14 +95,14 @@ public final class SetupHandlers {
             String requestedKey = str(body, "apiKey").trim();
             if (!sameGateway && requestedKey.isEmpty()) {
                 ctx.setHeader("Cache-Control", "no-store");
-                ctx.sendJson(400, Map.of(
-                    "error", "测试其他网关必须同时填写 API Key（不会把已保存的 key 发到新地址）"));
+                ctx.sendJson(400, error(400,
+                    "测试其他网关必须同时填写 API Key（不会把已保存的 key 发到新地址）"));
                 return;
             }
             String key = requestedKey.isEmpty() ? effectiveKey : requestedKey;
             if (key == null || key.isBlank()) {
                 ctx.setHeader("Cache-Control", "no-store");
-                ctx.sendJson(400, Map.of("error", "请填写 API Key"));
+                ctx.sendJson(400, error(400, "请填写 API Key"));
                 return;
             }
 
@@ -119,14 +119,14 @@ public final class SetupHandlers {
                 ctx.sendJson(200, toView(result));
             } catch (SetupLlmTester.BusyException e) {
                 ctx.setHeader("Cache-Control", "no-store");
-                ctx.sendJson(409, Map.of("error", e.getMessage()));
+                ctx.sendJson(409, error(409, e.getMessage()));
             } catch (IllegalArgumentException e) {
                 ctx.setHeader("Cache-Control", "no-store");
-                ctx.sendJson(400, Map.of("error", e.getMessage()));
+                ctx.sendJson(400, error(400, e.getMessage()));
             } catch (RuntimeException e) {
                 // 不回显异常里的 URL/key；只给可操作信息。
                 ctx.setHeader("Cache-Control", "no-store");
-                ctx.sendJson(500, Map.of("error", "连接测试失败，请检查网关地址后重试"));
+                ctx.sendJson(500, error(500, "连接测试失败，请检查网关地址后重试"));
             }
         }
 
@@ -175,7 +175,7 @@ public final class SetupHandlers {
     private static boolean denyUnlessLocal(HttpExchange ctx) throws Exception {
         if (!LocalHostProfile.isCloud() && isLoopback(ctx.remoteAddress())) return false;
         ctx.setHeader("Cache-Control", "no-store");
-        ctx.sendJson(404, Map.of("error", "not found"));
+        ctx.sendJson(404, error(404, "not found"));
         return true;
     }
 
@@ -192,5 +192,17 @@ public final class SetupHandlers {
         } catch (java.net.UnknownHostException | RuntimeException e) {
             return false;
         }
+    }
+
+    private static Map<String, Object> error(int status, String message) {
+        String code = switch (status) {
+            case 400 -> "invalid_request";
+            case 401 -> "unauthorized";
+            case 404 -> "not_found";
+            case 409 -> "conflict";
+            case 500 -> "internal_error";
+            default -> "http_" + status;
+        };
+        return Map.of("error", message, "code", code);
     }
 }

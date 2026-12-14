@@ -28,6 +28,34 @@ describe('apiUrl / toQuery', () => {
   })
 })
 
+describe('401 refresh', () => {
+  it('coalesces concurrent 401s into one refresh call', async () => {
+    setAccessToken('old-token')
+    let refreshes = 0
+    let releaseRefresh: (token: string) => void = () => {}
+    const gate = new Promise<string>(resolve => { releaseRefresh = resolve })
+    setUnauthorizedHandler(async () => {
+      refreshes++
+      return gate
+    })
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = (init?.headers || {}) as Record<string, string>
+      if (headers.Authorization === 'Bearer old-token') {
+        return respond({ error: 'unauthorized' }, { status: 401 })
+      }
+      return respond({ ok: true })
+    }))
+
+    const first = api.get('/api/x')
+    const second = api.get('/api/x')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    releaseRefresh('new-token')
+
+    await expect(Promise.all([first, second])).resolves.toEqual([{ ok: true }, { ok: true }])
+    expect(refreshes).toBe(1)
+  })
+})
+
 describe('api.get', () => {
   it('returns parsed json', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => respond({ ok: true })))

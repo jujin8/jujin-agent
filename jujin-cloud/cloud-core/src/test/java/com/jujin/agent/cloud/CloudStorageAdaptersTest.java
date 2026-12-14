@@ -212,6 +212,39 @@ class CloudStorageAdaptersTest {
     }
 
     @Test
+    void archiveFailsAtomicallyWhenPartitionDropFails() {
+        var store = new PostgresSessionStore(database);
+        long oldAt = java.time.LocalDate.of(2020, 1, 15)
+            .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli();
+        store.append(acct, "archive-atomic", new EventProtocol.Envelope(
+            EventProtocol.VERSION, store.nextSeq(acct, "archive-atomic"),
+            "turn_started", oldAt, Map.of("turn", 1)));
+        String month = java.time.YearMonth.from(
+            java.time.Instant.ofEpochMilli(oldAt).atZone(java.time.ZoneOffset.UTC))
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMM"));
+        String table = "cloud_session_event_" + month;
+        database.db().execute("CREATE VIEW fail_drop AS SELECT * FROM " + table);
+        try {
+            assertThrows(RuntimeException.class, () -> store.archiveOldPartitions(1),
+                "DROP 失败应整月回滚并抛错");
+
+            long archived = database.db().query("SELECT COUNT(*) AS n "
+                    + "FROM cloud_session_event_archive WHERE session_id = 'archive-atomic'")
+                .one(Long.class).orElse(0L);
+            assertEquals(0L, archived, "归档行必须随事务回滚");
+            long meta = database.db().query("SELECT COUNT(*) AS n "
+                    + "FROM cloud_session_event_partition WHERE partition_month = ?", month)
+                .one(Long.class).orElse(0L);
+            assertEquals(1L, meta, "分区元数据不能被删");
+            long still = database.db().query("SELECT COUNT(*) AS n FROM " + table)
+                .one(Long.class).orElse(0L);
+            assertTrue(still > 0, "分区表不能被删");
+        } finally {
+            database.db().execute("DROP VIEW IF EXISTS fail_drop");
+        }
+    }
+
+    @Test
     void archiveLeaderLeaseIsExclusive() throws Exception {
         var store = new PostgresSessionStore(database);
         assertTrue(store.acquireArchiveLease("replica-A", 60_000L));

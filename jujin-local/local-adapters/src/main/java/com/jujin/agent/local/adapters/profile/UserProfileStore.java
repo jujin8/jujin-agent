@@ -3,6 +3,7 @@ package com.jujin.agent.local.adapters.profile;
 import com.jujin.agent.account.profile.InvestorProfile;
 import com.jujin.agent.account.profile.UserProfileCodec;
 import com.jujin.agent.account.profile.UserProfilePort;
+import com.jujin.agent.config.AtomicFile;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.config.StoreFormat;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -73,7 +74,8 @@ public final class UserProfileStore implements UserProfilePort {
         try {
             var obj = JsonUtils.parseObject(JsonUtils.toJson(profile));
             StoreFormat.putVersion(obj, UserProfileCodec.FORMAT_VERSION);
-            Files.writeString(file, JsonUtils.toJson(obj));
+            // 原子写：临时文件 + ATOMIC_MOVE；并发读不会看到半截 JSON，失败不留垃圾。
+            AtomicFile.writeString(file, JsonUtils.toJson(obj));
             LOG.info("Profile saved for user: {}", profile.userId());
         } catch (IOException e) {
             LOG.error("Failed to save profile for {}: {}", profile.userId(), e.getMessage(), e);

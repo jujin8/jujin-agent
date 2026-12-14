@@ -21,7 +21,7 @@ class BffAlipayProviderTest {
     private static BffPaymentSettings settings() {
         return new BffPaymentSettings("", "", "", "", "", "", "",
             "2021000000000000", KEY, KEY,
-            "http://127.0.0.1:1/gateway.do", "");
+            "http://127.0.0.1:1/gateway.do", "", 300);
     }
 
     @Test

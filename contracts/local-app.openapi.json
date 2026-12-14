@@ -6704,7 +6704,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorText"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6714,7 +6714,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorText"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6724,7 +6724,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorText"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6772,7 +6772,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorText"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6782,7 +6782,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorText"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6792,7 +6792,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorText"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6802,7 +6802,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorText"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6851,7 +6851,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorText"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }

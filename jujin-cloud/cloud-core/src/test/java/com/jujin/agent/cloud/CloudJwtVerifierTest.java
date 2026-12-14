@@ -78,6 +78,19 @@ class CloudJwtVerifierTest {
     }
 
     @Test
+    void audienceArrayMatchesAnyElement() throws Exception {
+        var p = new java.util.LinkedHashMap<String, Object>(claims(NOW + 60));
+        p.put("aud", java.util.List.of("another-service", "jujin-agent"));
+        assertEquals("acc_456", verifier().verify(token(SECRET, p), NOW).accountId());
+
+        var miss = new java.util.LinkedHashMap<String, Object>(claims(NOW + 60));
+        miss.put("aud", java.util.List.of("another-service", "third-service"));
+        var ex = assertThrows(CloudJwtVerifier.InvalidTokenException.class,
+            () -> verifier().verify(token(SECRET, miss), NOW));
+        assertTrue(ex.getMessage().contains("audience"), ex.getMessage());
+    }
+
+    @Test
     void missingAccountOrUserIsRejected() throws Exception {
         var p = new java.util.LinkedHashMap<String, Object>(claims(NOW + 60));
         p.remove("account_id");

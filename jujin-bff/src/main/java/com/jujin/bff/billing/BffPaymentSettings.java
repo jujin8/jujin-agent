@@ -6,7 +6,9 @@ public record BffPaymentSettings(
     String wechatPrivateKeyPath, String wechatApiV3Key,
     String wechatNotifyUrl, String wechatRefundNotifyUrl,
     String alipayAppId, String alipayPrivateKey, String alipayPublicKey,
-    String alipayGateway, String alipayNotifyUrl) {
+    String alipayGateway, String alipayNotifyUrl,
+    /** 渠道回调时间戳允许的偏差（秒）；缺失/超出都按重放拒绝。 */
+    long paymentCallbackToleranceSeconds) {
 
     public static BffPaymentSettings fromEnvironment() {
         return new BffPaymentSettings(
@@ -17,7 +19,20 @@ public record BffPaymentSettings(
             value("BFF_ALIPAY_APP_ID", ""), value("BFF_ALIPAY_PRIVATE_KEY", ""),
             value("BFF_ALIPAY_PUBLIC_KEY", ""),
             value("BFF_ALIPAY_GATEWAY", "https://openapi.alipay.com/gateway.do"),
-            value("BFF_ALIPAY_NOTIFY_URL", ""));
+            value("BFF_ALIPAY_NOTIFY_URL", ""),
+            toleranceSeconds("BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS", 300));
+    }
+
+    private static long toleranceSeconds(String key, long fallback) {
+        String v = System.getProperty(key);
+        if (v == null || v.isBlank()) v = System.getenv(key);
+        if (v == null || v.isBlank()) return fallback;
+        try {
+            long parsed = Long.parseLong(v.strip());
+            return parsed > 0 ? parsed : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     private static String value(String key, String fallback) {

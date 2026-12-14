@@ -108,6 +108,7 @@ class BffAlipayCallbackTest {
             form.put("notify_id", "notify-alipay-1");
             form.put("notify_type", "trade_status_sync");
             form.put("gmt_payment", "2026-12-11 14:00:00");
+            form.put("timestamp", java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
             String content = AlipaySignature.getSignCheckContentV1(form);
             String sign = AlipaySignature.rsaSign(content, privatePem, "UTF-8", "RSA2");
             form.put("sign", sign);
@@ -167,6 +168,11 @@ class BffAlipayCallbackTest {
 
     /** 用真实 RSA2 私钥签名的支付宝通知表单（app_id / 金额可定制）。 */
     private String signedFormBody(String topupId, String appId, String totalAmount) throws Exception {
+        return signedFormBody(topupId, appId, totalAmount, java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+    }
+
+    private String signedFormBody(String topupId, String appId, String totalAmount,
+                                  String timestamp) throws Exception {
         var form = new LinkedHashMap<String, String>();
         form.put("app_id", appId);
         form.put("out_trade_no", topupId);
@@ -176,10 +182,54 @@ class BffAlipayCallbackTest {
         form.put("notify_id", "notify-" + topupId);
         form.put("notify_type", "trade_status_sync");
         form.put("gmt_payment", "2026-12-11 14:00:00");
+        if (timestamp != null) form.put("timestamp", timestamp);
         String content = AlipaySignature.getSignCheckContentV1(form);
         form.put("sign", AlipaySignature.rsaSign(content, privatePem, "UTF-8", "RSA2"));
         form.put("sign_type", "RSA2");
         return encoded(form);
+    }
+
+    @Test
+    void staleTimestampIsRejectedAsReplay() throws Exception {
+        new BffPostgresUserStore(BffTestPg.pg())
+            .add("carol", "u3", "acct-3", "secret-3");
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            String access = login(port, "carol", "secret-3");
+            String topupId = createTopup(port, access, "alipay-stale-ts", "5.00");
+
+            var callback = post(port, "/bff/v1/payments/callback/alipay",
+                signedFormBody(topupId, APP_ID, "5.00", "2026-12-11 00:00:00"),
+                "application/x-www-form-urlencoded");
+            assertTrue(callback.statusCode() >= 400, callback.body());
+            assertEquals(0, BigDecimal.ZERO.compareTo(
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-3").balance()),
+                "重放窗口外的通知不能入账");
+        } finally {
+            bff.stop(0);
+        }
+    }
+
+    @Test
+    void missingTimestampIsRejected() throws Exception {
+        new BffPostgresUserStore(BffTestPg.pg())
+            .add("dave", "u4", "acct-4", "secret-4");
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            String access = login(port, "dave", "secret-4");
+            String topupId = createTopup(port, access, "alipay-missing-ts", "5.00");
+
+            var callback = post(port, "/bff/v1/payments/callback/alipay",
+                signedFormBody(topupId, APP_ID, "5.00", null),
+                "application/x-www-form-urlencoded");
+            assertTrue(callback.statusCode() >= 400, callback.body());
+            assertEquals(0, BigDecimal.ZERO.compareTo(
+                new BffPostgresWalletStore(BffTestPg.pg()).wallet("acct-4").balance()));
+        } finally {
+            bff.stop(0);
+        }
     }
 
     @Test

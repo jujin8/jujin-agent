@@ -16,6 +16,9 @@
 
 ```bash
 # Java：全量测试 + 架构/文档守卫（快速迭代）
+# 注意：-DskipFrontend=true 只跳过 Vite bundle 构建与静态资源嵌入；
+# 前端 Vitest / vue-tsc / API 类型与 fetch 守卫仍会执行。
+# 确实没有 npm 的环境需显式 -DskipFrontendChecks=true（并说明原因），不要靠 skipFrontend 静默跳过检查。
 mvn -o -DskipFrontend=true verify
 
 # 覆盖率门：关键模块最低线（CI 使用这两条）

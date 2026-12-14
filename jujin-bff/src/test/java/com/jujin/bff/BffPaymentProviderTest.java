@@ -14,7 +14,7 @@ class BffPaymentProviderTest {
     @Test
     void unconfiguredProvidersStayDisabledAndCannotCreateLinks() {
         var settings = new BffPaymentSettings("", "", "", "", "", "", "",
-            "", "", "", "https://openapi.alipay.com/gateway.do", "");
+            "", "", "", "https://openapi.alipay.com/gateway.do", "", 300);
         var wechat = new BffWechatPayProvider(settings);
         var alipay = new BffAlipayProvider(settings);
         var registry = new BffPaymentProviderRegistry(wechat, alipay);

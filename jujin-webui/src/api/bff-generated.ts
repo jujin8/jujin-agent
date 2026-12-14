@@ -24,9 +24,9 @@ export interface Bill {
   currency?: string;
   status?: "PENDING" | "SETTLED" | "FAILED" | "REFUNDED";
   createdAt?: string;
-  settledAt?: unknown;
+  settledAt?: string | null;
   attempts?: number;
-  nextAttemptAt?: unknown;
+  nextAttemptAt?: string | null;
   lastError?: string;
 }
 
@@ -87,17 +87,17 @@ export interface Topup {
   id: string;
   accountId: string;
   provider: string;
-  channel?: unknown;
+  channel?: string | null;
   amount: number;
   currency: string;
   status: "PENDING" | "PAID" | "REFUNDING" | "REFUNDED" | "FAILED" | "CANCELLED";
   idempotencyKey: string;
-  providerRef?: unknown;
-  payUrl?: unknown;
-  refundRef?: unknown;
-  refundedAt?: unknown;
+  providerRef?: string | null;
+  payUrl?: string | null;
+  refundRef?: string | null;
+  refundedAt?: string | null;
   createdAt?: string;
-  paidAt?: unknown;
+  paidAt?: string | null;
 }
 
 /** Wallet */

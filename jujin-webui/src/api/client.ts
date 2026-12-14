@@ -41,6 +41,8 @@ export interface RequestOptions {
 let hostProfile: HostProfile | null = null
 let accessToken: string | null = null
 let refreshOnUnauthorized: (() => Promise<string | null>) | null = null
+/** 同时多个 401 只触发一次 refresh；其余等待同一个 Promise。 */
+let refreshInFlight: Promise<string | null> | null = null
 
 export function configureApiHost(profile: HostProfile | null) {
   hostProfile = profile
@@ -69,7 +71,13 @@ async function fetchWithAuth(url: string, init: RequestInit,
   if (response.status !== 401 || opts?.auth === false || !accessToken || !refreshOnUnauthorized) {
     return response
   }
-  const renewed = await refreshOnUnauthorized()
+  const renew = refreshOnUnauthorized
+  if (!refreshInFlight) {
+    refreshInFlight = renew().finally(() => {
+      refreshInFlight = null
+    })
+  }
+  const renewed = await refreshInFlight
   if (!renewed) return response
   const headers: Record<string, string> = { ...(init.headers as Record<string, string> || {}) }
   headers.Authorization = 'Bearer ' + renewed

@@ -74,6 +74,15 @@ final class BffHttpRouter {
 
     void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
+            try {
+                route(exchange);
+            } catch (BffBodies.TooLarge e) {
+                sendJson(exchange, 413, BffJson.error("PAYLOAD_TOO_LARGE", e.getMessage()));
+            }
+        }
+    }
+
+    private void route(HttpExchange exchange) throws IOException {
             String path = exchange.getRequestURI().getPath();
             if ("/healthz".equals(path)) {
                 sendJson(exchange, 200, BffApplication.HEALTH_JSON);
@@ -195,8 +204,7 @@ final class BffHttpRouter {
             String internal = BffJwt.mint(config.agentJwtSecret(), config.agentIssuer(),
                 config.agentAudience(), claims.userId(), claims.accountId(), requestId,
                 Instant.now(), 60);
-            BffProxy.forward(exchange, config, internal, requestId, claims, billing);
-        }
+        BffProxy.forward(exchange, config, internal, requestId, claims, billing);
     }
 
     private static java.util.Map<String, Object> hostProfile() {
@@ -240,7 +248,7 @@ final class BffHttpRouter {
             sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "只支持 GET/POST"));
             return;
         }
-        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String body = BffBodies.readUtf8(exchange);
         var fields = BffJson.scalarFields(body);
         try {
             var topup = topupService.create(claims.accountId(),
@@ -294,7 +302,7 @@ final class BffHttpRouter {
             sendJson(exchange, 503, BffJson.error("PAYMENT_PROVIDER_DISABLED", p + " 支付未配置"));
             return;
         }
-        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String body = BffBodies.readUtf8(exchange);
         try {
             Map<String, String> headers = new java.util.LinkedHashMap<>();
             exchange.getRequestHeaders().forEach((k, v) ->
@@ -348,7 +356,7 @@ final class BffHttpRouter {
         }
         String prefix = BffApplication.EXTERNAL_PREFIX + "wallet/topups/";
         String id = path.substring(prefix.length(), path.length() - "/refund".length());
-        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String body = BffBodies.readUtf8(exchange);
         String reason = BffJson.stringFields(body).getOrDefault("reason", "用户申请退款");
         try {
             sendJson(exchange, 200, BffJson.object(
@@ -378,7 +386,7 @@ final class BffHttpRouter {
             sendJson(exchange, 503, BffJson.error("PAYMENT_PROVIDER_DISABLED", p + " 支付未配置"));
             return;
         }
-        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String body = BffBodies.readUtf8(exchange);
         try {
             Map<String, String> headers = new java.util.LinkedHashMap<>();
             exchange.getRequestHeaders().forEach((k, v) ->
@@ -444,7 +452,7 @@ final class BffHttpRouter {
                 "人工对账密钥无效"));
             return;
         }
-        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String body = BffBodies.readUtf8(exchange);
         var fields = BffJson.stringFields(body);
         try {
             var topup = topupService.manualReconcile(fields.get("topupId"),
@@ -470,7 +478,7 @@ final class BffHttpRouter {
             sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "回调只接受 POST"));
             return;
         }
-        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String body = BffBodies.readUtf8(exchange);
         String signature = exchange.getRequestHeaders().getFirst("X-BFF-Payment-Signature");
         String timestamp = exchange.getRequestHeaders().getFirst("X-BFF-Payment-Timestamp");
         if (!BffSignature.verify(config.paymentCallbackSecret(), timestamp, body, signature,
@@ -488,7 +496,22 @@ final class BffHttpRouter {
         try {
             BffTopup topup;
             if ("PAID".equalsIgnoreCase(fields.getOrDefault("status", ""))) {
-                topup = topupService.markPaid(id, fields.get("providerRef"));
+                String amountText = fields.get("amount");
+                if (amountText != null && !amountText.isBlank()) {
+                    BigDecimal amount;
+                    try {
+                        amount = new BigDecimal(amountText.strip());
+                    } catch (NumberFormatException e) {
+                        sendJson(exchange, 400, BffJson.error("INVALID_REQUEST",
+                            "amount 不是合法数字: " + amountText));
+                        return;
+                    }
+                    topup = topupService.markPaid(id, fields.get("providerRef"), amount);
+                } else {
+                    // HMAC+时间戳已通过；amount 缺失时保留旧行为，但明确记录未做金额比对。
+                    System.err.printf("[bff] generic 支付回调未携带 amount，跳过金额校验 topup=%s%n", id);
+                    topup = topupService.markPaid(id, fields.get("providerRef"));
+                }
             } else if ("FAILED".equalsIgnoreCase(fields.getOrDefault("status", ""))) {
                 topup = topupService.markFailed(id);
             } else {
@@ -496,6 +519,8 @@ final class BffHttpRouter {
                 return;
             }
             sendJson(exchange, 200, BffJson.object(topup.toMap()));
+        } catch (BffPaymentException e) {
+            sendJson(exchange, e.status(), BffJson.error(e.code(), e.getMessage()));
         } catch (IllegalArgumentException e) {
             sendJson(exchange, 404, BffJson.error("TOPUP_NOT_FOUND", e.getMessage()));
         }
@@ -506,7 +531,7 @@ final class BffHttpRouter {
             sendJson(exchange, 405, BffJson.error("METHOD_NOT_ALLOWED", "认证端点只接受 POST"));
             return;
         }
-        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String body = BffBodies.readUtf8(exchange);
         var fields = BffJson.stringFields(body);
         try {
             if (path.equals(BffApplication.LOGIN_PATH)) {

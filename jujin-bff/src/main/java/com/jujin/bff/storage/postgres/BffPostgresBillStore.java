@@ -69,8 +69,25 @@ public final class BffPostgresBillStore implements BffBillStorePort {
     }
 
     @Override public BffBill markRefunded(String id) throws IOException {
-        return update(id, "UPDATE bff_bill SET status='REFUNDED',settled_at=? WHERE id=?",
-            Instant.now());
+        // CAS：只有 SETTLED 能迁移到 REFUNDED；并发/重复退款不能覆盖其它状态。
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_bill SET status='REFUNDED',settled_at=? " +
+                     "WHERE id=? AND status='SETTLED'")) {
+            ps.setTimestamp(1, Timestamp.from(Instant.now()));
+            ps.setString(2, id);
+            if (ps.executeUpdate() > 0) {
+                return findById(id).orElseThrow(() ->
+                    new IOException("退款后读不到账单: " + id));
+            }
+        } catch (SQLException e) {
+            throw new IOException("账单退款状态更新失败", e);
+        }
+        var current = findById(id).orElseThrow(() ->
+            new IllegalArgumentException("账单不存在: " + id));
+        if (current.status() == BffBill.Status.REFUNDED) return current;
+        throw new IllegalStateException(
+            "账单 " + id + " 处于 " + current.status() + "，不能标记退款");
     }
 
     @Override public BffBill settle(String id) throws IOException {

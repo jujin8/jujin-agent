@@ -4,6 +4,7 @@ import com.jujin.agent.session.*;
 
 import com.jujin.agent.runtime.core.AgentCitation;
 import com.jujin.agent.runtime.event.EventProtocol;
+import com.jujin.agent.runtime.session.SessionKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -315,5 +316,16 @@ class FileSessionStoreTest {
         store.setTurnState(ACC, "s1", SessionStore.TurnState.AWAITING_USER, 3, 2L);
         assertEquals(SessionStore.TurnState.AWAITING_USER, store.turnState(ACC, "s1", 0),
             "挂起等答复不是中断");
+    }
+
+    @Test
+    void sessionsWithQueuesScansTheAccountsRoot() {
+        Path root = dir();
+        var store = new FileSessionRepository(root);
+        store.saveQueue(ACC, "queued-1", new SessionStore.SavedQueue(List.of(), true));
+        store.saveQueue("family", "queued-2", new SessionStore.SavedQueue(List.of(), true));
+        var found = store.sessionsWithQueues();
+        assertTrue(found.contains(SessionKey.of(ACC, "queued-1")), found.toString());
+        assertTrue(found.contains(SessionKey.of("family", "queued-2")), found.toString());
     }
 }

@@ -34,7 +34,7 @@ final class BffProxy {
         if (exchange.getRequestURI().getRawQuery() != null) {
             target += "?" + exchange.getRequestURI().getRawQuery();
         }
-        byte[] body = exchange.getRequestBody().readAllBytes();
+        byte[] body = BffBodies.readUtf8(exchange).getBytes(StandardCharsets.UTF_8);
         var builder = HttpRequest.newBuilder(URI.create(target))
             .timeout(config.upstreamTimeout())
             .header("Authorization", "Bearer " + internalToken)
@@ -71,7 +71,7 @@ final class BffProxy {
                 byte[] buffer = new byte[4096];
                 int n;
                 while ((n = in.read(buffer)) != -1) {
-                    tap.accept(new String(buffer, 0, n, StandardCharsets.UTF_8));
+                    tap.acceptBytes(buffer, n);
                     out.write(buffer, 0, n);
                     out.flush();
                 }

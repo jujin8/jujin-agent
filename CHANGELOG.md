@@ -3,6 +3,27 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 审计 P2 批量收口（2026-12-14）
+
+- **资金/安全**：generic 支付回调带 `amount` 时走三参 `markPaid` 校验金额；账单
+  `markRefunded` 加 `status='SETTLED'` CAS（重复退款幂等）；支付宝回调增加
+  timestamp/notify_time 重放窗口（缺失/超窗 401）；BFF 所有请求体读取统一上限
+  （`BFF_MAX_REQUEST_BYTES` 默认 1 MiB，413），SSE tap 改增量 UTF-8 解码。
+- **cloud 一致性**：会话归档按“每月一个事务”（INSERT+DROP+元数据删除）；
+  `CloudFactorCatalog.idOf` 唯一键冲突有限重试；`ObjectStoragePort.list` 增加
+  limit/offset 分页（默认 2 参行为不变）。
+- **账户/运维**：`UserProfileStore.save` 原子写；`FileSessionRepository` 账户根改用
+  `StoragePaths.ACCOUNTS_DIR`；`CloudJwtVerifier` 的 aud 数组任一匹配即通过；
+  scheduler/metrics 运维路由注释明确“只允许私网直连，不加 BFF 白名单”。
+- **前端/脚本**：`bin/jujin.sh stop` 收窄 pkill；`-DskipFrontend=true` 只跳 Vite
+  bundle，Vitest/vue-tsc/API 类型与 fetch 守卫生效（无 npm 需显式
+  `-DskipFrontendChecks=true` 并说明）；`gen-api-types.mjs` 支持
+  `type: ["string","null"]`；`client.ts` 401 刷新 single-flight；Settings/Setup
+  失败响应统一 `{error, code}` 并同步本地 OpenAPI 契约。
+- 未复现/保守未改：B4“空归档分区记 FAILED”在全仓无对应代码路径；C5
+  `GET /internal/v1/diagnose/{code}` 与 `/analysis/{code}` 同一 handler、无外部调用方
+  证据，删除会改变契约，暂保留。
+
 ## 前端 SSE 宿主映射、steer hitl 与预计算跨线程写入（2026-12-14）
 
 - **P1-w2/W3**：`notification.ts` / `diagnosis.ts` 不再把 `/api` 写死，改用

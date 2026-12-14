@@ -137,6 +137,9 @@ public final class CloudClientHttpModule implements ModuleEx {
         r.add(Route.get("/internal/v1/watch", WatchHandlers.Status.class));
 
         // ── 调度 / 观测 ──────────────────────────────────────────
+        // 运维/全局端点：当前无 RBAC，安全边界是「BFF 白名单拒绝 + 私网直连」。
+        // BFF 的 BffProxyRoutes.DENIED 已挡住 scheduler*/metrics*/health-all；
+        // 不要把这里的路由加入 BFF 白名单，除非先补账户级授权。
         r.add(Route.get("/internal/v1/scheduler", SystemHandlers.SchedulerStatus.class));
         r.add(Route.post("/internal/v1/scheduler/{id}/run", SystemHandlers.SchedulerRun.class));
         r.add(Route.get("/internal/v1/scheduler/status",

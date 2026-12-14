@@ -46,6 +46,14 @@ function typeOf(node, depth = 0) {
   if (node.anyOf) return unionOf(node.anyOf)
   if (node.enum) return node.enum.map(v => JSON.stringify(v)).join(' | ')
   const t = node.type
+  if (Array.isArray(t)) {
+    const parts = []
+    for (const item of t) {
+      const one = typeOf(typeof item === 'string' ? { type: item } : item, depth + 1)
+      if (!parts.includes(one)) parts.push(one)
+    }
+    return parts.join(' | ')
+  }
   if (t === 'array') return typeOf(node.items, depth + 1) + '[]'
   if (t === 'string') return 'string'
   if (t === 'integer' || t === 'number') return 'number'

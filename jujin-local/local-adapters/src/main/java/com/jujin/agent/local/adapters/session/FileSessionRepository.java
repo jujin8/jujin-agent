@@ -259,7 +259,7 @@ public final class FileSessionRepository implements SessionRepository {
 
     @Override public List<SessionKey> sessionsWithQueues() {
         List<SessionKey> out = new ArrayList<>();
-        Path accounts = baseDir.resolve("accounts");
+        Path accounts = baseDir.resolve(StoragePaths.ACCOUNTS_DIR);
         if (!Files.isDirectory(accounts)) return out;
         try (var accts = Files.list(accounts)) {
             for (Path a : accts.toList()) {

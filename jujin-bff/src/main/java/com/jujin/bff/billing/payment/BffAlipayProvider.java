@@ -15,8 +15,12 @@ import com.jujin.bff.billing.BffPaymentException;
 import com.jujin.bff.json.BffJson;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -24,6 +28,9 @@ import java.util.Map;
 public final class BffAlipayProvider implements BffPaymentProvider {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter NOTIFY_TIME =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
 
     private final BffPaymentSettings config;
     private volatile AlipayClient client;
@@ -96,6 +103,27 @@ public final class BffAlipayProvider implements BffPaymentProvider {
                     || !appId.strip().equals(config.alipayAppId())) {
                 throw new BffPaymentException(401, "ALIPAY_APP_ID_MISMATCH",
                     "支付宝通知 app_id 与配置不一致");
+            }
+            // 验签只证明“报文没被改”，不证明“不是重放”：时间戳缺失或超出容差都拒绝。
+            // 缺失即拒绝是刻意选择：旧格式通知若不带时间无法判断新鲜度，宁可让渠道重试/人工核对。
+            String timestamp = form.get("timestamp");
+            if (BffPaymentSupport.blank(timestamp)) timestamp = form.get("notify_time");
+            if (BffPaymentSupport.blank(timestamp)) {
+                throw new BffPaymentException(401, "REPLAY_REJECTED",
+                    "支付宝通知缺少 timestamp/notify_time，无法判断重放");
+            }
+            Instant notifiedAt;
+            try {
+                notifiedAt = LocalDateTime.parse(timestamp.strip(), NOTIFY_TIME)
+                    .atZone(SHANGHAI).toInstant();
+            } catch (DateTimeParseException e) {
+                throw new BffPaymentException(401, "REPLAY_REJECTED",
+                    "支付宝通知时间格式非法: " + timestamp);
+            }
+            long skew = Math.abs(java.time.Duration.between(notifiedAt, Instant.now()).getSeconds());
+            if (skew > config.paymentCallbackToleranceSeconds()) {
+                throw new BffPaymentException(401, "REPLAY_REJECTED",
+                    "支付宝通知时间超出重放窗口: " + timestamp);
             }
             String tradeStatus = form.getOrDefault("trade_status", "");
             String status = switch (tradeStatus) {

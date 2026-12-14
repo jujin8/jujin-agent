@@ -21,6 +21,26 @@ class BffStreamTapTest {
     }
 
     @Test
+    void multibyteCharactersSplitAcrossByteChunksAreDecodedCorrectly() {
+        var tap = new BffStreamTap();
+        byte[] all = ("data: {\"type\":\"model_delta\",\"text\":\"茅台😀\"}\n\n"
+            + "event: turn_end\ndata: {\"type\":\"turn_end\","
+            + "\"sessionId\":\"s中文\",\"turnId\":\"t1\"}\n\n")
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        // 在 emoji 的 4 字节中间切开，确保跨 chunk 解码不产生替换字符。
+        int emoji = new String(all, java.nio.charset.StandardCharsets.UTF_8).indexOf("😀");
+        int cut = new String(all, java.nio.charset.StandardCharsets.UTF_8)
+            .substring(0, emoji).getBytes(java.nio.charset.StandardCharsets.UTF_8).length + 1;
+        tap.acceptBytes(all, cut);
+        assertNull(tap.turnEnd());
+        tap.acceptBytes(java.util.Arrays.copyOfRange(all, cut, all.length),
+            all.length - cut);
+        assertNotNull(tap.turnEnd(), "跨 chunk 的中文/emoji 不应破坏 turn_end 解析");
+        assertEquals("s中文", tap.turnEnd().sessionId());
+        assertEquals("t1", tap.turnEnd().turnId());
+    }
+
+    @Test
     void ignoresStreamsWithoutTurnEnd() {
         var tap = new BffStreamTap();
         tap.accept("data: {\"type\":\"turn_start\",\"turnId\":\"t1\",\"sessionId\":\"s1\"}\n\n");

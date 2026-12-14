@@ -94,7 +94,7 @@
                             <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
                             <executable>npm</executable>
                             <arguments><argument>install</argument><argument>--silent</argument></arguments>
-                            <skip>${skipFrontend}</skip>
+                            <skip>${skipFrontendChecks}</skip>
                         </configuration>
                     </execution>
                     <execution>
@@ -105,7 +105,7 @@
                             <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
                             <executable>node</executable>
                             <arguments><argument>scripts/check-vue-styles.mjs</argument></arguments>
-                            <skip>${skipFrontend}</skip>
+                            <skip>${skipFrontendChecks}</skip>
                         </configuration>
                     </execution>
                     <execution>
@@ -116,7 +116,51 @@
                             <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
                             <executable>npx</executable>
                             <arguments><argument>vitest</argument><argument>run</argument></arguments>
-                            <skip>${skipFrontend}</skip>
+                            <skip>${skipFrontendChecks}</skip>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>frontend-api-types</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
+                            <executable>node</executable>
+                            <arguments><argument>scripts/gen-api-types.mjs</argument><argument>--check</argument></arguments>
+                            <skip>${skipFrontendChecks}</skip>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>frontend-bff-api-types</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
+                            <executable>node</executable>
+                            <arguments><argument>scripts/gen-api-types.mjs</argument><argument>--bff</argument><argument>--check</argument></arguments>
+                            <skip>${skipFrontendChecks}</skip>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>frontend-api-fetch-guard</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
+                            <executable>node</executable>
+                            <arguments><argument>scripts/check-api-fetch.mjs</argument></arguments>
+                            <skip>${skipFrontendChecks}</skip>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>frontend-typecheck</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>exec</goal></goals>
+                        <configuration>
+                            <workingDirectory>${project.basedir}/../../jujin-webui</workingDirectory>
+                            <executable>npx</executable>
+                            <arguments><argument>vue-tsc</argument><argument>-b</argument></arguments>
+                            <skip>${skipFrontendChecks}</skip>
                         </configuration>
                     </execution>
                     <execution>
