@@ -3,6 +3,25 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 复权写原子性、全市场采集异步与失租停手（2026-12-14）
+
+- **P1-l1**：`QuoteBars.replaceAdjFactors` 的 DELETE+INSERT 改为同一事务，写失败抛
+  `DataWriteException`（不再吞异常）；`AdjFactorStore.save` 写失败不会污染缓存，
+  库里旧因子随事务回滚保留（测试用 trigger 在 INSERT 阶段注入失败验证）。
+- **P1-l2**：`POST /api/data/collect?scope=all` 不再同步占用 HTTP 线程：转后台虚拟线程
+  执行并返回 202；进程内单飞，重复触发 409。
+- **P1-c2**：Cloud Runner 心跳失租后不再让旧 worker 继续跑完并写终态：
+  - `CloudJobHandler.onLeaseLost` 回调；handler 在独立虚拟线程执行，失租时
+    通知 handler → 中断执行线程 → 跳过 `finishOrRetry`（不 complete/retry/fail）；
+    消费循环不被中断，继续处理下一条 job。
+  - `DiagnosisRunService.signalCancelLocal` 只置本地取消信号不写共享状态；
+    `executeQueued(..., abandoned)` 在失租后不 markRunning、不写对象/终态；
+    `DiagnosisCloudJobHandler` 按 runId 接线（带 active 集合防迟到回调）。
+  - `PostgresRunJobQueue` 的 heartbeat/complete/retry/fail 增加 `lease_until > now`
+    条件：租约过期后旧 worker 不能再续约或覆盖队列终态，即使尚未被重领。
+  - 新增 `CloudJobRunnerLeaseTest`、`DiagnosisRunAbandonedTest`、队列过期租约用例。
+- 未处理：q2（涨跌停缺失前收盘仍按不拦建模，本轮按决定不动）。
+
 ## LLM 客户端泄漏、K 线写失败与文档漂移（2026-12-14）
 
 - **P1-q1**：`LlmClientRouter` 缓存满且条目都新鲜时直接返回新建客户端、从不关闭，

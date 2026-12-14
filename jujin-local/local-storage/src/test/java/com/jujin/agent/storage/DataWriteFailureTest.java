@@ -1,7 +1,9 @@
 package com.jujin.agent.storage;
 
 import com.jujin.agent.config.StoragePaths;
+import com.jujin.agent.local.storage.db.AdjFactorStore;
 import com.jujin.agent.local.storage.db.QuoteBars;
+import com.jujin.agent.storage.port.FactorPoint;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,35 @@ class DataWriteFailureTest {
         var ex = assertThrows(DataWriteException.class, () -> bars.upsert(
             List.of(bar(LocalDate.of(2026, 7, 1), 10)), "600519", Market.CN, "1d", false));
         assertTrue(ex.target().startsWith("bars:600519"), ex.target());
+    }
+
+    /**
+     * 复权因子全量覆盖：DELETE + INSERT 同事务。插入阶段失败必须回滚（旧因子还在），
+     * 并且缓存不能被替换成未落盘的新值（重启后就会退回 1.0 未复权）。
+     */
+    @Test
+    void adjFactorReplaceFailureRollsBackAndKeepsOldCache() {
+        var db = db();
+        var qbars = new QuoteBars(db);
+        var store = new AdjFactorStore(qbars);
+        var d1 = LocalDate.of(2026, 7, 1);
+        var d2 = LocalDate.of(2026, 8, 1);
+        store.save("600519", Market.CN, List.of(new FactorPoint(d1, 1.5)));
+        assertEquals(1.5, store.factorAt("600519", d1), 1e-9);
+
+        db.execute("CREATE TRIGGER fail_adj BEFORE INSERT ON adj_factor "
+            + "BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+
+        var ex = assertThrows(DataWriteException.class, () -> store.save("600519", Market.CN,
+            List.of(new FactorPoint(d1, 2.5), new FactorPoint(d2, 2.6))));
+        assertTrue(ex.target().startsWith("adj_factor:600519"), ex.target());
+
+        // 缓存仍是旧值；重新从库里读（绕过缓存）也必须是旧因子 —— DELETE 被回滚了。
+        assertEquals(1.5, store.factorAt("600519", d1), 1e-9);
+        var fresh = new AdjFactorStore(new QuoteBars(db));
+        var rows = fresh.points("600519");
+        assertEquals(1, rows.size());
+        assertEquals(1.5, rows.get(0).factor(), 1e-9);
     }
 
     @Test

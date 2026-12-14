@@ -16,6 +16,12 @@ public final class DiagnosisCloudJobHandler implements CloudJobHandler {
 
     private final DiagnosisRunService diagnoses;
     private final RunStore runs;
+    /** 本进程内已失租的 runId（Runner 顺序执行；key 带 runId 防并发误伤）。 */
+    private final java.util.Set<String> leaseLost =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** 本进程正在执行的 runId（heartbeat 与 execute 收尾的竞态保护）。 */
+    private final java.util.Set<String> active =
+        java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Inject
     public DiagnosisCloudJobHandler(DiagnosisRunService diagnoses, RunStore runs) {
@@ -39,7 +45,24 @@ public final class DiagnosisCloudJobHandler implements CloudJobHandler {
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("queue payload 的 market 非法: " + payload.get("market"), e);
         }
-        diagnoses.executeQueued(job.runId(), job.accountId(), code, market, payload.get("style"));
+        String runKey = job.runId().value();
+        active.add(runKey);
+        try {
+            diagnoses.executeQueued(job.runId(), job.accountId(), code, market,
+                payload.get("style"), () -> leaseLost.contains(runKey));
+        } finally {
+            active.remove(runKey);
+            leaseLost.remove(runKey);
+        }
+    }
+
+    @Override
+    public void onLeaseLost(RunJobDispatch.Job job) {
+        String runKey = job.runId().value();
+        if (!active.contains(runKey)) return;
+        leaseLost.add(runKey);
+        // 只置本地取消信号、不写 runs 共享状态：新 owner 可能已在执行同一个 run。
+        diagnoses.signalCancelLocal(job.runId(), job.accountId());
     }
 
     @Override

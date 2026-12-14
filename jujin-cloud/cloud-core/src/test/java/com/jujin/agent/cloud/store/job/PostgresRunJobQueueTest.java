@@ -72,6 +72,28 @@ class PostgresRunJobQueueTest {
         db.db().execute("DELETE FROM cloud_run_job WHERE run_id = ?", run.id().value());
     }
 
+    /**
+     * 租约过期后（即使尚未被重领）旧 worker 不能再续约、完成或重排：
+     * 否则失租窗口里旧结果会覆盖即将接管的队列状态。
+     */
+    @Test
+    void expiredLeaseCannotHeartbeatCompleteOrRetry() {
+        String kind = "test.queue.expired." + System.nanoTime();
+        var run = runs.create(kind, "queue-expired-" + System.nanoTime(), "expired");
+        assertTrue(queue.enqueue(new RunJobDispatch.Job(run.id(), kind,
+            "acct", Map.of("code", "600519", "market", "CN"))));
+        assertTrue(queue.claim("worker-a", kind, Duration.ofSeconds(30)).isPresent());
+        db.db().execute("UPDATE cloud_run_job SET lease_until = ? WHERE run_id = ?",
+            System.currentTimeMillis() - 1_000, run.id().value());
+
+        assertFalse(queue.heartbeat(run.id(), "worker-a", Duration.ofSeconds(30)));
+        assertFalse(queue.complete(run.id(), "worker-a"));
+        assertFalse(queue.retry(run.id(), "worker-a", Duration.ZERO, "late"));
+        assertEquals("LEASED", queue.inspect(run.id()).orElseThrow().asString("state"));
+        assertTrue(queue.claim("worker-b", kind, Duration.ofSeconds(30)).isPresent(),
+            "过期租约应可被新 Worker 接管");
+    }
+
     @Test
     void retryReturnsJobToPendingAndIncrementsAttempts() {
         String kind = "test.queue." + System.nanoTime();

@@ -25,4 +25,13 @@ public interface CloudJobHandler {
 
     /** 心跳时观察共享取消/状态；不要在这里做长耗时操作。 */
     default void onHeartbeat(RunJobDispatch.Job job) { }
+
+    /**
+     * Runner 检测到租约丢失（心跳返回 false）时回调。
+     *
+     * <p>此时任务可能已被另一副本领取；handler 应尽快停止本地执行并**不要**再写
+     * 共享终态（不能调 cancel/fail/complete）。Runner 随后会中断执行线程并跳过
+     * {@code finishOrRetry}。实现必须短小（best-effort，异常会被 Runner 吞掉）。
+     */
+    default void onLeaseLost(RunJobDispatch.Job job) { }
 }

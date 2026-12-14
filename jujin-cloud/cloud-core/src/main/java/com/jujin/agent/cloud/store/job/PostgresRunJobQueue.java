@@ -96,9 +96,10 @@ public final class PostgresRunJobQueue implements RunJobDispatch {
     public boolean heartbeat(RunId id, String workerId, Duration lease) {
         long now = System.currentTimeMillis();
         long leaseUntil = now + Math.max(1_000, lease.toMillis());
+        // 已过期的租约不算“仍持有”：返回 false 让 Worker 停手，而不是把过期租约续回来。
         return db.execute("UPDATE cloud_run_job SET lease_until = ?, updated_at = ? "
-                + "WHERE run_id = ? AND state = ? AND lease_owner = ?",
-            leaseUntil, now, id.value(), LEASED, workerId).rows() > 0;
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND lease_until > ?",
+            leaseUntil, now, id.value(), LEASED, workerId, now).rows() > 0;
     }
 
     public boolean complete(RunId id, String workerId) {
@@ -115,8 +116,8 @@ public final class PostgresRunJobQueue implements RunJobDispatch {
         long availableAt = now + Math.max(0, delay.toMillis());
         return db.execute("UPDATE cloud_run_job SET state = ?, available_at = ?, lease_owner = NULL, "
                 + "lease_until = NULL, last_error = ?, updated_at = ? "
-                + "WHERE run_id = ? AND state = ? AND lease_owner = ?",
-            PENDING, availableAt, error, now, id.value(), LEASED, workerId).rows() > 0;
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND lease_until > ?",
+            PENDING, availableAt, error, now, id.value(), LEASED, workerId, now).rows() > 0;
     }
 
     public Optional<Row> inspect(RunId id) {
@@ -125,10 +126,12 @@ public final class PostgresRunJobQueue implements RunJobDispatch {
 
     private boolean finish(RunId id, String workerId, String state, String error) {
         long now = System.currentTimeMillis();
+        // 租约过期（即使尚未被别的 Worker 重领）后旧 Worker 也不能落终态：
+        // 过期意味着任务可能随时被接管，旧结果不能覆盖新 owner。
         return db.execute("UPDATE cloud_run_job SET state = ?, lease_owner = NULL, lease_until = NULL, "
                 + "last_error = ?, updated_at = ? "
-                + "WHERE run_id = ? AND state = ? AND lease_owner = ?",
-            state, error, now, id.value(), LEASED, workerId).rows() > 0;
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND lease_until > ?",
+            state, error, now, id.value(), LEASED, workerId, now).rows() > 0;
     }
 
     private static Job toJob(Row row) {

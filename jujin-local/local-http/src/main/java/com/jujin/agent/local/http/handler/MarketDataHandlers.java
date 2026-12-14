@@ -69,6 +69,9 @@ public final class MarketDataHandlers {
         private final SectorDerivedService derivedService;
         private final FundamentalsRefreshService fundamentalsService;
         private final com.jujin.agent.http.support.RequestAccounts requestAccounts;
+        /** scope=all 单飞：全市场采集由后台线程执行，重复触发直接 409，不叠加任务。 */
+        private final java.util.concurrent.atomic.AtomicBoolean allRunning =
+            new java.util.concurrent.atomic.AtomicBoolean();
         public DataCollect(@Inject DataCollector col, @Inject SectorCollector secCol,
                            @Inject SectorDerivedService derivedService,
                            @Inject FundamentalsRefreshService fundamentalsService,
@@ -86,10 +89,28 @@ public final class MarketDataHandlers {
                 ctx.sendJson(200, new com.jujin.agent.http.dto.DataOpsViews.Collect(
                     n, code, null, null, null, null, null, null));
             } else if ("all".equals(scope)) {
-                // 全市场 K 线补采（增量：只补缺失日期），通常用于采集缺口修复
-                int total = col.collectAll();
-                ctx.sendJson(200, new com.jujin.agent.http.dto.DataOpsViews.Collect(
-                    total, null, "all", null, null, null, null, null));
+                // 全市场 K 线补采（增量，约 5,500 只）：同步执行会占住 HTTP 线程数分钟到数十分钟，
+                // 与 scope=fundamentals 一致改为后台执行 + 202；进程内单飞防重复触发。
+                if (!allRunning.compareAndSet(false, true)) {
+                    throw com.jujin.agent.http.support.ApiSupport.conflict(
+                        "全市场采集正在进行中，请稍后查看数据覆盖率");
+                }
+                Thread.ofVirtual().name("market-collect-all").start(() -> {
+                    long t0 = System.currentTimeMillis();
+                    try {
+                        int total = col.collectAll();
+                        LOG.info("[collect] scope=all 后台完成：{} 根，耗时 {} ms",
+                            total, System.currentTimeMillis() - t0);
+                    } catch (RuntimeException e) {
+                        LOG.warn("[collect] scope=all 后台失败: {}", e.getMessage());
+                    } finally {
+                        allRunning.set(false);
+                    }
+                });
+                LOG.info("[collect] scope=all 已转后台执行");
+                ctx.sendJson(202, new com.jujin.agent.http.dto.DataOpsViews.Collect(
+                    null, null, "all", null, null, null, true,
+                    "后台执行；完成情况见日志或数据覆盖率"));
             } else if ("fundamentals".equals(scope)) {
                 // 全市场财报回填（名录里的所有票）。走 FundamentalsRefreshService 自带节流，
                 // 这一步慢（5,562 只 × 请求），但只在首次/大幅缺口时跑。

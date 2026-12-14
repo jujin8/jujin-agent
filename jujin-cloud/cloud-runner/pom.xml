@@ -19,6 +19,8 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-cloud-http</artifactId><version>${project.version}</version><scope>test</scope></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+        <!-- DiagnosisRunAbandonedTest 用到 ObjectStoragePort 测试桩 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-ports</artifactId><version>${project.version}</version><scope>test</scope></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-assess</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-model</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-engine-runtime</artifactId><version>${project.version}</version></dependency>

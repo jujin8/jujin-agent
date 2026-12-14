@@ -231,13 +231,31 @@ public final class DiagnosisRunService {
      * 执行本身仍是同一条 {@link #execute} 路径，因此进度、取消和终态语义不变。
      */
     public void executeQueued(RunId id, String accountId, String code, Market market, String style) {
+        executeQueued(id, accountId, code, market, style, () -> false);
+    }
+
+    /**
+     * 带“已失租/放弃”探针的 queue 执行入口（Cloud Runner 用）。
+     *
+     * <p>失租后旧 worker 不能再写共享终态（新 owner 可能已经在跑同一个 run）：
+     * {@code abandoned} 为 true 时进入不 markRunning、不执行；执行中/返回后/异常分支
+     * 都不调 {@code finishIfActive}，也不写对象存储结果（已写则删）。
+     */
+    public void executeQueued(RunId id, String accountId, String code, Market market, String style,
+                              java.util.function.BooleanSupplier abandoned) {
+        var isAbandoned = abandoned == null
+            ? (java.util.function.BooleanSupplier) () -> false : abandoned;
+        if (isAbandoned.getAsBoolean()) {
+            LOG.info("[run] {} 已失租/放弃，跳过执行（不写共享状态）", id);
+            return;
+        }
         var found = runs.get(id);
         if (found.isEmpty() || found.get().terminal()) {
             LOG.info("[run] {} 已是终态或不存在，跳过 queue job", id);
             return;
         }
         cancellations.arm(id);
-        execute(id, accountId, code, market, style);
+        execute(id, accountId, code, market, style, isAbandoned);
     }
 
     /**
@@ -260,11 +278,30 @@ public final class DiagnosisRunService {
         return runs.cancel(id, reason);
     }
 
+    /**
+     * 只置本地取消信号、**不写 runs 共享状态**（Cloud Runner 失租时用）。
+     *
+     * <p>失租后新 owner 可能已在跑同一个 run；旧 worker 不能落 CANCELLED 覆盖共享终态，
+     * 只能让本进程的 DAG 在下一个节点边界停下。账户归属仍校验，避免猜 runId 停别人的 run。
+     *
+     * @return true = 本次首次置位取消信号；false = 无权限/已置位
+     */
+    public boolean signalCancelLocal(RunId id, String accountId) {
+        var owned = runs.get(id).filter(h -> accountId != null && accountId.equals(h.accountId()));
+        if (owned.isEmpty()) return false;
+        return cancellations.cancel(id);
+    }
+
     // ── 执行 ────────────────────────────────────────────────
 
     private void execute(RunId id, String accountId, String code, Market market, String style) {
+        execute(id, accountId, code, market, style, () -> false);
+    }
+
+    private void execute(RunId id, String accountId, String code, Market market, String style,
+                         java.util.function.BooleanSupplier abandoned) {
         try {
-            executeInner(id, accountId, code, market, style);
+            executeInner(id, accountId, code, market, style, abandoned);
         } finally {
             // 无论成败都清掉信号：run 是按天累积的，只 arm 不清会在长跑进程里越积越多
             cancellations.clear(id);
@@ -286,13 +323,22 @@ public final class DiagnosisRunService {
         }
     }
 
-    private void executeInner(RunId id, String accountId, String code, Market market, String style) {
+    private void executeInner(RunId id, String accountId, String code, Market market, String style,
+                              java.util.function.BooleanSupplier abandoned) {
         long t0 = System.currentTimeMillis();
         try {
+            if (abandoned.getAsBoolean()) {
+                LOG.info("[run] {} 已失租/放弃，不 markRunning/不执行", id);
+                return;
+            }
             runs.markRunning(id);
             DiagnosisResult r = graph.full(accountId, code, market, style,
                 new RunListener(id, progressListener(id)));
             long elapsed = System.currentTimeMillis() - t0;
+            if (abandoned.getAsBoolean()) {
+                LOG.info("[run] {} 执行期间失租/放弃，丢弃结果且不写共享终态", id);
+                return;
+            }
             if (Thread.currentThread().isInterrupted()) {
                 // 诊断本身没抛，但线程被要求停下 —— 这不是失败，是"没跑完"
                 finishIfActive(id, RunStatus.INTERRUPTED, null, "run 被中断（进程退出或主动停止）");
@@ -305,14 +351,27 @@ public final class DiagnosisRunService {
                 return;
             }
             String full = DiagnosisFullReport.of(r, elapsed);
+            if (abandoned.getAsBoolean()) {
+                LOG.info("[run] {} 失租/放弃，不写结果对象与终态", id);
+                return;
+            }
             // 先写全文、再落终态：客户端看到 SUCCEEDED 时对象已经可读。
             // 若终态被取消/中断抢先，删除这份孤儿全文（resultPage 也不会读非成功态）。
             storeFullResult(accountId, id, full);
+            if (abandoned.getAsBoolean()) {
+                deleteFullResult(accountId, id);
+                LOG.info("[run] {} 写结果后失租/放弃，已清理结果对象且不写终态", id);
+                return;
+            }
             if (!finishIfActive(id, RunStatus.SUCCEEDED,
                     DiagnosisSummary.of(r, elapsed), null)) {
                 deleteFullResult(accountId, id);
             }
         } catch (RuntimeException | Error e) {
+            if (abandoned.getAsBoolean()) {
+                LOG.info("[run] {} 失租/放弃后忽略执行异常且不写终态：{}", id, e.toString());
+                return;
+            }
             LOG.warn("[run] 诊断失败 {}：{}", id, e.toString());
             finishIfActive(id, RunStatus.FAILED, null, reasonOf(e));
         }

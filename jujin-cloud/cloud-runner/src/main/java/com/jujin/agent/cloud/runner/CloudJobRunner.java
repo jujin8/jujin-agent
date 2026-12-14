@@ -31,12 +31,29 @@ public final class CloudJobRunner implements AutoCloseable {
     private final PostgresRunJobQueue queue;
     private final Map<String, CloudJobHandler> handlers;
     private final String runnerId;
+    private final Duration lease;
+    private final Duration heartbeatEvery;
+    private final int maxAttempts;
     private final AtomicBoolean running = new AtomicBoolean();
     private volatile Thread loop;
 
     @Inject
     public CloudJobRunner(PostgresRunJobQueue queue, List<CloudJobHandler> handlers) {
+        this(queue, handlers, LEASE, HEARTBEAT_EVERY, MAX_ATTEMPTS);
+    }
+
+    /** 测试用：缩短心跳/租约等待，避免等 20s；生产默认构造不变。 */
+    CloudJobRunner(PostgresRunJobQueue queue, List<CloudJobHandler> handlers,
+                   Duration lease, Duration heartbeatEvery) {
+        this(queue, handlers, lease, heartbeatEvery, MAX_ATTEMPTS);
+    }
+
+    CloudJobRunner(PostgresRunJobQueue queue, List<CloudJobHandler> handlers,
+                   Duration lease, Duration heartbeatEvery, int maxAttempts) {
         this.queue = queue;
+        this.lease = lease;
+        this.heartbeatEvery = heartbeatEvery;
+        this.maxAttempts = Math.max(1, maxAttempts);
         var byKind = new LinkedHashMap<String, CloudJobHandler>();
         for (var handler : handlers) {
             var previous = byKind.putIfAbsent(handler.kind(), handler);
@@ -68,7 +85,7 @@ public final class CloudJobRunner implements AutoCloseable {
     private void runLoop() {
         while (running.get()) {
             try {
-                var claimed = queue.claim(runnerId, handlers.keySet(), LEASE);
+                var claimed = queue.claim(runnerId, handlers.keySet(), lease);
                 if (claimed.isEmpty()) {
                     Thread.sleep(500);
                     continue;
@@ -87,7 +104,7 @@ public final class CloudJobRunner implements AutoCloseable {
         }
     }
 
-    private void execute(PostgresRunJobQueue.Claimed claimed) {
+    private void execute(PostgresRunJobQueue.Claimed claimed) throws InterruptedException {
         var job = claimed.job();
         var handler = handlers.get(job.kind());
         if (handler == null) {
@@ -96,18 +113,55 @@ public final class CloudJobRunner implements AutoCloseable {
             return;
         }
 
-        var heartbeat = new Heartbeat(job, handler);
+        // handler 在独立虚拟线程里执行：心跳丢租约时中断的是它，消费循环线程的中断标志
+        // 不会被污染（否则 runLoop 会把整个消费循环打死）。
+        var jobError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var jobThreadRef = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var jobThread = Thread.ofVirtual().name("run-job-" + job.runId().value()).start(() -> {
+            jobThreadRef.set(Thread.currentThread());
+            started.countDown();
+            try {
+                handler.execute(job, claimed.attempts());
+            } catch (Throwable e) {
+                jobError.set(e);
+            }
+        });
+        try {
+            started.await();
+        } catch (InterruptedException e) {
+            jobThread.interrupt();
+            throw e;
+        }
+        var heartbeat = new Heartbeat(job, handler, jobThreadRef);
         heartbeat.start();
         try {
-            handler.execute(job, claimed.attempts());
-            finishOrRetry(handler, job, claimed, null);
-        } catch (Throwable e) {
-            LOG.warn("[cloud-runner] job failed kind={} run={} attempt={}: {}",
-                job.kind(), job.runId(), claimed.attempts(), e.toString());
-            finishOrRetry(handler, job, claimed, e);
+            try {
+                jobThread.join();
+            } catch (InterruptedException e) {
+                jobThread.interrupt();
+                throw e;
+            }
         } finally {
+            // 停掉心跳并等它落定 leaseLost，避免“刚检查完 false 心跳才报失租”的宽窗口。
             heartbeat.close();
         }
+        if (heartbeat.leaseLost()) {
+            // 失租后旧 worker 不得写共享终态：不 complete/retry/fail，不调 handler.fail。
+            LOG.warn("[cloud-runner] lease lost, skip finish/retry kind={} run={}",
+                job.kind(), job.runId());
+            if (jobError.get() != null) {
+                LOG.info("[cloud-runner] 失租后忽略 job 异常 run={}: {}",
+                    job.runId(), jobError.get().toString());
+            }
+            return;
+        }
+        var error = jobError.get();
+        if (error != null) {
+            LOG.warn("[cloud-runner] job failed kind={} run={} attempt={}: {}",
+                job.kind(), job.runId(), claimed.attempts(), error.toString());
+        }
+        finishOrRetry(handler, job, claimed, error);
     }
 
     private void finishOrRetry(CloudJobHandler handler, RunJobDispatch.Job job,
@@ -116,7 +170,7 @@ public final class CloudJobRunner implements AutoCloseable {
             queue.complete(job.runId(), runnerId);
             return;
         }
-        if (claimed.attempts() >= MAX_ATTEMPTS) {
+        if (claimed.attempts() >= maxAttempts) {
             var reason = error == null
                 ? "runner 执行结束但领域状态未进入终态（已尝试 " + claimed.attempts() + " 次）"
                 : "runner 执行异常：" + error;
@@ -132,36 +186,66 @@ public final class CloudJobRunner implements AutoCloseable {
         private final RunJobDispatch.Job job;
         private final CloudJobHandler handler;
         private final AtomicBoolean active = new AtomicBoolean(true);
+        private final AtomicBoolean leaseLost = new AtomicBoolean(false);
+        private final java.util.concurrent.atomic.AtomicReference<Thread> jobThread;
         private volatile Thread thread;
 
-        private Heartbeat(RunJobDispatch.Job job, CloudJobHandler handler) {
+        private Heartbeat(RunJobDispatch.Job job, CloudJobHandler handler,
+                          java.util.concurrent.atomic.AtomicReference<Thread> jobThread) {
             this.job = job;
             this.handler = handler;
+            this.jobThread = jobThread;
+        }
+
+        private boolean leaseLost() {
+            return leaseLost.get();
         }
 
         private void start() {
-            thread = Thread.ofVirtual().name("run-job-heartbeat").start(() -> {
-                while (active.get()) {
-                    try {
-                        Thread.sleep(HEARTBEAT_EVERY.toMillis());
-                        if (!active.get()) return;
-                        handler.onHeartbeat(job);
-                        if (!queue.heartbeat(job.runId(), runnerId, LEASE)) {
-                            LOG.warn("[cloud-runner] lease lost run={}", job.runId());
-                            return;
+            thread = Thread.ofVirtual().name("run-job-heartbeat").start(this::loop);
+        }
+
+        private void loop() {
+            while (active.get()) {
+                try {
+                    Thread.sleep(heartbeatEvery.toMillis());
+                    if (!active.get()) return;
+                    handler.onHeartbeat(job);
+                    if (!queue.heartbeat(job.runId(), runnerId, lease)) {
+                        leaseLost.set(true);
+                        LOG.warn("[cloud-runner] lease lost run={}", job.runId());
+                        // best-effort 通知 handler 协作式停手，再中断执行线程。
+                        try {
+                            handler.onLeaseLost(job);
+                        } catch (RuntimeException e) {
+                            LOG.warn("[cloud-runner] onLeaseLost failed run={}: {}",
+                                job.runId(), e.getMessage());
                         }
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
+                        var jt = jobThread.get();
+                        if (jt != null) jt.interrupt();
                         return;
                     }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (RuntimeException e) {
+                    LOG.warn("[cloud-runner] heartbeat failed run={}: {}",
+                        job.runId(), e.getMessage());
                 }
-            });
+            }
         }
 
         private void close() {
             active.set(false);
             var t = thread;
-            if (t != null) t.interrupt();
+            if (t != null) {
+                t.interrupt();
+                try {
+                    t.join(1_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
         }
     }
 }

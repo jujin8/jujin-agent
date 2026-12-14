@@ -218,20 +218,30 @@ public final class QuoteBars {
         }
     }
 
-    /** 全量覆盖某股复权因子（幂等：先删后写，空列表=删除）。 */
+    /**
+     * 全量覆盖某股复权因子（幂等：先删后写，空列表=删除）。
+     *
+     * <p>DELETE + INSERT 必须在同一事务：旧实现无事务且吞异常，中途失败会留下
+     * “因子被删了一半”的库（重启后缓存没了就按 1.0 未复权价计算）；异常现在抛给调用方，
+     * 缓存也不会被更新为未落盘的新值。
+     */
     public void replaceAdjFactors(String code, List<FactorPoint> points) {
         synchronized (writeLock) {
             try {
-                db().query("DELETE FROM adj_factor WHERE code = :code").bind("code", code).execute();
-                for (var p : points) {
-                    db().query("INSERT INTO adj_factor (code, d, factor) VALUES (:c, :d, :f)")
-                        .bind("c", code)
-                        .bind("d", (int) p.date().toEpochDay())
-                        .bind("f", p.factor())
-                        .execute();
-                }
-            } catch (RuntimeException e) {
+                db().transaction(() -> {
+                    db().query("DELETE FROM adj_factor WHERE code = :code").bind("code", code).execute();
+                    for (var p : points) {
+                        db().query("INSERT INTO adj_factor (code, d, factor) VALUES (:c, :d, :f)")
+                            .bind("c", code)
+                            .bind("d", (int) p.date().toEpochDay())
+                            .bind("f", p.factor())
+                            .execute();
+                    }
+                });
+            } catch (Exception e) {
                 LOG.error("[bars] 写复权因子失败 {}: {}", code, e.getMessage());
+                throw new com.jujin.agent.storage.DataWriteException("adj_factor:" + code,
+                    "写入复权因子失败", e);
             }
         }
     }
