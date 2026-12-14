@@ -84,7 +84,7 @@ public final class CommandAuditStore {
         try {
             databases.forAccount(accountId).query("UPDATE command_audit SET status = :st, message = :msg,"
                     + " detail = :detail, data_json = :data, tool_text = :tool,"
-                    + " succeeded = :ok, failed = :bad WHERE id = :id")
+                    + " succeeded = :ok, failed = :bad WHERE account_id = :a AND id = :id")
                 .bind("st", result.status().name())
                 .bind("msg", result.message())
                 .bind("detail", result.detail())
@@ -92,6 +92,7 @@ public final class CommandAuditStore {
                 .bind("tool", result.toolText())
                 .bind("ok", result.succeeded())
                 .bind("bad", result.failed())
+                .bind("a", accountId)
                 .bind("id", id)
                 .execute();
         } catch (RuntimeException e) {
@@ -221,8 +222,8 @@ public final class CommandAuditStore {
             return databases.forAccount(accountId).query("UPDATE command_audit SET status = :running,"
                     + " created_at = :now, message = NULL, detail = NULL, data_json = NULL,"
                     + " tool_text = NULL, succeeded = 0, failed = 0"
-                    + " WHERE id = :id AND status = :running AND created_at = :old")
-                .bind("running", RUNNING).bind("now", now).bind("id", id)
+                    + " WHERE account_id = :a AND id = :id AND status = :running AND created_at = :old")
+                .bind("running", RUNNING).bind("now", now).bind("a", accountId).bind("id", id)
                 .bind("old", oldCreatedAt).execute().rows() > 0;
         } catch (RuntimeException e) {
             return false;

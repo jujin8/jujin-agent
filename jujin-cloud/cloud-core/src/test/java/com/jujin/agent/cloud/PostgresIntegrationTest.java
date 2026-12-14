@@ -29,6 +29,7 @@ import com.jujin.freeway.ioc.symbol.SymbolSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +74,57 @@ class PostgresIntegrationTest {
         assertEquals(1, ledger.decisionCount(account), "幂等 upsert 只能留一行");
         var recent = ledger.recentDecisions(account, "value", "diagnosis", 10);
         assertEquals("HOLD", recent.get(0).decision(), "第二次写入必须覆盖");
+    }
+
+    /**
+     * 账户隔离：共享 Postgres 上 backfilledCount 必须只数本账户。
+     *
+     * <p>旧实现 `WHERE backfilled_at IS NOT NULL` 没有 account_id；local 每账户独立库
+     * 才不会暴露，cloud 共享库会把其他账户的回填数算进来（审计 P1-e1）。
+     */
+    @Test
+    void backfilledCountIsScopedToAccountOnSharedPostgres() {
+        var ledger = new AttributionStore(new PostgresAccountDatabases(db()));
+        String a = "it-a-" + System.nanoTime();
+        String b = "it-b-" + System.nanoTime();
+        var decision = new Decision(LocalDate.of(2026, 11, 12), "CN", "600519",
+            "value", "value", "BUY", 50, 0.8);
+        ledger.recordDecision(a, "CN:600519:value:2026-11-12", decision);
+        ledger.recordDecision(b, "CN:600519:value:2026-11-12", decision);
+
+        ledger.backfillDecision(a, "CN:600519:value:2026-11-12", 5, 0.012, 0.003, null);
+
+        assertEquals(1, ledger.backfilledCount(a), "本账户已回填 1 条");
+        assertEquals(0, ledger.backfilledCount(b), "不得把 A 的回填数算进 B");
+    }
+
+    /**
+     * 审计行的完成/接管更新必须带 account_id：共享 Postgres 上不能靠 id 改别人的行。
+     */
+    @Test
+    void commandAuditUpdatesAreScopedToAccountOnSharedPostgres() {
+        var accounts = new PostgresAccountDatabases(db());
+        var store = new com.jujin.agent.command.CommandAuditStore(accounts);
+        String a = "it-a-" + System.nanoTime();
+        String b = "it-b-" + System.nanoTime();
+        String rowId = java.util.UUID.randomUUID().toString();
+        String now = Instant.now().toString();
+        accounts.forAccount(a).query("INSERT INTO command_audit (id, account_id, command_id,"
+                + " origin, idempotency_key, status, message, detail, data_json, tool_text,"
+                + " succeeded, failed, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL,"
+                + " NULL, 0, 0, ?)", rowId, a, "cmd_a", "WEB", "key-a", "RUNNING", now)
+            .execute();
+
+        // 另一个账户拿着同一个行 id 调 complete：不能改到 A 的行。
+        store.complete(b, rowId, com.jujin.agent.runtime.command.CommandResult.ok(
+            Map.of(), "hijack"));
+
+        assertEquals("RUNNING", accounts.forAccount(a)
+                .query("SELECT status FROM command_audit WHERE account_id = ? AND id = ?", a, rowId)
+                .one(String.class).orElse(null), "跨账户 complete 必须命中 0 行");
+        assertEquals(0L, accounts.forAccount(b)
+                .query("SELECT COUNT(*) FROM command_audit WHERE account_id = ?", b)
+                .one(Long.class).orElse(0L));
     }
 
     @Test

@@ -142,7 +142,7 @@ final class DecisionLedgerTable {
                 .bind("ret", ret)
                 .bind("excess", excess)
                 .bind("mae", mae)
-                .bind("at", java.time.Instant.now().toString())
+                .bind("at", java.time.LocalDateTime.now())
                 .bind("account_id", accountId)
                 .bind("id", diagnosisId)
                 .execute());
@@ -152,7 +152,12 @@ final class DecisionLedgerTable {
     }
 
     int backfilledCount(String accountId) {
-        return this.db.of(accountId).query("SELECT COUNT(*) FROM decision_ledger WHERE backfilled_at IS NOT NULL")
+        // cloud 的 AccountDatabasePort 返回共享 Postgres：没有 account_id 过滤会把
+        // 其他账户已回填的行也数进来（local 每账户独立库时才“碰巧”正确）。
+        return this.db.of(accountId)
+            .query("SELECT COUNT(*) FROM decision_ledger"
+                + " WHERE account_id = :account_id AND backfilled_at IS NOT NULL")
+            .bind("account_id", accountId)
             .one(Integer.class).orElse(0);
     }
 

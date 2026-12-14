@@ -3,6 +3,20 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 账户隔离残留与云端决策回填（2026-12-14）
+
+- **P1-e1**：`DecisionLedgerTable.backfilledCount` 缺 `account_id` 过滤。local 每账户
+  独立库时“碰巧”正确，cloud 共享 Postgres 会把其他账户的回填数算进来；已按账户过滤。
+- **云端回填一直静默失败（新测试抓出）**：`decision_ledger.backfilled_at` 用
+  `Instant.toString()` 绑定，Postgres 的 `TIMESTAMP` 拒绝 varchar（
+  `column ... is of type timestamp but expression is of type character varying`），
+  异常被 `LOG.debug` 吞掉 —— cloud 的决策回填从未落过结果。改为绑定
+  `LocalDateTime`（与 `role_verdict` 一致）。
+- `CommandAuditStore.complete/takeOver` 的更新补 `account_id`：共享库上不能只凭行
+  id 改别人的审计行。
+- `PostgresIntegrationTest` 新增两个用例：共享 Postgres 下 `backfilledCount` 按账户
+  隔离、跨账户 `complete` 命中 0 行；前者同时覆盖回填时间戳写入。
+
 ## SSE 账户隔离与 BFF 代理白名单（2026-12-14）
 
 - `SseBroadcaster` 注册时绑定账户，广播按账户过滤（`broadcast(accountId, sse)`），
