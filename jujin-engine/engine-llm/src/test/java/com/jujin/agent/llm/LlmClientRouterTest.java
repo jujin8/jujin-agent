@@ -106,6 +106,34 @@ class LlmClientRouterTest {
         }
     }
 
+    /**
+     * 缓存满且都新鲜：本次调用用临时客户端，但**用完必须关闭**。
+     * 旧实现直接 return，每次漏一个 HttpClient/连接池。
+     */
+    @Test
+    void fullCacheUsesTransientClientAndClosesIt() {
+        LlmSettingsSource settings = (accountId, tier) ->
+            new LlmEndpoint("http://127.0.0.1:1/v1", null, "model-" + accountId);
+        var router = new LlmClientRouter(LlmTier.FAST,
+            baseline("http://127.0.0.1:1/v1", "global-model"), settings);
+
+        for (int i = 0; i < 8; i++) {
+            try (var ignored = LlmAccountContext.open("acct-" + i)) {
+                assertEquals("model-acct-" + i, router.modelId());
+            }
+        }
+        assertEquals(8, router.cachedClientCount());
+        assertEquals(0, router.transientClosedCount(), "缓存未满时不应产生临时客户端");
+
+        for (int i = 0; i < 3; i++) {
+            try (var ignored = LlmAccountContext.open("overflow")) {
+                assertEquals("model-overflow", router.modelId());
+            }
+        }
+        assertEquals(8, router.cachedClientCount(), "缓存满后不再增长");
+        assertEquals(3, router.transientClosedCount(), "临时客户端每次用完都要关闭");
+    }
+
     @Test
     void noSettingsSourceUsesBaseline() {
         var baseline = baseline("https://global.example/v1", "global-model");

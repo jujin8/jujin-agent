@@ -3,6 +3,19 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## LLM 客户端泄漏、K 线写失败与文档漂移（2026-12-14）
+
+- **P1-q1**：`LlmClientRouter` 缓存满且条目都新鲜时直接返回新建客户端、从不关闭，
+  每次漏一个 HttpClient/连接池。现在标记为临时客户端，调用/读取结束即 `close`；
+  `LlmClientRouterTest` 覆盖“缓存满后 3 次调用关闭 3 个临时客户端、缓存不增长”。
+- **P1-l3**：`QuoteBars.upsert` 把写异常吞成返回 0，0 在采集链里表示“全部去重/没有新数据”，
+  磁盘满/库损坏被记成采集成功。新增 `DataWriteException` 并让写失败冒泡；
+  `TencentFqKLineAdapter` / `TickFlowKLineAdapter` 不再吞写库异常，
+  DataCollector/回填的失败路径因此生效。`DataWriteFailureTest` 覆盖抛错与正常计数。
+- 文档漂移：`strategy-design` 的 aigu 放量下跌阈值改为 7%/2.5 倍均量、择时改为
+  NEUTRAL、风格权重表补 AIGU 行；`AGENTS` 的对象存储说明改为 S3/PG（`agent.object.root`
+  只属 local）、事务口径改为“可以 `db.transaction`，但保持短小”。
+
 ## 账户隔离残留与云端决策回填（2026-12-14）
 
 - **P1-e1**：`DecisionLedgerTable.backfilledCount` 缺 `account_id` 过滤。local 每账户

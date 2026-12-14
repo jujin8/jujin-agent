@@ -191,8 +191,11 @@ public final class QuoteBars {
                 written[0] += chunk.size();
             }
         } catch (RuntimeException e) {
+            // 写失败不能伪装成"写了 0 条"：采集链会把 0 当成去重后的正常结果，
+            // 磁盘满/库损坏时报表仍显示采集成功。
             LOG.error("upsert bars 失败 {} period={}: {}", code, period, e.getMessage());
-            return 0;
+            throw new com.jujin.agent.storage.DataWriteException("bars:" + code,
+                "写入 K 线失败（" + period + "）", e);
         }
         }
         return written[0];

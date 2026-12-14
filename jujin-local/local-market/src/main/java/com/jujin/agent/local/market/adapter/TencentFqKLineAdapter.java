@@ -146,16 +146,14 @@ public final class TencentFqKLineAdapter implements SourceAdapter {
 
     /**
      * 统一写库：所有适配器（含本适配器）都经 {@link MarketBarIngestor} 归一化后落 KlineStore。
-     * 失败只记 warn，不阻断本次取数（数据可由下次采集补齐）。
+     *
+     * <p><b>写失败必须冒泡</b>：吞掉它等于把“磁盘满/库损坏”记成采集成功，
+     * 报表和进度都会显示正常。是否可重试由 DataCollector 的失败路径决定。
      */
     private void persist(String code, Market market, KlinePeriod period,
                          java.util.List<? extends KLineBar> bars) {
         if (ingestor == null || !descriptor().writeBackMarkets().contains(market)) return;
-        try {
-            ingestor.ingest(descriptor(), code, market, period, bars, "tencent-fq", java.time.Instant.now(), null);
-        } catch (Exception e) {
-            LOG.warn("K-line ingest rejected for {} {} {}: {}", code, market, period, e.getMessage());
-        }
+        ingestor.ingest(descriptor(), code, market, period, bars, "tencent-fq", java.time.Instant.now(), null);
     }
 
     /**

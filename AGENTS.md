@@ -145,7 +145,9 @@ jujin-bff → contracts/HTTP → cloud-http
 - 业务只依赖端口（Watchlist/Portfolio/Session/Memory/Schedule/Diagnosis/
   ObjectStorage 等）；local SQLite、cloud Postgres 用 `.primary()` 覆盖实现，不复制业务逻辑。
 - cloud/DB 默认直连真实 PostgreSQL（本机 `jujin8`，`JJ_TEST_POSTGRES_*` 可覆盖），
-  不使用 H2。cloud 写路径不要在共享 `Database` 上开事务；使用单语句原子 SQL。
+  不使用 H2。cloud 写路径**可以**使用 `db.transaction`（freeway 以 ScopedValue 绑定线程，
+  跨语句事务安全）；但要保持事务短小，避免长事务占满连接池（默认 max=20），
+  能用单语句原子 SQL 的场景优先单语句。
 - 报告/文档/投喂箱走 `ObjectStoragePort`；索引元数据落 `document_index`/`report_index`，
   不靠列对象或 JSONL 读写。索引审计只读；`IndexRepair` 默认 dry-run，apply 才变更并记账。
 - 数据字段含数字时读侧列名映射容易静默取 0（`drawdown60d` ≠ `drawdown_60d`），
@@ -188,9 +190,10 @@ jujin-bff → contracts/HTTP → cloud-http
   FactorWriteSessionPort 做 factor/tech 双 version 原子 promote；K 线/复权因子/新闻/公告/估值/两融/资金流/一致预期/板块在线写入均已端口化；
   cloud 写 active ingest，local 写 SQLite cache；ingest 生命周期清理走
   `CloudDataRetention`（active + 最近 N 版）；factor archive 可通过
-  `FactorArchiveImporter` 按年导入并按 as_of 年份路由；对象存储优先读 `agent.object.root` 共享卷，未配置时回落 PG；
-  共享卷对象可用 `ObjectStorageAuditApp` 做 SHA-256/孤儿审计并进入 `CloudStorageStats`；
-  PG 对象兜底使用 BYTEA；`CloudDataRetention`
+  `FactorArchiveImporter` 按年导入并按 as_of 年份路由；cloud 对象存储按
+  `agent.object.type=s3`（或配置 `agent.object.s3.endpoint`）走 S3，否则落 PostgreSQL
+  `cloud_object`（BYTEA）；`agent.object.root` 只属于 local 文件根，不再是 cloud 配置；
+  `CloudStorageStats` 提供容量概览；`CloudDataRetention`
   支持 archive 与 dry-run，`CloudBarPartitionManager` 负责 bars 年分区滚动；`CloudStorageStats` 提供容量概览；
   `ScheduledTasks.cleanup` 通过 `PublicDataMaintenancePort` 自动清理旧 ingest；
   `CloudBarPartitionMigrator` 支持 default 年分区迁移；对象卷恢复演练脚本 `scripts/restore-drill.sh`；PostgreSQL 演练脚本

@@ -71,11 +71,8 @@ public final class TickFlowKLineAdapter implements SourceAdapter {
                 case KLINE_MONTHLY -> KlinePeriod.MONTHLY;
                 default             -> KlinePeriod.DAILY;
             };
-            try {
-                ingestor.ingest(descriptor(), code, market, kp, bars, "tickflow", Instant.now(), null);
-            } catch (Exception e) {
-                // best-effort persist；拒绝原因进日志，不阻断本次取数
-            }
+            // 写失败必须冒泡：吞掉会把“库写不进去”记成采集成功。
+            ingestor.ingest(descriptor(), code, market, kp, bars, "tickflow", Instant.now(), null);
         }
 
         String label = topic == DataTopic.KLINE_DAILY ? "日K线"

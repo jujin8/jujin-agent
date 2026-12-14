@@ -37,8 +37,16 @@ public final class LlmClientRouter implements LlmClient {
     private final LlmClientDefault baseline;
     private final LlmSettingsSource settings;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+    /** 测试观测：用完即关的临时客户端数（缓存满时的路径）。 */
+    private final AtomicLong transientClosed = new AtomicLong();
 
     private record Cached(LlmClientDefault client, AtomicLong lastUsed) {}
+
+    /**
+     * 本次调用实际使用的客户端；{@code transientClient=true} 表示缓存已满、
+     * 客户端只用这一次，调用结束必须关闭（它自带 HttpClient/连接池，不关就是泄漏）。
+     */
+    private record Handle(LlmClientDefault client, boolean transientClient) {}
 
     public LlmClientRouter(LlmTier tier, LlmClientDefault baseline, LlmSettingsSource settings) {
         this.tier = tier;
@@ -46,10 +54,12 @@ public final class LlmClientRouter implements LlmClient {
         this.settings = settings;
     }
 
-    /** 当前线程这次调用实际使用的客户端。 */
-    private LlmClientDefault current() {
+    /** 当前线程这次调用应使用的客户端；临时客户端由调用方用完释放。 */
+    private Handle acquire() {
         String account = LlmAccountContext.currentOrNull();
-        if (account == null || account.isBlank() || settings == null) return baseline;
+        if (account == null || account.isBlank() || settings == null) {
+            return new Handle(baseline, false);
+        }
 
         LlmEndpoint endpoint;
         try {
@@ -57,16 +67,16 @@ public final class LlmClientRouter implements LlmClient {
         } catch (RuntimeException e) {
             LOG.warn("[llm] 解析账户配置失败 account={} tier={}，回落全局：{}",
                 account, tier, e.getMessage());
-            return baseline;
+            return new Handle(baseline, false);
         }
-        if (endpoint == null || baseline.matches(endpoint)) return baseline;
+        if (endpoint == null || baseline.matches(endpoint)) return new Handle(baseline, false);
 
         String key = key(endpoint);
         long now = System.nanoTime();
         Cached cached = cache.get(key);
         if (cached != null) {
             cached.lastUsed().set(now);
-            return cached.client();
+            return new Handle(cached.client(), false);
         }
 
         LlmClientDefault built;
@@ -76,7 +86,7 @@ public final class LlmClientRouter implements LlmClient {
         } catch (RuntimeException e) {
             LOG.warn("[llm] 构建账户客户端失败 account={} endpoint={}，回落全局：{}",
                 account, endpoint, e.getMessage());
-            return baseline;
+            return new Handle(baseline, false);
         }
 
         synchronized (cache) {
@@ -84,19 +94,33 @@ public final class LlmClientRouter implements LlmClient {
             if (cached != null) {
                 cached.lastUsed().set(now);
                 built.close();
-                return cached.client();
+                return new Handle(cached.client(), false);
             }
             evictIdle(now);
             if (cache.size() < MAX_CLIENTS) {
                 cache.put(key, new Cached(built, new AtomicLong(now)));
             } else {
                 // 缓存满且都还新鲜：本次照常使用但不入缓存，避免为了腾位置掐断在途请求。
-                LOG.debug("[llm] 账户客户端缓存已满（{}），本次不缓存 endpoint={}", MAX_CLIENTS, endpoint);
-                return built;
+                // 必须标记为临时，调用结束后 close —— 旧实现直接返回、从不关闭，
+                // 每次都会漏一个 HttpClient/连接池。
+                LOG.debug("[llm] 账户客户端缓存已满（{}），本次使用临时客户端 endpoint={}",
+                    MAX_CLIENTS, endpoint);
+                return new Handle(built, true);
             }
         }
-        return built;
+        return new Handle(built, false);
     }
+
+    /** 调用结束释放临时客户端（缓存客户端不关）。 */
+    private void release(Handle handle) {
+        if (handle.transientClient()) {
+            closeQuietly(handle.client());
+            transientClosed.incrementAndGet();
+        }
+    }
+
+    /** 测试观测：缓存满路径下已关闭的临时客户端数。 */
+    long transientClosedCount() { return transientClosed.get(); }
 
     /** 只关闭空闲足够久的客户端；新鲜条目可能还有在途流式请求。调用方持有 cache 锁。 */
     private void evictIdle(long now) {
@@ -134,38 +158,67 @@ public final class LlmClientRouter implements LlmClient {
 
     // ── LlmClient ───────────────────────────────────────────
 
-    @Override public String modelId() { return current().modelId(); }
+    private <T> T read(java.util.function.Function<LlmClientDefault, T> fn) {
+        var handle = acquire();
+        try {
+            return fn.apply(handle.client());
+        } finally {
+            release(handle);
+        }
+    }
 
-    @Override public String providerId() { return current().providerId(); }
+    @Override public String modelId() { return read(LlmClientDefault::modelId); }
 
-    @Override public long contextWindowTokens() { return current().contextWindowTokens(); }
+    @Override public String providerId() { return read(LlmClientDefault::providerId); }
 
-    @Override public LlmHealth health() { return current().health(); }
+    @Override public long contextWindowTokens() { return read(LlmClientDefault::contextWindowTokens); }
+
+    @Override public LlmHealth health() { return read(LlmClientDefault::health); }
 
     @Override
     public JsonObject chatStructured(String systemPrompt, String userMessage)
             throws IOException, InterruptedException {
-        return current().chatStructured(systemPrompt, userMessage);
+        var handle = acquire();
+        try {
+            return handle.client().chatStructured(systemPrompt, userMessage);
+        } finally {
+            release(handle);
+        }
     }
 
     @Override
     public JsonObject chatTurn(List<Map<String, Object>> messages, List<LlmClient.Tool> tools)
             throws IOException, InterruptedException {
-        return current().chatTurn(messages, tools);
+        var handle = acquire();
+        try {
+            return handle.client().chatTurn(messages, tools);
+        } finally {
+            release(handle);
+        }
     }
 
     @Override
     public LlmTurnResult chatTurnResult(List<Map<String, Object>> messages,
                                        List<LlmClient.Tool> tools)
             throws IOException, InterruptedException {
-        return current().chatTurnResult(messages, tools);
+        var handle = acquire();
+        try {
+            return handle.client().chatTurnResult(messages, tools);
+        } finally {
+            release(handle);
+        }
     }
 
     @Override
     public JsonObject chatStructuredStream(String systemPrompt, String userMessage,
                                            java.util.function.Consumer<String> onDelta)
             throws IOException, InterruptedException {
-        return current().chatStructuredStream(systemPrompt, userMessage, onDelta);
+        var handle = acquire();
+        try {
+            return handle.client().chatStructuredStream(systemPrompt, userMessage, onDelta);
+        } finally {
+            release(handle);
+        }
     }
 
     @Override
@@ -173,12 +226,21 @@ public final class LlmClientRouter implements LlmClient {
                                      List<LlmClient.Tool> tools,
                                      java.util.function.Consumer<String> onContentDelta)
             throws IOException {
-        return current().chatTurnStream(messages, tools, onContentDelta);
+        var handle = acquire();
+        try {
+            return handle.client().chatTurnStream(messages, tools, onContentDelta);
+        } finally {
+            release(handle);
+        }
     }
 
     @Override
     public String toString() {
-        LlmClientDefault c = current();
-        return "LlmClientRouter[" + tier + " -> " + c + "]";
+        var handle = acquire();
+        try {
+            return "LlmClientRouter[" + tier + " -> " + handle.client() + "]";
+        } finally {
+            release(handle);
+        }
     }
 }
