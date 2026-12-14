@@ -351,10 +351,20 @@ public final class TurnRunner implements AutoCloseable {
                 reason, false, null);
         }
 
-        String turnId = com.jujin.agent.runtime.event.TurnIds.orNew(requestedTurnId);
+        // 租约生命周期从这里开始：tryStart 成功后的**所有**准备步骤都在这个 try 里，
+        // 任一步抛异常都必须走 finally 释放会话闸（local 内存租约没有 TTL，泄漏即永久 BUSY）。
+        String turnId = null;
+        SessionRecorder recorder = null;
+        ScheduledFuture<?> beat = null;
+        boolean beginTurnDone = false;
+        boolean executionStarted = false;
+        boolean released = false;
+        String prepError = "本轮准备失败";
+        try {
+        turnId = com.jujin.agent.runtime.event.TurnIds.orNew(requestedTurnId);
         activeTurns.put(key, turnId);
         long t0 = System.currentTimeMillis();
-        var recorder = recorderFor(accountId, sessionId, onEvent, turnId);
+        recorder = recorderFor(accountId, sessionId, onEvent, turnId);
         int eventsBefore = recorder.visibleHistory().size();
         var rebuild = historyEnabled
             ? com.jujin.agent.runtime.context.ContextRebuild.status(recorder.visibleHistory())
@@ -387,8 +397,10 @@ public final class TurnRunner implements AutoCloseable {
             leases.cancel(key);
         }
         recorder.beginTurn();
+        beginTurnDone = true;
         leases.clearStall(key);
-        ScheduledFuture<?> beat = heartbeat.start(recorder, key, generation);
+        beat = heartbeat.start(recorder, key, generation);
+        executionStarted = true;
 
         String error = null;
         boolean awaiting = false;
@@ -458,12 +470,38 @@ public final class TurnRunner implements AutoCloseable {
             // **闸必须最后放**：状态收尾写完才允许下一轮进来，
             // 否则下一轮的 beginTurn 可能被本轮的收尾覆盖。
             leases.finish(key, generation);
+            released = true;
             if (turnId.equals(activeTurns.get(key))) activeTurns.remove(key);
         }
 
         int eventsAfter = recorder.visibleHistory().size();
         return new Result(null, awaiting, System.currentTimeMillis() - t0,
             Math.max(0, eventsAfter - eventsBefore), error, null, aborted, turnId);
+        } catch (RuntimeException | Error prepFailure) {
+            // 准备阶段失败：原始异常继续抛给调用方，但必须先把租约放掉。
+            if (!executionStarted) {
+                String message = prepFailure.getMessage();
+                prepError = message == null ? prepFailure.getClass().getSimpleName() : message;
+            }
+            throw prepFailure;
+        } finally {
+            if (!released) {
+                // 兜底收尾：准备阶段失败，或执行段 finally 在 finish 之前自己抛了。
+                if (beat != null) beat.cancel(false);
+                if (!executionStarted && beginTurnDone && recorder != null) {
+                    // beginTurn 已写 RUNNING 但 body 没跑：best-effort 写失败态。
+                    try {
+                        recorder.fail(prepError);
+                    } catch (RuntimeException ignored) {
+                        LOG.warn("turn 准备失败后的状态收尾失败 session={}: {}",
+                            sessionId, ignored.getMessage());
+                    }
+                }
+                leases.clearCancel(key);
+                leases.finish(key, generation);
+                if (turnId != null && turnId.equals(activeTurns.get(key))) activeTurns.remove(key);
+            }
+        }
         }
     }
 

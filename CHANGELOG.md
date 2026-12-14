@@ -17,6 +17,17 @@
 - `PostgresIntegrationTest` 新增两个用例：共享 Postgres 下 `backfilledCount` 按账户
   隔离、跨账户 `complete` 命中 0 行；前者同时覆盖回填时间戳写入。
 
+## 会话租约泄漏修复（2026-12-14）
+
+- `TurnRunner.run()` 在 `leases.tryStart` 成功后把**所有准备步骤**（turnId、recorder、
+  可见历史、重建状态、工具台账、clearCancel、beginTurn、heartbeat.start）收进同一个
+  try/finally：任一步抛异常仍会 `clearCancel` + `finish` 释放会话闸，local 内存租约
+  不再因准备失败永久 BUSY。
+- 正常路径保持原有发布顺序；执行段 finally 负责收尾，外层 finally 仅在未释放时兜底
+  （best-effort 写失败态，不会重复写 endTurn/fail）。
+- 新增 `TurnRunnerLeaseLeakTest`：可见历史读取失败、beginTurn 抛错、beginTurn 之后
+  body 之前失败三种注入，均验证租约释放且下一次 run 可正常执行。
+
 ## 退款原子性与回调 claim TTL（2026-12-14）
 
 - 新增 `BffAtomicRefundStore`：`beginRefundAndDebit` / `revertRefundAndCredit` 在
