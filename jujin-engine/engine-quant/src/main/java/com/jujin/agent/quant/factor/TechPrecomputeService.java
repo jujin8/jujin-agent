@@ -16,6 +16,7 @@ import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.TechRow;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.FactorWriteSessionPort;
 
 /**
  * 预处理 Step 2：技术指标。
@@ -82,6 +83,13 @@ public final class TechPrecomputeService {
      * 结果通过 {@link FactorStorePort#upsertFactorsBatch} 批量写入。
      */
     public void precomputeAll(LocalDate from, LocalDate to) {
+        precomputeAll(from, to, FactorWriteSessionPort.INLINE_SESSION);
+    }
+
+    /** 带写入会话的重载：writer 线程经 {@code session.runScoped} 写 staging ingest。 */
+    public void precomputeAll(LocalDate from, LocalDate to,
+                              FactorWriteSessionPort.Session session) {
+        var writeSession = session == null ? FactorWriteSessionPort.INLINE_SESSION : session;
         if (!running.compareAndSet(false, true)) {
             throw new IllegalStateException("技术指标预计算正在运行中，请等待完成后再试");
         }
@@ -112,7 +120,7 @@ public final class TechPrecomputeService {
                     batch.addAll(rows);
                     if (batch.size() >= WRITE_BATCH_SIZE) {
                         try {
-                            store.upsertTechBatch(batch);
+                            writeSession.runScoped(() -> store.upsertTechBatch(batch));
                             writerCount.addAndGet(batch.size());
                         } catch (Throwable t) {
                             writerError.set(t);
@@ -126,7 +134,7 @@ public final class TechPrecomputeService {
             } finally {
                 if (!batch.isEmpty() && writerError.get() == null) {
                     try {
-                        store.upsertTechBatch(batch);
+                        writeSession.runScoped(() -> store.upsertTechBatch(batch));
                         writerCount.addAndGet(batch.size());
                     } catch (Throwable t) {
                         writerError.compareAndSet(null, t);

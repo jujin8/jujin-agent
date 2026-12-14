@@ -3,6 +3,22 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 前端 SSE 宿主映射、steer hitl 与预计算跨线程写入（2026-12-14）
+
+- **P1-w2/W3**：`notification.ts` / `diagnosis.ts` 不再把 `/api` 写死，改用
+  `apiUrl()`（cloud 下映射到 `/bff/v1`）；通知重连 timer 保存为单实例、旧连接/已替换
+  连接的 error 不再调度重复重连；新增 `notification.spec.ts` 覆盖映射与 timer 去重。
+- **P1-e3**：`TurnSteerInbox` 记录每条插话原始的 `hitl` 标志，残余补充转排队时沿用原值
+  （非交互会话不再被硬编码成需要审批）；重启后存量 note 无记录时回落 `true`（保守）。
+  新增 `leftoversKeepOriginalHitlFlag` 回归测试。
+- **P0-1**：cloud 预计算的 `FactorWriteSession` 用 ThreadLocal 识别 staging ingest，
+  但 `pref-writer` / `tech-writer` 在独立线程写 → 读不到 session，回落到 active version，
+  staging 为空导致新版本永远 promote 不了。`FactorWriteSessionPort.Session` 新增
+  `runScoped`（默认直通），`PostgresFactorStore` 在派生线程上 save/restore 绑定；
+  `FactorRowWriter`、`TechPrecomputeService` 的 writer 写入经 `runScoped`，
+  `FactorPrecomputeService` 把 session 透传到两个 writer。`FactorWriteSessionTest`
+  新增跨线程写入并 promote 的用例。
+
 ## 调度拨锁原子性（c4）与事务口径（c3）（2026-12-14）
 
 - **c4**：`PostgresSchedulerJobs.tryStart` 的三步（抢锁 upsert / 把上一轮 RUNNING 标

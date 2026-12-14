@@ -1,11 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { api } from '../api/client'
+import { api, apiUrl } from '../api/client'
 import type { DiagnosisHistory, DiagnosisHistoryRow, DiagnosisView } from '../api/generated'
 
 type Market = 'CN' | 'US' | 'HK'
 
-const apiBase = '/api'
 
 /** 流式 result 只带展示所需字段；完整报告类型仍以 DiagnosisView 为准。 */
 type DiagnosisResult = Pick<DiagnosisView,
@@ -94,10 +93,11 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     diagStreams.value = []
     diagStreamActive.value = ''
     try {
+      // apiUrl 负责把 /api 映射到当前宿主（cloud 为 /bff/v1），不能写死 /api。
       let streamUrl: string
-      if (activeMarket === 'US') streamUrl = `${apiBase}/us/analysis/${code}/stream`
-      else if (activeMarket === 'HK') streamUrl = `${apiBase}/hk/analysis/${code}/stream`
-      else streamUrl = `${apiBase}/analysis/${code}/stream`
+      if (activeMarket === 'US') streamUrl = apiUrl(`/api/us/analysis/${code}/stream`)
+      else if (activeMarket === 'HK') streamUrl = apiUrl(`/api/hk/analysis/${code}/stream`)
+      else streamUrl = apiUrl(`/api/analysis/${code}/stream`)
       let sep = streamUrl.includes('?') ? '&' : '?'
       if (mode && mode !== 'full') { streamUrl += sep + `mode=${mode}`; sep = '&' }
       if (investStyle && investStyle !== 'value') streamUrl += sep + `investStyle=${investStyle}`
@@ -195,7 +195,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     try {
       const style = lastStyle.value ? `&style=${lastStyle.value}` : ''
       const body = await api.get<DiagnosisHistory | DiagnosisHistoryRow[]>(
-        `${apiBase}/analysis/${code}/history?limit=15${style}`)
+        `/api/analysis/${code}/history?limit=15${style}`)
       // 后端返回 {code, style, total, history: [...]} — 取 history 数组（旧契约错位修复）
       diagHistory.value = Array.isArray(body) ? body : (body?.history ?? [])
     } catch { diagHistory.value = [] }

@@ -30,6 +30,12 @@ final class TurnSteerInbox {
     private final SteerMailbox mailbox;
     private final PendingApprovals pendingApprovals;
     private final Submitter submitter;
+    /**
+     * noteId → 原 steer 请求的 hitl 标志。收尾把残余补充转排队时必须沿用原标志，
+     * 不能一律写 true（旧实现让非交互会话的残余插话多走一次审批）。
+     * 重启后云端邮箱里的存量 note 没有记录 —— 回落 true（保守：宁可多问一次）。
+     */
+    private final Map<String, Boolean> noteHitl = new java.util.concurrent.ConcurrentHashMap<>();
 
     TurnSteerInbox(TurnRunner turns, TurnQueue queue, SteerMailbox mailbox,
                    PendingApprovals pendingApprovals, Submitter submitter) {
@@ -92,6 +98,7 @@ final class TurnSteerInbox {
                 java.util.Map.of("steerId", "st-queued", "position", pos, "reason", "BOX_FULL"));
             return new TurnFactory.SteerReceipt(TurnFactory.Mode.QUEUED, null, pos, "BOX_FULL");
         }
+        noteHitl.put(note.id(), hitl);
         turns.recorderFor(accountId, sessionId, null, activeTurn).message("user", text);
         return new TurnFactory.SteerReceipt(TurnFactory.Mode.STEERED, note.id(), 0, null);
     }
@@ -113,8 +120,10 @@ final class TurnSteerInbox {
         if (leftovers.isEmpty()) return;
         var recorder = turns.recorderFor(account.accountId(), sessionId);
         for (var note : leftovers) {
+            Boolean original = noteHitl.remove(note.id());
+            boolean hitl = original == null || original;
             int pos = queue.offer(new TurnQueue.Item(account.accountId(), sessionId,
-                note.text(), true, System.currentTimeMillis(), true));
+                note.text(), hitl, System.currentTimeMillis(), true));
             if (pos > 0) {
                 recorder.progress(
                     com.jujin.agent.runtime.event.SessionEventType.STEER_QUEUED.type(),
@@ -141,6 +150,10 @@ final class TurnSteerInbox {
 
     /** 给 AgentLoop 的取样口：每轮顶部取一次，注入点只有那里一处。 */
     AgentLoop.SteerFeed feed(SessionKey key) {
-        return () -> mailbox.drain(key);
+        return () -> {
+            var notes = mailbox.drain(key);
+            for (var n : notes) noteHitl.remove(n.id());
+            return notes;
+        };
     }
 }

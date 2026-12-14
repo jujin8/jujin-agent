@@ -84,6 +84,17 @@ public final class PostgresFactorStore implements FactorStorePort, FactorMainten
                     session.remove();
                 }
             }
+            @Override public void runScoped(Runnable work) {
+                // writer 线程等派生线程：临时绑定本会话（save/restore 调用线程原值），
+                // 写入落到本次 staging ingest，而不是 active version。
+                var prev = session.get();
+                session.set(state);
+                try {
+                    work.run();
+                } finally {
+                    if (prev == null) session.remove(); else session.set(prev);
+                }
+            }
         };
     }
 

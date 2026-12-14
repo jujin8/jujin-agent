@@ -63,6 +63,38 @@ class FactorWriteSessionTest {
         assertEquals(66.0, store.getAllTechForDate(date).get("600519").get("RSI"));
     }
 
+    /**
+     * 跨线程写入（pref-writer / tech-writer）必须经 session.runScoped 落到本次 staging ingest：
+     * 旧实现用 ThreadLocal 识别 session，writer 线程读不到 → 写进 active version，
+     * commit 时 staging 为空（no rows written），新版本永远 promote 不了。
+     */
+    @Test
+    void writerThreadWritesStayInStagingSessionAndPromote() throws Exception {
+        var date = LocalDate.parse("2026-11-03");
+        var old = store.begin("job-old");
+        store.upsertFactorsBatch(List.of(new FactorRow("600519", date,
+            Map.of("MOMENTUM", 1.0), 1)));
+        store.upsertTechBatch(List.of(new TechRow("600519", date, "{\"RSI\":60.0}")));
+        old.commit();
+        long oldFactorIngest = versions.active(PostgresFactorStore.FACTOR_DATASET)
+            .orElseThrow().ingestId();
+
+        var session = store.begin("job-new");
+        var worker = Thread.ofPlatform().start(() -> session.runScoped(() -> {
+            store.upsertFactorsBatch(List.of(new FactorRow("600519", date,
+                Map.of("MOMENTUM", 2.0), 1)));
+            store.upsertTechBatch(List.of(new TechRow("600519", date, "{\"RSI\":77.0}")));
+        }));
+        worker.join();
+        session.commit();
+
+        long newFactorIngest = versions.active(PostgresFactorStore.FACTOR_DATASET)
+            .orElseThrow().ingestId();
+        assertNotEquals(oldFactorIngest, newFactorIngest, "staging 有行才能 promote 成新 active");
+        assertEquals(2.0, store.getFactors("600519", date).get("MOMENTUM"));
+        assertEquals(77.0, store.getAllTechForDate(date).get("600519").get("RSI"));
+    }
+
     @Test
     void failKeepsOldActiveVersion() {
         var date = LocalDate.parse("2026-11-03");

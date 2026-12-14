@@ -2,6 +2,7 @@ package com.jujin.agent.quant.precompute;
 
 import com.jujin.agent.storage.port.FactorRow;
 import com.jujin.agent.storage.port.FactorStorePort;
+import com.jujin.agent.storage.port.FactorWriteSessionPort;
 import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.agent.storage.port.SnapshotRow;
 import org.slf4j.Logger;
@@ -44,6 +45,8 @@ final class FactorRowWriter {
 
     private final FactorStorePort store;
     private final MarketSnapshotPort marketStore;
+    /** 写入会话：writer 线程写入必须经 runScoped 落到本次 staging ingest。 */
+    private final FactorWriteSessionPort.Session session;
     private final LinkedBlockingQueue<StockFactorCalculator.Result> queue =
         new LinkedBlockingQueue<>(32);
     private final AtomicLong rowsWritten = new AtomicLong(0);
@@ -51,8 +54,14 @@ final class FactorRowWriter {
     private Thread writer;
 
     FactorRowWriter(FactorStorePort store, MarketSnapshotPort marketStore) {
+        this(store, marketStore, FactorWriteSessionPort.INLINE_SESSION);
+    }
+
+    FactorRowWriter(FactorStorePort store, MarketSnapshotPort marketStore,
+                    FactorWriteSessionPort.Session session) {
         this.store = store;
         this.marketStore = marketStore;
+        this.session = session == null ? FactorWriteSessionPort.INLINE_SESSION : session;
     }
 
     /** 起 writer 线程；每批运行调用一次。 */
@@ -106,7 +115,7 @@ final class FactorRowWriter {
                 if (r == POISON) break;
                 factorBatch.addAll(r.factors());
                 if (factorBatch.size() >= WRITE_BATCH_SIZE) {
-                    store.upsertFactorsBatch(factorBatch);
+                    session.runScoped(() -> store.upsertFactorsBatch(factorBatch));
                     factorBatch.clear();
                 }
                 for (var row : r.snapshots()) {
@@ -122,7 +131,9 @@ final class FactorRowWriter {
         } finally {
             // 尾部残余批次（upsert*Batch 内部有 SQLException 逐条回退，不会抛出）
             try {
-                if (!factorBatch.isEmpty()) store.upsertFactorsBatch(factorBatch);
+                if (!factorBatch.isEmpty()) {
+                    session.runScoped(() -> store.upsertFactorsBatch(factorBatch));
+                }
                 writeChunks(chunkAccum);
             } catch (Throwable t) {
                 fail(t, "预计算 writer 收尾失败");

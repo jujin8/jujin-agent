@@ -51,7 +51,8 @@ class FakeEventSource {
 }
 
 function setup() {
-  const handlers: SessionStreamHandlers = {
+  // 不标注为 SessionStreamHandlers：接口字段可选，测试里要直接调 mockImplementationOnce。
+  const handlers = {
     onApproval: vi.fn(),
     onApprovalDecided: vi.fn(),
     onApprovalClosed: vi.fn(),
@@ -64,7 +65,7 @@ function setup() {
     onFinished: vi.fn(),
     onTurnState: vi.fn(),
     onStreamError: vi.fn(),
-  }
+  } satisfies SessionStreamHandlers
   const scope: EffectScope = effectScope()
   const stream = scope.run(() => useSessionStream(handlers))!
   return { stream, handlers, scope }
@@ -301,8 +302,7 @@ describe('useSessionStream', () => {
     second.fail()
 
     expect(handlers.onStreamError).toHaveBeenCalledOnce()
-    expect(FakeEventSource.all).toHaveLength(2,
-      'malformed payload must not grant another retry')
+    expect(FakeEventSource.all, 'malformed payload must not grant another retry').toHaveLength(2)
     stream.stop()
   })
 
@@ -317,8 +317,7 @@ describe('useSessionStream', () => {
     const newSource = FakeEventSource.all.at(-1)!
     vi.advanceTimersByTime(400)
 
-    expect(FakeEventSource.all).toHaveLength(2,
-      '旧会话的延迟重连不能在新会话 start 后重新打开旧流')
+    expect(FakeEventSource.all, '旧会话的延迟重连不能在新会话 start 后重新打开旧流').toHaveLength(2)
     expect(newSource.url).toContain('/new-session/events')
     expect(oldSource.closed).toBe(true)
     stream.stop()

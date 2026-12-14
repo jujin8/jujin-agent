@@ -13,6 +13,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -98,6 +100,46 @@ class TurnFactorySteerTest {
         assertTrue(store.events(ACC, SID).stream().anyMatch(e ->
             com.jujin.agent.runtime.event.SessionEventType.STEER_QUEUED.type().equals(e.type())
                 && "RUN_INTERRUPTED".equals(e.data().get("reason"))));
+    }
+
+    /**
+     * 残余补充转排队时沿用原 steer 的 hitl 标志（e3）：
+     * 非交互轮次（hitl=false）的插话不能被硬编码成需要审批。
+     */
+    @Test
+    void leftoversKeepOriginalHitlFlag(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var queue = new TurnQueue();
+        var turns = new TurnRunner(store, new SessionHub(store));
+        var async = new AsyncTurns(turns);
+        var f = new TurnFactory(turns, async, new TurnExecution(new AbilityCatalog(List.of()), null),
+            new ApprovalGrants(), store, queue, 600_000);
+
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var thread = Thread.ofVirtual().start(() -> {
+            try {
+                turns.run(ACC, SID, ctx -> {
+                    entered.countDown();
+                    release.await();
+                    return "done";
+                }, null);
+            } catch (Exception ignored) {
+                // 测试只关心 steer 标志
+            }
+        });
+        assertTrue(entered.await(2, TimeUnit.SECONDS), "测试轮应已进入执行");
+        try {
+            var receipt = f.steer(AccountContext.local(), SID, "非交互补充", false);
+            assertEquals(TurnFactory.Mode.STEERED, receipt.mode());
+            f.settleSteersForTest(AccountContext.local(), SID, false);
+        } finally {
+            release.countDown();
+            thread.join(3000);
+        }
+        var item = queue.peekAll(SessionKey.of(ACC, SID)).get(0);
+        assertEquals("非交互补充", item.message());
+        assertFalse(item.hitl(), "转排队必须沿用原 hitl=false，不能硬编码 true");
     }
 
     /** 队列也满：必须显式报"没送达"，不许静默。 */

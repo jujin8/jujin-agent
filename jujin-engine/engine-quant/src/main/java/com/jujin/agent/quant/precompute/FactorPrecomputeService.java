@@ -249,9 +249,9 @@ public final class FactorPrecomputeService {
         var session = factorWriteSessions.begin("precompute-" + jobId);
         try {
             if ("all".equalsIgnoreCase(mode)) {
-                precomputeAll(from, to);
+                precomputeAll(from, to, session);
             } else if ("incremental".equalsIgnoreCase(mode)) {
-                precomputeIncremental(from, to);
+                precomputeIncremental(from, to, session);
             } else {
                 throw new IllegalArgumentException("未知 precompute mode: " + mode);
             }
@@ -294,6 +294,11 @@ public final class FactorPrecomputeService {
      * @param to   截止日期（含）
      */
     public void precomputeAll(LocalDate from, LocalDate to) {
+        precomputeAll(from, to, FactorWriteSessionPort.INLINE_SESSION);
+    }
+
+    private void precomputeAll(LocalDate from, LocalDate to,
+                               FactorWriteSessionPort.Session session) {
         // 上游口径守卫：quote 侧没确认万元就不能算因子，更不能把结果标成"当前口径"。
         requireQuoteWan();
 
@@ -336,13 +341,13 @@ public final class FactorPrecomputeService {
             // 因子用 FactorEngine.computeBatch() 一次加载全量 K 线，内存逐日切片算
             tracker.phase("factors");
             tracker.persistProgress();
-            precomputeAllStockFactorsInternal(from, to);
+            precomputeAllStockFactorsInternal(from, to, session);
 
             // Step 3: 技术指标预计算（MACD/RSI/KDJ/Bollinger），独立于策略因子
             // 只依赖 K 线 OHLCV，不依赖策略权重
             tracker.phase("tech");
             tracker.persistProgress();
-            techPrecomputeService.precomputeAll(from, to);
+            techPrecomputeService.precomputeAll(from, to, session);
 
             long elapsed = System.currentTimeMillis() - t0;
             long count = store.totalFactorCount();
@@ -375,6 +380,11 @@ public final class FactorPrecomputeService {
      * 不清除已有数据（假设旧数据完好）。
      */
     public void precomputeIncremental(LocalDate from, LocalDate to) {
+        precomputeIncremental(from, to, FactorWriteSessionPort.INLINE_SESSION);
+    }
+
+    private void precomputeIncremental(LocalDate from, LocalDate to,
+                                       FactorWriteSessionPort.Session session) {
         // 纵深防御：增量同样要求 quote 已确认万元口径（调用方可能绕过 precomputeAll 的守卫）。
         requireQuoteWan();
         String caliber = caliberStore == null
@@ -393,14 +403,14 @@ public final class FactorPrecomputeService {
 
             tracker.phase("factors");
             tracker.persistProgress();
-            precomputeAllStockFactorsInternal(from, to);
+            precomputeAllStockFactorsInternal(from, to, session);
 
             // Step 3: 技术指标（MACD/RSI/KDJ/Bollinger）—— 与全量同一步骤。
             // 少了这一步，日常增量永远不会补技术指标：重建因子库后 tech_indicators
             // 长期为空，而那 4 个技术因子会按 NEUTRAL(50) 静默参与评分。
             tracker.phase("tech");
             tracker.persistProgress();
-            techPrecomputeService.precomputeAll(from, to);
+            techPrecomputeService.precomputeAll(from, to, session);
 
             tracker.phase("done");
             tracker.persistProgress();
@@ -462,7 +472,8 @@ public final class FactorPrecomputeService {
      *
      * <p>内部实现 — 假定调用方已持有 running 锁（precomputeAll / precomputeIncremental 复用）。
      */
-    private void precomputeAllStockFactorsInternal(LocalDate from, LocalDate to) {
+    private void precomputeAllStockFactorsInternal(LocalDate from, LocalDate to,
+                                                   FactorWriteSessionPort.Session session) {
         tracker.phase("market-ctx");
         marketContext.precompute(from, to);
         tracker.phase("factors");
@@ -478,7 +489,7 @@ public final class FactorPrecomputeService {
         // 边算边写：结果经有界队列交给单 writer 线程批量落盘。
         // 旧实现把全部行驻留内存（384天≈12GB、954天≈30GB+）→ OOM/GC 悬崖；
         // 新实现内存占用 O(批次)，且计算与写入流水线并行。
-        var writer = new FactorRowWriter(store, marketStore);
+        var writer = new FactorRowWriter(store, marketStore, session);
         writer.start();
 
         // 预加载全市场基本面数据（串行查 H2，避免 5534 个 VT 并发撑爆连接池）

@@ -86,11 +86,16 @@ export interface TokenPair {
 export interface Topup {
   id: string;
   accountId: string;
+  provider: string;
+  channel?: unknown;
   amount: number;
   currency: string;
-  status: "PENDING" | "PAID" | "FAILED" | "CANCELLED";
+  status: "PENDING" | "PAID" | "REFUNDING" | "REFUNDED" | "FAILED" | "CANCELLED";
   idempotencyKey: string;
   providerRef?: unknown;
+  payUrl?: unknown;
+  refundRef?: unknown;
+  refundedAt?: unknown;
   createdAt?: string;
   paidAt?: unknown;
 }
