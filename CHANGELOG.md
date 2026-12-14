@@ -3,6 +3,17 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 调度拨锁原子性（c4）与事务口径（c3）（2026-12-14）
+
+- **c4**：`PostgresSchedulerJobs.tryStart` 的三步（抢锁 upsert / 把上一轮 RUNNING 标
+  INTERRUPTED / 插入新 RUNNING）收进单个事务；`finish` 的落终态 + 释放任务锁同样
+  同事务，避免“run 已终态但锁仍占着”和“锁已换 owner 但 run 账本不一致”。
+  测试用 trigger 注入“写新 run 失败”，断言锁仍归旧 owner、旧 run 仍 RUNNING。
+- **c3**：审计指出的“cloud 不能在共享 Database 上开事务”是文档过时而非运行时缺陷；
+  AGENTS 的事务口径已在前一轮改为与代码一致（freeway ScopedValue 事务可用，保持短小）。
+  本轮顺手更新 `PostgresSchedulerLease` 注释里过时的“避开跨线程事务守卫”说法。
+- 未处理：q2（按决定不建模）。
+
 ## 复权写原子性、全市场采集异步与失租停手（2026-12-14）
 
 - **P1-l1**：`QuoteBars.replaceAdjFactors` 的 DELETE+INSERT 改为同一事务，写失败抛

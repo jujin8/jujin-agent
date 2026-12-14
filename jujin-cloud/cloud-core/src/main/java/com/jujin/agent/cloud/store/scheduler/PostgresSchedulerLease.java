@@ -12,7 +12,7 @@ import java.util.Optional;
  * 基础设施调度的副本级选主租约。
  *
  * <p>CAS 与 {@code cloud_archive_lease} 相同：一条 upsert 的 WHERE 就是"只有过期
- * 或当前 owner 才能续/抢"；不开事务，避免 Freeway 的跨线程事务守卫。
+ * 或当前 owner 才能续/抢"；单语句本身原子，不需要额外事务。
  */
 public final class PostgresSchedulerLease implements SchedulerLeasePort {
 

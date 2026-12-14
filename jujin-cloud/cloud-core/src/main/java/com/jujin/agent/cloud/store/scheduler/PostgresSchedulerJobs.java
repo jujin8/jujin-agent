@@ -32,20 +32,26 @@ public final class PostgresSchedulerJobs implements SchedulerJobPort {
     public boolean tryStart(String job, String runId, String owner, long ttlMs) {
         long now = System.currentTimeMillis();
         long expires = now + Math.max(1, ttlMs);
-        boolean acquired = db.query(
-                "INSERT INTO cloud_scheduler_job_lock(job, owner, run_id, expires_at) "
-                    + "VALUES (?, ?, ?, ?) "
-                    + "ON CONFLICT (job) DO UPDATE SET owner = EXCLUDED.owner, "
-                    + "run_id = EXCLUDED.run_id, expires_at = EXCLUDED.expires_at "
-                    + "WHERE cloud_scheduler_job_lock.expires_at <= ? RETURNING job",
-                job, owner, runId, expires, now).one(String.class).isPresent();
-        if (!acquired) return false;
-        db.execute("UPDATE cloud_scheduler_run SET status = 'INTERRUPTED', finished_at = ?, "
-                + "error = ? WHERE job = ? AND status = 'RUNNING'",
-            now, "previous run lost its job lock", job);
-        db.execute("INSERT INTO cloud_scheduler_run(job, run_id, owner, started_at, status) "
-            + "VALUES (?, ?, ?, ?, 'RUNNING')", job, runId, owner, now);
-        return true;
+        var acquired = new java.util.concurrent.atomic.AtomicBoolean(false);
+        // 抢锁 + 标记旧 run INTERRUPTED + 写新 RUNNING 必须同一事务：
+        // 进程死在中间会留下“锁已换 owner 但旧 run 仍 RUNNING / 新 run 不存在”的不一致观测。
+        db.transaction(() -> {
+            boolean got = db.query(
+                    "INSERT INTO cloud_scheduler_job_lock(job, owner, run_id, expires_at) "
+                        + "VALUES (?, ?, ?, ?) "
+                        + "ON CONFLICT (job) DO UPDATE SET owner = EXCLUDED.owner, "
+                        + "run_id = EXCLUDED.run_id, expires_at = EXCLUDED.expires_at "
+                        + "WHERE cloud_scheduler_job_lock.expires_at <= ? RETURNING job",
+                    job, owner, runId, expires, now).one(String.class).isPresent();
+            if (!got) return;
+            db.execute("UPDATE cloud_scheduler_run SET status = 'INTERRUPTED', finished_at = ?, "
+                    + "error = ? WHERE job = ? AND status = 'RUNNING'",
+                now, "previous run lost its job lock", job);
+            db.execute("INSERT INTO cloud_scheduler_run(job, run_id, owner, started_at, status) "
+                + "VALUES (?, ?, ?, ?, 'RUNNING')", job, runId, owner, now);
+            acquired.set(true);
+        });
+        return acquired.get();
     }
 
     @Override
@@ -58,11 +64,15 @@ public final class PostgresSchedulerJobs implements SchedulerJobPort {
 
     @Override
     public void finish(String job, String runId, String owner, String status, String error) {
-        db.execute("UPDATE cloud_scheduler_run SET finished_at = ?, status = ?, error = ? "
-                + "WHERE job = ? AND run_id = ? AND owner = ? AND status = 'RUNNING'",
-            System.currentTimeMillis(), status, error, job, runId, owner);
-        db.execute("DELETE FROM cloud_scheduler_job_lock "
-            + "WHERE job = ? AND owner = ? AND run_id = ?", job, owner, runId);
+        long now = System.currentTimeMillis();
+        // 收尾与放锁同一事务：避免“run 已终态但锁还占着”让下一轮白等 TTL。
+        db.transaction(() -> {
+            db.execute("UPDATE cloud_scheduler_run SET finished_at = ?, status = ?, error = ? "
+                    + "WHERE job = ? AND run_id = ? AND owner = ? AND status = 'RUNNING'",
+                now, status, error, job, runId, owner);
+            db.execute("DELETE FROM cloud_scheduler_job_lock "
+                + "WHERE job = ? AND owner = ? AND run_id = ?", job, owner, runId);
+        });
     }
 
     @Override

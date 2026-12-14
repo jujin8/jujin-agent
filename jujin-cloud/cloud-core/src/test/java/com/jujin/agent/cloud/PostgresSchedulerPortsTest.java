@@ -45,6 +45,40 @@ class PostgresSchedulerPortsTest {
         lease.release("replica-A");
     }
 
+    /**
+     * tryStart 三步（抢锁 / 标旧 run INTERRUPTED / 写新 RUNNING）必须同事务：
+     * 写新 run 失败时锁不能已被换 owner，旧 run 也不能被标成 INTERRUPTED。
+     */
+    @Test
+    void tryStartRollsBackLockAndOldRunWhenInsertFails() {
+        var database = db();
+        var jobs = new PostgresSchedulerJobs(database);
+        String job = "it-job-atomic-" + System.nanoTime();
+        assertTrue(jobs.tryStart(job, "r1", "replica-A", 1));
+        database.db().execute("UPDATE cloud_scheduler_job_lock SET expires_at = 0 WHERE job = ?", job);
+        database.db().execute("CREATE OR REPLACE FUNCTION fail_sched_run() RETURNS trigger AS $$ "
+            + "BEGIN IF NEW.job LIKE 'it-job-atomic-%' THEN "
+            + "RAISE EXCEPTION 'simulated crash'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql");
+        database.db().execute("CREATE TRIGGER fail_sched_run BEFORE INSERT ON cloud_scheduler_run "
+            + "FOR EACH ROW EXECUTE FUNCTION fail_sched_run()");
+        try {
+            assertThrows(RuntimeException.class,
+                () -> jobs.tryStart(job, "r2", "replica-B", 60_000));
+
+            var lockOwner = database.db().query(
+                "SELECT owner FROM cloud_scheduler_job_lock WHERE job = ?", job)
+                .one(String.class).orElse(null);
+            assertEquals("replica-A", lockOwner, "抢锁必须随整体回滚");
+            var old = jobs.recent(20).stream()
+                .filter(r -> r.job().equals(job) && r.runId().equals("r1"))
+                .findFirst().orElseThrow();
+            assertEquals("RUNNING", old.status(), "旧 run 不能被单独标成 INTERRUPTED");
+        } finally {
+            database.db().execute("DROP TRIGGER IF EXISTS fail_sched_run ON cloud_scheduler_run");
+            database.db().execute("DROP FUNCTION IF EXISTS fail_sched_run()");
+        }
+    }
+
     @Test
     void jobLockPreventsDuplicateRunsAndKeepsCrossReplicaLedger() throws Exception {
         var jobs = new PostgresSchedulerJobs(db());
