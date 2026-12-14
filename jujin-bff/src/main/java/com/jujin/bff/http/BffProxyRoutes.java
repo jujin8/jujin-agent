@@ -74,8 +74,6 @@ public final class BffProxyRoutes {
             new Entry("GET", "/internal/v1/data/sources"),
             new Entry("GET", "/internal/v1/data/stats"),
             new Entry("GET", "/internal/v1/datafeed"),
-            new Entry("GET", "/internal/v1/diagnose/{code}"),
-            new Entry("GET", "/internal/v1/diagnose/{code}/stream"),
             new Entry("GET", "/internal/v1/events/stream"),
             new Entry("GET", "/internal/v1/ledger/pending"),
             new Entry("GET", "/internal/v1/ledger/roles"),

@@ -2,7 +2,6 @@ package com.jujin.agent.cloud.http;
 
 import com.jujin.agent.http.LlmRouteRegistry;
 import com.jujin.agent.http.handler.AgentBillingHandlers;
-import com.jujin.agent.http.handler.DiagnoseCnHandlers;
 import com.jujin.agent.http.handler.ChatHandlers;
 import com.jujin.agent.http.handler.ChatStreamHandlers;
 import com.jujin.agent.http.handler.SessionApprovalHandlers;
@@ -60,10 +59,8 @@ public final class CloudInternalHttpModule implements ModuleEx {
         llmRoutes.addLlm(routes,
             Route.post("/internal/v1/chat", ChatHandlers.SendMessage.class),
             Route.post("/internal/v1/chat/stream", ChatStreamHandlers.Stream.class),
-            Route.post("/internal/v1/chat/async", ChatHandlers.SendMessageAsync.class),
-            Route.get("/internal/v1/diagnose/{code}",
-                DiagnoseCnHandlers.Diagnose.class),
-            Route.get("/internal/v1/diagnose/{code}/stream",
-                DiagnoseCnHandlers.DiagnoseStream.class));
+            Route.post("/internal/v1/chat/async", ChatHandlers.SendMessageAsync.class));
+        // `/internal/v1/diagnose/{code}[/stream]` 别名已删除：与 `/analysis/{code}[/stream]`
+        // 是同一个 handler，仓库内无调用方；保留只会扩大 BFF 可达面。
     }
 }

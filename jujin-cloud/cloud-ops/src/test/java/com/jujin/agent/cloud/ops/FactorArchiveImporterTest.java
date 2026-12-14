@@ -118,4 +118,37 @@ class FactorArchiveImporterTest {
         assertTrue(store.availableDates().contains(LocalDate.parse("2020-01-02")));
         assertEquals(1, store.totalFactorCount());
     }
+
+    /** 空归档分区不是失败：记 SKIPPED，不产生 active version、不抛异常。 */
+    @Test
+    void emptyArchivePartitionIsSkippedNotFailed() throws Exception {
+        var archive = temp.resolve("factor-archive-empty");
+        Files.createDirectories(archive);
+        var file = archive.resolve("factor-2021.db");
+        try (var conn = DriverManager.getConnection("jdbc:sqlite:" + file);
+             var stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE factor_key_catalog (kind TEXT, id INTEGER, name TEXT, "
+                + "PRIMARY KEY(kind,id), UNIQUE(kind,name))");
+            stmt.execute("CREATE TABLE precomputed_factors_v2 (code TEXT, as_of TEXT, "
+                + "format_version INTEGER, payload BLOB, available_count INTEGER, factor_count INTEGER, "
+                + "computed_at TEXT, PRIMARY KEY(code,as_of))");
+        }
+        long size = Files.size(file);
+        long mtime = Files.getLastModifiedTime(file).toMillis();
+        var partition = new FactorArchiveManifest.Partition(2021, file.getFileName().toString(),
+            0, 0, null, null, FactorCompactCodec.FORMAT_VERSION, "now", size, mtime);
+        new FactorArchiveManifest(FactorArchiveManifest.VERSION, FactorCaliber.CURRENT, 2,
+            List.of(2021), List.of(partition), "now")
+            .writeAtomic(archive.resolve("manifest.json"));
+
+        var importer = new FactorArchiveImporter(db, versions);
+        var results = importer.importAndPromote(archive, "it-empty");
+        assertEquals(1, results.size());
+        assertEquals(0, results.get(0).rowCount());
+        var status = db.db().query("SELECT status FROM cloud_data_ingest WHERE ingest_id = ?",
+            results.get(0).ingestId()).one(String.class).orElse(null);
+        assertEquals("SKIPPED", status);
+        assertTrue(versions.active(PostgresFactorStore.ARCHIVE_PREFIX + 2021).isEmpty(),
+            "空分区不应被 promote 成 active");
+    }
 }

@@ -3,6 +3,16 @@
 > 最后更新: 2026-12-11 | jujin-agent v0.2.0
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 删除 diagnose 别名与空归档分区 SKIPPED（2026-12-14）
+
+- **C5**：确认仓库内无客户端调用 `GET /internal/v1/diagnose/{code}` 与
+  `/diagnose/{code}/stream`（与 `/analysis/{code}[/stream]` 同一 handler），
+  删除两条别名路由、同步从 BFF 代理白名单移除，并重新生成
+  `contracts/cloud-internal.openapi.json`（106 → 104 ops，allow 97 → 95）。
+- **B4**：定位到 `FactorArchiveImporter` 在归档分区 0 行时调用 `versions.failed` ——
+  空分区是可选的“没有数据”，改为 `versions.skipped`（status=SKIPPED，不 promote、
+  不报故障）。新增空分区导入测试。
+
 ## 审计 P2 批量收口（2026-12-14）
 
 - **资金/安全**：generic 支付回调带 `amount` 时走三参 `markPaid` 校验金额；账单
@@ -20,9 +30,8 @@
   `-DskipFrontendChecks=true` 并说明）；`gen-api-types.mjs` 支持
   `type: ["string","null"]`；`client.ts` 401 刷新 single-flight；Settings/Setup
   失败响应统一 `{error, code}` 并同步本地 OpenAPI 契约。
-- 未复现/保守未改：B4“空归档分区记 FAILED”在全仓无对应代码路径；C5
-  `GET /internal/v1/diagnose/{code}` 与 `/analysis/{code}` 同一 handler、无外部调用方
-  证据，删除会改变契约，暂保留。
+- B4/C5 在本轮先保留、随后一轮定位并处理（见下一节：空归档分区 SKIPPED、
+  diagnose 别名删除）。
 
 ## 前端 SSE 宿主映射、steer hitl 与预计算跨线程写入（2026-12-14）
 

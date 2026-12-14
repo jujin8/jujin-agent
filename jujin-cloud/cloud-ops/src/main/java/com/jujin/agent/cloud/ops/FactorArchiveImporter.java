@@ -93,7 +93,8 @@ public final class FactorArchiveImporter {
             throw new IllegalStateException("导入归档分区失败 " + file + ": " + e.getMessage(), e);
         }
         if (count == 0) {
-            versions.failed(ingestId, "归档分区为空");
+            // 空归档分区是可选的“没有数据”，不是失败：SKIPPED 才不会被巡检当成故障。
+            versions.skipped(ingestId, "归档分区为空");
             return new Result(year, dataset, ingestId, 0, null, null);
         }
         versions.loaded(ingestId, count, String.valueOf(min), String.valueOf(max));
