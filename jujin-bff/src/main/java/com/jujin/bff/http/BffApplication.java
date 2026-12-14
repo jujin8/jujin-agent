@@ -215,14 +215,18 @@ public final class BffApplication {
                         int paymentEventsPurged = paymentEventRetentionDays <= 0 ? 0
                             : paymentEvents.purgeProcessedBefore(Instant.now()
                                 .minus(Duration.ofDays(paymentEventRetentionDays)));
+                        int staleClaimsPurged = paymentEvents.purgeStaleClaimsBefore(
+                            Instant.now().minus(Duration.ofDays(7)));
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.cleanup(refreshPurged, loginPurged, durationMs);
                         var snapshot = stats.snapshot();
                         System.err.printf("[bff] maintenance event=cleanup durationMs=%d "
                                 + "refreshPurged=%d loginWindowsPurged=%d paymentEventsPurged=%d "
+                                + "staleClaimsPurged=%d "
                                 + "loginRateLimited=%d loginRateUnavailable=%d "
                                 + "cleanupFailures=%d%n",
                             durationMs, refreshPurged, loginPurged, paymentEventsPurged,
+                            staleClaimsPurged,
                             snapshot.loginRateLimited(), snapshot.loginRateUnavailable(),
                             snapshot.cleanupFailures());
                     } catch (Exception e) {

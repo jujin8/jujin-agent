@@ -17,6 +17,25 @@
 - `PostgresIntegrationTest` 新增两个用例：共享 Postgres 下 `backfilledCount` 按账户
   隔离、跨账户 `complete` 命中 0 行；前者同时覆盖回填时间戳写入。
 
+## 退款原子性与回调 claim TTL（2026-12-14）
+
+- 新增 `BffAtomicRefundStore`：`beginRefundAndDebit` / `revertRefundAndCredit` 在
+  `BffPostgresTopupStore` 内以单个 JDBC 事务完成“订单状态 + 钱包余额 + 流水”；
+  扣款按 `refund-topup:<id>:<refundRef>`、回补按 `refund-revert:<refundRef>` 去重，
+  余额不足整笔回滚且订单保持 PAID。
+- `BffTopupService.refund()` 生产路径改走原子操作；渠道异常/非成功回滚原子且幂等；
+  `completeRefund(FAILED)` 对已 PAID 幂等返回、REFUNDING 走原子回补；
+  `reconcileRefunds()` 对 generic 无渠道可查的 REFUNDING 直接收尾为 REFUNDED。
+- `resetRefund` 改为保留 `refund_ref`（只回 PAID、清 `refund_next_attempt_at`），
+  晚到的 FAILED 回调仍能按退款号找到订单。
+- **兼容旧崩溃行**：旧代码可能留下“REFUNDING 但钱包没扣”的存量订单。回补/generic
+  收尾都先查 `refund-topup:<id>:<refundRef>` 扣款流水：没有扣款就不加钱；generic
+  无扣款的 REFUNDING 只能回 PAID，绝不标 REFUNDED（`reconcileGenericRefund`）。
+- `BffPostgresPaymentEventStore.claim` 增加 5 分钟 CLAIMED 接管窗口（原子改
+  `received_at`）；新增 `purgeStaleClaimsBefore`，维护任务同时清理 7 天前的陈旧 CLAIMED。
+- 新增/扩展 PG 测试：余额不足回滚、渠道失败原子回补与幂等、FAILED 回调重试、
+  generic 崩溃收尾、claim TTL 接管与清理；既有退款/金额守卫/代理测试继续通过。
+
 ## SSE 账户隔离与 BFF 代理白名单（2026-12-14）
 
 - `SseBroadcaster` 注册时绑定账户，广播按账户过滤（`broadcast(accountId, sse)`），

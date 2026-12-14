@@ -1,6 +1,8 @@
 package com.jujin.bff.storage.postgres;
 
 import com.jujin.bff.model.BffTopup;
+import com.jujin.bff.model.BffInsufficientFundsException;
+import com.jujin.bff.port.BffAtomicRefundStore;
 import com.jujin.bff.port.BffTopupStorePort;
 
 import java.io.IOException;
@@ -17,7 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** PostgreSQL 充值订单：account_id+idempotency_key 唯一。 */
-public final class BffPostgresTopupStore implements BffTopupStorePort {
+public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomicRefundStore {
 
     private final BffPostgres db;
 
@@ -138,7 +140,7 @@ public final class BffPostgresTopupStore implements BffTopupStorePort {
     @Override public BffTopup resetRefund(String id) throws IOException {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
-                 "UPDATE bff_topup SET status='PAID',refund_ref=NULL,refunded_at=NULL," +
+                 "UPDATE bff_topup SET status='PAID',refunded_at=NULL," +
                      "refund_next_attempt_at=NULL WHERE id=? AND status='REFUNDING'")) {
             ps.setString(1, id);
             ps.executeUpdate();
@@ -146,6 +148,264 @@ public final class BffPostgresTopupStore implements BffTopupStorePort {
             throw new IOException("回退充值退款状态失败", e);
         }
         return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override
+    public BffTopup beginRefundAndDebit(String id, String refundRef) throws IOException {
+        try (Connection c = db.open()) {
+            c.setAutoCommit(false);
+            try {
+                String accountId;
+                BigDecimal amount;
+                String status;
+                try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT account_id,amount,status FROM bff_topup WHERE id=? FOR UPDATE")) {
+                    ps.setString(1, id);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            throw new IOException("充值订单不存在: " + id);
+                        }
+                        accountId = rs.getString("account_id");
+                        amount = rs.getBigDecimal("amount");
+                        status = rs.getString("status");
+                    }
+                }
+                if ("REFUNDED".equals(status) || "REFUNDING".equals(status)
+                        || !"PAID".equals(status)) {
+                    // 幂等/不可退：不改钱包；由服务层按返回状态决定 409 或直接返回。
+                    c.commit();
+                    return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+                }
+                ensureWallet(c, accountId);
+                BigDecimal balance;
+                try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT balance FROM bff_wallet WHERE account_id=? FOR UPDATE")) {
+                    ps.setString(1, accountId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        balance = rs.getBigDecimal(1);
+                    }
+                }
+                String debitRef = "refund-topup:" + id + ":" + refundRef;
+                if (!walletTxExists(c, accountId, debitRef)) {
+                    BigDecimal next = balance.subtract(amount);
+                    if (next.signum() < 0) {
+                        c.rollback();
+                        throw new BffInsufficientFundsException(balance);
+                    }
+                    Instant now = Instant.now();
+                    updateWallet(c, accountId, next, now);
+                    insertWalletTx(c, accountId, "DEBIT", amount, next, debitRef, now);
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE bff_topup SET status='REFUNDING',refund_ref=?,refunded_at=NULL," +
+                        "refund_attempts=0,refund_next_attempt_at=now() " +
+                        "WHERE id=? AND status='PAID'")) {
+                    ps.setString(1, refundRef);
+                    ps.setString(2, id);
+                    if (ps.executeUpdate() != 1) {
+                        c.rollback();
+                        return find(id).orElseThrow(() ->
+                            new IOException("读取充值订单失败: " + id));
+                    }
+                }
+                c.commit();
+                return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new IOException("原子开始退款失败", e);
+        }
+    }
+
+    @Override
+    public BffTopup revertRefundAndCredit(String id) throws IOException {
+        try (Connection c = db.open()) {
+            c.setAutoCommit(false);
+            try {
+                String accountId;
+                BigDecimal amount;
+                String status;
+                String refundRef;
+                try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT account_id,amount,status,refund_ref FROM bff_topup " +
+                        "WHERE id=? FOR UPDATE")) {
+                    ps.setString(1, id);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            throw new IOException("充值订单不存在: " + id);
+                        }
+                        accountId = rs.getString("account_id");
+                        amount = rs.getBigDecimal("amount");
+                        status = rs.getString("status");
+                        refundRef = rs.getString("refund_ref");
+                    }
+                }
+                if (!"REFUNDING".equals(status)) {
+                    // 幂等：重复回调/重复回滚都不再加钱。
+                    c.commit();
+                    return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+                }
+                ensureWallet(c, accountId);
+                BigDecimal balance;
+                try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT balance FROM bff_wallet WHERE account_id=? FOR UPDATE")) {
+                    ps.setString(1, accountId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        balance = rs.getBigDecimal(1);
+                    }
+                }
+                String creditRef = "refund-revert:"
+                    + (refundRef == null || refundRef.isBlank() ? "topup:" + id : refundRef);
+                // 只有确实扣过款才加回：旧实现的崩溃行可能“REFUNDING 但没扣”，
+                // 无脑 credit 等于凭空造钱。
+                if (refundDebitExists(c, accountId, id, refundRef)
+                        && !walletTxExists(c, accountId, creditRef)) {
+                    Instant now = Instant.now();
+                    BigDecimal next = balance.add(amount);
+                    updateWallet(c, accountId, next, now);
+                    insertWalletTx(c, accountId, "CREDIT", amount, next, creditRef, now);
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE bff_topup SET status='PAID',refunded_at=NULL," +
+                        "refund_next_attempt_at=NULL WHERE id=? AND status='REFUNDING'")) {
+                    ps.setString(1, id);
+                    ps.executeUpdate();
+                }
+                c.commit();
+                return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new IOException("原子回退退款失败", e);
+        }
+    }
+
+    private static void ensureWallet(Connection c, String accountId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+            "INSERT INTO bff_wallet(account_id,currency,balance,updated_at) " +
+                "VALUES (?,'CNY',0,?) ON CONFLICT (account_id) DO NOTHING")) {
+            ps.setString(1, accountId);
+            ps.setTimestamp(2, Timestamp.from(Instant.now()));
+            ps.executeUpdate();
+        }
+    }
+
+    @Override
+    public BffTopup reconcileGenericRefund(String id) throws IOException {
+        try (Connection c = db.open()) {
+            c.setAutoCommit(false);
+            try {
+                String accountId;
+                String status;
+                String refundRef;
+                try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT account_id,status,refund_ref FROM bff_topup " +
+                        "WHERE id=? FOR UPDATE")) {
+                    ps.setString(1, id);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            throw new IOException("充值订单不存在: " + id);
+                        }
+                        accountId = rs.getString("account_id");
+                        status = rs.getString("status");
+                        refundRef = rs.getString("refund_ref");
+                    }
+                }
+                if (!"REFUNDING".equals(status)) {
+                    c.commit();
+                    return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+                }
+                if (refundDebitExists(c, accountId, id, refundRef)) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE bff_topup SET status='REFUNDED',refunded_at=?," +
+                            "refund_next_attempt_at=NULL WHERE id=? AND status='REFUNDING'")) {
+                        ps.setTimestamp(1, Timestamp.from(Instant.now()));
+                        ps.setString(2, id);
+                        ps.executeUpdate();
+                    }
+                } else {
+                    // 存量崩溃行：没扣过款，只能回 PAID，不能算退过。
+                    try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE bff_topup SET status='PAID',refunded_at=NULL," +
+                            "refund_next_attempt_at=NULL WHERE id=? AND status='REFUNDING'")) {
+                        ps.setString(1, id);
+                        ps.executeUpdate();
+                    }
+                }
+                c.commit();
+                return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new IOException("generic 退款收尾失败", e);
+        }
+    }
+
+    private static boolean refundDebitExists(Connection c, String accountId, String topupId,
+                                             String refundRef) throws SQLException {
+        if (refundRef != null && !refundRef.isBlank()) {
+            return walletTxExists(c, accountId, "refund-topup:" + topupId + ":" + refundRef);
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+            "SELECT 1 FROM bff_wallet_tx WHERE account_id=? AND reference LIKE ?")) {
+            ps.setString(1, accountId);
+            ps.setString(2, "refund-topup:" + topupId + ":%");
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static boolean walletTxExists(Connection c, String accountId, String reference)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+            "SELECT 1 FROM bff_wallet_tx WHERE account_id=? AND reference=?")) {
+            ps.setString(1, accountId);
+            ps.setString(2, reference);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static void updateWallet(Connection c, String accountId, BigDecimal balance,
+                                     Instant now) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+            "UPDATE bff_wallet SET balance=?,updated_at=? WHERE account_id=?")) {
+            ps.setBigDecimal(1, balance);
+            ps.setTimestamp(2, Timestamp.from(now));
+            ps.setString(3, accountId);
+            ps.executeUpdate();
+        }
+    }
+
+    private static void insertWalletTx(Connection c, String accountId, String type,
+                                       BigDecimal amount, BigDecimal balanceAfter,
+                                       String reference, Instant now) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+            "INSERT INTO bff_wallet_tx(id,account_id,type,amount,currency,balance_after," +
+                "reference,created_at) VALUES (?,?,?,?,?,?,?,?)")) {
+            ps.setString(1, "wt_" + UUID.randomUUID());
+            ps.setString(2, accountId);
+            ps.setString(3, type);
+            ps.setBigDecimal(4, amount);
+            ps.setString(5, "CNY");
+            ps.setBigDecimal(6, balanceAfter);
+            ps.setString(7, reference);
+            ps.setTimestamp(8, Timestamp.from(now));
+            ps.executeUpdate();
+        }
     }
 
     @Override public Optional<BffTopup> findByRefundRef(String refundRef) {
