@@ -21,7 +21,6 @@
 
 | 编号 | 风险项 | 级别 | 当前状态 / 防护 | 下一步 / 触发条件 |
 |---|---|---|---|---|
-| RUN-2 | 刚完成、心跳尚未观测到失租时仍可能写一次队列终态 | P2 | `lease_until` 保护 + `lease_owner` CAS 兜底；失租后不 complete/retry/fail | 观察多副本极端网络分区场景；必要时让 run 终态写与队列完成共享同一租约条件 |
 
 ## Cloud / 运维 / 安全边界
 
@@ -57,6 +56,7 @@
 - PAY-2 退款查无单重发：宽限期后用原 `refundRef`/金额/原始原因自动重发，结果未知保持 `REFUNDING`，仅渠道明确失败回退钱包，累计 `reissueAttempts`（`V11` 迁移）；
 - PAY-3 回调事件永久去重：超期 `PROCESSED` 行不物理丢弃而原子移入 `bff_payment_event_archive`（`V12`），`claim` 同时检查归档表，极晚重试永久按已处理返回；
 - RUN-1 失租终态原子性：`RunLease(ownerId, attempt)` fencing token + `PostgresRunStore.finishGuarded` 单条 SQL 原子校验队列租约，旧 worker 在 `abandoned` 检查后失租也无法写共享终态；
+- RUN-2 队列租约 fencing：`PostgresRunJobQueue.heartbeat/complete/fail/retry` 统一接收 `RunLease` 并校验 `lease_owner + attempts + lease_until`，同 worker 重领后旧 attempt 的续约/终态/重试全部失效；`CloudJobRunner` 使用同一 `taskLease` 贯通领域终态与队列操作；
 - 支付回调 claim 所有权 token 与 `V10` 迁移；
 - `watch:review` SSE 输出 `accountId` 泄漏；
 - cloud 对象存储四参分页与 S3 服务端翻页；

@@ -4,6 +4,7 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 
 import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunJobDispatch;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
@@ -92,46 +93,55 @@ public final class PostgresRunJobQueue implements RunJobDispatch {
         return row.map(r -> new Claimed(toJob(r), r.asInt("attempts") == null ? 0 : r.asInt("attempts")));
     }
 
-    /** 延长租约；返回 false 表示租约已经丢失（可能被另一个 Worker 领取）。 */
-    public boolean heartbeat(RunId id, String workerId, Duration lease) {
+    /**
+     * 延长租约；返回 false 表示租约已经丢失（可能被另一个 Worker 领取，或同 Worker 的
+     * 新 attempt 已重新领取）。必须同时匹配 ownerId + attempt，防止旧心跳延长新租约。
+     */
+    public boolean heartbeat(RunId id, RunLease taskLease, Duration lease) {
         long now = System.currentTimeMillis();
         long leaseUntil = now + Math.max(1_000, lease.toMillis());
         // 已过期的租约不算“仍持有”：返回 false 让 Worker 停手，而不是把过期租约续回来。
         return db.execute("UPDATE cloud_run_job SET lease_until = ?, updated_at = ? "
-                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND lease_until > ?",
-            leaseUntil, now, id.value(), LEASED, workerId, now).rows() > 0;
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND attempts = ? "
+                + "AND lease_until > ?",
+            leaseUntil, now, id.value(), LEASED, taskLease.ownerId(), taskLease.attempt(), now)
+            .rows() > 0;
     }
 
-    public boolean complete(RunId id, String workerId) {
-        return finish(id, workerId, DONE, null);
+    public boolean complete(RunId id, RunLease taskLease) {
+        return finish(id, taskLease, DONE, null);
     }
 
-    public boolean fail(RunId id, String workerId, String error) {
-        return finish(id, workerId, FAILED, error);
+    public boolean fail(RunId id, RunLease taskLease, String error) {
+        return finish(id, taskLease, FAILED, error);
     }
 
     /** 未到最大重试次数时重新入队，保留 attempts 供 Worker 做上限判断。 */
-    public boolean retry(RunId id, String workerId, Duration delay, String error) {
+    public boolean retry(RunId id, RunLease taskLease, Duration delay, String error) {
         long now = System.currentTimeMillis();
         long availableAt = now + Math.max(0, delay.toMillis());
         return db.execute("UPDATE cloud_run_job SET state = ?, available_at = ?, lease_owner = NULL, "
                 + "lease_until = NULL, last_error = ?, updated_at = ? "
-                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND lease_until > ?",
-            PENDING, availableAt, error, now, id.value(), LEASED, workerId, now).rows() > 0;
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND attempts = ? "
+                + "AND lease_until > ?",
+            PENDING, availableAt, error, now, id.value(), LEASED, taskLease.ownerId(),
+            taskLease.attempt(), now).rows() > 0;
     }
 
     public Optional<Row> inspect(RunId id) {
         return db.query("SELECT * FROM cloud_run_job WHERE run_id = ?", id.value()).one(Row.class);
     }
 
-    private boolean finish(RunId id, String workerId, String state, String error) {
+    private boolean finish(RunId id, RunLease taskLease, String state, String error) {
         long now = System.currentTimeMillis();
-        // 租约过期（即使尚未被别的 Worker 重领）后旧 Worker 也不能落终态：
+        // 租约过期/被接管/同 Worker 的 attempt 已递增后旧执行都不能落终态：
         // 过期意味着任务可能随时被接管，旧结果不能覆盖新 owner。
         return db.execute("UPDATE cloud_run_job SET state = ?, lease_owner = NULL, lease_until = NULL, "
                 + "last_error = ?, updated_at = ? "
-                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND lease_until > ?",
-            state, error, now, id.value(), LEASED, workerId, now).rows() > 0;
+                + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND attempts = ? "
+                + "AND lease_until > ?",
+            state, error, now, id.value(), LEASED, taskLease.ownerId(), taskLease.attempt(), now)
+            .rows() > 0;
     }
 
     private static Job toJob(Row row) {

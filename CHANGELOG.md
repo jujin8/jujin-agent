@@ -3,6 +3,19 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## RUN-2：队列租约操作 fencing（2026-12-16）
+
+- `PostgresRunJobQueue.heartbeat/complete/fail/retry` 改为接收 `RunLease(ownerId, attempt)`，
+  所有 SQL 条件统一为 `state='LEASED' AND lease_owner=? AND attempts=? AND lease_until > ?`；
+  同 worker 重领（attempt 递增）后旧 attempt 的续约/终态/重试全部返回 false，避免旧心跳
+  延长新租约或旧执行覆盖新 attempt 的队列状态。
+- `CloudJobRunner` 把 claim 时构造的 `taskLease` 同时传给 handler、心跳和
+  `queue.complete/fail/retry`，队列 CAS 被拒绝时记录日志并停止；领域终态与队列操作共享
+  同一组 fencing token。
+- 测试：`PostgresRunJobQueueTest` 覆盖旧 attempt 的 heartbeat/complete/fail/retry 全拒绝、
+  owner 不匹配拒绝、新 attempt 正常完成；`WorkerLeaseTakeoverTest`/`WorkerProcessMain`、
+  `CloudJobRunnerTest`、`CloudJobRunnerLeaseTest` 同步新签名并通过。
+
 ## PAY-3：回调事件永久去重归档（2026-12-16）
 
 - **V12 迁移**：新增 `bff_payment_event_archive(provider, event_id, event_type,

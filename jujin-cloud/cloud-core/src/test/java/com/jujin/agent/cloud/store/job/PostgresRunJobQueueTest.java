@@ -4,6 +4,7 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.runtime.run.RunJobDispatch;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
@@ -53,8 +54,9 @@ class PostgresRunJobQueueTest {
         assertEquals("600519", claimed.job().payload().get("code"));
         assertEquals(1, claimed.attempts());
 
-        assertTrue(queue.heartbeat(run.id(), "worker-a", Duration.ofSeconds(30)));
-        assertTrue(queue.complete(run.id(), "worker-a"));
+        var lease = new RunLease("worker-a", claimed.attempts());
+        assertTrue(queue.heartbeat(run.id(), lease, Duration.ofSeconds(30)));
+        assertTrue(queue.complete(run.id(), lease));
         assertTrue(queue.claim("worker-b", kind, Duration.ofSeconds(30)).isEmpty());
         assertEquals("DONE", queue.inspect(run.id()).orElseThrow().asString("state"));
     }
@@ -82,13 +84,15 @@ class PostgresRunJobQueueTest {
         var run = runs.create(kind, "queue-expired-" + System.nanoTime(), "expired");
         assertTrue(queue.enqueue(new RunJobDispatch.Job(run.id(), kind,
             "acct", Map.of("code", "600519", "market", "CN"))));
-        assertTrue(queue.claim("worker-a", kind, Duration.ofSeconds(30)).isPresent());
+        var claimed = queue.claim("worker-a", kind, Duration.ofSeconds(30)).orElseThrow();
+        var lease = new RunLease("worker-a", claimed.attempts());
         db.db().execute("UPDATE cloud_run_job SET lease_until = ? WHERE run_id = ?",
             System.currentTimeMillis() - 1_000, run.id().value());
 
-        assertFalse(queue.heartbeat(run.id(), "worker-a", Duration.ofSeconds(30)));
-        assertFalse(queue.complete(run.id(), "worker-a"));
-        assertFalse(queue.retry(run.id(), "worker-a", Duration.ZERO, "late"));
+        assertFalse(queue.heartbeat(run.id(), lease, Duration.ofSeconds(30)));
+        assertFalse(queue.complete(run.id(), lease));
+        assertFalse(queue.fail(run.id(), lease, "late"));
+        assertFalse(queue.retry(run.id(), lease, Duration.ZERO, "late"));
         assertEquals("LEASED", queue.inspect(run.id()).orElseThrow().asString("state"));
         assertTrue(queue.claim("worker-b", kind, Duration.ofSeconds(30)).isPresent(),
             "过期租约应可被新 Worker 接管");
@@ -104,12 +108,48 @@ class PostgresRunJobQueueTest {
         var first = queue.claim("worker-a", kind, Duration.ofSeconds(30))
             .orElseThrow();
         assertEquals(1, first.attempts());
-        assertTrue(queue.retry(run.id(), "worker-a", Duration.ZERO, "temporary failure"));
+        assertTrue(queue.retry(run.id(), new RunLease("worker-a", first.attempts()),
+            Duration.ZERO, "temporary failure"));
 
         var second = queue.claim("worker-b", kind, Duration.ofSeconds(30))
             .orElseThrow();
         assertEquals(2, second.attempts());
-        assertTrue(queue.fail(run.id(), "worker-b", "boom"));
+        assertTrue(queue.fail(run.id(), new RunLease("worker-b", second.attempts()), "boom"));
         assertEquals("FAILED", queue.inspect(run.id()).orElseThrow().asString("state"));
+    }
+
+    /** 同 worker 重领后 attempt 递增：旧 attempt 的续约/终态/重试都必须失效。 */
+    @Test
+    void staleAttemptCannotTouchQueueAfterSameWorkerReclaims() {
+        String kind = "test.queue.fence." + System.nanoTime();
+        var run = runs.create(kind, "queue-fence-" + System.nanoTime(), "fence");
+        assertTrue(queue.enqueue(new RunJobDispatch.Job(run.id(), kind,
+            "acct", Map.of("code", "600519", "market", "CN"))));
+        var first = queue.claim("worker-a", kind, Duration.ofSeconds(30)).orElseThrow();
+        assertEquals(1, first.attempts());
+        db.db().execute("UPDATE cloud_run_job SET lease_until = ? WHERE run_id = ?",
+            System.currentTimeMillis() - 1_000, run.id().value());
+        var second = queue.claim("worker-a", kind, Duration.ofSeconds(30)).orElseThrow();
+        assertEquals(2, second.attempts(), "同 worker 重领也必须递增 attempt");
+
+        var oldLease = new RunLease("worker-a", first.attempts());
+        var newLease = new RunLease("worker-a", second.attempts());
+        assertFalse(queue.heartbeat(run.id(), oldLease, Duration.ofSeconds(30)));
+        assertFalse(queue.complete(run.id(), oldLease));
+        assertFalse(queue.fail(run.id(), oldLease, "old"));
+        assertFalse(queue.retry(run.id(), oldLease, Duration.ZERO, "old"));
+        assertFalse(queue.heartbeat(run.id(), new RunLease("worker-b", second.attempts()),
+            Duration.ofSeconds(30)), "owner 不匹配不得续约");
+
+        var leased = queue.inspect(run.id()).orElseThrow();
+        assertEquals("LEASED", leased.asString("state"));
+        assertEquals("worker-a", leased.asString("lease_owner"));
+        assertEquals(2, leased.asInt("attempts"));
+        assertTrue(leased.asLong("lease_until") > System.currentTimeMillis(),
+            "旧 attempt 不得破坏新租约");
+
+        assertTrue(queue.heartbeat(run.id(), newLease, Duration.ofSeconds(30)));
+        assertTrue(queue.complete(run.id(), newLease));
+        assertEquals("DONE", queue.inspect(run.id()).orElseThrow().asString("state"));
     }
 }

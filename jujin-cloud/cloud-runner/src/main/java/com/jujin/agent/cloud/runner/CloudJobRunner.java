@@ -109,16 +109,19 @@ public final class CloudJobRunner implements AutoCloseable {
 
     private void execute(PostgresRunJobQueue.Claimed claimed) throws InterruptedException {
         var job = claimed.job();
+        var taskLease = new RunLease(runnerId, claimed.attempts());
         var handler = handlers.get(job.kind());
         if (handler == null) {
             LOG.warn("[cloud-runner] no handler for kind={} run={}", job.kind(), job.runId());
-            queue.fail(job.runId(), runnerId, "no handler for kind " + job.kind());
+            if (!queue.fail(job.runId(), taskLease, "no handler for kind " + job.kind())) {
+                LOG.warn("[cloud-runner] queue fail rejected (lease lost/attempt stale) run={}",
+                    job.runId());
+            }
             return;
         }
 
         // handler 在独立虚拟线程里执行：心跳丢租约时中断的是它，消费循环线程的中断标志
         // 不会被污染（否则 runLoop 会把整个消费循环打死）。
-        var taskLease = new RunLease(runnerId, claimed.attempts());
         var jobError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
         var jobThreadRef = new java.util.concurrent.atomic.AtomicReference<Thread>();
         var started = new java.util.concurrent.CountDownLatch(1);
@@ -137,7 +140,7 @@ public final class CloudJobRunner implements AutoCloseable {
             jobThread.interrupt();
             throw e;
         }
-        var heartbeat = new Heartbeat(job, handler, jobThreadRef);
+        var heartbeat = new Heartbeat(job, handler, jobThreadRef, taskLease);
         heartbeat.start();
         try {
             try {
@@ -199,7 +202,10 @@ public final class CloudJobRunner implements AutoCloseable {
                                PostgresRunJobQueue.Claimed claimed, Throwable error,
                                RunLease taskLease) {
         if (handler.terminal(job)) {
-            queue.complete(job.runId(), runnerId);
+            if (!queue.complete(job.runId(), taskLease)) {
+                LOG.warn("[cloud-runner] queue complete rejected (lease lost/attempt stale) "
+                    + "kind={} run={}", job.kind(), job.runId());
+            }
             return;
         }
         if (claimed.attempts() >= maxAttempts) {
@@ -207,11 +213,17 @@ public final class CloudJobRunner implements AutoCloseable {
                 ? "runner 执行结束但领域状态未进入终态（已尝试 " + claimed.attempts() + " 次）"
                 : "runner 执行异常：" + error;
             handler.fail(job, reason, taskLease);
-            queue.fail(job.runId(), runnerId, reason);
+            if (!queue.fail(job.runId(), taskLease, reason)) {
+                LOG.warn("[cloud-runner] queue fail rejected (lease lost/attempt stale) "
+                    + "kind={} run={}", job.kind(), job.runId());
+            }
             return;
         }
         var reason = error == null ? "领域状态未进入终态，准备重试" : error.toString();
-        queue.retry(job.runId(), runnerId, Duration.ofSeconds(5), reason);
+        if (!queue.retry(job.runId(), taskLease, Duration.ofSeconds(5), reason)) {
+            LOG.warn("[cloud-runner] queue retry rejected (lease lost/attempt stale) "
+                + "kind={} run={}", job.kind(), job.runId());
+        }
     }
 
     private final class Heartbeat {
@@ -220,13 +232,16 @@ public final class CloudJobRunner implements AutoCloseable {
         private final AtomicBoolean active = new AtomicBoolean(true);
         private final AtomicBoolean leaseLost = new AtomicBoolean(false);
         private final java.util.concurrent.atomic.AtomicReference<Thread> jobThread;
+        private final RunLease taskLease;
         private volatile Thread thread;
 
         private Heartbeat(RunJobDispatch.Job job, CloudJobHandler handler,
-                          java.util.concurrent.atomic.AtomicReference<Thread> jobThread) {
+                          java.util.concurrent.atomic.AtomicReference<Thread> jobThread,
+                          RunLease taskLease) {
             this.job = job;
             this.handler = handler;
             this.jobThread = jobThread;
+            this.taskLease = taskLease;
         }
 
         private boolean leaseLost() {
@@ -243,7 +258,7 @@ public final class CloudJobRunner implements AutoCloseable {
                     Thread.sleep(heartbeatEvery.toMillis());
                     if (!active.get()) return;
                     handler.onHeartbeat(job);
-                    if (!queue.heartbeat(job.runId(), runnerId, lease)) {
+                    if (!queue.heartbeat(job.runId(), taskLease, lease)) {
                         leaseLost.set(true);
                         LOG.warn("[cloud-runner] lease lost run={}", job.runId());
                         // best-effort 通知 handler 协作式停手，再中断执行线程。

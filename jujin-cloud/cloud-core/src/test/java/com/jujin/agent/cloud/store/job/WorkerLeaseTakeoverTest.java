@@ -4,6 +4,7 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 
 import com.jujin.agent.cloud.PostgresTestSupport;
 import com.jujin.agent.runtime.run.RunJobDispatch;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
@@ -65,8 +66,9 @@ class WorkerLeaseTakeoverTest {
         var takeover = queueB.claim("worker-b", kind, Duration.ofSeconds(30)).orElseThrow();
         assertEquals(2, takeover.attempts());
         assertEquals(run.id(), takeover.job().runId());
-        assertTrue(queueB.heartbeat(run.id(), "worker-b", Duration.ofSeconds(30)));
-        assertTrue(queueB.complete(run.id(), "worker-b"));
+        var lease = new RunLease("worker-b", takeover.attempts());
+        assertTrue(queueB.heartbeat(run.id(), lease, Duration.ofSeconds(30)));
+        assertTrue(queueB.complete(run.id(), lease));
         assertEquals("DONE", queueB.inspect(run.id()).orElseThrow().asString("state"));
     }
 

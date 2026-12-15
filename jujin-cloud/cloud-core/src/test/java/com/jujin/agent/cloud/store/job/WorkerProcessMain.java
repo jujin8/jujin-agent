@@ -3,6 +3,7 @@ package com.jujin.agent.cloud.store.job;
 import com.jujin.agent.cloud.config.CloudPostgresConfig;
 import com.jujin.agent.cloud.store.CloudDatabase;
 import com.jujin.agent.runtime.run.RunId;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
@@ -68,13 +69,14 @@ public final class WorkerProcessMain {
         }
 
         RunId id = RunId.of(runId);
-        if (!queue.heartbeat(id, workerId, lease)) {
+        var taskLease = new RunLease(workerId, claim.attempts());
+        if (!queue.heartbeat(id, taskLease, lease)) {
             System.out.println("HEARTBEAT_FAILED worker=" + workerId);
             System.out.flush();
             db.close();
             System.exit(5);
         }
-        if (!queue.complete(id, workerId)) {
+        if (!queue.complete(id, taskLease)) {
             System.out.println("COMPLETE_FAILED worker=" + workerId);
             System.out.flush();
             db.close();
