@@ -128,6 +128,49 @@ class BffTopupRefundReconcileTest {
         assertEquals("REFUND_NOT_PENDING", error.code());
     }
 
+
+    @Test
+    void staleRefundCallbackAfterNewRefundIsIgnoredIdempotently() throws Exception {
+        var pg = BffTestPg.pg();
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        var provider = new FakeProvider();
+        var service = new BffTopupService(topups, wallets,
+            new BffPaymentProviderRegistry(List.of(provider)));
+
+        var topup = topups.create("acct-stale", new BigDecimal("5.00"), "CNY", "stale-ref",
+            "wechat", "native");
+        service.markPaid(topup.id(), "pay-1");
+        provider.refundStatus = "PROCESSING";
+        var first = service.refund("acct-stale", topup.id(), "first attempt");
+        assertEquals(BffTopup.Status.REFUNDING, first.status());
+        var oldRef = first.refundRef();
+
+        // 第一次退款失败回退 PAID（钱包加回），随后发起新退款覆盖 refund_ref。
+        service.completeRefund("wechat", oldRef, "FAILED");
+        assertEquals(BffTopup.Status.PAID, topups.find(topup.id()).orElseThrow().status());
+        var second = service.refund("acct-stale", topup.id(), "second attempt");
+        assertEquals(BffTopup.Status.REFUNDING, second.status());
+        assertNotEquals(oldRef, second.refundRef());
+        assertEquals(0, BigDecimal.ZERO.compareTo(wallets.wallet("acct-stale").balance()));
+
+        // 旧退款号的晚到回调仍能定位订单，但不得改动新退款的状态/钱包。
+        assertTrue(topups.findByRefundRef(oldRef).isPresent(), "旧退款号仍应可定位订单");
+        var ignored = service.completeRefund("wechat", oldRef, "FAILED");
+        assertEquals(BffTopup.Status.REFUNDING, ignored.status());
+        assertEquals(second.refundRef(), ignored.refundRef());
+        assertEquals(0, BigDecimal.ZERO.compareTo(wallets.wallet("acct-stale").balance()),
+            "旧 FAILED 回调不能把新退款已经扣掉的钱再加回来");
+
+        var ignoredSuccess = service.completeRefund("wechat", oldRef, "SUCCESS");
+        assertEquals(BffTopup.Status.REFUNDING, ignoredSuccess.status(),
+            "旧 SUCCESS 回调也不能把新退款标成 REFUNDED");
+
+        provider.queryStatus = "SUCCESS";
+        assertEquals(BffTopup.Status.REFUNDED,
+            service.manualReconcile(topup.id(), null, null).status());
+    }
+
     private static final class FakeProvider implements BffPaymentProvider {
         String refundStatus = "SUCCESS";
         String queryStatus = "PROCESSING";

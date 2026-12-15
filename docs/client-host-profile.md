@@ -282,6 +282,7 @@ interface HostProfile {
 |---|---|---|
 | `jujin-webui/src/api/client.ts` | `apiUrl()` 硬编码 `/api` | 由 profile 提供 `apiBase` |
 | `jujin-webui/src/composables/useSessionStream.ts` | `EventSource` 直连 `/api/...` | 按 `sse.auth` 选择 EventSource 或 fetch-stream |
+| `jujin-webui/src/stores/diagnosis.ts` | 诊断流 `EventSource` | 按 `sse.auth` 选择 EventSource 或 `api.stream` fetch-stream（cloud 带 Bearer） |
 | `jujin-local/local-cli/.../TuiMain.java` | HTTP 客户端，默认 `/api` | 启动时读取 `/meta`，按 profile 拼路径 |
 | `jujin-bff/.../BffApplication.java` | `/bff/v1/` + Bearer | 新增公共 `/meta` |
 | `deploy/nginx/jujin.conf` | 静态 SPA + `/v1/` 代理 | 增加 `/meta` 路由；核对 `/v1/` 与 BFF `/bff/v1/` 前缀 |

@@ -3,6 +3,25 @@
 > 最后更新: 2026-12-15 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 剩余风险收口：租约 / 云端流式鉴权 / 退款回调（2026-12-15）
+
+- **TurnRunner**：执行段 finally 的取消失败、重建收尾、取消标记读取、clearCancel
+  各自独立兜底，任一 RuntimeException 不再跳过状态写回；写状态失败时外层 finally
+  再补一次非 RUNNING 写回；兜底释放租约前也保证清理取消标记。新增
+  `TurnRunnerLeaseLeakTest#executionFinallyFailureStillFinalizesStateAndReleasesLease`。
+- **CloudJobRunner**：失租并 interrupt 后等 handler 最多 1s；handler 忽略中断时放弃
+  join 并继续消费下一条 job（失租 job 仍不写终态）。新增
+  `CloudJobRunnerLeaseTest#handlerIgnoringInterruptDoesNotBlockLoopAfterLeaseLost`。
+- **WebUI cloud SSE**：诊断流在 `sse.auth=bearer` 时改用 `api.stream` 的 fetch +
+  ReadableStream（带 Authorization 与 401 刷新），本地仍用 `EventSource`；云端头部
+  隐藏“采集”并加函数级 cloud guard。新增 `diagnosis.spec.ts`。
+- **退款回调**：`findByRefundRef` 在当前 `refund_ref` 被新退款覆盖后，可回落到
+  `bff_wallet_tx` 的 `refund-topup:<id>:<ref>` 定位历史订单；`completeRefund` 对
+  过期 refundRef 幂等忽略（不 404、不改新退款/钱包），`manualReconcile` 对过期
+  refundRef 返回 409 `REFUND_REF_STALE`。新增 stale 回调回归用例。
+- **generic 支付回调**：PAID 通知必须携带 `amount`（缺失 `400 INVALID_REQUEST`），
+  不再走不校验金额的兼容分支；同步更新测试与支付联调文档。
+
 ## Cloud 契约收紧：metrics 域（2026-12-15）
 
 - `scripts/gen-cloud-contract.py` 把 cloud `/internal/v1/metrics*` 的 6 条路由全部绑定到命名

@@ -27,6 +27,8 @@ public final class CloudJobRunner implements AutoCloseable {
     private static final Duration LEASE = Duration.ofMinutes(2);
     private static final Duration HEARTBEAT_EVERY = Duration.ofSeconds(20);
     private static final int MAX_ATTEMPTS = 3;
+    /** 失租并 interrupt 后等待协作式停手的最长时间；超过则放弃 join，避免阻塞消费循环。 */
+    private static final Duration LEASE_LOST_GRACE = Duration.ofSeconds(1);
 
     private final PostgresRunJobQueue queue;
     private final Map<String, CloudJobHandler> handlers;
@@ -137,7 +139,7 @@ public final class CloudJobRunner implements AutoCloseable {
         heartbeat.start();
         try {
             try {
-                jobThread.join();
+                awaitJob(jobThread, heartbeat, job);
             } catch (InterruptedException e) {
                 jobThread.interrupt();
                 throw e;
@@ -150,6 +152,10 @@ public final class CloudJobRunner implements AutoCloseable {
             // 失租后旧 worker 不得写共享终态：不 complete/retry/fail，不调 handler.fail。
             LOG.warn("[cloud-runner] lease lost, skip finish/retry kind={} run={}",
                 job.kind(), job.runId());
+            if (jobThread.isAlive()) {
+                LOG.warn("[cloud-runner] handler ignored interrupt after lease lost; "
+                    + "abandoned job thread kind={} run={}", job.kind(), job.runId());
+            }
             if (jobError.get() != null) {
                 LOG.info("[cloud-runner] 失租后忽略 job 异常 run={}: {}",
                     job.runId(), jobError.get().toString());
@@ -162,6 +168,29 @@ public final class CloudJobRunner implements AutoCloseable {
                 job.kind(), job.runId(), claimed.attempts(), error.toString());
         }
         finishOrRetry(handler, job, claimed, error);
+    }
+
+
+    /**
+     * 等 handler 执行线程结束；失租后最多再等 {@link #LEASE_LOST_GRACE} 让协作式取消生效。
+     * handler 若忽略中断，直接放弃等待让消费循环继续处理后续 job（该 job 租约已丢，
+     * 不会再由本 worker 写终态）。
+     */
+    private void awaitJob(Thread jobThread, Heartbeat heartbeat, RunJobDispatch.Job job)
+            throws InterruptedException {
+        while (jobThread.isAlive()) {
+            jobThread.join(100);
+            if (!heartbeat.leaseLost()) continue;
+            long deadline = System.nanoTime() + LEASE_LOST_GRACE.toNanos();
+            while (jobThread.isAlive() && System.nanoTime() < deadline) {
+                jobThread.join(50);
+            }
+            if (jobThread.isAlive()) {
+                LOG.warn("[cloud-runner] handler still running after interrupt, stop waiting "
+                    + "kind={} run={}", job.kind(), job.runId());
+            }
+            return;
+        }
     }
 
     private void finishOrRetry(CloudJobHandler handler, RunJobDispatch.Job job,

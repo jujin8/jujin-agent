@@ -497,21 +497,20 @@ final class BffHttpRouter {
             BffTopup topup;
             if ("PAID".equalsIgnoreCase(fields.getOrDefault("status", ""))) {
                 String amountText = fields.get("amount");
-                if (amountText != null && !amountText.isBlank()) {
-                    BigDecimal amount;
-                    try {
-                        amount = new BigDecimal(amountText.strip());
-                    } catch (NumberFormatException e) {
-                        sendJson(exchange, 400, BffJson.error("INVALID_REQUEST",
-                            "amount 不是合法数字: " + amountText));
-                        return;
-                    }
-                    topup = topupService.markPaid(id, fields.get("providerRef"), amount);
-                } else {
-                    // HMAC+时间戳已通过；amount 缺失时保留旧行为，但明确记录未做金额比对。
-                    System.err.printf("[bff] generic 支付回调未携带 amount，跳过金额校验 topup=%s%n", id);
-                    topup = topupService.markPaid(id, fields.get("providerRef"));
+                if (amountText == null || amountText.isBlank()) {
+                    sendJson(exchange, 400, BffJson.error("INVALID_REQUEST",
+                        "PAID 回调缺少 amount"));
+                    return;
                 }
+                BigDecimal amount;
+                try {
+                    amount = new BigDecimal(amountText.strip());
+                } catch (NumberFormatException e) {
+                    sendJson(exchange, 400, BffJson.error("INVALID_REQUEST",
+                        "amount 不是合法数字: " + amountText));
+                    return;
+                }
+                topup = topupService.markPaid(id, fields.get("providerRef"), amount);
             } else if ("FAILED".equalsIgnoreCase(fields.getOrDefault("status", ""))) {
                 topup = topupService.markFailed(id);
             } else {

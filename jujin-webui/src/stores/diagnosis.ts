@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { api, apiUrl } from '../api/client'
+import { api, apiUrl, getApiHost } from '../api/client'
 import type { DiagnosisHistory, DiagnosisHistoryRow, DiagnosisView } from '../api/generated'
 
 type Market = 'CN' | 'US' | 'HK'
@@ -18,7 +18,7 @@ interface DiagnosisError {
   help: string
 }
 
-let activeDiagES: EventSource | null = null
+let activeDiagStream: { close(): void } | null = null
 
 /** 流式分区的固定顺序（与 DAG 先后一致；未列出的排在最后）。 */
 const STREAM_ORDER: Record<string, number> = {
@@ -75,8 +75,8 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   }
 
   function abortDiagnosis() {
-    try { activeDiagES?.close() } catch (_) { /* ignore */ }
-    activeDiagES = null
+    try { activeDiagStream?.close() } catch (_) { /* ignore */ }
+    activeDiagStream = null
   }
 
   /** 最近一次诊断使用的策略风格 — history 查询按它过滤（后端按 style 分桶，
@@ -94,22 +94,37 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     diagStreamActive.value = ''
     try {
       // apiUrl 负责把 /api 映射到当前宿主（cloud 为 /bff/v1），不能写死 /api。
-      let streamUrl: string
-      if (activeMarket === 'US') streamUrl = apiUrl(`/api/us/analysis/${code}/stream`)
-      else if (activeMarket === 'HK') streamUrl = apiUrl(`/api/hk/analysis/${code}/stream`)
-      else streamUrl = apiUrl(`/api/analysis/${code}/stream`)
-      let sep = streamUrl.includes('?') ? '&' : '?'
-      if (mode && mode !== 'full') { streamUrl += sep + `mode=${mode}`; sep = '&' }
-      if (investStyle && investStyle !== 'value') streamUrl += sep + `investStyle=${investStyle}`
+      let streamPath: string
+      if (activeMarket === 'US') streamPath = `/api/us/analysis/${code}/stream`
+      else if (activeMarket === 'HK') streamPath = `/api/hk/analysis/${code}/stream`
+      else streamPath = `/api/analysis/${code}/stream`
+      let sep = '?'
+      if (mode && mode !== 'full') { streamPath += sep + `mode=${mode}`; sep = '&' }
+      if (investStyle && investStyle !== 'value') streamPath += sep + `investStyle=${investStyle}`
       lastStyle.value = investStyle || 'value'
+      const streamUrl = apiUrl(streamPath)
+      const bearer = getApiHost()?.sse.auth === 'bearer'
       await new Promise<void>((resolve) => {
-        const es = new EventSource(streamUrl)
-        activeDiagES = es
         let received = false
         let lastError = ''
-        es.onmessage = (e) => {
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          try { activeDiagStream?.close() } catch (_) { /* ignore */ }
+          resolve()
+        }
+        const failIfNeeded = () => {
+          if (!received) {
+            diagnosis.value = lastError
+              ? { error: `诊断失败 — ${lastError}`, help: '关键节点执行失败，请重试诊股' }
+              : { error: 'SSE 连接中断', help: '请重试诊股' }
+          }
+        }
+        const handleData = (raw: string) => {
+          if (settled) return
           try {
-            const evt = JSON.parse(e.data)
+            const evt = JSON.parse(raw)
             // 流式增量：不是节点状态，不能进 stage 列表（否则会用空 summary 覆盖已有阶段）
             if (evt.status === 'delta') {
               const label = evt.label || '模型'
@@ -158,24 +173,74 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
               } catch (err) {
                 diagnosis.value = { error: '结果解析失败', help: String(err) }
               }
-              es.close()
-              resolve()
+              finish()
             }
           } catch (_) { /* ignore parse errors on non-result events */ }
         }
-        es.onerror = async () => {
-          if (!received) {
-            diagnosis.value = lastError
-              ? { error: `诊断失败 — ${lastError}`, help: '关键节点执行失败，请重试诊股' }
-              : { error: 'SSE 连接中断', help: '请重试诊股' }
-          }
-          es.close()
-          resolve()
+
+        if (bearer) {
+          // Cloud 的 SSE 需要 Authorization: Bearer；EventSource 不能自定义头，
+          // 改用 api.stream() 的 fetch + ReadableStream（401 刷新与普通请求一致）。
+          const controller = new AbortController()
+          activeDiagStream = { close: () => controller.abort() }
+          void (async () => {
+            try {
+              const response = await api.stream(streamPath, { signal: controller.signal })
+              const reader = response.body?.getReader()
+              if (!reader) throw new Error('SSE 响应没有 body')
+              const decoder = new TextDecoder()
+              let buffer = ''
+              const dispatchFrame = (frame: string) => {
+                let event = 'message'
+                const data: string[] = []
+                for (const line of frame.split(/\r\n|\r|\n/)) {
+                  if (line.startsWith('event:')) event = line.slice(6).trim()
+                  else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+                }
+                if (data.length && (event === 'message' || event === 'agent')) {
+                  handleData(data.join('\n'))
+                }
+              }
+              while (!settled && !controller.signal.aborted) {
+                const { value, done } = await reader.read()
+                if (done) break
+                buffer += decoder.decode(value, { stream: true })
+                let match = /(?:\r\n|\r|\n){2}/.exec(buffer)
+                while (match && !settled) {
+                  const frame = buffer.slice(0, match.index)
+                  buffer = buffer.slice(match.index + match[0].length)
+                  dispatchFrame(frame)
+                  match = /(?:\r\n|\r|\n){2}/.exec(buffer)
+                }
+              }
+              if (!settled && !controller.signal.aborted) {
+                if (buffer.length > 0) {
+                  buffer += decoder.decode()
+                  if (buffer.length > 0) dispatchFrame(buffer)
+                }
+                if (!settled) { failIfNeeded(); finish() }
+              } else {
+                finish()
+              }
+            } catch (_) {
+              if (!controller.signal.aborted) failIfNeeded()
+              finish()
+            }
+          })()
+          return
+        }
+
+        const es = new EventSource(streamUrl)
+        activeDiagStream = es
+        es.onmessage = (e) => handleData(e.data)
+        es.onerror = () => {
+          failIfNeeded()
+          finish()
         }
       })
     } catch (_) {
     } finally {
-      activeDiagES = null
+      activeDiagStream = null
       diagLoading.value = false
       diagProgress.value = 0
       diagLabel.value = ''

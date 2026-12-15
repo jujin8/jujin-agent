@@ -119,4 +119,62 @@ class CloudJobRunnerLeaseTest {
         assertEquals("DONE", queue.inspect(second.id()).orElseThrow().asString("state"),
             "失租后消费循环必须继续处理下一条 job；已执行=" + seen);
     }
+
+    /** handler 忽略 interrupt：失租后旧 worker 不得被它卡死，消费循环继续处理下一条。 */
+    @Test
+    void handlerIgnoringInterruptDoesNotBlockLoopAfterLeaseLost() throws Exception {
+        var kind = "test.lease.stuck." + System.nanoTime();
+        var started = new CountDownLatch(1);
+        var releaseStuck = new CountDownLatch(1);
+        var seen = new CopyOnWriteArrayList<String>();
+        var first = runs.create(kind, "acct-stuck", "first");
+        var second = runs.create(kind, "acct-stuck", "second");
+
+        CloudJobHandler handler = new CloudJobHandler() {
+            @Override public String kind() { return kind; }
+
+            @Override public void execute(RunJobDispatch.Job job, int attempt) throws Exception {
+                seen.add(job.runId().value());
+                if (job.runId().equals(first.id())) {
+                    started.countDown();
+                    while (true) {
+                        try {
+                            if (releaseStuck.await(30, TimeUnit.SECONDS)) return;
+                        } catch (InterruptedException ignored) {
+                            // 故意忽略中断，模拟不配合的 handler。
+                        }
+                    }
+                }
+            }
+
+            @Override public boolean terminal(RunJobDispatch.Job job) {
+                return job.runId().equals(second.id());
+            }
+        };
+        runner = new CloudJobRunner(queue, List.of(handler),
+            Duration.ofSeconds(2), Duration.ofMillis(50));
+        runner.start();
+        try {
+            assertTrue(queue.enqueue(new RunJobDispatch.Job(first.id(), kind, "acct-stuck", Map.of())));
+            assertTrue(started.await(5, TimeUnit.SECONDS), "handler 应开始执行");
+            db.db().execute("UPDATE cloud_run_job SET lease_owner='other-worker', lease_until=?, "
+                    + "updated_at=? WHERE run_id=?",
+                System.currentTimeMillis() + 120_000, System.currentTimeMillis(), first.id().value());
+
+            Thread.sleep(300); // 等心跳观测失租并 interrupt 执行线程
+            assertTrue(queue.enqueue(new RunJobDispatch.Job(second.id(), kind, "acct-stuck", Map.of())));
+            var deadline = System.currentTimeMillis() + 6_000;
+            while (System.currentTimeMillis() < deadline) {
+                var state = queue.inspect(second.id()).orElseThrow().asString("state");
+                if ("DONE".equals(state)) break;
+                Thread.sleep(25);
+            }
+            assertEquals("DONE", queue.inspect(second.id()).orElseThrow().asString("state"),
+                "handler 忽略中断时消费循环仍必须继续处理下一条 job；已执行=" + seen);
+            assertEquals("LEASED", queue.inspect(first.id()).orElseThrow().asString("state"),
+                "失租的 job 不得被旧 worker 改成 DONE/FAILED/RETRY");
+        } finally {
+            releaseStuck.countDown();
+        }
+    }
 }

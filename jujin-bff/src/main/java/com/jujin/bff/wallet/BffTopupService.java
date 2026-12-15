@@ -211,6 +211,11 @@ public final class BffTopupService {
             : topups.findByRefundRef(refundRef.strip())
                 .orElseThrow(() -> new BffPaymentException(404, "REFUND_NOT_FOUND",
                     "退款记录不存在: " + refundRef));
+        if (refundRef != null && !refundRef.isBlank()
+                && !refundRef.strip().equals(topup.refundRef())) {
+            throw new BffPaymentException(409, "REFUND_REF_STALE",
+                "该退款号已被新的退款覆盖，请按订单当前 refundRef 处理");
+        }
 
         if (status != null && !status.isBlank()) {
             String s = status.strip().toUpperCase(java.util.Locale.ROOT);
@@ -273,6 +278,13 @@ public final class BffTopupService {
         var topup = topups.findByRefundRef(refundRef)
             .orElseThrow(() -> new BffPaymentException(404, "REFUND_NOT_FOUND",
                 "退款记录不存在: " + refundRef));
+        if (!refundRef.equals(topup.refundRef())) {
+            // 旧退款号的晚到回调：订单已发起新退款，旧结果不能再改当前状态/钱包。
+            System.err.printf("[bff] stale refund callback ignored ref=%s current=%s "
+                    + "topup=%s status=%s order=%s%n", refundRef, topup.refundRef(),
+                topup.id(), status, topup.status());
+            return topup;
+        }
         if (topup.status() == BffTopup.Status.REFUNDED) return topup;
         if ("FAILED".equalsIgnoreCase(status)) {
             if (topup.status() == BffTopup.Status.PAID) return topup;   // 回调重试：幂等

@@ -409,12 +409,41 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
     }
 
     @Override public Optional<BffTopup> findByRefundRef(String refundRef) {
-        try (Connection c = db.open();
-             PreparedStatement ps = c.prepareStatement(
+        if (refundRef == null || refundRef.isBlank()) return Optional.empty();
+        try (Connection c = db.open()) {
+            try (PreparedStatement ps = c.prepareStatement(
                  "SELECT * FROM bff_topup WHERE refund_ref=?")) {
-            ps.setString(1, refundRef);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+                ps.setString(1, refundRef);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) return Optional.of(map(rs));
+                }
+            }
+            // 旧退款号被新退款覆盖后，bff_topup.refund_ref 只保留当前值；
+            // 扣款流水 reference 仍保留历史 refundRef（refund-topup:<id>:<ref>），
+            // 晚到的旧 FAILED 回调据此仍能定位订单并幂等忽略，而不是 404 让渠道无限重试。
+            String suffix = ":" + refundRef;
+            String topupId = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT reference FROM bff_wallet_tx WHERE reference LIKE 'refund-topup:%' " +
+                     "AND right(reference, ?) = ? LIMIT 1")) {
+                ps.setInt(1, suffix.length());
+                ps.setString(2, suffix);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        String reference = rs.getString(1);
+                        int start = "refund-topup:".length();
+                        int end = reference.length() - suffix.length();
+                        if (end > start) topupId = reference.substring(start, end);
+                    }
+                }
+            }
+            if (topupId == null) return Optional.empty();
+            try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT * FROM bff_topup WHERE id=?")) {
+                ps.setString(1, topupId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+                }
             }
         } catch (SQLException e) {
             throw new IllegalStateException("按退款号读取充值订单失败", e);

@@ -106,6 +106,23 @@ class TurnRunnerLeaseLeakTest {
         }
     }
 
+
+    /** 执行段 finally 在写状态前自身抛异常：仍必须写回非 RUNNING 并释放租约。 */
+    @Test
+    void executionFinallyFailureStillFinalizesStateAndReleasesLease() {
+        var real = new SessionStore(new InMemorySessionRepository());
+        var leases = new ThrowingIsCancelledLeaseStore();
+        try (var turns = runner(real, leases)) {
+            var result = turns.run(ACC, SID, ctx -> "ok", null);
+            assertTrue(result.ok(), result.error());
+            assertEquals(SessionStore.TurnState.IDLE,
+                real.turnState(ACC, SID), "收尾步骤异常不能把会话留在 RUNNING");
+            assertFalse(leases.isRunning(KEY), "收尾步骤异常仍必须释放会话闸");
+            var second = turns.run(ACC, SID, ctx -> "ok-2", null);
+            assertTrue(second.ok(), second.error());
+        }
+    }
+
     private static final class FailingClearStallLeaseStore implements TurnLeaseStore {
         private final InMemoryTurnLeaseStore delegate = new InMemoryTurnLeaseStore();
         private final AtomicInteger failures = new AtomicInteger(1);
@@ -138,6 +155,45 @@ class TurnRunnerLeaseLeakTest {
             if (failures.getAndDecrement() > 0) {
                 throw new IllegalStateException("模拟 clearStall 失败");
             }
+            delegate.clearStall(key);
+        }
+        @Override public int cancellingCount() {
+            return delegate.cancellingCount();
+        }
+    }
+
+    private static final class ThrowingIsCancelledLeaseStore implements TurnLeaseStore {
+        private final InMemoryTurnLeaseStore delegate = new InMemoryTurnLeaseStore();
+        private final AtomicInteger failures = new AtomicInteger(1);
+
+        @Override public boolean tryStart(SessionKey key, long generation) {
+            return delegate.tryStart(key, generation);
+        }
+        @Override public void heartbeat(SessionKey key, long generation) {
+            delegate.heartbeat(key, generation);
+        }
+        @Override public void finish(SessionKey key, long generation) {
+            delegate.finish(key, generation);
+        }
+        @Override public boolean isRunning(SessionKey key) {
+            return delegate.isRunning(key);
+        }
+        @Override public boolean cancel(SessionKey key) {
+            return delegate.cancel(key);
+        }
+        @Override public boolean isCancelled(SessionKey key) {
+            if (failures.getAndDecrement() > 0) {
+                throw new IllegalStateException("模拟 isCancelled 失败");
+            }
+            return delegate.isCancelled(key);
+        }
+        @Override public void clearCancel(SessionKey key) {
+            delegate.clearCancel(key);
+        }
+        @Override public boolean markStall(SessionKey key) {
+            return delegate.markStall(key);
+        }
+        @Override public void clearStall(SessionKey key) {
             delegate.clearStall(key);
         }
         @Override public int cancellingCount() {

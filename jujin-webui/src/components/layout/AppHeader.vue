@@ -58,7 +58,7 @@
           <NButton size="small" secondary>设置</NButton>
         </router-link>
         <NButton @click="refresh" :loading="marketStore.loading" :disabled="diagStore.diagLoading" size="small">刷新</NButton>
-        <NButton @click="collect" size="small" secondary :disabled="diagStore.diagLoading" v-if="auth.can('data_backfill') && marketStore.activeMarket==='CN'">采集</NButton>
+        <NButton @click="collect" size="small" secondary :disabled="diagStore.diagLoading" v-if="!auth.isCloud && auth.can('data_backfill') && marketStore.activeMarket==='CN'">采集</NButton>
         <router-link to="/batch" v-if="auth.can('batch')">
           <NButton size="small" type="primary" secondary :disabled="diagStore.diagLoading" v-if="marketStore.activeMarket==='CN'">
             批量评分
@@ -163,6 +163,8 @@ function topicLabel(t: string) {
 
 function refresh() { marketStore.fetchQuotes() }
 async function collect() {
+  // 采集是 local-only：cloud BFF 已把 scheduler 运维端点移出代理白名单，避免 404。
+  if (auth.isCloud) return
   try {
     // 契约：started（已排队，带 runId/note）/ skipped（带 reason）/ 未知任务（HTTP 400，带 error）
     const data = await api.post<SchedulerRunNow>('/api/scheduler/collect/run')

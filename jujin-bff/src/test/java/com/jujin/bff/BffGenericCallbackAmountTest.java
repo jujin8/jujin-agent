@@ -85,4 +85,29 @@ class BffGenericCallbackAmountTest {
             bff.stop(0);
         }
     }
+
+    @Test
+    void missingAmountIsRejectedAndNothingIsCredited() throws Exception {
+        var pg = BffTestPg.pg();
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        var topup = topups.create("acct-no-amount", new BigDecimal("5.00"), "CNY",
+            "generic-no-amount");
+
+        var bff = BffApplication.start(0, config());
+        try {
+            int port = bff.getAddress().getPort();
+            var rejected = callback(port,
+                "{\"topupId\":\"" + topup.id() + "\",\"status\":\"PAID\","
+                    + "\"providerRef\":\"pay-1\"}");
+            assertEquals(400, rejected.statusCode(), rejected.body());
+            assertTrue(rejected.body().contains("amount"), rejected.body());
+            assertEquals(BffTopup.Status.PENDING,
+                topups.find(topup.id()).orElseThrow().status());
+            assertEquals(0, BigDecimal.ZERO.compareTo(
+                wallets.wallet("acct-no-amount").balance()));
+        } finally {
+            bff.stop(0);
+        }
+    }
 }

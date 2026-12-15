@@ -95,7 +95,7 @@ class BffAuthHttpTest {
             assertTrue(topup.body().contains("https://pay.example/checkout"));
 
             String callbackBody = "{\"topupId\":\"" + topupId
-                + "\",\"status\":\"PAID\",\"providerRef\":\"pay-1\"}";
+                + "\",\"status\":\"PAID\",\"providerRef\":\"pay-1\",\"amount\":\"5.00\"}";
             String timestamp = Long.toString(java.time.Instant.now().getEpochSecond());
             String signature = BffSignature.sign("p".repeat(32), timestamp, callbackBody);
             var callback = HttpClient.newHttpClient().send(
@@ -160,7 +160,7 @@ class BffAuthHttpTest {
             String topupId = BffJson.stringFields(topup.body()).get("id");
 
             String callbackBody = "{\"topupId\":\"" + topupId
-                + "\",\"status\":\"PAID\",\"providerRef\":\"pay-1\"}";
+                + "\",\"status\":\"PAID\",\"providerRef\":\"pay-1\",\"amount\":\"5.00\"}";
             String timestamp = Long.toString(java.time.Instant.now().getEpochSecond());
             String signature = BffSignature.sign("p".repeat(32), timestamp, callbackBody);
             var callback = HttpClient.newHttpClient().send(

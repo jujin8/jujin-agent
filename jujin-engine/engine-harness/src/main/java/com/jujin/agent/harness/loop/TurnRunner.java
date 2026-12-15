@@ -359,6 +359,10 @@ public final class TurnRunner implements AutoCloseable {
         boolean beginTurnDone = false;
         boolean executionStarted = false;
         boolean released = false;
+        boolean stateFinalized = false;
+        String error = null;
+        boolean awaiting = false;
+        java.util.List<String> asked = java.util.List.of();
         String prepError = "本轮准备失败";
         try {
         turnId = com.jujin.agent.runtime.event.TurnIds.orNew(requestedTurnId);
@@ -402,10 +406,7 @@ public final class TurnRunner implements AutoCloseable {
         beat = heartbeat.start(recorder, key, generation);
         executionStarted = true;
 
-        String error = null;
-        boolean awaiting = false;
         boolean aborted = false;
-        java.util.List<String> asked = java.util.List.of();
         final boolean rebuildingTurn = rebuilding;
         final com.jujin.agent.runtime.context.ContextRebuild.Status rebuildStatus = rebuild;
         try {
@@ -436,42 +437,55 @@ public final class TurnRunner implements AutoCloseable {
             error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             LOG.warn("turn 执行失败 session={}: {}", sessionId, error);
         } finally {
-            beat.cancel(false);
+            // 收尾各步独立兜底：任何一步抛 RuntimeException 都不能跳过状态写回，
+            // 否则会话会停在 RUNNING（外层 finally 虽有租约兜底，但看不到 error/awaiting）。
+            try {
+                beat.cancel(false);
+            } catch (RuntimeException e) {
+                LOG.warn("turn 心跳取消失败 session={}: {}", sessionId, e.getMessage());
+            }
             // body 可能不是 TurnExecution（定时任务/诊断）。重建轮如果没有任何收尾事件，
             // 在这里按 error 记 completed/failed；否则下一次状态会永远停在 rebuilding。
             if (rebuildingTurn) {
-                var after = com.jujin.agent.runtime.context.ContextRebuild.status(recorder.visibleHistory());
-                if (after.state() == com.jujin.agent.runtime.context.ContextRebuild.State.REBUILDING) {
-                    var done = error == null
-                        ? after.completed(0, 0)
-                        : after.failed(error, 0, 0);
-                    recorder.progress(
-                        com.jujin.agent.runtime.event.SessionEventType.CONTEXT_REBUILD.type(),
-                        com.jujin.agent.runtime.context.ContextRebuild.data(done));
+                try {
+                    var after = com.jujin.agent.runtime.context.ContextRebuild.status(
+                        recorder.visibleHistory());
+                    if (after.state() == com.jujin.agent.runtime.context.ContextRebuild.State.REBUILDING) {
+                        var done = error == null
+                            ? after.completed(0, 0)
+                            : after.failed(error, 0, 0);
+                        recorder.progress(
+                            com.jujin.agent.runtime.event.SessionEventType.CONTEXT_REBUILD.type(),
+                            com.jujin.agent.runtime.context.ContextRebuild.data(done));
+                    }
+                } catch (RuntimeException e) {
+                    LOG.warn("turn 重建状态收尾失败 session={}: {}", sessionId, e.getMessage());
                 }
             }
             // 停止标记要在这里读：下面会清掉它，而"这一轮是被停的"是结果的一部分
-            aborted = isCancelled(accountId, sessionId);
-            // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
             try {
-                if (error != null) recorder.fail(error);
-                else if (awaiting) recorder.awaitUser(asked);
-                else recorder.endTurn();
+                aborted = isCancelled(accountId, sessionId);
             } catch (RuntimeException e) {
-                LOG.warn("turn 状态收尾失败 session={}: {}", sessionId, e.getMessage());
+                LOG.warn("turn 读取取消标记失败 session={}: {}", sessionId, e.getMessage());
             }
+            // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
+            stateFinalized = finalizeState(recorder, error, awaiting, asked, sessionId);
             // 一轮结束后顺手收拾事件流（只在超过阈值时才真的重写；失败不影响这一轮）
             try {
                 store.compactIfNeeded(accountId, sessionId);
             } catch (RuntimeException e) {
                 LOG.debug("事件流压缩跳过 session={}: {}", sessionId, e.getMessage());
             }
-            leases.clearCancel(key);
+            try {
+                leases.clearCancel(key);
+            } catch (RuntimeException e) {
+                LOG.warn("turn 清理取消标记失败 session={}: {}", sessionId, e.getMessage());
+            }
             // **闸必须最后放**：状态收尾写完才允许下一轮进来，
             // 否则下一轮的 beginTurn 可能被本轮的收尾覆盖。
             leases.finish(key, generation);
             released = true;
-            if (turnId.equals(activeTurns.get(key))) activeTurns.remove(key);
+            if (turnId != null && turnId.equals(activeTurns.get(key))) activeTurns.remove(key);
         }
 
         int eventsAfter = recorder.visibleHistory().size();
@@ -487,7 +501,13 @@ public final class TurnRunner implements AutoCloseable {
         } finally {
             if (!released) {
                 // 兜底收尾：准备阶段失败，或执行段 finally 在 finish 之前自己抛了。
-                if (beat != null) beat.cancel(false);
+                if (beat != null) {
+                    try {
+                        beat.cancel(false);
+                    } catch (RuntimeException e) {
+                        LOG.warn("turn 兜底取消失败 session={}: {}", sessionId, e.getMessage());
+                    }
+                }
                 if (!executionStarted && beginTurnDone && recorder != null) {
                     // beginTurn 已写 RUNNING 但 body 没跑：best-effort 写失败态。
                     try {
@@ -496,12 +516,40 @@ public final class TurnRunner implements AutoCloseable {
                         LOG.warn("turn 准备失败后的状态收尾失败 session={}: {}",
                             sessionId, ignored.getMessage());
                     }
+                } else if (executionStarted && recorder != null && !stateFinalized) {
+                    // 执行段收尾在写状态前就抛了：至少写回非 RUNNING，租约仍会释放。
+                    finalizeState(recorder, error != null ? error : "本轮收尾失败",
+                        awaiting, asked, sessionId);
                 }
-                leases.clearCancel(key);
-                leases.finish(key, generation);
+                try {
+                    leases.clearCancel(key);
+                } catch (RuntimeException e) {
+                    LOG.warn("turn 兜底清理取消标记失败 session={}: {}", sessionId, e.getMessage());
+                }
+                try {
+                    leases.finish(key, generation);
+                } catch (RuntimeException e) {
+                    LOG.warn("turn 兜底释放租约失败 session={}: {}", sessionId, e.getMessage());
+                    throw e;
+                }
                 if (turnId != null && turnId.equals(activeTurns.get(key))) activeTurns.remove(key);
             }
         }
+        }
+    }
+
+    private static boolean finalizeState(SessionRecorder recorder, String error,
+                                         boolean awaiting, java.util.List<String> asked,
+                                         String sessionId) {
+        if (recorder == null) return false;
+        try {
+            if (error != null) recorder.fail(error);
+            else if (awaiting) recorder.awaitUser(asked);
+            else recorder.endTurn();
+            return true;
+        } catch (RuntimeException e) {
+            LOG.warn("turn 状态收尾失败 session={}: {}", sessionId, e.getMessage());
+            return false;
         }
     }
 

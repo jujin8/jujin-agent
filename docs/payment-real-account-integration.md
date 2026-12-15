@@ -127,8 +127,8 @@ export BFF_REFUND_AUTO_APPROVE_LIMIT='10.00'
 2. **金额一致性（已实现）**：provider 回调把渠道通知金额传入
    `BffTopupService.markPaid(topupId, providerRef, notifiedAmount)`；PENDING 订单
    的 `notifiedAmount` 必须与 `bff_topup.amount` `compareTo == 0`，否则
-   `400 PAYMENT_AMOUNT_MISMATCH`，订单保持 PENDING、钱包不变。generic 回调仍用
-   不带金额的二参重载（兼容路径）。
+   `400 PAYMENT_AMOUNT_MISMATCH`，订单保持 PENDING、钱包不变。generic HMAC 回调
+   的 PAID 通知也必须携带 `amount`，缺失返回 `400 INVALID_REQUEST`。
 3. **订单状态**：只允许 `PENDING` 充值单被支付通知推进；已退款/已关闭订单不能
    被重放通知重新入账。
 4. **回调幂等**：支付回调依赖 `BffTopupService.markPaid` 的幂等；退款回调依赖
