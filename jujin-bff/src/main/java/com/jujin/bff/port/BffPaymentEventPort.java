@@ -24,8 +24,14 @@ public interface BffPaymentEventPort {
      */
     void release(String provider, String eventId, String token);
 
-    /** 清理已处理且早于 cutoff 的回调事件；只删 PROCESSED，保留处理中事件。 */
-    int purgeProcessedBefore(java.time.Instant cutoff);
+    /**
+     * 把已处理且早于 cutoff 的回调事件从运行账本移入永久归档表；只移动 PROCESSED，
+     * 保留处理中事件。归档后的 eventId 仍被 {@link #claim} 识别为 PROCESSED，
+     * 因此超过保留期的极晚重试也不会被当成新事件重新处理。
+     *
+     * @return 从运行账本移出的行数
+     */
+    int archiveProcessedBefore(java.time.Instant cutoff);
 
     /**
      * 清理崩溃残留的 CLAIMED（received_at 早于 cutoff）。

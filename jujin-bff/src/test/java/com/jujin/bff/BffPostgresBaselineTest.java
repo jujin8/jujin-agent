@@ -33,12 +33,13 @@ class BffPostgresBaselineTest {
                 assertTrue(version >= 10, "V1–V8 的历史账本行必须已清理");
                 assertNotNull(rs.getString(2));
             }
-            assertEquals(11, version, "应包含 V10/V11 增量迁移");
+            assertEquals(12, version, "应包含 V10–V12 增量迁移");
         }
         try (var c = pg.open(); var st = c.createStatement()) {
             for (String table : new String[]{
                 "bff_wallet", "bff_wallet_tx", "bff_bill", "bff_topup",
-                "bff_refresh_token", "bff_user", "bff_login_rate", "bff_payment_event"}) {
+                "bff_refresh_token", "bff_user", "bff_login_rate", "bff_payment_event",
+                "bff_payment_event_archive"}) {
                 try (var rs = st.executeQuery("SELECT to_regclass('" + table + "')")) {
                     assertTrue(rs.next() && rs.getString(1) != null, "缺少表 " + table);
                 }
@@ -68,7 +69,8 @@ class BffPostgresBaselineTest {
             assertNotNull(in);
             String manifest = new String(in.readAllBytes(), StandardCharsets.UTF_8).strip();
             assertEquals("V9__baseline.sql\nV10__payment_event_claim_token.sql\n"
-                + "V11__refund_reason_reissue.sql", manifest);
+                + "V11__refund_reason_reissue.sql\n"
+                + "V12__payment_event_archive.sql", manifest);
         }
     }
 }

@@ -1,3 +1,4 @@
 V9__baseline.sql
 V10__payment_event_claim_token.sql
 V11__refund_reason_reissue.sql
+V12__payment_event_archive.sql

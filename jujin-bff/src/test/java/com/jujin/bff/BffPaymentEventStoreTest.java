@@ -90,28 +90,101 @@ class BffPaymentEventStoreTest {
     }
 
     @Test
-    void purgeOnlyRemovesOldProcessedEvents() throws Exception {
-        var store = new BffPostgresPaymentEventStore(BffTestPg.pg());
+    void archiveOnlyMovesOldProcessedEventsAndKeepsPermanentDedup() throws Exception {
+        var pg = BffTestPg.pg();
+        var store = new BffPostgresPaymentEventStore(pg);
         claim(store, "old-processed");
         store.markProcessed("wechat", "old-processed");
         claim(store, "new-processed");
         store.markProcessed("wechat", "new-processed");
         claim(store, "in-progress");
 
-        try (var c = BffTestPg.pg().open(); var ps = c.prepareStatement(
+        try (var c = pg.open(); var ps = c.prepareStatement(
             "UPDATE bff_payment_event SET processed_at=? WHERE event_id='old-processed'")) {
             ps.setTimestamp(1, java.sql.Timestamp.from(
                 java.time.Instant.now().minus(java.time.Duration.ofDays(120))));
             ps.executeUpdate();
         }
-        int purged = store.purgeProcessedBefore(
+        int archived = store.archiveProcessedBefore(
             java.time.Instant.now().minus(java.time.Duration.ofDays(90)));
-        assertEquals(1, purged);
+        assertEquals(1, archived);
+        assertEquals(1, count(pg, "bff_payment_event_archive", "old-processed"));
+        assertEquals(0, count(pg, "bff_payment_event", "old-processed"),
+            "归档后运行账本不再保留旧行");
         assertEquals(BffPaymentEventPort.Claim.PROCESSED,
             claim(store, "new-processed").claim());
         assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS,
             claim(store, "in-progress").claim());
-        assertEquals(BffPaymentEventPort.Claim.NEW,
-            claim(store, "old-processed").claim(), "清理后可重新 claim");
+        assertEquals(BffPaymentEventPort.Claim.PROCESSED,
+            claim(store, "old-processed").claim(), "归档后极晚重试仍按已处理返回");
+        assertEquals(0, count(pg, "bff_payment_event", "old-processed"),
+            "归档事件 claim 不得在运行账本留下 CLAIMED 行");
+        assertEquals(0, store.archiveProcessedBefore(
+                java.time.Instant.now().minus(java.time.Duration.ofDays(90))),
+            "已归档事件不重复计数");
+    }
+
+    @Test
+    void archivedEventClaimReturnsProcessedAndCleansAnyInsertedClaim() throws Exception {
+        var pg = BffTestPg.pg();
+        var store = new BffPostgresPaymentEventStore(pg);
+        try (var c = pg.open(); var ps = c.prepareStatement(
+            "INSERT INTO bff_payment_event_archive(provider,event_id,event_type,processed_at) " +
+                "VALUES (?,?,?,now())")) {
+            ps.setString(1, "wechat");
+            ps.setString(2, "archived-only");
+            ps.setString(3, "refund");
+            ps.executeUpdate();
+        }
+
+        assertEquals(BffPaymentEventPort.Claim.PROCESSED,
+            claim(store, "archived-only").claim());
+        assertEquals(0, count(pg, "bff_payment_event", "archived-only"),
+            "命中归档不得在主表留下 CLAIMED 行");
+        assertEquals(1, count(pg, "bff_payment_event_archive", "archived-only"));
+    }
+
+    @Test
+    void archiveMoveIsIdempotentWhenArchiveRowAlreadyExists() throws Exception {
+        var pg = BffTestPg.pg();
+        var store = new BffPostgresPaymentEventStore(pg);
+        try (var c = pg.open(); var ps = c.prepareStatement(
+            "INSERT INTO bff_payment_event_archive(provider,event_id,event_type,processed_at) " +
+                "VALUES (?,?,?,now())")) {
+            ps.setString(1, "wechat");
+            ps.setString(2, "already-archived");
+            ps.setString(3, "refund");
+            ps.executeUpdate();
+        }
+        // 模拟历史遗留状态：主表与归档表同时存在同一条 PROCESSED 事件。
+        try (var c = pg.open(); var ps = c.prepareStatement(
+            "INSERT INTO bff_payment_event(provider,event_id,event_type,status,received_at," +
+                "processed_at) VALUES (?,?,?,'PROCESSED',now(),?)")) {
+            ps.setString(1, "wechat");
+            ps.setString(2, "already-archived");
+            ps.setString(3, "refund");
+            ps.setTimestamp(4, java.sql.Timestamp.from(
+                java.time.Instant.now().minus(java.time.Duration.ofDays(120))));
+            ps.executeUpdate();
+        }
+        int moved = store.archiveProcessedBefore(
+            java.time.Instant.now().minus(java.time.Duration.ofDays(90)));
+        assertEquals(1, moved);
+        assertEquals(0, count(pg, "bff_payment_event", "already-archived"));
+        assertEquals(1, count(pg, "bff_payment_event_archive", "already-archived"),
+            "主键冲突时归档保留现有行且不报错");
+        assertEquals(BffPaymentEventPort.Claim.PROCESSED,
+            claim(store, "already-archived").claim());
+    }
+
+    private static int count(BffPostgres pg, String table, String eventId) throws Exception {
+        try (var c = pg.open(); var ps = c.prepareStatement(
+            "SELECT COUNT(*) FROM " + table + " WHERE event_id=?")) {
+            ps.setString(1, eventId);
+            try (var rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
     }
 }

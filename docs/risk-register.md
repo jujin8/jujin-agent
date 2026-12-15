@@ -1,6 +1,6 @@
 # 剩余风险清单
 
-> 最后更新：2026-12-15。记录当前仍未收口的已知风险、已有防护和下一步触发条件。
+> 最后更新：2026-12-16。记录当前仍未收口的已知风险、已有防护和下一步触发条件。
 > 收口后从本表移除并记入 [`CHANGELOG.md`](../CHANGELOG.md)；外部条件满足或产品决定变化时
 > 同步更新 [`remaining-closeout-2026-12-11.md`](remaining-closeout-2026-12-11.md)。
 
@@ -15,7 +15,6 @@
 | 编号 | 风险项 | 级别 | 当前状态 / 防护 | 下一步 / 触发条件 |
 |---|---|---|---|---|
 | PAY-1 | 支付宝回调缺少 `timestamp`/`notify_time` 直接 401 | P2 | 既定防重放策略；缺失/非法/超容差统一 401 `REPLAY_REJECTED` | 旧格式或无时间通知需人工核对渠道记录后处理；不自动放宽验签窗口 |
-| PAY-3 | 回调事件 90 天清理后的极晚重试 | P2 | `bff_payment_event` 的 `PROCESSED` 默认保留 90 天（`BFF_PAYMENT_EVENT_RETENTION_DAYS` 可配）；业务处理幂等 | 极端晚到重试会按新事件处理；若需永久防重放，需扩展事件账本保留策略/归档 |
 | PAY-4 | 真实支付宝/微信账号联调未完成 | P0（外部） | 本地签名桩与金额/渠道身份校验已覆盖；缺少真实商户与公网回调条件 | 沙箱/商户凭据、公网 HTTPS 回调、测试付款人到位后按 [`payment-real-account-integration.md`](payment-real-account-integration.md) 执行 |
 
 ## Runner / 租约
@@ -50,12 +49,13 @@
 | WAIT-3 | 准确率基线 | P3 | 等待结果到期（约 2027-05-02） | 到期后用 `decision_ledger` 计算方向/超额/校准，不用 0/35 提前报基线 |
 | WAIT-4 | q2 涨跌停建模 | P3 | 按此前决定不建模：前收盘缺失/≤0 时 `isLimitUp/isLimitDown` 返回 false，`hasVolume` 无数据也放行 | 停牌复牌等极端场景可能绕过涨跌停判断；仅在产品决定建模时补数据依赖与回测口径 |
 
-## 本轮已收口（2026-12-15）
+## 本轮已收口（2026-12-15 / 2026-12-16）
 
 以下风险已修复并记录于 [`CHANGELOG.md`](../CHANGELOG.md)，不再作为现存条目追踪：
 
 - 退款崩溃窗口：支付宝退款回查、微信查无单/状态归一；
 - PAY-2 退款查无单重发：宽限期后用原 `refundRef`/金额/原始原因自动重发，结果未知保持 `REFUNDING`，仅渠道明确失败回退钱包，累计 `reissueAttempts`（`V11` 迁移）；
+- PAY-3 回调事件永久去重：超期 `PROCESSED` 行不物理丢弃而原子移入 `bff_payment_event_archive`（`V12`），`claim` 同时检查归档表，极晚重试永久按已处理返回；
 - RUN-1 失租终态原子性：`RunLease(ownerId, attempt)` fencing token + `PostgresRunStore.finishGuarded` 单条 SQL 原子校验队列租约，旧 worker 在 `abandoned` 检查后失租也无法写共享终态；
 - 支付回调 claim 所有权 token 与 `V10` 迁移；
 - `watch:review` SSE 输出 `accountId` 泄漏；

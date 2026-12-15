@@ -45,6 +45,9 @@ public final class BffPostgresPaymentEventStore implements BffPaymentEventPort {
     @Override public ClaimResult claim(String provider, String eventId, String eventType) {
         try (Connection c = db.open()) {
             for (int attempt = 0; attempt < 3; attempt++) {
+                if (archived(c, provider, eventId)) {
+                    return new ClaimResult(Claim.PROCESSED, null);
+                }
                 String token = UUID.randomUUID().toString();
                 try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO bff_payment_event(provider,event_id,event_type,status,claim_token) " +
@@ -53,7 +56,15 @@ public final class BffPostgresPaymentEventStore implements BffPaymentEventPort {
                     ps.setString(2, eventId);
                     ps.setString(3, eventType == null ? "" : eventType);
                     ps.setString(4, token);
-                    if (ps.executeUpdate() == 1) return new ClaimResult(Claim.NEW, token);
+                    if (ps.executeUpdate() == 1) {
+                        // 覆盖“查归档 → 归档移动并发发生 → 插入成功”的竞态：
+                        // 先删掉本次刚插入的 CLAIMED，再按已处理返回。
+                        if (archived(c, provider, eventId)) {
+                            deleteClaimed(c, provider, eventId, token);
+                            return new ClaimResult(Claim.PROCESSED, null);
+                        }
+                        return new ClaimResult(Claim.NEW, token);
+                    }
                 }
                 // 崩溃接管：旧 CLAIMED 超过 TTL 后原子改 received_at/claim_token，
                 // 重新交给本次请求处理；旧请求的 release 因 token 不匹配不会误删。
@@ -71,7 +82,7 @@ public final class BffPostgresPaymentEventStore implements BffPaymentEventPort {
                     ps.setString(1, provider);
                     ps.setString(2, eventId);
                     try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) continue; // 并发删除后的极端回退：重试一次各分支
+                        if (!rs.next()) continue; // 并发归档/删除后的极端回退：重试各分支
                         return "PROCESSED".equals(rs.getString("status"))
                             ? new ClaimResult(Claim.PROCESSED, null)
                             : new ClaimResult(Claim.IN_PROGRESS, null);
@@ -81,6 +92,30 @@ public final class BffPostgresPaymentEventStore implements BffPaymentEventPort {
             return new ClaimResult(Claim.IN_PROGRESS, null);
         } catch (SQLException e) {
             throw new IllegalStateException("回调事件 claim 失败", e);
+        }
+    }
+
+    private static boolean archived(Connection c, String provider, String eventId)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+            "SELECT 1 FROM bff_payment_event_archive WHERE provider=? AND event_id=?")) {
+            ps.setString(1, provider);
+            ps.setString(2, eventId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static void deleteClaimed(Connection c, String provider, String eventId, String token)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+            "DELETE FROM bff_payment_event WHERE provider=? AND event_id=? " +
+                "AND status='CLAIMED' AND claim_token=?")) {
+            ps.setString(1, provider);
+            ps.setString(2, eventId);
+            ps.setString(3, token);
+            ps.executeUpdate();
         }
     }
 
@@ -97,14 +132,35 @@ public final class BffPostgresPaymentEventStore implements BffPaymentEventPort {
         }
     }
 
-    @Override public int purgeProcessedBefore(Instant cutoff) {
-        try (Connection c = db.open();
-             PreparedStatement ps = c.prepareStatement(
-                 "DELETE FROM bff_payment_event WHERE status='PROCESSED' AND processed_at < ?")) {
-            ps.setTimestamp(1, java.sql.Timestamp.from(cutoff));
-            return ps.executeUpdate();
+    @Override public int archiveProcessedBefore(Instant cutoff) {
+        try (Connection c = db.open()) {
+            c.setAutoCommit(false);
+            try {
+                int moved;
+                try (PreparedStatement ps = c.prepareStatement(
+                    "WITH moved AS (" +
+                        "DELETE FROM bff_payment_event WHERE status='PROCESSED' " +
+                        "AND processed_at < ? " +
+                        "RETURNING provider, event_id, event_type, processed_at" +
+                    "), ins AS (" +
+                        "INSERT INTO bff_payment_event_archive" +
+                        "(provider, event_id, event_type, processed_at) " +
+                        "SELECT provider, event_id, event_type, processed_at FROM moved " +
+                        "ON CONFLICT (provider, event_id) DO NOTHING RETURNING 1" +
+                    ") SELECT (SELECT count(*) FROM moved)")) {
+                    ps.setTimestamp(1, java.sql.Timestamp.from(cutoff));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        moved = rs.next() ? rs.getInt(1) : 0;
+                    }
+                }
+                c.commit();
+                return moved;
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            }
         } catch (SQLException e) {
-            throw new IllegalStateException("回调事件清理失败", e);
+            throw new IllegalStateException("回调事件归档失败", e);
         }
     }
 

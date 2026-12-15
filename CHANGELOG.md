@@ -1,7 +1,24 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-12-15 | jujin-agent v0.2.1
+> 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
+
+## PAY-3：回调事件永久去重归档（2026-12-16）
+
+- **V12 迁移**：新增 `bff_payment_event_archive(provider, event_id, event_type,
+  processed_at, archived_at)` 主键 `(provider,event_id)`，永久保留最小去重键。
+- **归档**：`BffPaymentEventPort.purgeProcessedBefore` 改为 `archiveProcessedBefore`；
+  `BffPostgresPaymentEventStore` 用单条 CTE 原子执行 `DELETE ... RETURNING` + `INSERT
+  ... ON CONFLICT DO NOTHING`，只移动超过保留期的 `PROCESSED` 行，返回移出条数；
+  `BFF_PAYMENT_EVENT_RETENTION_DAYS=0` 仍表示不归档。
+- **永久去重**：`claim` 循环先查归档表，命中直接返回 `PROCESSED`；插入 `CLAIMED` 后再次
+  检查归档，覆盖“检查归档与归档移动并发”的竞态，命中时删除刚插入的 claim 行；归档事件
+  极晚重试不再进入业务处理，也不在主表留下 `CLAIMED`。
+- **维护日志**：清理任务字段 `paymentEventsPurged` 改为 `paymentEventsArchived`。
+- **测试**：更新/新增 `BffPaymentEventStoreTest`（只归档旧 PROCESSED、归档后 claim 返回
+  PROCESSED 且主表无残留、归档表已存在时幂等、极晚重试归档命中）；同步 V12 迁移断言与
+  `BffTestPg.clean` 归档表 truncate；更新 `deployment.md`、`refactor-state.md`、
+  `migration-window.md`、`risk-register.md`。
 
 ## RUN-1：失租终态原子性（2026-12-15）
 

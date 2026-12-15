@@ -191,7 +191,7 @@ artifactId  runtime
 | P0 | 迁移窗口关闭 | 已完成（2026-12-11 提前关闭） | 运行时自动迁移已删除；旧数据走离线迁移；`check-retired.sh` 改为静态防复活；记录见 [`migration-window-closeout-2026-12-31.md`](migration-window-closeout-2026-12-31.md) |
 | P1 | 生产 Nginx/TLS/SSE 验收 | 配置/TLS/HTTP2/聊天 SSE/会话 events SSE 本机真实 BFF+stub Agent 已通过；`/readyz` 限流 + BFF 1s 缓存已加；真实域名/证书/公网待验收 | 真实域名/证书、公网链路、真实 Cloud/Agent 与生产 PG；见 [`nginx-webhook-acceptance-2026-12-11.md`](nginx-webhook-acceptance-2026-12-11.md) |
 | P1 | 真实告警 Webhook | 通用外部 HTTPS+HMAC 通过；三家用无效 token 的真实 200+errcode 错误已正确判失败；失败 detail 已脱敏 URL/错误文本；有效企业凭据成功投递待验收 | 企业微信/钉钉/飞书有效凭据逐家验证成功投递、限流/签名和重试；见 [`nginx-webhook-acceptance-2026-12-11.md`](nginx-webhook-acceptance-2026-12-11.md) |
-| P1 | `bff_payment_event` 保留策略 | 已完成 | 后台清理 90 天前 PROCESSED 事件，保留处理中事件；`BFF_PAYMENT_EVENT_RETENTION_DAYS=0` 可关闭，清理计数写维护日志 |
+| P1 | `bff_payment_event` 保留策略 | 已完成 | 后台把 90 天前 PROCESSED 事件原子归档到 `bff_payment_event_archive`（V12），归档表永久保留去重键，`claim` 命中归档仍返回 PROCESSED；保留处理中事件；`BFF_PAYMENT_EVENT_RETENTION_DAYS=0` 可关闭，归档计数写维护日志 |
 | P1 | 退款人工对账入口 | 已完成 | 密钥保护的 `POST /bff/v1/payments/refunds/reconcile`；可查询渠道或显式确认 SUCCESS/FAILED，见 [`bff-refund-reconcile.md`](bff-refund-reconcile.md) |
 | P1 | 支付回调金额/渠道身份校验 | 已完成 | provider 回调金额与订单金额 `compareTo` 一致，不一致 `400 PAYMENT_AMOUNT_MISMATCH` 且不入账；支付宝 `app_id`、微信 `mchid`/`appid` 缺失或不符返回 401；本地签名桩与单测覆盖拒绝路径。真实商户凭据联调仍属 P0 |
 | P2 | Cloud full 诊断性能 | 已收尾记录（2026-12-11）：功能可用，历史 546–649s；性能优化待后续复测 + 行为批准 | 环境具备后按 [`cloud-diagnosis-performance-baseline-2026-12-11.md`](cloud-diagnosis-performance-baseline-2026-12-11.md) 跑 3 次，再定轮次/模型/并行策略和发布门禁；当前不做代码改动 |
