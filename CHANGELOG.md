@@ -3,6 +3,23 @@
 > 最后更新: 2026-12-15 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## RUN-1：失租终态原子性（2026-12-15）
+
+- **fencing token**：新增 `RunLease(ownerId, attempt)`；cloud worker 把队列
+  `lease_owner + attempts` 随执行传给 handler。`RunStore.finishGuarded(...)` 默认回退
+  `finish` 供 local 使用；`PostgresRunStore` 覆盖为单条 `UPDATE cloud_run ... WHERE
+  status IN ('QUEUED','RUNNING') AND EXISTS (SELECT 1 FROM cloud_run_job j WHERE
+  j.run_id=cloud_run.run_id AND j.state='LEASED' AND j.lease_owner=? AND j.attempts=?
+  AND j.lease_until > ?)`，队列租约失配/过期/run 已终态时返回 false 不写。
+- **执行链路**：`CloudJobHandler` 增加带 `RunLease` 的 `execute/fail` 重载（旧签名保留兼容）；
+  `CloudJobRunner` 构造并透传租约；`DiagnosisCloudJobHandler` 透传给
+  `DiagnosisRunService.executeQueued(..., lease, abandoned)`，`fail` 改用 guarded finish；
+  `DiagnosisRunService` 所有终态分支经 `finishGuarded`，被拒绝时丢弃结果并清理孤儿全文。
+  保留 `abandoned` 探针用于提前停手/跳过对象写入；`cancel`/`interruptLeftovers` 与本地路径不变。
+- **测试**：`PostgresRunStoreGuardedFinishTest` 覆盖 owner/attempt/过期/接管/已终态；
+  `DiagnosisRunAbandonedTest` 覆盖失租后 guarded finish 拒绝并清理结果对象；
+  `CloudJobRunnerTest`、`CloudJobRunnerLeaseTest`、`PostgresRunJobQueueTest` 通过。
+
 ## PAY-2：退款查无单重发策略（2026-12-15）
 
 - **数据**：`bff_topup` 新增 V11 迁移 `refund_reason`（首次退款原因，重发请求保持一致）与

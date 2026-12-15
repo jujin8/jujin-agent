@@ -5,9 +5,11 @@ import com.jujin.agent.assess.core.DiagnosisResult;
 import com.jujin.agent.assess.engine.DiagnosisPort;
 import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.cloud.PostgresTestSupport;
+import com.jujin.agent.cloud.store.job.PostgresRunJobQueue;
 import com.jujin.agent.cloud.store.job.PostgresRunStore;
 import com.jujin.agent.runtime.run.RunCancellations;
 import com.jujin.agent.runtime.run.RunJobDispatch;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.object.ObjectStoragePort;
@@ -19,7 +21,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -141,6 +145,43 @@ class DiagnosisRunAbandonedTest {
         assertEquals(RunStatus.RUNNING, runs.get(run.id()).orElseThrow().status(),
             "失租后的异常分支不得写 FAILED");
         assertEquals(0, objects.puts.get());
+    }
+
+    @Test
+    void staleLeaseFinishIsRejectedAndWrittenResultIsCleanedUp() {
+        var kind = "test.guard.stale." + System.nanoTime();
+        var queue = new PostgresRunJobQueue(db);
+        var objects = new RecordingObjects();
+        DiagnosisPort port = new DiagnosisPort() {
+            @Override public DiagnosisResult light(String accountId, String code, Market market,
+                    String style, DiagnosisEvent.Listener l) {
+                throw new UnsupportedOperationException();
+            }
+            @Override public DiagnosisResult full(String accountId, String code, Market market,
+                    String style, DiagnosisEvent.Listener l) {
+                return result();
+            }
+        };
+        var service = new DiagnosisRunService(port, runs, new RunCancellations(), objects,
+            RunJobDispatch.INLINE);
+        var run = runs.create(kind, "guard-stale", "stale lease");
+        queue.enqueue(new RunJobDispatch.Job(run.id(), kind, "guard-stale",
+            Map.of("code", "600519", "market", "CN")));
+        var claimed = queue.claim("worker-a", kind, Duration.ofSeconds(30)).orElseThrow();
+        runs.markRunning(run.id());
+
+        // 检查 abandoned 为 false，但执行前数据库租约已被其它 worker 接管：
+        // 终态写必须被租约条件拒绝，且已经写出的结果对象要被清理。
+        db.db().execute("UPDATE cloud_run_job SET lease_owner='worker-b', attempts=attempts+1, "
+            + "lease_until=? WHERE run_id=?",
+            System.currentTimeMillis() + 120_000, run.id().value());
+        service.executeQueued(run.id(), run.accountId(), "600519", Market.CN, null,
+            new RunLease("worker-a", claimed.attempts()), () -> false);
+
+        assertEquals(RunStatus.RUNNING, runs.get(run.id()).orElseThrow().status(),
+            "旧租约不得写终态");
+        assertEquals(1, objects.puts.get(), "执行完成仍会先写结果对象");
+        assertEquals(1, objects.deletes.get(), "终态被拒绝后必须清理结果对象");
     }
 
     @Test

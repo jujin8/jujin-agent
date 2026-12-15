@@ -22,7 +22,6 @@
 
 | 编号 | 风险项 | 级别 | 当前状态 / 防护 | 下一步 / 触发条件 |
 |---|---|---|---|---|
-| RUN-1 | 失租后的取消是协作式的；`abandoned` 检查到 DB 写入间有极窄翻转窗口 | P1 | 已发出的 LLM 调用/当前 DAG 节点会跑完；失租时停止写共享终态并清理结果对象；终态写入依赖队列 `lease_owner` CAS | 保留为最终一致窗口；若出现重复终态告警，再评估把租约持有凭据下沉到 run 终态条件更新 |
 | RUN-2 | 刚完成、心跳尚未观测到失租时仍可能写一次队列终态 | P2 | `lease_until` 保护 + `lease_owner` CAS 兜底；失租后不 complete/retry/fail | 观察多副本极端网络分区场景；必要时让 run 终态写与队列完成共享同一租约条件 |
 
 ## Cloud / 运维 / 安全边界
@@ -57,6 +56,7 @@
 
 - 退款崩溃窗口：支付宝退款回查、微信查无单/状态归一；
 - PAY-2 退款查无单重发：宽限期后用原 `refundRef`/金额/原始原因自动重发，结果未知保持 `REFUNDING`，仅渠道明确失败回退钱包，累计 `reissueAttempts`（`V11` 迁移）；
+- RUN-1 失租终态原子性：`RunLease(ownerId, attempt)` fencing token + `PostgresRunStore.finishGuarded` 单条 SQL 原子校验队列租约，旧 worker 在 `abandoned` 检查后失租也无法写共享终态；
 - 支付回调 claim 所有权 token 与 `V10` 迁移；
 - `watch:review` SSE 输出 `accountId` 泄漏；
 - cloud 对象存储四参分页与 S3 服务端翻页；

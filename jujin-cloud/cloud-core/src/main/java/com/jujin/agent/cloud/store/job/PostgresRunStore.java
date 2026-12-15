@@ -4,6 +4,7 @@ import com.jujin.agent.cloud.store.CloudDatabase;
 
 import com.jujin.agent.runtime.run.RunHandle;
 import com.jujin.agent.runtime.run.RunId;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.freeway.db.Database;
@@ -66,15 +67,10 @@ public final class PostgresRunStore implements RunStore {
 
     @Override
     public void finish(RunId id, RunStatus status, String summary, String error) {
-        if (status == null || !status.terminal()) {
-            throw new IllegalArgumentException("finish 只接受终态，收到 " + status);
-        }
+        validateFinish(id, status, error);
         var h = require(id);
         if (!h.status().canMoveTo(status)) {
             throw new IllegalStateException("run " + id + " 已经是 " + h.status() + "，不能再改成 " + status);
-        }
-        if (status == RunStatus.FAILED && (error == null || error.isBlank())) {
-            throw new IllegalArgumentException("FAILED 必须带 error（run " + id + "）");
         }
         long now = System.currentTimeMillis();
         int rows = db.execute("UPDATE cloud_run SET status = ?, finished_at = ?, summary = ?, error = ?, "
@@ -82,6 +78,37 @@ public final class PostgresRunStore implements RunStore {
             status.name(), now, summary, error, now, id.value(), h.status().name()).rows();
         if (rows == 0) {
             throw new IllegalStateException("run " + id + " 状态已被并发修改");
+        }
+    }
+
+    /**
+     * 条件终态写：终态迁移条件与队列租约所有权在同一个 SQL 里原子校验。
+     * 队列进入重领/失租后，旧执行的 UPDATE 影响 0 行，返回 false，不覆盖终态。
+     */
+    @Override
+    public boolean finishGuarded(RunId id, RunStatus status, String summary, String error,
+                                 RunLease lease) {
+        validateFinish(id, status, error);
+        if (lease == null) return false;
+        long now = System.currentTimeMillis();
+        int rows = db.execute("UPDATE cloud_run SET status = ?, finished_at = ?, summary = ?, "
+                + "error = ?, started_at = COALESCE(started_at, ?) "
+                + "WHERE run_id = ? AND status IN (?, ?) "
+                + "AND EXISTS (SELECT 1 FROM cloud_run_job j "
+                + "WHERE j.run_id = cloud_run.run_id AND j.state = 'LEASED' "
+                + "AND j.lease_owner = ? AND j.attempts = ? AND j.lease_until > ?)",
+            status.name(), now, summary, error, now, id.value(),
+            RunStatus.QUEUED.name(), RunStatus.RUNNING.name(),
+            lease.ownerId(), lease.attempt(), now).rows();
+        return rows == 1;
+    }
+
+    private static void validateFinish(RunId id, RunStatus status, String error) {
+        if (status == null || !status.terminal()) {
+            throw new IllegalArgumentException("finish 只接受终态，收到 " + status);
+        }
+        if (status == RunStatus.FAILED && (error == null || error.isBlank())) {
+            throw new IllegalArgumentException("FAILED 必须带 error（run " + id + "）");
         }
     }
 

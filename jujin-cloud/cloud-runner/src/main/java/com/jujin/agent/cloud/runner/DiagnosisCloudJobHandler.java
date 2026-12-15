@@ -2,6 +2,7 @@ package com.jujin.agent.cloud.runner;
 
 import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.runtime.run.RunJobDispatch;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.agent.storage.Market;
@@ -32,7 +33,7 @@ public final class DiagnosisCloudJobHandler implements CloudJobHandler {
     @Override public String kind() { return DiagnosisRunService.KIND; }
 
     @Override
-    public void execute(RunJobDispatch.Job job, int attempt) {
+    public void execute(RunJobDispatch.Job job, RunLease lease) {
         var payload = job.payload();
         String code = payload.get("code");
         if (code == null || code.isBlank()) {
@@ -49,7 +50,7 @@ public final class DiagnosisCloudJobHandler implements CloudJobHandler {
         active.add(runKey);
         try {
             diagnoses.executeQueued(job.runId(), job.accountId(), code, market,
-                payload.get("style"), () -> leaseLost.contains(runKey));
+                payload.get("style"), lease, () -> leaseLost.contains(runKey));
         } finally {
             active.remove(runKey);
             leaseLost.remove(runKey);
@@ -71,11 +72,14 @@ public final class DiagnosisCloudJobHandler implements CloudJobHandler {
     }
 
     @Override
-    public void fail(RunJobDispatch.Job job, String reason) {
+    public void fail(RunJobDispatch.Job job, String reason, RunLease lease) {
         var current = runs.get(job.runId()).orElse(null);
         if (current == null || current.terminal()) return;
         try {
-            runs.finish(job.runId(), RunStatus.FAILED, null, reason);
+            if (!runs.finishGuarded(job.runId(), RunStatus.FAILED, null, reason, lease)) {
+                LOG.info("[cloud-runner] fail skipped, lease lost or run terminal run={}",
+                    job.runId());
+            }
         } catch (IllegalStateException ignored) {
             // 用户取消或其它 runner 已抢先落终态，结果作废。
         }

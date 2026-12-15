@@ -1,6 +1,7 @@
 package com.jujin.agent.cloud.runner;
 
 import com.jujin.agent.runtime.run.RunJobDispatch;
+import com.jujin.agent.runtime.run.RunLease;
 
 /**
  * Cloud Runner 的领域执行插件。
@@ -12,8 +13,19 @@ public interface CloudJobHandler {
 
     String kind();
 
-    /** 执行一次已领取的 job。异常表示本次执行失败，由 Runner 统一决定 retry/终态。 */
-    void execute(RunJobDispatch.Job job, int attempt) throws Exception;
+    /** 执行一次已领取的 job（旧签名，保留测试/简单 handler 兼容）。 */
+    default void execute(RunJobDispatch.Job job, int attempt) throws Exception {
+        throw new UnsupportedOperationException(
+            "CloudJobHandler 必须实现 execute(job, attempt) 或 execute(job, lease)");
+    }
+
+    /**
+     * 执行一次已领取的 job，并携带本次执行的租约凭据（fencing token）。
+     * 默认回落到旧签名；需要原子终态写入的 handler 应覆盖本方法。
+     */
+    default void execute(RunJobDispatch.Job job, RunLease lease) throws Exception {
+        execute(job, lease.attempt());
+    }
 
     /** 领域状态是否已经终态；已终态时 Runner 不应再 retry。 */
     default boolean terminal(RunJobDispatch.Job job) {
@@ -22,6 +34,11 @@ public interface CloudJobHandler {
 
     /** 达到最大尝试次数时，把领域状态落为失败。 */
     default void fail(RunJobDispatch.Job job, String reason) { }
+
+    /** 带租约凭据的失败落盘；默认回落到旧签名。 */
+    default void fail(RunJobDispatch.Job job, String reason, RunLease lease) {
+        fail(job, reason);
+    }
 
     /** 心跳时观察共享取消/状态；不要在这里做长耗时操作。 */
     default void onHeartbeat(RunJobDispatch.Job job) { }

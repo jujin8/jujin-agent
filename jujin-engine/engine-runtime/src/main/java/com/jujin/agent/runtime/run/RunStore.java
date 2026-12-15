@@ -48,6 +48,22 @@ public interface RunStore {
      */
     void finish(RunId id, RunStatus status, String summary, String error);
 
+    /**
+     * 带执行租约的终态写入：仅当 {@code lease} 当前仍持有该 run 的队列租约时写入。
+     *
+     * <p>默认实现退化为 {@link #finish}，供 local/内存实现使用（没有多 worker 队列）。
+     * cloud 的 Postgres 实现必须覆盖为**单条条件更新**（把队列租约状态、owner、attempt、
+     * 未过期校验与终态迁移放在同一个 SQL 里），避免“调用方检查租约 → 写库”之间的翻转窗口。
+     *
+     * @return {@code true} = 终态已写入；{@code false} = 租约已丢失/过期或 run 已终态，
+     *         本次结果作废，调用方不得再写结果对象或覆盖终态
+     */
+    default boolean finishGuarded(RunId id, RunStatus status, String summary, String error,
+                                  RunLease lease) {
+        finish(id, status, summary, error);
+        return true;
+    }
+
     /** 读一条；不存在返回空（**不抛**：查询是高频路径，缺失是常态）。 */
     Optional<RunHandle> get(RunId id);
 

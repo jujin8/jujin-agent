@@ -10,6 +10,7 @@ import com.jujin.agent.runtime.run.RunHandle;
 import com.jujin.agent.runtime.run.RunId;
 import com.jujin.agent.runtime.run.RunJobDispatch;
 import com.jujin.agent.runtime.run.RunJobSubmissionPort;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.agent.runtime.run.RunStatus;
 import com.jujin.agent.runtime.run.RunStore;
 import com.jujin.agent.storage.Market;
@@ -231,18 +232,28 @@ public final class DiagnosisRunService {
      * 执行本身仍是同一条 {@link #execute} 路径，因此进度、取消和终态语义不变。
      */
     public void executeQueued(RunId id, String accountId, String code, Market market, String style) {
-        executeQueued(id, accountId, code, market, style, () -> false);
+        executeQueued(id, accountId, code, market, style, null, () -> false);
     }
 
     /**
-     * 带“已失租/放弃”探针的 queue 执行入口（Cloud Runner 用）。
+     * 带“已失租/放弃”探针的 queue 执行入口（本地/测试/兼容旧调用）。
+     */
+    public void executeQueued(RunId id, String accountId, String code, Market market, String style,
+                              java.util.function.BooleanSupplier abandoned) {
+        executeQueued(id, accountId, code, market, style, null, abandoned);
+    }
+
+    /**
+     * 带执行租约凭据 + “已失租/放弃”探针的 queue 执行入口（Cloud Runner 用）。
      *
      * <p>失租后旧 worker 不能再写共享终态（新 owner 可能已经在跑同一个 run）：
      * {@code abandoned} 为 true 时进入不 markRunning、不执行；执行中/返回后/异常分支
      * 都不调 {@code finishIfActive}，也不写对象存储结果（已写则删）。
+     * 即使探针检查与写终态之间刚好发生失租，经 {@code lease} 的条件终态写也会
+     * 在数据库层拒绝旧 worker 的写入，返回 {@code false} 并丢弃结果。
      */
     public void executeQueued(RunId id, String accountId, String code, Market market, String style,
-                              java.util.function.BooleanSupplier abandoned) {
+                              RunLease lease, java.util.function.BooleanSupplier abandoned) {
         var isAbandoned = abandoned == null
             ? (java.util.function.BooleanSupplier) () -> false : abandoned;
         if (isAbandoned.getAsBoolean()) {
@@ -255,7 +266,7 @@ public final class DiagnosisRunService {
             return;
         }
         cancellations.arm(id);
-        execute(id, accountId, code, market, style, isAbandoned);
+        execute(id, accountId, code, market, style, lease, isAbandoned);
     }
 
     /**
@@ -295,13 +306,13 @@ public final class DiagnosisRunService {
     // ── 执行 ────────────────────────────────────────────────
 
     private void execute(RunId id, String accountId, String code, Market market, String style) {
-        execute(id, accountId, code, market, style, () -> false);
+        execute(id, accountId, code, market, style, null, () -> false);
     }
 
     private void execute(RunId id, String accountId, String code, Market market, String style,
-                         java.util.function.BooleanSupplier abandoned) {
+                         RunLease lease, java.util.function.BooleanSupplier abandoned) {
         try {
-            executeInner(id, accountId, code, market, style, abandoned);
+            executeInner(id, accountId, code, market, style, lease, abandoned);
         } finally {
             // 无论成败都清掉信号：run 是按天累积的，只 arm 不清会在长跑进程里越积越多
             cancellations.clear(id);
@@ -324,7 +335,7 @@ public final class DiagnosisRunService {
     }
 
     private void executeInner(RunId id, String accountId, String code, Market market, String style,
-                              java.util.function.BooleanSupplier abandoned) {
+                              RunLease lease, java.util.function.BooleanSupplier abandoned) {
         long t0 = System.currentTimeMillis();
         try {
             if (abandoned.getAsBoolean()) {
@@ -341,13 +352,14 @@ public final class DiagnosisRunService {
             }
             if (Thread.currentThread().isInterrupted()) {
                 // 诊断本身没抛，但线程被要求停下 —— 这不是失败，是"没跑完"
-                finishIfActive(id, RunStatus.INTERRUPTED, null, "run 被中断（进程退出或主动停止）");
+                finishIfActive(id, RunStatus.INTERRUPTED, null,
+                    "run 被中断（进程退出或主动停止）", lease);
                 return;
             }
             if (r == null) {
                 // 跑了但没结论：这是失败，且必须说清"不是没有风险"
                 finishIfActive(id, RunStatus.FAILED, null,
-                    "诊断未返回结果（可能数据不足）—— 不算作「没有风险」");
+                    "诊断未返回结果（可能数据不足）—— 不算作「没有风险」", lease);
                 return;
             }
             String full = DiagnosisFullReport.of(r, elapsed);
@@ -356,7 +368,7 @@ public final class DiagnosisRunService {
                 return;
             }
             // 先写全文、再落终态：客户端看到 SUCCEEDED 时对象已经可读。
-            // 若终态被取消/中断抢先，删除这份孤儿全文（resultPage 也不会读非成功态）。
+            // 若终态被取消/中断/失租抢先，删除这份孤儿全文（resultPage 也不会读非成功态）。
             storeFullResult(accountId, id, full);
             if (abandoned.getAsBoolean()) {
                 deleteFullResult(accountId, id);
@@ -364,7 +376,7 @@ public final class DiagnosisRunService {
                 return;
             }
             if (!finishIfActive(id, RunStatus.SUCCEEDED,
-                    DiagnosisSummary.of(r, elapsed), null)) {
+                    DiagnosisSummary.of(r, elapsed), null, lease)) {
                 deleteFullResult(accountId, id);
             }
         } catch (RuntimeException | Error e) {
@@ -373,7 +385,7 @@ public final class DiagnosisRunService {
                 return;
             }
             LOG.warn("[run] 诊断失败 {}：{}", id, e.toString());
-            finishIfActive(id, RunStatus.FAILED, null, reasonOf(e));
+            finishIfActive(id, RunStatus.FAILED, null, reasonOf(e), lease);
         }
     }
 
@@ -496,11 +508,23 @@ public final class DiagnosisRunService {
      * （它会抛 IllegalStateException），这里吞掉并记一行 —— 结果作废是预期行为，不是故障。
      */
     private boolean finishIfActive(RunId id, RunStatus status, String summary, String error) {
+        return finishIfActive(id, status, summary, error, null);
+    }
+
+    private boolean finishIfActive(RunId id, RunStatus status, String summary, String error,
+                                   RunLease lease) {
         if (runs.get(id).map(RunHandle::terminal).orElse(true)) {
             LOG.info("[run] {} 已是终态，丢弃本次执行结果（取消/中断生效）", id);
             return false;
         }
         try {
+            if (lease != null) {
+                if (!runs.finishGuarded(id, status, summary, error, lease)) {
+                    LOG.info("[run] {} 落终态被租约/状态条件拒绝（失租或已终态），丢弃本次结果", id);
+                    return false;
+                }
+                return true;
+            }
             runs.finish(id, status, summary, error);
             return true;
         } catch (IllegalStateException e) {

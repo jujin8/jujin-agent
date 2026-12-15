@@ -2,6 +2,7 @@ package com.jujin.agent.cloud.runner;
 
 import com.jujin.agent.cloud.store.job.PostgresRunJobQueue;
 import com.jujin.agent.runtime.run.RunJobDispatch;
+import com.jujin.agent.runtime.run.RunLease;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -117,6 +118,7 @@ public final class CloudJobRunner implements AutoCloseable {
 
         // handler 在独立虚拟线程里执行：心跳丢租约时中断的是它，消费循环线程的中断标志
         // 不会被污染（否则 runLoop 会把整个消费循环打死）。
+        var taskLease = new RunLease(runnerId, claimed.attempts());
         var jobError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
         var jobThreadRef = new java.util.concurrent.atomic.AtomicReference<Thread>();
         var started = new java.util.concurrent.CountDownLatch(1);
@@ -124,7 +126,7 @@ public final class CloudJobRunner implements AutoCloseable {
             jobThreadRef.set(Thread.currentThread());
             started.countDown();
             try {
-                handler.execute(job, claimed.attempts());
+                handler.execute(job, taskLease);
             } catch (Throwable e) {
                 jobError.set(e);
             }
@@ -167,7 +169,7 @@ public final class CloudJobRunner implements AutoCloseable {
             LOG.warn("[cloud-runner] job failed kind={} run={} attempt={}: {}",
                 job.kind(), job.runId(), claimed.attempts(), error.toString());
         }
-        finishOrRetry(handler, job, claimed, error);
+        finishOrRetry(handler, job, claimed, error, taskLease);
     }
 
 
@@ -194,7 +196,8 @@ public final class CloudJobRunner implements AutoCloseable {
     }
 
     private void finishOrRetry(CloudJobHandler handler, RunJobDispatch.Job job,
-                               PostgresRunJobQueue.Claimed claimed, Throwable error) {
+                               PostgresRunJobQueue.Claimed claimed, Throwable error,
+                               RunLease taskLease) {
         if (handler.terminal(job)) {
             queue.complete(job.runId(), runnerId);
             return;
@@ -203,7 +206,7 @@ public final class CloudJobRunner implements AutoCloseable {
             var reason = error == null
                 ? "runner 执行结束但领域状态未进入终态（已尝试 " + claimed.attempts() + " 次）"
                 : "runner 执行异常：" + error;
-            handler.fail(job, reason);
+            handler.fail(job, reason, taskLease);
             queue.fail(job.runId(), runnerId, reason);
             return;
         }
