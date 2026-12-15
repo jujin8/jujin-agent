@@ -28,8 +28,13 @@ public interface BffTopupStorePort {
 
     public BffTopup markFailed(String id) throws IOException;
 
-    /** PAID -> REFUNDING，记录渠道 out_refund_no。 */
-    BffTopup beginRefund(String id, String refundRef) throws IOException;
+    /** PAID -> REFUNDING，记录渠道 out_refund_no 与原始退款原因。 */
+    BffTopup beginRefund(String id, String refundRef, String reason) throws IOException;
+
+    /** 兼容旧调用：不记录退款原因。 */
+    default BffTopup beginRefund(String id, String refundRef) throws IOException {
+        return beginRefund(id, refundRef, "");
+    }
 
     /** REFUNDING -> REFUNDED。 */
     BffTopup finishRefund(String id) throws IOException;
@@ -39,13 +44,17 @@ public interface BffTopupStorePort {
 
     Optional<BffTopup> findByRefundRef(String refundRef);
 
-    record RefundDue(BffTopup topup, int attempts) { }
+    record RefundDue(BffTopup topup, int attempts, int reissueAttempts) { }
 
     /** REFUNDING 且到下次状态回查时间的订单。 */
     List<RefundDue> refundsDue(Instant now, int limit);
 
-    /** 状态回查后安排下一次；attempts 用于退避。 */
-    void markRefundChecked(String id, Instant nextAttemptAt, int attempts);
+    /** 状态回查/重发后安排下一次；attempts 用于退避，reissueAttempts 只累计自动重发次数。 */
+    void markRefundChecked(String id, Instant nextAttemptAt, int attempts,
+                           int reissueAttempts);
+
+    /** 重发前累计自动重发次数（成功/失败也保留审计计数）。 */
+    void markRefundReissueAttempt(String id, int reissueAttempts);
 
     public List<BffTopup> list(String accountId, int limit);
 }

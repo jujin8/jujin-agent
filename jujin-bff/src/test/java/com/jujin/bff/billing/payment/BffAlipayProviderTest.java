@@ -56,7 +56,7 @@ class BffAlipayProviderTest {
     }
 
     @Test
-    void refundFailureBecomesPaymentException() {
+    void refundBusinessFailureReturnsFailedResult() {
         AlipayClient client = (AlipayClient) Proxy.newProxyInstance(
             BffAlipayProviderTest.class.getClassLoader(),
             new Class<?>[]{AlipayClient.class}, (proxy, method, args) -> {
@@ -72,9 +72,31 @@ class BffAlipayProviderTest {
             });
         var provider = new BffAlipayProvider(settings(), client);
 
+        var result = provider.refund("topup-x", "refund-x", new BigDecimal("1.00"), "test");
+        assertEquals("FAILED", result.status());
+        assertTrue(result.raw().contains("ACQ.TRADE_NOT_EXIST"), result.raw());
+    }
+
+    @Test
+    void refundSystemErrorIsUnknownOutcome() {
+        AlipayClient client = (AlipayClient) Proxy.newProxyInstance(
+            BffAlipayProviderTest.class.getClassLoader(),
+            new Class<?>[]{AlipayClient.class}, (proxy, method, args) -> {
+                if ("execute".equals(method.getName())) {
+                    var response = new AlipayTradeRefundResponse();
+                    response.setCode("40004");
+                    response.setMsg("Business Failed");
+                    response.setSubCode("ACQ.SYSTEM_ERROR");
+                    response.setSubMsg("系统异常");
+                    return response;
+                }
+                return null;
+            });
+        var provider = new BffAlipayProvider(settings(), client);
+
         var error = assertThrows(BffPaymentException.class,
             () -> provider.refund("topup-x", "refund-x", new BigDecimal("1.00"), "test"));
-        assertEquals("ALIPAY_REFUND_FAILED", error.code());
+        assertEquals("ALIPAY_REFUND_UNKNOWN", error.code());
         assertEquals(502, error.status());
     }
 

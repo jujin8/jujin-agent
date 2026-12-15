@@ -20,7 +20,13 @@ public interface BffAtomicRefundStore {
      * 非 PAID 也只返回当前订单，由服务层判定 409。余额不足抛
      * {@link com.jujin.bff.model.BffInsufficientFundsException}，整笔回滚，订单仍 PAID。
      */
-    BffTopup beginRefundAndDebit(String id, String refundRef) throws IOException;
+    BffTopup beginRefundAndDebit(String id, String refundRef, String reason)
+            throws IOException;
+
+    /** 兼容旧调用：不记录退款原因。 */
+    default BffTopup beginRefundAndDebit(String id, String refundRef) throws IOException {
+        return beginRefundAndDebit(id, refundRef, "");
+    }
 
     /**
      * REFUNDING → PAID 并且把退款扣掉的金额加回钱包（同一事务）。

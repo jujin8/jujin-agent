@@ -158,15 +158,34 @@ public final class BffAlipayProvider implements BffPaymentProvider {
             biz.put("refund_reason", reason == null ? "refund" : reason);
             request.setBizContent(BffJson.object(biz));
             AlipayTradeRefundResponse response = client().execute(request);
-            if (response == null || !response.isSuccess()) {
-                throw new BffPaymentException(502, "ALIPAY_REFUND_FAILED", alipayError(response));
+            if (response == null) {
+                throw new BffPaymentException(502, "ALIPAY_REFUND_UNKNOWN", "支付宝退款响应为空");
+            }
+            if (!response.isSuccess()) {
+                if (isUnknownRefundError(response)) {
+                    throw new BffPaymentException(502, "ALIPAY_REFUND_UNKNOWN", alipayError(response));
+                }
+                return new RefundResult(refundId, "FAILED", alipayError(response));
             }
             return new RefundResult(refundId, "SUCCESS", response.getBody());
         } catch (BffPaymentException e) {
             throw e;
         } catch (Exception e) {
-            throw new BffPaymentException(502, "ALIPAY_REFUND_FAILED", "支付宝退款失败: " + e.getMessage());
+            throw new BffPaymentException(502, "ALIPAY_REFUND_UNKNOWN",
+                "支付宝退款结果未知: " + e.getMessage());
         }
+    }
+
+    /** 支付宝服务不可用/系统错误/未知错误等属于结果未知，不能据此回退钱包。 */
+    static boolean isUnknownRefundError(com.alipay.api.AlipayResponse response) {
+        if (response == null) return true;
+        String code = response.getCode() == null ? "" : response.getCode().strip();
+        String subCode = response.getSubCode() == null ? "" : response.getSubCode().strip();
+        if ("20000".equals(code) || "20001".equals(code)) return true;
+        String text = (code + " " + subCode).toUpperCase(Locale.ROOT);
+        return text.contains("SYSTEM_ERROR") || text.contains("UNKNOW")
+            || text.contains("TIMEOUT") || text.contains("SERVICE_UNAVAILABLE")
+            || text.contains("SYSTEM_EXCEPTION");
     }
 
     @Override

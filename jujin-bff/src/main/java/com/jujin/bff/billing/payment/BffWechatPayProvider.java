@@ -143,11 +143,23 @@ public final class BffWechatPayProvider implements BffPaymentProvider {
         amt.setTotal((long) fen(amount));
         amt.setCurrency("CNY");
         request.setAmount(amt);
-        var refund = new RefundService.Builder().config(sdk()).build().create(request);
-        Status status = refund == null ? null : refund.getStatus();
-        String state = status == null ? "PROCESSING" : status.name();
-        return new RefundResult(refund == null ? refundId : refund.getOutRefundNo(), state,
-            refund == null ? "" : refund.toString());
+        try {
+            var refund = new RefundService.Builder().config(sdk()).build().create(request);
+            Status status = refund == null ? null : refund.getStatus();
+            return new RefundResult(refund == null ? refundId : refund.getOutRefundNo(),
+                normalizeRefundStatus(status), refund == null ? "" : refund.toString());
+        } catch (com.wechat.pay.java.core.exception.ServiceException e) {
+            if (isUnknownRefundError(e.getHttpStatusCode(), e.getErrorCode())) throw e;
+            return new RefundResult(refundId, "FAILED", e.getResponseBody());
+        }
+    }
+
+    /** 退款请求遇到 5xx/限流/系统错误等视为结果未知；明确 4xx 业务拒绝视为 FAILED。 */
+    static boolean isUnknownRefundError(int status, String errorCode) {
+        if (status >= 500 || status == 408 || status == 429) return true;
+        String code = errorCode == null ? "" : errorCode.toUpperCase(Locale.ROOT);
+        return code.contains("SYSTEM_ERROR") || code.contains("FREQUENCY_LIMITED")
+            || code.contains("RATE_LIMITED") || code.contains("SERVICE_UNAVAILABLE");
     }
 
     @Override

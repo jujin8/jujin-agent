@@ -108,14 +108,16 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
         return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
     }
 
-    @Override public BffTopup beginRefund(String id, String refundRef) throws IOException {
+    @Override public BffTopup beginRefund(String id, String refundRef, String reason)
+            throws IOException {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
-                 "UPDATE bff_topup SET status='REFUNDING',refund_ref=?,refunded_at=NULL," +
-                     "refund_attempts=0,refund_next_attempt_at=now() " +
-                     "WHERE id=? AND status='PAID'")) {
+                 "UPDATE bff_topup SET status='REFUNDING',refund_ref=?,refund_reason=?," +
+                     "refunded_at=NULL,refund_attempts=0,refund_reissue_attempts=0," +
+                     "refund_next_attempt_at=now() WHERE id=? AND status='PAID'")) {
             ps.setString(1, refundRef);
-            ps.setString(2, id);
+            ps.setString(2, reason == null ? "" : reason);
+            ps.setString(3, id);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IOException("开始充值退款失败", e);
@@ -151,7 +153,8 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
     }
 
     @Override
-    public BffTopup beginRefundAndDebit(String id, String refundRef) throws IOException {
+    public BffTopup beginRefundAndDebit(String id, String refundRef, String reason)
+            throws IOException {
         try (Connection c = db.open()) {
             c.setAutoCommit(false);
             try {
@@ -199,11 +202,12 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
                     insertWalletTx(c, accountId, "DEBIT", amount, next, debitRef, now);
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE bff_topup SET status='REFUNDING',refund_ref=?,refunded_at=NULL," +
-                        "refund_attempts=0,refund_next_attempt_at=now() " +
-                        "WHERE id=? AND status='PAID'")) {
+                    "UPDATE bff_topup SET status='REFUNDING',refund_ref=?,refund_reason=?," +
+                        "refunded_at=NULL,refund_attempts=0,refund_reissue_attempts=0," +
+                        "refund_next_attempt_at=now() WHERE id=? AND status='PAID'")) {
                     ps.setString(1, refundRef);
-                    ps.setString(2, id);
+                    ps.setString(2, reason == null ? "" : reason);
+                    ps.setString(3, id);
                     if (ps.executeUpdate() != 1) {
                         c.rollback();
                         return find(id).orElseThrow(() ->
@@ -460,7 +464,8 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
             ps.setInt(2, Math.max(1, limit));
             var out = new ArrayList<RefundDue>();
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) out.add(new RefundDue(map(rs), rs.getInt("refund_attempts")));
+                while (rs.next()) out.add(new RefundDue(map(rs),
+                    rs.getInt("refund_attempts"), rs.getInt("refund_reissue_attempts")));
             }
             return out;
         } catch (SQLException e) {
@@ -468,14 +473,29 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
         }
     }
 
-    @Override public void markRefundChecked(String id, Instant nextAttemptAt, int attempts) {
+    @Override public void markRefundReissueAttempt(String id, int reissueAttempts) {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
-                 "UPDATE bff_topup SET refund_attempts=?,refund_next_attempt_at=? " +
+                 "UPDATE bff_topup SET refund_reissue_attempts=? " +
                      "WHERE id=? AND status='REFUNDING'")) {
+            ps.setInt(1, Math.max(0, reissueAttempts));
+            ps.setString(2, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("更新退款重发次数失败", e);
+        }
+    }
+
+    @Override public void markRefundChecked(String id, Instant nextAttemptAt, int attempts,
+                                          int reissueAttempts) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET refund_attempts=?,refund_reissue_attempts=?," +
+                     "refund_next_attempt_at=? WHERE id=? AND status='REFUNDING'")) {
             ps.setInt(1, Math.max(1, attempts));
-            ps.setTimestamp(2, Timestamp.from(nextAttemptAt));
-            ps.setString(3, id);
+            ps.setInt(2, Math.max(0, reissueAttempts));
+            ps.setTimestamp(3, Timestamp.from(nextAttemptAt));
+            ps.setString(4, id);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("更新退款回查时间失败", e);
@@ -507,6 +527,8 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
             rs.getString("refund_ref"),
             rs.getTimestamp("refunded_at") == null ? null : rs.getTimestamp("refunded_at").toInstant(),
             rs.getTimestamp("created_at").toInstant(),
-            rs.getTimestamp("paid_at") == null ? null : rs.getTimestamp("paid_at").toInstant());
+            rs.getTimestamp("paid_at") == null ? null : rs.getTimestamp("paid_at").toInstant(),
+            rs.getString("refund_reason"),
+            rs.getInt("refund_reissue_attempts"));
     }
 }

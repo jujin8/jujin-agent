@@ -10,6 +10,17 @@ public interface BffPaymentProvider {
     record PayLink(String type, String url, String raw) { }
     record Notification(String eventId, String orderId, String status,
                         BigDecimal amount, String raw) { }
+    /**
+     * 退款结果。status 语义（服务层统一按大写比较）：
+     * <ul>
+     *   <li>{@code SUCCESS}：渠道确认已退款；</li>
+     *   <li>{@code PROCESSING}：渠道已受理处理中；</li>
+     *   <li>{@code FAILED}：渠道明确拒绝或终态失败，可安全回退钱包；</li>
+     *   <li>{@code NOT_FOUND}：仅查询结果，渠道查无此退款单。</li>
+     * </ul>
+     * 空状态或其他值视为结果未知；抛出异常表示网络/超时/5xx/系统错误等未知结果，
+     * 调用方必须保持 REFUNDING，不得按失败回退钱包。
+     */
     record RefundResult(String refundId, String status, String raw) { }
     record RefundNotification(String eventId, String refundNo, String status, String raw) { }
 

@@ -110,6 +110,36 @@ class BffAtomicRefundTest {
     }
 
     @Test
+    void unknownChannelOutcomeKeepsRefundingAndReconcilesLater() throws Exception {
+        var pg = BffTestPg.pg();
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        var provider = new UnknownOutcomeProvider();
+        var service = new BffTopupService(topups, wallets,
+            new BffPaymentProviderRegistry(List.of(provider)));
+
+        var topup = topups.create("acct-unknown", new BigDecimal("5.00"), "CNY",
+            "refund-unknown-outcome", "wechat", "native");
+        service.markPaid(topup.id(), "pay-1");
+
+        // 渠道超时/网络异常属于结果未知：不得回退钱包，保持 REFUNDING 等对账收敛。
+        var started = service.refund("acct-unknown", topup.id(), "user request");
+        assertEquals(BffTopup.Status.REFUNDING, started.status());
+        assertNotNull(started.refundRef());
+        assertEquals("user request", started.refundReason());
+        assertEquals(0, BigDecimal.ZERO.compareTo(
+            wallets.wallet("acct-unknown").balance()), "结果未知时钱包保持已扣");
+
+        topups.markRefundChecked(topup.id(), java.time.Instant.now().minusSeconds(1), 0, 0);
+        provider.queryStatus = "SUCCESS";
+        assertEquals(1, service.reconcileRefunds());
+        assertEquals(BffTopup.Status.REFUNDED,
+            topups.find(topup.id()).orElseThrow().status());
+        assertEquals(0, BigDecimal.ZERO.compareTo(
+            wallets.wallet("acct-unknown").balance()));
+    }
+
+    @Test
     void genericRefundingTopupIsFinishedByReconcile() throws Exception {
         var pg = BffTestPg.pg();
         var topups = new BffPostgresTopupStore(pg);
@@ -182,6 +212,9 @@ class BffAtomicRefundTest {
     }
 
     private static class ProcessingProvider implements BffPaymentProvider {
+        String refundStatus = "PROCESSING";
+        String queryStatus = "PROCESSING";
+
         @Override public String id() { return "wechat"; }
         @Override public boolean enabled() { return true; }
         @Override public PayLink create(String orderId, BigDecimal amount, String description) {
@@ -193,10 +226,10 @@ class BffAtomicRefundTest {
         }
         @Override public RefundResult refund(String orderId, String refundId,
                                              BigDecimal amount, String reason) {
-            return new RefundResult(refundId, "PROCESSING", "");
+            return new RefundResult(refundId, refundStatus, "");
         }
         @Override public RefundResult queryRefund(String refundId) {
-            return new RefundResult(refundId, "PROCESSING", "");
+            return new RefundResult(refundId, queryStatus, "");
         }
         @Override public RefundNotification verifyRefund(Map<String, String> headers,
                                                          String body, Map<String, String> form) {
@@ -208,7 +241,14 @@ class BffAtomicRefundTest {
     private static final class FailingProvider extends ProcessingProvider {
         @Override public RefundResult refund(String orderId, String refundId,
                                              BigDecimal amount, String reason) {
-            throw new IllegalStateException("channel down");
+            return new RefundResult(refundId, "FAILED", "channel rejected");
+        }
+    }
+
+    private static final class UnknownOutcomeProvider extends ProcessingProvider {
+        @Override public RefundResult refund(String orderId, String refundId,
+                                             BigDecimal amount, String reason) {
+            throw new IllegalStateException("channel timeout");
         }
     }
 }

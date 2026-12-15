@@ -3,6 +3,24 @@
 > 最后更新: 2026-12-15 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## PAY-2：退款查无单重发策略（2026-12-15）
+
+- **数据**：`bff_topup` 新增 V11 迁移 `refund_reason`（首次退款原因，重发请求保持一致）与
+  `refund_reissue_attempts`（自动重发审计计数，不设硬上限）。
+- **渠道分类**：`RefundResult.status` 明确 `SUCCESS`/`PROCESSING`/`FAILED`/`NOT_FOUND`；
+  微信 `refund` 归一 `CLOSED/ABNORMAL → FAILED`，明确 4xx 业务拒绝返回 `FAILED`、5xx/429/
+  系统错误抛未知异常；支付宝 `refund` 业务失败返回 `FAILED`、`20000`/`SYSTEM_ERROR` 等
+  视为未知异常；查询 `NOT_FOUND` 映射保持不变。
+- **服务状态机**：初始退款遇到网络超时/5xx/未知结果时保持 `REFUNDING`（HTTP 200 返回当前
+  订单）并安排对账，不再立即回退钱包；后台对账 `NOT_FOUND` 前两次退避，之后使用原
+  `refundRef` + 原金额 + 原原因重发，重发 `SUCCESS` 完成、`FAILED` 回退钱包、
+  `PROCESSING`/未知继续退避；手工对账查询仍只读，显式 `SUCCESS/FAILED` 仍走
+  `completeRefund`。
+- **测试**：新增/更新退款重发、宽限、原因持久化、重发失败/未知、初始退款未知结果、
+  legacy 无原因默认值、支付宝失败分类、微信错误分类及 V11 迁移断言；全量退款/回调测试通过。
+- **文档**：同步 `bff-refund-reconcile.md`、`payment-real-account-integration.md`、
+  `migration-window.md`、`risk-register.md`。
+
 ## 剩余风险收口（二）：退款查无单 / 回调 claim / SSE 泄漏 / 错误体（2026-12-15）
 
 - **退款崩溃窗口**：`BffPaymentProvider` 新增带订单号的 `queryRefund(orderId, refundId)`；

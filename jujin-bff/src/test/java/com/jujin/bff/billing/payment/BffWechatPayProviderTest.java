@@ -15,4 +15,14 @@ class BffWechatPayProviderTest {
         assertEquals("FAILED", BffWechatPayProvider.normalizeRefundStatus(Status.ABNORMAL));
         assertEquals("PROCESSING", BffWechatPayProvider.normalizeRefundStatus(null));
     }
+
+    @Test
+    void refundErrorClassificationKeepsRetryableErrorsUnknown() {
+        assertTrue(BffWechatPayProvider.isUnknownRefundError(500, "SYSTEM_ERROR"));
+        assertTrue(BffWechatPayProvider.isUnknownRefundError(429, "FREQUENCY_LIMITED"));
+        assertTrue(BffWechatPayProvider.isUnknownRefundError(400, "SYSTEM_ERROR"));
+        assertTrue(BffWechatPayProvider.isUnknownRefundError(408, "INVALID_REQUEST"));
+        assertFalse(BffWechatPayProvider.isUnknownRefundError(400, "PARAM_ERROR"));
+        assertFalse(BffWechatPayProvider.isUnknownRefundError(404, "RESOURCE_NOT_EXISTS"));
+    }
 }

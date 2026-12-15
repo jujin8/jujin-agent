@@ -9,7 +9,8 @@ import java.util.Map;
 public record BffTopup(String id, String accountId, String provider, String channel,
                 BigDecimal amount, String currency, Status status, String idempotencyKey,
                 String providerRef, String payUrl, String refundRef, Instant refundedAt,
-                Instant createdAt, Instant paidAt) {
+                Instant createdAt, Instant paidAt, String refundReason,
+                int refundReissueAttempts) {
     public enum Status { PENDING, PAID, REFUNDING, REFUNDED, FAILED, CANCELLED }
 
     public Map<String, Object> toMap() {
