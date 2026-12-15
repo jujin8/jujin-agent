@@ -38,7 +38,7 @@
 | data-backfill 版本化公共数据面 | 暂不适用 | CloudRunner 当前未注册回填 handler，cloud 回填未启用；本地回填继续用本地数据面。若启用 cloud 回填，才需要补版本化公共数据写入 |
 | 事件盯盘 pending 队列持久化 | 已完成（2026-12-11） | 启动时从 `watch_event` + `watch_review.eventIds` 重建未复核 pending，`WatchScanner.scan()` 恢复并安排 flush；失败复核/上限跳过不重排，崩溃中未写 review 的事件 at-least-once 恢复 |
 | 存储统计面板 | 端点已完成（2026-12-11） | `GET /internal/v1/metrics/storage` 返回完整只读 JSON（dataset/分区/对象存储，含 archive/corrupt/oversized）；Cloud 不托管 UI，面板由外部运维客户端接入 |
-| API 契约收紧 | metrics 域已完成（2026-12-15） | cloud 契约 104 ops；metrics 域 6 条路由已绑定命名 schema（`SystemReport`/`LlmReport`/`DebateReport`/`InvalidationReport`/`ToolFreshnessReport`/`StorageStatsView`，前五个与 local 快照共用组件定义）；`check-contracts.py` 增加三份契约 `$ref` 完整性校验；其余 cloud 端点仍为通用 `object`，按域渐进补；local 9 条非 JSON 路由不套 JSON schema |
+| API 契约收紧 | 已完成（2026-12-16） | cloud 契约 104 ops 全部绑定命名 schema：101 条复用 local OpenAPI 同 handler 组件（含请求体/参数/响应），3 条 cloud-only 为 `StorageStatsView` / `ChatStreamRequest` / `TurnBillView`；`check-contracts.py` 增加三份契约 `$ref` 完整性校验与成功响应不得为裸 `object` 的守卫；local 9 条非 JSON 路由不套 JSON schema |
 | 信息获取 P1/P2/P3 | 已完成（2026-12-11） | `web_search`/`web_fetch`/`doc_search` 经 EvidenceGateway 并分配 `[E#]`；P2 工具摘要 + 跨轮证据卡片进动态 prompt（静态 CORE 不变）；P3 报告/记忆语料与 `doc_search` 已具备；向量检索按触发条件（>2000 篇或召回失败率 >20%）暂不引入 |
 | CI 提速与 37 reactor 合并评估 | 已完成（2026-12-11） | 不合并 37 reactor；修复 Cloud smoke 依赖/路由；`KlineWindowBackfillTest` 退避注入后全量测试约 320s → 161s；纯文档变更跳过 smoke |
 | 额外压测 | 可选 | Quote 1M、Factor 5M、多进程 SIGKILL 接管、目标部署盘对象存储复测；已有跨 JVM `halt(0)` 接管 |
@@ -56,7 +56,6 @@
 
 当前外部条件不可用时，优先做不依赖新账号的内部项：
 
-1. **其余 cloud API 契约按域收紧**：storage stats 与 metrics 域已建模，其余端点按优先级补 DTO。
-2. **外部条件项**：真实支付、公网入口、有效 Webhook、旧数据迁移演练仍等资源到位。
+1. **外部条件项**：真实支付、公网入口、有效 Webhook、旧数据迁移演练仍等资源到位。
 
 真实支付、公网入口、有效企业 Webhook 和旧数据迁移演练仍需外部/运维条件，不能靠本地桩替代。

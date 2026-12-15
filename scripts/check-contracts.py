@@ -33,6 +33,28 @@ def check_schema_refs(name: str, spec: dict) -> None:
         failures.append(f"{name}: 悬空 schema $ref: {target}")
 
 
+def bare_success_schemas(spec: dict) -> list[str]:
+    """成功响应不得再用裸 object（未建模）；应绑定命名 schema 或具体结构。"""
+    bad: list[str] = []
+    for path, item in spec.get("paths", {}).items():
+        for method, op in item.items():
+            if method.lower() not in ("get", "post", "put", "delete", "patch"):
+                continue
+            for code, resp in (op.get("responses") or {}).items():
+                if not str(code).startswith("2"):
+                    continue
+                for media, content in ((resp or {}).get("content") or {}).items():
+                    schema = (content or {}).get("schema") or {}
+                    if schema == {"type": "object"} or (
+                        schema.get("type") == "object"
+                        and "properties" not in schema
+                        and "additionalProperties" not in schema
+                        and "$ref" not in schema
+                    ):
+                        bad.append(f"{method.upper()} {path} {code} {media}")
+    return bad
+
+
 def check_spec(name: str, expected_ops: set[tuple[str, str]]) -> dict:
     path = ROOT / "contracts" / name
     spec = load_json(path)
@@ -57,6 +79,8 @@ if local != docs:
 
 cloud_expected = cloud_routes()
 cloud = check_spec("cloud-internal.openapi.json", cloud_expected)
+for bad in bare_success_schemas(cloud):
+    failures.append(f"cloud-internal.openapi.json: 成功响应仍是通用 object: {bad}")
 bff_expected = bff_routes()
 bff = check_spec("external-app.openapi.json", bff_expected)
 

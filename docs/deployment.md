@@ -91,6 +91,7 @@ export BFF_PAYMENT_URL='<支付页面 URL>'
 export BFF_PAYMENT_CALLBACK_SECRET='<32+ 字符随机值>' # 与支付机构回调签名一致
 export BFF_RECONCILE_INTERVAL_SECONDS=60
 export BFF_PAYMENT_EVENT_RETENTION_DAYS=90   # PROCESSED 超过天数归档到 bff_payment_event_archive；0 = 不归档
+export BFF_MAX_REQUEST_BYTES=1048576         # BFF 请求体上限（进程级环境变量/系统属性，修改需重启）
 export BFF_PAYMENT_CALLBACK_TOLERANCE_SECONDS=300
 export BFF_REFUND_WINDOW_HOURS=24
 export BFF_REFUND_AUTO_APPROVE_LIMIT='10.00'

@@ -3,6 +3,27 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 剩余风险清账：边界确认与 SSE tap 回归（2026-12-16）
+
+- 补齐 `BffStreamTapTest#invalidUtf8BytesAreReplacedWithoutBlockingLaterTurnEnd`，
+  钉住“非法 UTF-8 按替换字符处理、不阻断后续 turn_end 解析”的已接受行为。
+- `docs/deployment.md` 补充 `BFF_MAX_REQUEST_BYTES` 进程级配置说明。
+- `docs/risk-register.md` 清账：内部可推进项全部移入已收口；PAY-1/CLD-1/CLD-2/
+  CLD-4/CLD-5/CLD-6/CLD-9 作为已确认边界/策略单独列示，不再混在剩余风险中；
+  剩余仅外部资源项（PAY-4/OPS-1/2/3）与等待/暂缓项（WAIT-1..4）。
+
+## CLD-8：cloud API 契约全量命名 schema（2026-12-16）
+
+- `scripts/gen-cloud-contract.py` 重写路由映射：`/internal/v1/*` 按同路径 `/api/*` + 同方法复用
+  local OpenAPI 操作（含 `parameters`/`requestBody`/`responses` 及递归组件依赖）；
+  `GET /internal/v1/analysis/batch/status` 显式映射到 local POST 同 handler schema。
+- cloud-only 3 条单独建模：`/metrics/storage`（`StorageStatsView`）、`/chat/stream`
+  （`ChatStreamRequest` + text/event-stream）、`/billing/turns/{sessionId}/{turnId}`
+  （`TurnBillView` / `BillingAmount` / `BillingUsage` / `BillingUsageLine`）。
+- 重新生成 `contracts/cloud-internal.openapi.json`：104 ops 全部绑定命名 schema，成功响应无裸
+  `object`；`scripts/check-contracts.py` 增加裸 `object` 成功响应守卫；同步
+  `docs/api-contracts.md`、`docs/remaining-closeout-2026-12-11.md`、`docs/risk-register.md`。
+
 ## CLD-7：本地对象存储四参分页（2026-12-16）
 
 - `FileObjectStorage` 覆盖四参 `list(bucket, prefix, limit, offset)`：按与二参一致的

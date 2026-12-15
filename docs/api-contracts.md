@@ -46,7 +46,13 @@ scripts/gen-cloud-contract.py
 contracts/cloud-internal.openapi.json
 ```
 
-- Cloud 契约的 path/method 必须来自真实 Route 声明；metrics 域（`/internal/v1/metrics*` 6 条）已绑定命名 schema，其余仍为通用对象，后续按域收紧。
+- Cloud 契约的 path/method 必须来自真实 Route 声明；全部 104 条操作的成功响应均已绑定命名 schema：
+  - 与 local 同 handler 的 101 条操作直接复用 `docs/openapi.json` 中对应方法的组件（含请求体/参数/响应），
+    组件依赖递归复制到 cloud 契约；`GET /internal/v1/analysis/batch/status` 复用 local POST 的
+    `BatchDiagnosisStatus` schema。
+  - cloud-only 3 条单独建模：`/metrics/storage`（`StorageStatsView`）、`/chat/stream`（SSE +
+    `ChatStreamRequest`）、`/billing/turns/{sessionId}/{turnId}`（`TurnBillView`）。
+- `scripts/check-contracts.py` 除 `$ref` 完整性外，禁止成功响应退回裸 `object`。
 - 更新 Cloud 路由后运行 `python3 scripts/gen-cloud-contract.py` 并 review diff。
 
 BFF：
@@ -237,4 +243,4 @@ bash scripts/gen-local-openapi.sh
     回测结果列表 → `BacktestLogRow`（log.jsonl 的 16 个字段）。
   "键任意、值同型"的读模型继续用 `mapOf(...)`，前端生成 `Record<string, T>`。
 - cloud 的 `/internal/v1/*` 是 BFF 入口，独立维护在 `contracts/cloud-internal.openapi.json`：`CloudInternalHttpModule` 提供 19 条聊天/会话/诊断/账单路由，`CloudClientHttpModule` 提供 87 条核心客户端路由（行情、自选、板块分析、持仓分析、报告、调度、指标等；不含回测/量化选股/批量评分/预计算/组合交易写入）；local 设置/采集/美股港股/回放不暴露。合计 104 ops。
-- cloud 契约仍以通用 `object` 为主；**metrics 域已整体建模**：`GET /internal/v1/metrics`（`SystemReport`）、`/metrics/llm`（`LlmReport`）、`/metrics/debate`（`DebateReport`）、`/metrics/invalidation`（`InvalidationReport`）、`/metrics/tool-freshness`（`ToolFreshnessReport`）复用 local OpenAPI 快照中同一组 handler/DTO 组件；`/metrics/storage` 是独立定义的 `StorageStatsView`（字段与 `CloudStorageStatsView` 一致）。其余端点按域逐步补 DTO，不要一次性臆造。
+- cloud 契约已清零通用 `object`：101 条与 local 同 handler 的操作复用 local 对应组件（metrics 域：`SystemReport`/`LlmReport`/`DebateReport`/`InvalidationReport`/`ToolFreshnessReport`，其余按 handler/DTO 同源）；3 条 cloud-only 路由中 `/metrics/storage` 用 `StorageStatsView`，`/chat/stream` 与 `/billing/turns/{sessionId}/{turnId}` 用独立定义 `ChatStreamRequest`/`TurnBillView`。`check-contracts.py` 对裸 `object` 成功响应零容忍。

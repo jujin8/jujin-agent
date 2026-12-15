@@ -14,28 +14,27 @@
 
 | 编号 | 风险项 | 级别 | 当前状态 / 防护 | 下一步 / 触发条件 |
 |---|---|---|---|---|
-| PAY-1 | 支付宝回调缺少 `timestamp`/`notify_time` 直接 401 | P2 | 既定防重放策略；缺失/非法/超容差统一 401 `REPLAY_REJECTED` | 旧格式或无时间通知需人工核对渠道记录后处理；不自动放宽验签窗口 |
 | PAY-4 | 真实支付宝/微信账号联调未完成 | P0（外部） | 本地签名桩与金额/渠道身份校验已覆盖；缺少真实商户与公网回调条件 | 沙箱/商户凭据、公网 HTTPS 回调、测试付款人到位后按 [`payment-real-account-integration.md`](payment-real-account-integration.md) 执行 |
-
-## Runner / 租约
-
-| 编号 | 风险项 | 级别 | 当前状态 / 防护 | 下一步 / 触发条件 |
-|---|---|---|---|---|
 
 ## Cloud / 运维 / 安全边界
 
 | 编号 | 风险项 | 级别 | 当前状态 / 防护 | 下一步 / 触发条件 |
 |---|---|---|---|---|
-| CLD-1 | CloudRunner 只注册 diagnosis handler | P2 | precompute / 回测 / 批量评分 / data-backfill 无 cloud 执行路由，cloud 回填未启用；本地仍走本地数据面 | 需要 cloud 执行这些任务时先补 handler/注册/API/tool、版本化公共数据面与端到端验证 |
-| CLD-2 | 无 RBAC | P2 | 运维端点靠 BFF 白名单拒绝（deny-by-default）+ 私网直连 Agent + 内部 JWT；云上安全加固由部署运维负责 | 需要多角色运维权限时补角色权限模型；当前不把开发阶段安全项当阻塞 |
-| CLD-4 | SSE 全局事件仍投给所有登录用户 | P3 | 采集进度、回测/预计算进度事件不含账户数据，属现有产品语义；账户内事件按账户投递且不再输出 `accountId` | 若未来事件携带账户敏感信息，需改为按账户过滤后再投递 |
-| CLD-5 | BFF 请求体上限为进程级配置 | P2 | `BFF_MAX_REQUEST_BYTES`（默认 1 MiB，非法 `Content-Length` 按实际读取 `limit+1` 判定，超限 413）来自系统属性/环境变量 | 修改上限需重启；若需按路由/账户动态调整，再迁移到运行期配置 |
-| CLD-6 | BFF SSE tap 对非法 UTF-8 做替换字符、不阻断流 | P3 | 增量解码保证跨 chunk 中文/emoji 不被切断；非法字节以替换字符处理，turn_end 解析仍继续 | 保持“不因非法字节阻断转发”；若需要审计非法帧,另加计数/日志而非中断流 |
-| CLD-8 | 其余 cloud API 契约仍为通用 `object` | P2 | metrics 域（6 条路由）与 storage stats 已绑定命名 schema；`check-contracts.py` 校验 `$ref` 完整性 | 按域逐步补 DTO（wallet/billing/session/chat 等），每次更新后跑 `python3 scripts/gen-cloud-contract.py` 并 review diff |
-| CLD-9 | 部分动作回执保留业务 `error`/`reason` 字段，非统一错误 envelope | P3 | 队列恢复/审批拒绝/对话忙等动作回执是业务结果结构，不是 HTTP 错误体；手写错误响应已统一补 `code` | 若前端需统一消费，再在客户端按动作类型解析，不改变后端动作回执语义 |
 | OPS-1 | 真实公网 Nginx/TLS/SSE 未验收 | P1（外部） | 本机生产配置、HTTP/2、TLS1.2/1.3、聊天/events SSE 已通过 | 真实域名/证书链、CDN/WAF、真实 Cloud/Agent 与生产 PG 到位后验收 |
 | OPS-2 | 有效企业 Webhook 成功投递未验收 | P1（外部） | 通用 HTTPS/HMAC 与三家无效 token 真实错误判定已验证 | 企业微信/钉钉/飞书有效 token 逐家验证成功投递、限流与签名 |
 | OPS-3 | 旧 0.1.x 数据尚未离线迁移演练 | P0（外部） | 运行时自动迁移已删除，代码侧已关闭；旧数据需离线迁移后再启动当前版本 | 生产备份 + 离线迁移演练完成后回填证据 |
+
+## 已确认边界 / 策略（不作为剩余风险）
+
+| 编号 | 事项 | 处置结论 |
+|---|---|---|
+| PAY-1 | 支付宝回调缺少 `timestamp`/`notify_time` 直接 401 | 既定防重放策略：缺失/非法/超容差统一 401 `REPLAY_REJECTED`，不自动放宽验签窗口；旧格式通知需人工核对渠道记录 |
+| CLD-1 | CloudRunner 只注册 diagnosis handler | 能力边界而非缺陷：precompute/回测/批量评分/data-backfill 当前只在 local 执行；若产品启用 cloud 执行，另立需求补 handler/路由/版本化数据面与端到端验证 |
+| CLD-2 | 无 RBAC | 开发阶段安全边界由部署运维负责：运维端点靠 BFF 白名单 deny-by-default + 私网直连 + 内部 JWT 保护；需要多角色权限时另立权限模型需求 |
+| CLD-4 | SSE 全局事件投给所有登录用户 | 现有产品语义：采集/回测/预计算进度不含账户数据；账户内事件按账户过滤且不输出 `accountId`；未来若含账户敏感信息再改为按账户投递 |
+| CLD-5 | BFF 请求体上限为进程级配置 | 部署配置项 `BFF_MAX_REQUEST_BYTES`（默认 1 MiB，持久化部署配置修改后重启生效）；非法 `Content-Length` 按实际读取 `limit+1` 判定，超限 413 |
+| CLD-6 | BFF SSE tap 对非法 UTF-8 做替换字符、不阻断流 | 已接受行为：增量解码保证跨 chunk 中文/emoji 正确，非法字节按替换字符处理且不阻断后续 `turn_end` 解析；`BffStreamTapTest` 已钉住 |
+| CLD-9 | 部分动作回执保留业务 `error`/`reason` 字段 | 业务结果结构（队列恢复/审批拒绝/对话忙等），不是 HTTP 错误体；手写错误响应已统一 `code`，动作回执语义保持不变 |
 
 ## 等待 / 暂缓项
 
@@ -57,6 +56,8 @@
 - RUN-2 队列租约 fencing：`PostgresRunJobQueue.heartbeat/complete/fail/retry` 统一接收 `RunLease` 并校验 `lease_owner + attempts + lease_until`，同 worker 重领后旧 attempt 的续约/终态/重试全部失效；`CloudJobRunner` 使用同一 `taskLease` 贯通领域终态与队列操作；
 - CLD-3 云端通知 SSE：`notification.ts` 在 `sse.auth=bearer` 时改用 `api.stream` fetch + ReadableStream（带 Authorization 与 401 刷新），支持断线退避重连与登出中断；`App.vue` 登录后同时建立本地/云端通知流；
 - CLD-7 对象存储分页：cloud S3/Postgres 已走服务端四参；local `FileObjectStorage` 四参改为有界堆扫描 + 分页（不再先收集全 bucket 再切片），`InMemoryObjectStorage` 四参直接过滤/排序/分页；二参保留兼容语义；
+- CLD-8 cloud API 契约全量建模：`gen-cloud-contract.py` 从 local OpenAPI 复用同 handler 的 101 条操作组件（含请求体/参数/响应），cloud-only 3 条单独定义；`check-contracts.py` 禁止成功响应退回裸 `object`；
+- CLD-6 SSE tap 非法 UTF-8 回归：补非法字节后仍可解析后续 `turn_end` 的测试并确认“替换字符、不阻断流”为已接受行为；
 - 支付回调 claim 所有权 token 与 `V10` 迁移；
 - `watch:review` SSE 输出 `accountId` 泄漏；
 - cloud 对象存储四参分页与 S3 服务端翻页；

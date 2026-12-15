@@ -41,6 +41,21 @@ class BffStreamTapTest {
     }
 
     @Test
+    void invalidUtf8BytesAreReplacedWithoutBlockingLaterTurnEnd() {
+        var tap = new BffStreamTap();
+        // 非法 UTF-8 起始字节 + 非法续字节：tap 按替换字符处理，但不能卡住后续解析。
+        byte[] bad = new byte[]{(byte) 0xE4, (byte) 0x28};
+        tap.acceptBytes(bad, bad.length);
+        byte[] tail = "data: {\"type\":\"turn_end\",\"sessionId\":\"s1\","
+            .concat("\"turnId\":\"t1\"}\n\n")
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        tap.acceptBytes(tail, tail.length);
+        assertNotNull(tap.turnEnd(), "非法 UTF-8 不得阻断后续 turn_end 解析");
+        assertEquals("s1", tap.turnEnd().sessionId());
+        assertEquals("t1", tap.turnEnd().turnId());
+    }
+
+    @Test
     void ignoresStreamsWithoutTurnEnd() {
         var tap = new BffStreamTap();
         tap.accept("data: {\"type\":\"turn_start\",\"turnId\":\"t1\",\"sessionId\":\"s1\"}\n\n");
