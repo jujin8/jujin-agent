@@ -23,7 +23,7 @@ public final class PostgresJobStore implements JobStore {
         this.db = database.db();
     }
 
-    private static final int MAX_SAVE_ATTEMPTS = 16;
+    private static final int MAX_SAVE_ATTEMPTS = 64;
 
     @Override
     public Job save(Job job) {
