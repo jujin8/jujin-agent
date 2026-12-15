@@ -199,6 +199,7 @@ cd local_dist
 - `docs/session-archive-consistency-audit.md` — 会话删除/归档一致性审计（P4）
 - `docs/session-archive-permanent-delete.md` — 会话归档永久删除入口（P6）
 - `docs/hitl-pending-resume.md` — HITL 按调用审批、pending 与 resume 闭环
+- `docs/risk-register.md` — 剩余风险清单、已有防护与下一步触发条件
 - `docs/cross-project-agent-mechanism-review.md` — Cindy / SolonCode / Solon-AI 机制审视与优先级（研究，未排期）
 - `deploy/nginx/README.md` — Nginx SSE 入口配置与验证
 - `AGENTS.md` — 项目工作指南（架构总览、API 端点速查、数据层、诊断引擎、IoC 约定）

@@ -221,7 +221,8 @@ cloud data-backfill 未启用（无 handler），版本化数据面暂不适用�
 [`multi-replica-state.md`](multi-replica-state.md)，不与上述生产收口项混为一谈。
 
 完整优先级清单（含外部阻塞、P2/P3 和暂不适用项）见
-[`remaining-closeout-2026-12-11.md`](remaining-closeout-2026-12-11.md)。
+[`remaining-closeout-2026-12-11.md`](remaining-closeout-2026-12-11.md)；
+逐项剩余风险清单见 [`risk-register.md`](risk-register.md)。
 
 ### 本轮结构收口
 

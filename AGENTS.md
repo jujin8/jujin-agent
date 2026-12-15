@@ -295,6 +295,7 @@ facts/跑 `ContextRecallEvalTest`；记忆复测另需 ≥20 条真实记忆 + �
 - `docs/cindy-conversation-adoption-plan.md` — Cindy 会话机制吸收的实施阶段、验收与暂缓项
 - `docs/cross-project-agent-mechanism-review.md` — 同级 Agent 项目机制审视与建议顺序（研究，未排期）
 - `docs/refactor-state.md` — 当前重构状态、基线与待办
+- `docs/risk-register.md` — 剩余风险清单与已有防护
 - `docs/tool-result-status.md` — ToolStatus 语义与逐工具迁移矩阵
 - `docs/strategy-design.md` — 策略/回测/因子/调优口径
 - `docs/configuration.md` — 配置键与默认值
