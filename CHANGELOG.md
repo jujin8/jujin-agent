@@ -3,6 +3,33 @@
 > 最后更新: 2026-12-15 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 剩余风险收口（二）：退款查无单 / 回调 claim / SSE 泄漏 / 错误体（2026-12-15）
+
+- **退款崩溃窗口**：`BffPaymentProvider` 新增带订单号的 `queryRefund(orderId, refundId)`；
+  支付宝实现 `alipay.trade.fastpay.refund.query`（`out_trade_no` + `out_request_no`，
+  `REFUND_SUCCESS`/空/交易不存在分别映射 SUCCESS/NOT_FOUND/NOT_FOUND）；微信
+  `queryByOutRefundNo` 把 `RESOURCE_NOT_EXISTS`/404 映射为 `NOT_FOUND`，并把
+  `CLOSED`/`ABNORMAL` 归一为 `FAILED`。后台对账对 `NOT_FOUND` 留两次宽限后回退
+  `PAID` 并退回钱包（渠道退款单以 refundRef 幂等，后续成功仍可收敛）。新增
+  reconcile/closed/支付宝查询/微信状态归一测试，更新退款对账文档。
+- **支付回调 claim 所有权**：`bff_payment_event` 新增 `V10` 迁移 `claim_token`；
+  `ClaimResult` 返回持有 token，`release` 只删除 token 仍匹配的 `CLAIMED`，
+  防止超过 TTL 被接管后旧请求把新 claim 误释放。接管 TTL 支持
+  `BFF_PAYMENT_EVENT_CLAIM_TTL_SECONDS`，陈旧 claim 清理天数支持
+  `BFF_PAYMENT_EVENT_STALE_CLAIM_DAYS`（默认 7）；测试覆盖旧 token release 不误删新 claim。
+- **SSE 泄漏**：`NotifyEvent.WatchReview.toSse()` 不再输出 `accountId`，与其余账户内
+  事件一致；`NotifyEventTest` 覆盖。
+- **对象存储分页**：`CloudObjectStorage` 四参 `list` 委托当前后端；`S3ObjectStorage`
+  按其 `ListObjectsV2` 页（`max-keys` + `continuation-token`）只拉到 `offset+limit`，
+  不再全量拉取；二参旧语义（全部 + modifiedAt 降序）保留。补充 S3 假服务端翻页测试。
+- **错误 envelope**：BFF 的 `not_found`/`unauthenticated`/`rate_limited`/
+  `upstream_interrupted` 与本地命令/定时任务/心法/报告/账户过滤/行情回填的手写错误
+  统一补齐 `code`（保留原 `error` 文案与附加字段）；`BffJson.error` 支持可选
+  `details`；local `ErrorText` schema 增加可选 `code` 并同步快照/契约/前端类型。
+- **构建文档**：新增 `scripts/gen-local-openapi.sh`（生成快照 → 同步契约副本 →
+  重生成前端类型 → 跑契约守卫）；修正 README/AGENTS 对 `-DskipFrontend` 与
+  `-DskipFrontendChecks` 的说明。
+
 ## 剩余风险收口：租约 / 云端流式鉴权 / 退款回调（2026-12-15）
 
 - **TurnRunner**：执行段 finally 的取消失败、重建收尾、取消标记读取、clearCancel
