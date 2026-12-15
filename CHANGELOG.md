@@ -3,6 +3,16 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## CLD-3：云端通知 SSE fetch 鉴权（2026-12-16）
+
+- `jujin-webui/src/stores/notification.ts` 改为按 `getApiHost().sse.auth` 选择传输：
+  本地继续 `EventSource`；cloud/bearer 使用 `api.stream('/api/events/stream')` 的 fetch +
+  ReadableStream（携带 `Authorization: Bearer` 并走 401 刷新），支持 SSE 帧解析、EOF/异常
+  退避重连（10s→5min）与 `disconnectEvents()` 清理。
+- `App.vue` 登录后对本地与云端都建立通知流；登出/认证失效时断开并重置重连状态。
+- 新增通知 store 测试：bearer host 走 fetch-stream 并解析 `analysis:done`、disconnect
+  中止 AbortController；原 EventSource URL 映射与重连 timer 去重用例保持通过。
+
 ## RUN-2：队列租约操作 fencing（2026-12-16）
 
 - `PostgresRunJobQueue.heartbeat/complete/fail/retry` 改为接收 `RunLease(ownerId, attempt)`，

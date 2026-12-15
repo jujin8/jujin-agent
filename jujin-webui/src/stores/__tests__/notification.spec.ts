@@ -21,6 +21,7 @@ describe('notification store', () => {
   beforeEach(() => {
     vi.resetModules()
     vi.useFakeTimers()
+    vi.restoreAllMocks()
     FakeEventSource.instances = []
     vi.stubGlobal('EventSource', FakeEventSource)
   })
@@ -66,5 +67,71 @@ describe('notification store', () => {
     // 已替换的旧连接再触发 error，不能再调度重连。
     first.onerror?.()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('uses fetch stream with bearer host and parses notification events', async () => {
+    const { api, configureApiHost } = await import('../../api/client')
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.1' },
+    } as any)
+    const frame = 'data: ' + JSON.stringify({
+      type: 'analysis:done', code: '600519', decision: 'BUY', confidence: 70,
+    }) + '\n\n'
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(frame))
+        controller.close()
+      },
+    })
+    const stream = vi.spyOn(api, 'stream').mockResolvedValue(new Response(body, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    const { useNotificationStore } = await import('../notification')
+    setActivePinia(createPinia())
+    const store = useNotificationStore()
+
+    store.connectEvents()
+    await vi.waitFor(() => expect(store.notifications).toHaveLength(1))
+    expect(stream).toHaveBeenCalledWith(
+      '/api/events/stream',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(stream.mock.calls[0][0]).toBe('/api/events/stream')
+    expect(FakeEventSource.instances).toHaveLength(0)
+    expect(store.notifications[0].message).toContain('600519')
+  })
+
+  it('disconnect aborts an active bearer stream', async () => {
+    const { api, configureApiHost } = await import('../../api/client')
+    configureApiHost({
+      schemaVersion: 1,
+      host: 'cloud',
+      apiBase: '/bff/v1',
+      auth: { mode: 'bearer', login: '/bff/v1/auth/login' },
+      sse: { events: '/bff/v1/sessions/{id}/events', auth: 'bearer' },
+      capabilities: ['chat'],
+      limits: { maxDiagnosisCodes: 5 },
+      server: { version: '0.2.1' },
+    } as any)
+    let signal: AbortSignal | undefined
+    vi.spyOn(api, 'stream').mockImplementation((_path, opts) => {
+      signal = opts?.signal
+      return new Promise(() => {})
+    })
+    const { useNotificationStore } = await import('../notification')
+    setActivePinia(createPinia())
+    const store = useNotificationStore()
+
+    store.connectEvents()
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    store.disconnectEvents()
+    expect(signal?.aborted).toBe(true)
   })
 })

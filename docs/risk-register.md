@@ -28,7 +28,6 @@
 |---|---|---|---|---|
 | CLD-1 | CloudRunner 只注册 diagnosis handler | P2 | precompute / 回测 / 批量评分 / data-backfill 无 cloud 执行路由，cloud 回填未启用；本地仍走本地数据面 | 需要 cloud 执行这些任务时先补 handler/注册/API/tool、版本化公共数据面与端到端验证 |
 | CLD-2 | 无 RBAC | P2 | 运维端点靠 BFF 白名单拒绝（deny-by-default）+ 私网直连 Agent + 内部 JWT；云上安全加固由部署运维负责 | 需要多角色运维权限时补角色权限模型；当前不把开发阶段安全项当阻塞 |
-| CLD-3 | 云端 notification SSE 未启用 | P2 | 云端诊断流已使用 fetch + ReadableStream 携带 Bearer 并支持 401 刷新；通知流目前只在本地启用 | 云端需要实时通知时用同样的 fetch-SSE 方案接入 BFF，并验证断线重连/事件语义 |
 | CLD-4 | SSE 全局事件仍投给所有登录用户 | P3 | 采集进度、回测/预计算进度事件不含账户数据，属现有产品语义；账户内事件按账户投递且不再输出 `accountId` | 若未来事件携带账户敏感信息，需改为按账户过滤后再投递 |
 | CLD-5 | BFF 请求体上限为进程级配置 | P2 | `BFF_MAX_REQUEST_BYTES`（默认 1 MiB，非法 `Content-Length` 按实际读取 `limit+1` 判定，超限 413）来自系统属性/环境变量 | 修改上限需重启；若需按路由/账户动态调整，再迁移到运行期配置 |
 | CLD-6 | BFF SSE tap 对非法 UTF-8 做替换字符、不阻断流 | P3 | 增量解码保证跨 chunk 中文/emoji 不被切断；非法字节以替换字符处理，turn_end 解析仍继续 | 保持“不因非法字节阻断转发”；若需要审计非法帧,另加计数/日志而非中断流 |
@@ -57,6 +56,7 @@
 - PAY-3 回调事件永久去重：超期 `PROCESSED` 行不物理丢弃而原子移入 `bff_payment_event_archive`（`V12`），`claim` 同时检查归档表，极晚重试永久按已处理返回；
 - RUN-1 失租终态原子性：`RunLease(ownerId, attempt)` fencing token + `PostgresRunStore.finishGuarded` 单条 SQL 原子校验队列租约，旧 worker 在 `abandoned` 检查后失租也无法写共享终态；
 - RUN-2 队列租约 fencing：`PostgresRunJobQueue.heartbeat/complete/fail/retry` 统一接收 `RunLease` 并校验 `lease_owner + attempts + lease_until`，同 worker 重领后旧 attempt 的续约/终态/重试全部失效；`CloudJobRunner` 使用同一 `taskLease` 贯通领域终态与队列操作；
+- CLD-3 云端通知 SSE：`notification.ts` 在 `sse.auth=bearer` 时改用 `api.stream` fetch + ReadableStream（带 Authorization 与 401 刷新），支持断线退避重连与登出中断；`App.vue` 登录后同时建立本地/云端通知流；
 - 支付回调 claim 所有权 token 与 `V10` 迁移；
 - `watch:review` SSE 输出 `accountId` 泄漏；
 - cloud 对象存储四参分页与 S3 服务端翻页；

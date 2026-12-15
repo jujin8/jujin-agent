@@ -44,12 +44,15 @@ function startHostServices() {
   if (initialized || !auth.isAuthenticated) return
   initialized = true
   marketStore.fetchQuotes(uiStore.defaultMarket)
-  // 通知 SSE 只有 local host 提供；cloud 通知后续走 BFF 契约。
-  if (!auth.requiresLogin) notifStore.connectEvents()
+  // 本地与云端（bearer fetch-SSE）都建立通知流；断线重连在 store 内处理。
+  notifStore.connectEvents()
 }
 
 onMounted(startHostServices)
-watch(() => auth.isAuthenticated, startHostServices)
+watch(() => auth.isAuthenticated, (ok) => {
+  if (ok) startHostServices()
+  else notifStore.disconnectEvents()
+})
 </script>
 
 <style>
