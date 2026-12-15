@@ -39,7 +39,7 @@ scripts/gen-cloud-contract.py
 contracts/cloud-internal.openapi.json
 ```
 
-- Cloud 契约的 path/method 必须来自真实 Route 声明；当前 schema 仍是通用对象，后续按域收紧。
+- Cloud 契约的 path/method 必须来自真实 Route 声明；metrics 域（`/internal/v1/metrics*` 6 条）已绑定命名 schema，其余仍为通用对象，后续按域收紧。
 - 更新 Cloud 路由后运行 `python3 scripts/gen-cloud-contract.py` 并 review diff。
 
 BFF：
@@ -229,5 +229,5 @@ mvn -o -pl jujin-local/local-app -am test -Dtest=OpenApiSnapshotTest -Djujin.ope
   - 盯盘事件/复核 → `WatchEvent`/`WatchReview`；`pulse.lastDiagnosis` → `DiagnosisHistoryRow`；
     回测结果列表 → `BacktestLogRow`（log.jsonl 的 16 个字段）。
   "键任意、值同型"的读模型继续用 `mapOf(...)`，前端生成 `Record<string, T>`。
-- cloud 的 `/internal/v1/*` 是 BFF 入口，独立维护在 `contracts/cloud-internal.openapi.json`：`CloudInternalHttpModule` 提供 19 条聊天/会话/诊断/账单路由，`CloudClientHttpModule` 提供 87 条核心客户端路由（行情、自选、板块分析、持仓分析、报告、调度、指标等；不含回测/量化选股/批量评分/预计算/组合交易写入）；local 设置/采集/美股港股/回放不暴露。合计 106 ops。
-- cloud 契约仍以通用 `object` 为主；**`GET /internal/v1/metrics/storage` 是第一个按域建模的 200 schema**（`StorageStatsView` + dataset/bucket/objectType 嵌套），字段与 `CloudStorageStatsView` 一致。其余端点按域逐步补 DTO，不要一次性臆造。
+- cloud 的 `/internal/v1/*` 是 BFF 入口，独立维护在 `contracts/cloud-internal.openapi.json`：`CloudInternalHttpModule` 提供 19 条聊天/会话/诊断/账单路由，`CloudClientHttpModule` 提供 87 条核心客户端路由（行情、自选、板块分析、持仓分析、报告、调度、指标等；不含回测/量化选股/批量评分/预计算/组合交易写入）；local 设置/采集/美股港股/回放不暴露。合计 104 ops。
+- cloud 契约仍以通用 `object` 为主；**metrics 域已整体建模**：`GET /internal/v1/metrics`（`SystemReport`）、`/metrics/llm`（`LlmReport`）、`/metrics/debate`（`DebateReport`）、`/metrics/invalidation`（`InvalidationReport`）、`/metrics/tool-freshness`（`ToolFreshnessReport`）复用 local OpenAPI 快照中同一组 handler/DTO 组件；`/metrics/storage` 是独立定义的 `StorageStatsView`（字段与 `CloudStorageStatsView` 一致）。其余端点按域逐步补 DTO，不要一次性臆造。

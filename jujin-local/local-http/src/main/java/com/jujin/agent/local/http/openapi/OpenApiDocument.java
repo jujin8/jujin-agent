@@ -49,7 +49,7 @@ public final class OpenApiDocument {
         root.put("openapi", "3.1.0");
         root.put("info", ordered(
             "title", "jujin-agent HTTP API",
-            "version", "0.2.0",
+            "version", "0.2.1",
             "description", "由 jujin-local-http 的路由表 + ApiContracts 自动生成"
                 + "（OpenApiSnapshotTest）。不要手改：改路由/schema 后按测试类注释重新生成，"
                 + "并 review diff。"));

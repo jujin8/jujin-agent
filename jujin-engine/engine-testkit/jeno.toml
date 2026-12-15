@@ -1,0 +1,19 @@
+[project]
+name = "jujin-engine-testkit"
+version = "0.2.1"
+
+[java]
+version = 25
+
+[limits]
+max-depth = 20
+
+[repos.vendor]
+url = "../vendor"
+
+[deps]
+"jujin-engine-ports" = "vendor:0.2.1"
+"jujin-engine-memory" = "vendor:0.2.1"
+"org.junit.jupiter:junit-jupiter" = "6.1.3"
+"jujin-engine-quant" = "vendor:0.2.1"
+"org.junit.jupiter:junit-jupiter-api" = "6.1.3"

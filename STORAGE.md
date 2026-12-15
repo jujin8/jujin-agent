@@ -1,6 +1,6 @@
 # 本地存储布局
 
-> jujin-agent 0.2.0 —— 三个根，按「丢了会不会疼」切分。
+> jujin-agent 0.2.1 —— 三个根，按「丢了会不会疼」切分。
 > 决策依据与踩过的坑见 `docs/refactor-state.md`；常量以 `StoragePaths` 为准。
 
 ## 一张表看懂

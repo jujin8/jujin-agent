@@ -25,7 +25,7 @@ public final class MetaHandlers {
             limits.put("maxDiagnosisCodes", 5);
 
             var server = new LinkedHashMap<String, Object>();
-            server.put("version", "0.2.0");
+            server.put("version", "0.2.1");
 
             var out = new LinkedHashMap<String, Object>();
             out.put("schemaVersion", 1);

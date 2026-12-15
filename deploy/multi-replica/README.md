@@ -67,12 +67,12 @@ export BFF_AGENT_URL='http://127.0.0.1:18083'
 ```bash
 mkdir -p /tmp/jujin-multi/logs
 cd /Users/dzb/Projects/jujin-agent
-BFF_PORT=18081 java -jar jujin-bff/target/jujin-bff-0.2.0.jar \
+BFF_PORT=18081 java -jar jujin-bff/target/jujin-bff-0.2.1.jar \
   > /tmp/jujin-multi/bff-a.log 2>&1 &
 # 等 A 健康
 for i in $(seq 1 30); do curl -sf http://127.0.0.1:18081/healthz && break; sleep .5; done
 
-BFF_PORT=18091 java -jar jujin-bff/target/jujin-bff-0.2.0.jar \
+BFF_PORT=18091 java -jar jujin-bff/target/jujin-bff-0.2.1.jar \
   > /tmp/jujin-multi/bff-b.log 2>&1 &
 for i in $(seq 1 30); do curl -sf http://127.0.0.1:18091/healthz && break; sleep .5; done
 ```
@@ -238,7 +238,7 @@ curl -sN -m 3 \
 nginx -p /tmp/jujin-multi/nginx -c nginx.conf -s quit
 pkill -f 'com.jujin.agent.cloud.http.CloudApp'
 pkill -f 'com.jujin.agent.cloud.runner.CloudRunnerApp'
-pkill -f 'jujin-bff/target/jujin-bff-0.2.0.jar'
+pkill -f 'jujin-bff/target/jujin-bff-0.2.1.jar'
 rm -rf /tmp/jujin-multi
 ```
 

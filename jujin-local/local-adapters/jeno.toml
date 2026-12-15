@@ -1,0 +1,39 @@
+[project]
+name = "jujin-local-adapters"
+version = "0.2.1"
+
+[java]
+version = 25
+
+[limits]
+max-depth = 20
+
+[repos.vendor]
+url = "../vendor"
+
+[repos.vendor-maven]
+type = "maven"
+url = "../vendor"
+
+[deps]
+"jujin-engine-config" = "vendor:0.2.1"
+"jujin-engine-assess" = "vendor:0.2.1"
+"jujin-engine-quant" = "vendor:0.2.1"
+"jujin-engine-account" = "vendor:0.2.1"
+"jujin-engine-model" = "vendor:0.2.1"
+"org.slf4j:slf4j-api" = "2.0.18"
+"jujin-engine-ports" = "vendor:0.2.1"
+"jujin-engine-content" = "vendor:0.2.1"
+"jujin-engine-memory" = "vendor:0.2.1"
+"jujin-engine-market" = "vendor:0.2.1"
+"jujin-engine-session" = "vendor:0.2.1"
+"jujin-engine-runtime" = "vendor:0.2.1"
+
+"com.jujin8.freeway:freeway-commons" = "2.0.3"
+"com.jujin8.freeway:freeway-ioc" = "2.0.3"
+[deps-dev]
+"org.junit.jupiter:junit-jupiter" = "6.1.3"
+"jujin-engine-testkit" = "vendor:0.2.1"
+"org.junit.jupiter:junit-jupiter-api" = "6.1.3"
+"org.junit.platform:junit-platform-launcher" = "6.1.3"
+"com.jujin8.freeway:jujin-engine-market:tests" = "vendor-maven:0.2.1"

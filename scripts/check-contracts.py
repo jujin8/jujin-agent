@@ -12,6 +12,27 @@ from contract_routes import (
 failures: list[str] = []
 
 
+def _schema_refs(node):
+    refs = []
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+            refs.append(ref.rsplit("/", 1)[1])
+        for value in node.values():
+            refs.extend(_schema_refs(value))
+    elif isinstance(node, list):
+        for value in node:
+            refs.extend(_schema_refs(value))
+    return refs
+
+
+def check_schema_refs(name: str, spec: dict) -> None:
+    schemas = set(spec.get("components", {}).get("schemas", {}))
+    dangling = sorted(set(_schema_refs(spec)) - schemas)
+    for target in dangling:
+        failures.append(f"{name}: 悬空 schema $ref: {target}")
+
+
 def check_spec(name: str, expected_ops: set[tuple[str, str]]) -> dict:
     path = ROOT / "contracts" / name
     spec = load_json(path)
@@ -24,11 +45,13 @@ def check_spec(name: str, expected_ops: set[tuple[str, str]]) -> dict:
         failures.append(f"{name}: 契约缺少操作 " + ", ".join(f"{m} {p}" for m, p in sorted(missing)))
     if extra:
         failures.append(f"{name}: 契约多于代码 " + ", ".join(f"{m} {p}" for m, p in sorted(extra)))
+    check_schema_refs(name, spec)
     return spec
 
 
 local = load_json(ROOT / "contracts/local-app.openapi.json")
 docs = load_json(ROOT / "docs/openapi.json")
+check_schema_refs("local-app.openapi.json", local)
 if local != docs:
     failures.append("contracts/local-app.openapi.json 与 docs/openapi.json 不一致；先更新 local OpenAPI 快照")
 

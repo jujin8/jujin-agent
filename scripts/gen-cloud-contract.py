@@ -24,6 +24,53 @@ def parameters(path: str) -> list[dict]:
 
 STORAGE_STATS_PATH = "/internal/v1/metrics/storage"
 
+# metrics 域与 local 共用同一组 handler/DTO（engine-http-handlers MetricsViews），
+# 所以直接从 local 快照复用组件定义，不在 Python 里再手写一份字段表。
+METRICS_SCHEMA_MAP = {
+    ("GET", "/internal/v1/metrics"): "SystemReport",
+    ("GET", "/internal/v1/metrics/llm"): "LlmReport",
+    ("GET", "/internal/v1/metrics/debate"): "DebateReport",
+    ("GET", "/internal/v1/metrics/invalidation"): "InvalidationReport",
+    ("GET", "/internal/v1/metrics/tool-freshness"): "ToolFreshnessReport",
+    ("GET", STORAGE_STATS_PATH): "StorageStatsView",
+}
+
+
+def _refs(node) -> list[str]:
+    found: list[str] = []
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+            found.append(ref.rsplit("/", 1)[1])
+        for value in node.values():
+            found.extend(_refs(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_refs(value))
+    return found
+
+
+def local_metric_schemas() -> dict:
+    """从 local OpenAPI 快照复制 metrics 组件及其传递依赖。"""
+    local = json.loads((ROOT / "docs/openapi.json").read_text(encoding="utf-8"))
+    source = local.get("components", {}).get("schemas", {})
+    out: dict = {}
+
+    def take(name: str) -> None:
+        if name in out:
+            return
+        if name not in source:
+            raise SystemExit(f"local OpenAPI 缺少 metrics 组件 {name}")
+        out[name] = source[name]
+        for ref in _refs(source[name]):
+            take(ref)
+
+    for name in METRICS_SCHEMA_MAP.values():
+        if name == "StorageStatsView":
+            continue
+        take(name)
+    return out
+
 
 def storage_stats_schemas() -> dict:
     """按域建模：存储统计是第一个显式 200 schema（其余 cloud 路由仍是通用 object）。"""
@@ -112,9 +159,9 @@ def storage_stats_schemas() -> dict:
 def build() -> dict:
     paths: dict[str, dict] = {}
     for method, path in sorted(cloud_routes(), key=lambda item: (item[1], item[0])):
-        schema = ({"$ref": "#/components/schemas/StorageStatsView"}
-                  if method == "GET" and path == STORAGE_STATS_PATH
-                  else {"type": "object"})
+        ref = METRICS_SCHEMA_MAP.get((method.upper(), path))
+        schema = ({"$ref": f"#/components/schemas/{ref}"}
+                  if ref else {"type": "object"})
         op = {
             "operationId": operation_id(method, path),
             "summary": "Cloud internal route (generated from Route declarations)",
@@ -142,13 +189,14 @@ def build() -> dict:
         "openapi": "3.1.0",
         "info": {
             "title": "jujin-cloud internal API",
-            "version": "0.2.0",
+            "version": "0.2.1",
             "description": "由 CloudClientHttpModule + CloudInternalHttpModule 的真实 Route 声明生成。"
-            "路径和方法是代码事实；storage stats 已按域建模，其余仍为通用 object，按域补 DTO 后继续收紧。",
+            "路径和方法是代码事实；metrics 域（含 storage stats）已按域建模，其余仍为通用 object，按域补 DTO 后继续收紧。",
         },
         "paths": paths,
         "components": {
             "schemas": {
+                **local_metric_schemas(),
                 **storage_stats_schemas(),
                 "ErrorBody": {
                     "type": "object",

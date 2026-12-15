@@ -97,7 +97,7 @@ GET /meta
     "maxDiagnosisCodes": 5
   },
   "server": {
-    "version": "0.2.0"
+    "version": "0.2.1"
   }
 }
 ```
@@ -163,7 +163,7 @@ GET /meta
     "site_recipes"
   ],
   "limits": { "maxDiagnosisCodes": 5 },
-  "server": { "version": "0.2.0" }
+  "server": { "version": "0.2.1" }
 }
 ```
 
@@ -202,7 +202,7 @@ GET /meta
     "billing"
   ],
   "limits": { "maxDiagnosisCodes": 5 },
-  "server": { "version": "0.2.0" }
+  "server": { "version": "0.2.1" }
 }
 ```
 

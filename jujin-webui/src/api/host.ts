@@ -39,5 +39,5 @@ export const LOCAL_HOST_FALLBACK: HostProfile = {
     'metrics', 'content_index', 'site_recipes',
   ],
   limits: { maxDiagnosisCodes: 5 },
-  server: { version: '0.2.0' },
+  server: { version: '0.2.1' },
 }

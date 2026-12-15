@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "jujin-cloud internal API",
-    "version": "0.2.0",
-    "description": "由 CloudClientHttpModule + CloudInternalHttpModule 的真实 Route 声明生成。路径和方法是代码事实；storage stats 已按域建模，其余仍为通用 object，按域补 DTO 后继续收紧。"
+    "version": "0.2.1",
+    "description": "由 CloudClientHttpModule + CloudInternalHttpModule 的真实 Route 声明生成。路径和方法是代码事实；metrics 域（含 storage stats）已按域建模，其余仍为通用 object，按域补 DTO 后继续收紧。"
   },
   "paths": {
     "/internal/v1/abilities": {
@@ -1667,7 +1667,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/SystemReport"
                 }
               }
             }
@@ -1698,7 +1698,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/DebateReport"
                 }
               }
             }
@@ -1729,7 +1729,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/InvalidationReport"
                 }
               }
             }
@@ -1760,7 +1760,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/LlmReport"
                 }
               }
             }
@@ -1822,7 +1822,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/ToolFreshnessReport"
                 }
               }
             }
@@ -3741,6 +3741,597 @@
   },
   "components": {
     "schemas": {
+      "SystemReport": {
+        "type": "object",
+        "properties": {
+          "uptime": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "cache": {
+            "type": "object",
+            "properties": {
+              "hitRate": {
+                "type": "number"
+              },
+              "totalHits": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "totalMisses": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "byType": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/CacheStats"
+                }
+              }
+            },
+            "required": [
+              "hitRate",
+              "totalHits",
+              "totalMisses",
+              "byType"
+            ]
+          },
+          "adapters": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Latency"
+            }
+          },
+          "diagnosis": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "success": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "failed": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "successRate": {
+                "type": "number"
+              },
+              "lastDurationMs": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "required": [
+              "total",
+              "success",
+              "failed",
+              "successRate",
+              "lastDurationMs"
+            ]
+          },
+          "llm": {
+            "type": "object",
+            "properties": {
+              "tokensUsed": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "estimatedCost": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tokensUsed",
+              "estimatedCost"
+            ]
+          },
+          "dataCollection": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "lastTime": {
+                    "type": "string"
+                  },
+                  "stockCount": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "durationMs": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "lastTime",
+                  "stockCount",
+                  "durationMs"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "uptime",
+          "startTime",
+          "cache",
+          "adapters",
+          "diagnosis",
+          "llm"
+        ]
+      },
+      "CacheStats": {
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "misses": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hitRate": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "hits",
+          "misses",
+          "hitRate"
+        ]
+      },
+      "Latency": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "minMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maxMs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "count",
+          "avgMs",
+          "minMs",
+          "maxMs"
+        ]
+      },
+      "LlmReport": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "promptTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completionTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheCreationTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheMissTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "serverToolCalls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number"
+          },
+          "firstTokenSamples": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgFirstTokenMs": {
+            "type": "number"
+          },
+          "maxFirstTokenMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "byModel": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "byRole": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RoleUsage"
+            }
+          },
+          "note": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "requests",
+          "promptTokens",
+          "completionTokens",
+          "cacheCreationTokens",
+          "cacheHitTokens",
+          "cacheMissTokens",
+          "serverToolCalls",
+          "cacheHitRate",
+          "firstTokenSamples",
+          "avgFirstTokenMs",
+          "maxFirstTokenMs",
+          "byModel",
+          "byRole",
+          "note"
+        ]
+      },
+      "RoleUsage": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "promptTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number"
+          },
+          "avgFirstTokenMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "requests",
+          "promptTokens",
+          "cacheHitRate",
+          "avgFirstTokenMs"
+        ]
+      },
+      "DebateReport": {
+        "type": "object",
+        "properties": {
+          "rounds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgBullBearSim": {
+            "type": "number"
+          },
+          "avgRoundDriftSim": {
+            "type": "number"
+          },
+          "debate": {
+            "$ref": "#/components/schemas/SimDrift"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/SimDrift"
+          },
+          "detail": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DebateRow"
+            }
+          },
+          "note": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "rounds",
+          "avgBullBearSim",
+          "avgRoundDriftSim",
+          "debate",
+          "risk",
+          "detail",
+          "note"
+        ]
+      },
+      "SimDrift": {
+        "type": "object",
+        "properties": {
+          "sim": {
+            "type": "number"
+          },
+          "drift": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sim",
+          "drift"
+        ]
+      },
+      "DebateRow": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "bullBearSim": {
+            "type": "number"
+          },
+          "roundDriftSim": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "round",
+          "bullBearSim",
+          "roundDriftSim",
+          "kind"
+        ]
+      },
+      "InvalidationReport": {
+        "type": "object",
+        "properties": {
+          "conditions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "byKind": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KindCount"
+            }
+          },
+          "automatable": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "automatableRatio": {
+            "type": "number"
+          },
+          "sampleSufficient": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "conditions",
+          "byKind",
+          "automatable",
+          "automatableRatio",
+          "sampleSufficient",
+          "note"
+        ]
+      },
+      "KindCount": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "automatable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "n",
+          "automatable"
+        ]
+      },
+      "ToolFreshnessReport": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FreshnessSummary"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionFreshness"
+            }
+          }
+        },
+        "required": [
+          "checkedAt",
+          "accountId",
+          "summary",
+          "sessions"
+        ]
+      },
+      "FreshnessSummary": {
+        "type": "object",
+        "properties": {
+          "sessions": {
+            "type": "integer"
+          },
+          "healthy": {
+            "type": "integer"
+          },
+          "warning": {
+            "type": "integer"
+          },
+          "critical": {
+            "type": "integer"
+          },
+          "staleEvidence": {
+            "type": "integer"
+          },
+          "staleRealtime": {
+            "type": "integer"
+          },
+          "alerts": {
+            "type": "integer"
+          },
+          "lastAlertAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sessions",
+          "healthy",
+          "warning",
+          "critical",
+          "staleEvidence",
+          "staleRealtime",
+          "alerts"
+        ]
+      },
+      "SessionFreshness": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "staleEvidence": {
+            "type": "integer"
+          },
+          "staleRealtime": {
+            "type": "integer"
+          },
+          "alerts": {
+            "type": "integer"
+          },
+          "lastAlertAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastAlertAgeMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "staleEntries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaleEntry"
+            }
+          }
+        },
+        "required": [
+          "sessionId",
+          "title",
+          "status",
+          "staleEvidence",
+          "staleRealtime",
+          "alerts",
+          "staleEntries"
+        ]
+      },
+      "StaleEntry": {
+        "type": "object",
+        "properties": {
+          "evidenceId": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "freshness": {
+            "type": "string"
+          },
+          "ttl": {
+            "type": "string"
+          },
+          "ageSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidenceId",
+          "tool",
+          "freshness",
+          "ttl",
+          "ageSeconds",
+          "state"
+        ]
+      },
       "StorageDatasetStats": {
         "type": "object",
         "required": [

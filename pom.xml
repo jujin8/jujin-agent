@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>jujin-agent</artifactId>
-    <version>0.2.0</version>
+    <version>0.2.1</version>
     <packaging>pom</packaging>
 
     <name>jujin-agent</name>
@@ -68,7 +68,7 @@
                 <version>${freeway.version}</version>
             </dependency>
             <!-- 父 POM 用 ${project.version} 管理 freeway-cloud；被子工程继承时会
-                 插值成子工程版本（0.2.0），这里显式钉回 Freeway 版本。 -->
+                 插值成子工程版本（0.2.1），这里显式钉回 Freeway 版本。 -->
             <dependency>
                 <groupId>com.jujin8.freeway</groupId>
                 <artifactId>freeway-cloud</artifactId>

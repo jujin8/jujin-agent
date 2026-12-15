@@ -1,6 +1,6 @@
 # jujin-agent 演进路线
 
-> last updated: 2026-12-08 | v0.2.0
+> last updated: 2026-12-08 | v0.2.1
 
 ---
 

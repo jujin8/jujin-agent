@@ -1,0 +1,18 @@
+[project]
+name = "jujin-engine-ports"
+version = "0.2.1"
+
+[java]
+version = 25
+
+[limits]
+max-depth = 20
+
+[repos.vendor]
+url = "../vendor"
+
+[deps]
+"jujin-engine-model" = "vendor:0.2.1"
+"com.jujin8.freeway:freeway-db" = "2.0.3"
+"org.slf4j:slf4j-api" = "2.0.18"
+"com.jujin8.freeway:freeway-commons" = "2.0.3"

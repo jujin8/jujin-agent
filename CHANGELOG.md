@@ -1,7 +1,16 @@
 # Changelog — 架构演进轮次
 
-> 最后更新: 2026-12-11 | jujin-agent v0.2.0
+> 最后更新: 2026-12-15 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
+
+## Cloud 契约收紧：metrics 域（2026-12-15）
+
+- `scripts/gen-cloud-contract.py` 把 cloud `/internal/v1/metrics*` 的 6 条路由全部绑定到命名
+  schema：`SystemReport`、`LlmReport`、`DebateReport`、`InvalidationReport`、
+  `ToolFreshnessReport`（从 local OpenAPI 快照复用同一组 handler/DTO 组件）与
+  `StorageStatsView`（独立定义）。其余 cloud 路由仍为通用 object，按域继续收紧。
+- `scripts/check-contracts.py` 增加三份契约的 `$ref` 完整性校验，悬空 schema 引用直接失败。
+- 同步 `docs/api-contracts.md` 与 `docs/remaining-closeout-2026-12-11.md`（cloud 操作数 104）。
 
 ## 删除 diagnose 别名与空归档分区 SKIPPED（2026-12-14）
 

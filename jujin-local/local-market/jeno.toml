@@ -1,0 +1,35 @@
+[project]
+name = "jujin-local-market"
+version = "0.2.1"
+
+[java]
+version = 25
+
+[limits]
+max-depth = 20
+
+[repos.vendor]
+url = "../vendor"
+
+[deps]
+"jujin-engine-config" = "vendor:0.2.1"
+"jujin-engine-market" = "vendor:0.2.1"
+"jujin-local-storage" = "vendor:0.2.1"
+"jujin-engine-runtime" = "vendor:0.2.1"
+"jujin-engine-account" = "vendor:0.2.1"
+"jujin-engine-indicators" = "vendor:0.2.1"
+"com.jujin8.freeway:freeway-ioc" = "2.0.3"
+"com.jujin8.freeway:freeway-commons" = "2.0.3"
+"com.jujin8.freeway:freeway-db" = "2.0.3"
+"org.slf4j:slf4j-api" = "2.0.18"
+"com.belerweb:pinyin4j" = "2.5.1"
+"jujin-engine-model" = "vendor:0.2.1"
+"jujin-engine-ports" = "vendor:0.2.1"
+
+[deps-dev]
+"org.junit.jupiter:junit-jupiter" = "6.1.3"
+
+"org.junit.jupiter:junit-jupiter-api" = "6.1.3"
+"org.junit.platform:junit-platform-launcher" = "6.1.3"
+[test]
+exclude = ["TencentFqKLineFactorTest.java", "AdjFactorValidationTest.java"]

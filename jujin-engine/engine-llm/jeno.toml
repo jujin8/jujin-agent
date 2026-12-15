@@ -1,0 +1,24 @@
+[project]
+name = "jujin-engine-llm"
+version = "0.2.1"
+
+[java]
+version = 25
+
+[limits]
+max-depth = 20
+
+[repos.vendor]
+url = "../vendor"
+
+[deps]
+"jujin-engine-config" = "vendor:0.2.1"
+"jujin-engine-runtime" = "vendor:0.2.1"
+"com.jujin8.freeway:freeway-commons" = "2.0.3"
+"com.jujin8.freeway:freeway-ioc" = "2.0.3"
+"org.slf4j:slf4j-api" = "2.0.18"
+
+[deps-dev]
+"org.junit.jupiter:junit-jupiter" = "6.1.3"
+"org.junit.jupiter:junit-jupiter-api" = "6.1.3"
+"org.junit.platform:junit-platform-launcher" = "6.1.3"

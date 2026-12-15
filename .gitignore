@@ -44,3 +44,10 @@ scripts/__pycache__/
 
 # local single-user distribution output
 /local_dist/
+
+# jeno build (local files; jeno.toml / jeno.lock are tracked)
+/vendor/
+/jeno.ws.toml
+/jujin-engine/vendor
+/jujin-cloud/vendor
+/jujin-local/vendor
