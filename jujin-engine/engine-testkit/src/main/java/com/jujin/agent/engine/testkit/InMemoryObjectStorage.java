@@ -43,12 +43,22 @@ public final class InMemoryObjectStorage implements ObjectStoragePort {
 
     @Override
     public List<ObjectInfo> list(String bucket, String prefix) {
+        return list(bucket, prefix, Integer.MAX_VALUE, 0);
+    }
+
+    @Override
+    public List<ObjectInfo> list(String bucket, String prefix, int limit, int offset) {
         String p = bucket + "/" + (prefix == null ? "" : prefix);
+        int max = limit <= 0 ? ObjectStoragePort.DEFAULT_LIST_LIMIT : limit;
+        int skip = Math.max(0, offset);
         return objects.entrySet().stream()
             .filter(e -> e.getKey().startsWith(p))
             .map(e -> new ObjectInfo(e.getKey().substring(bucket.length() + 1),
                 e.getValue().data().length, e.getValue().modifiedAt()))
-            .sorted(Comparator.comparing(ObjectInfo::modifiedAt).reversed())
+            .sorted(Comparator.comparing(ObjectInfo::modifiedAt).reversed()
+                .thenComparing(ObjectInfo::key))
+            .skip(skip)
+            .limit(max)
             .toList();
     }
 

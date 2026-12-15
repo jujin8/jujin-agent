@@ -97,6 +97,23 @@ class FileObjectStorageTest {
     }
 
     @Test
+    void pagesObjectsWithLimitAndOffsetMatchingFullListOrder() throws Exception {
+        var store = FileObjectStorage.at(root);
+        for (int i = 0; i < 6; i++) {
+            store.put("reports", "k" + i, ("v" + i).getBytes(), "text/plain");
+            Files.setLastModifiedTime(root.resolve("reports").resolve("k" + i),
+                java.nio.file.attribute.FileTime.fromMillis(1_700_000_000_000L + i * 1000L));
+        }
+        var all = store.list("reports", "");
+        assertEquals(6, all.size());
+        assertEquals("k5", all.get(0).key());
+        assertEquals(all.subList(1, 4), store.list("reports", "", 3, 1));
+        assertEquals(all.subList(4, 6), store.list("reports", "", 10, 4));
+        assertTrue(store.list("reports", "", 10, 10).isEmpty());
+        assertEquals(all, store.list("reports", "", 0, 0));
+    }
+
+    @Test
     void rejectsPathTraversal() {
         var store = FileObjectStorage.at(root);
         assertThrows(IOException.class, () -> store.put("reports", "../escape", new byte[]{1}, ""));

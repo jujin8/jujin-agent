@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## CLD-7：本地对象存储四参分页（2026-12-16）
+
+- `FileObjectStorage` 覆盖四参 `list(bucket, prefix, limit, offset)`：按与二参一致的
+  `modifiedAt` 降序/同时间 `key` 升序分页，遍历目录时只用有界堆保留 `offset+limit`
+  条候选，不再先收集整个 bucket 再内存切片；二参旧语义保留。
+- `InMemoryObjectStorage` 四参直接过滤/排序/分页；新增 `FileObjectStorageTest`
+  分页与全量顺序一致性用例。
+
 ## CLD-3：云端通知 SSE fetch 鉴权（2026-12-16）
 
 - `jujin-webui/src/stores/notification.ts` 改为按 `getApiHost().sse.auth` 选择传输：

@@ -311,15 +311,65 @@ public final class FileObjectStorage implements ObjectStoragePort {
         if (!Files.isDirectory(dir)) return List.of();
         var out = new ArrayList<ObjectInfo>();
         try (var stream = Files.walk(dir)) {
-            for (Path p : stream.filter(Files::isRegularFile).toList()) {
+            for (var it = stream.filter(Files::isRegularFile).iterator(); it.hasNext(); ) {
+                Path p = it.next();
                 String key = dir.relativize(p).toString().replace('\\', '/');
                 if (!key.startsWith(safePrefix)) continue;
                 if (key.endsWith(".tmp")) continue;
                 out.add(new ObjectInfo(key, Files.size(p), Files.getLastModifiedTime(p).toInstant()));
             }
         }
-        out.sort(Comparator.comparing(ObjectInfo::modifiedAt).reversed());
+        out.sort(DESIRED_ORDER);
         return out;
+    }
+
+    /** 与二参 list 相同的顺序：modifiedAt 降序、同时间按 key 升序。 */
+    private static final Comparator<ObjectInfo> DESIRED_ORDER = Comparator
+        .comparing(ObjectInfo::modifiedAt).reversed()
+        .thenComparing(ObjectInfo::key);
+
+    /**
+     * 文件级四参分页：遍历目录但只在内存保留前 {@code offset + limit} 条候选
+     * （有界最大堆），不再先把整个 bucket 读进 List 再切片。二参 list 仍返回全部，
+     * 保留旧调用兼容；大目录/大 bucket 调用方应显式使用本方法。
+     */
+    @Override
+    public List<ObjectInfo> list(String bucket, String prefix, int limit, int offset)
+            throws IOException {
+        String safePrefix = prefix == null ? "" : prefix;
+        Path dir = resolveBucket(bucket);
+        if (!Files.isDirectory(dir)) return List.of();
+        int max = limit <= 0 ? ObjectStoragePort.DEFAULT_LIST_LIMIT : limit;
+        int skip = Math.max(0, offset);
+        long keepLong = (long) skip + max;
+        int keep = (int) Math.min(Integer.MAX_VALUE, Math.max(1, keepLong));
+        // 堆顶是最差条目（modifiedAt 最早；同时间 key 更大），比堆顶好的才替换。
+        var heap = new java.util.PriorityQueue<ObjectInfo>(Math.min(keep, 1024) + 1,
+            (a, b) -> {
+                int byTime = a.modifiedAt().compareTo(b.modifiedAt());
+                if (byTime != 0) return byTime;
+                return b.key().compareTo(a.key());
+            });
+        try (var stream = Files.walk(dir)) {
+            for (var it = stream.filter(Files::isRegularFile).iterator(); it.hasNext(); ) {
+                Path p = it.next();
+                String key = dir.relativize(p).toString().replace('\\', '/');
+                if (!key.startsWith(safePrefix)) continue;
+                if (key.endsWith(".tmp")) continue;
+                var info = new ObjectInfo(key, Files.size(p),
+                    Files.getLastModifiedTime(p).toInstant());
+                if (heap.size() < keep) {
+                    heap.offer(info);
+                } else if (heap.peek() != null && DESIRED_ORDER.compare(info, heap.peek()) < 0) {
+                    heap.poll();
+                    heap.offer(info);
+                }
+            }
+        }
+        var kept = new ArrayList<>(heap);
+        kept.sort(DESIRED_ORDER);
+        if (skip >= kept.size()) return List.of();
+        return List.copyOf(kept.subList(skip, Math.min(kept.size(), skip + max)));
     }
 
     /** 全量完整性审计；只读，不修改对象。 */

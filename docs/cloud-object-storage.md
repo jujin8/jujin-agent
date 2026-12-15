@@ -29,7 +29,10 @@ PostgreSQL 后端默认单对象 **8 MiB**，按报告/正文/JSON 的实际场�
 - `PostgresObjectStorage` 走 SQL `ORDER BY object_key LIMIT/OFFSET`；
 - `S3ObjectStorage` 走 ListObjectsV2 `max-keys` + `continuation-token`，只翻页到
   `offset+limit` 覆盖的位置，不拉全 bucket；
-- `CloudObjectStorage` 会把四参调用直接委托给当前后端（不再先取全量再内存切片）。
+- `CloudObjectStorage` 会把四参调用直接委托给当前后端（不再先取全量再内存切片）；
+- local `FileObjectStorage` 四参按 modifiedAt 降序/同时间 key 升序分页，遍历目录时只用
+  有界堆保留 `offset + limit` 条候选；`InMemoryObjectStorage` 四参直接过滤/排序/分页。
+  二参 `list(bucket, prefix)` 仍返回全部，只保留兼容语义。
 
 ## 归档与清理
 
