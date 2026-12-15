@@ -81,6 +81,7 @@ class BffProxyTest {
             var response = get(bff.getAddress().getPort(), "/bff/v1/data/stats", null);
             assertEquals(401, response.statusCode());
             assertTrue(response.body().contains("unauthenticated"));
+            assertTrue(response.body().contains("\"code\":\"UNAUTHENTICATED\""), response.body());
 
             var invalid = get(bff.getAddress().getPort(), "/bff/v1/data/stats", "not-a-jwt");
             assertEquals(401, invalid.statusCode());
@@ -250,6 +251,7 @@ class BffProxyTest {
                 var response = get(port, path, token);
                 assertEquals(404, response.statusCode(), path + " → " + response.body());
                 assertTrue(response.body().contains("not_found"), response.body());
+                assertTrue(response.body().contains("\"code\":\"NOT_FOUND\""), response.body());
             }
             // 方法不匹配（/watch 只允许 GET）同样 404。
             var wrongMethod = HttpRequest.newBuilder(URI.create(
@@ -288,6 +290,7 @@ class BffProxyTest {
             var second = get(bff.getAddress().getPort(), "/bff/v1/data/stats", token);
             assertEquals(429, second.statusCode());
             assertTrue(second.body().contains("rate_limited"));
+            assertTrue(second.body().contains("\"code\":\"RATE_LIMITED\""), second.body());
         } finally {
             bff.stop(0);
             cloud.stop(0);

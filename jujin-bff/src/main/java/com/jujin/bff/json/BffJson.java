@@ -79,6 +79,15 @@ public final class BffJson {
         return object(Map.of("error", message, "code", code));
     }
 
+    public static String error(String code, String message, Object details) {
+        if (details == null) return error(code, message);
+        var m = new LinkedHashMap<String, Object>();
+        m.put("error", message);
+        m.put("code", code);
+        m.put("details", details);
+        return object(m);
+    }
+
     private static String escape(String s) {
         if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"")

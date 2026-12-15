@@ -85,7 +85,8 @@ final class BffProxy {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             BffApplication.send(exchange, 502, "application/json",
-                "{\"error\":\"upstream_interrupted\"}".getBytes(StandardCharsets.UTF_8));
+                com.jujin.bff.json.BffJson.error("UPSTREAM_INTERRUPTED", "upstream_interrupted")
+                    .getBytes(StandardCharsets.UTF_8));
         }
     }
 

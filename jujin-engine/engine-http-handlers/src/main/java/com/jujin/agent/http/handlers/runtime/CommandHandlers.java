@@ -64,13 +64,15 @@ public final class CommandHandlers {
         public void handle(HttpExchange ctx) throws Exception {
             String id = ctx.pathVar("id").orElse("");
             if (id.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "缺少命令 id"));
+                ctx.sendJson(400, Map.of("error", "缺少命令 id",
+                    "code", "INVALID_COMMAND"));
                 return;
             }
             var descriptor = commands.descriptors().stream()
                 .filter(d -> d.id().equals(id)).findFirst().orElse(null);
             if (descriptor == null) {
                 ctx.sendJson(404, Map.of("error", "未知命令：" + id,
+                    "code", "COMMAND_NOT_FOUND",
                     "available", commands.descriptors().stream().map(CommandDescriptor::id).toList()));
                 return;
             }
@@ -82,6 +84,7 @@ public final class CommandHandlers {
                     "command", id,
                     "status", ToolStatus.NEEDS_APPROVAL.name(),
                     "error", "命令需要确认：请显式提交 confirm=true",
+                    "code", "COMMAND_NEEDS_APPROVAL",
                     "sensitivity", descriptor.sensitivity().name()));
                 return;
             }
@@ -92,7 +95,8 @@ public final class CommandHandlers {
             try {
                 origin = CommandOrigin.parse(ctx.header("X-JJ-Command-Origin").orElse(null));
             } catch (IllegalArgumentException e) {
-                ctx.sendJson(400, Map.of("error", e.getMessage()));
+                ctx.sendJson(400, Map.of("error", e.getMessage(),
+                    "code", "INVALID_COMMAND"));
                 return;
             }
             String idempotencyKey = ctx.header("Idempotency-Key").orElse(null);
@@ -100,7 +104,8 @@ public final class CommandHandlers {
                 idempotencyKey = idempotencyKey.strip();
                 if (idempotencyKey.isEmpty()) idempotencyKey = null;
                 if (idempotencyKey != null && idempotencyKey.length() > 128) {
-                    ctx.sendJson(400, Map.of("error", "Idempotency-Key 不得超过 128 字符"));
+                    ctx.sendJson(400, Map.of("error", "Idempotency-Key 不得超过 128 字符",
+                        "code", "IDEMPOTENCY_KEY_TOO_LONG"));
                     return;
                 }
             }
@@ -141,7 +146,8 @@ public final class CommandHandlers {
                 try {
                     origin = CommandOrigin.parse(origin).name();
                 } catch (IllegalArgumentException e) {
-                    ctx.sendJson(400, Map.of("error", e.getMessage()));
+                    ctx.sendJson(400, Map.of("error", e.getMessage(),
+                        "code", "INVALID_COMMAND"));
                     return;
                 }
             } else {
@@ -152,7 +158,8 @@ public final class CommandHandlers {
             String status = ctx.queryParam("status").orElse("").strip().toUpperCase(java.util.Locale.ROOT);
             if (!status.isBlank() && !java.util.Set.of(
                     "RUNNING", "OK", "PARTIAL", "FAILED", "NEEDS_APPROVAL", "DENIED").contains(status)) {
-                ctx.sendJson(400, Map.of("error", "status 只能是 RUNNING/OK/PARTIAL/FAILED/NEEDS_APPROVAL/DENIED"));
+                ctx.sendJson(400, Map.of("error", "status 只能是 RUNNING/OK/PARTIAL/FAILED/NEEDS_APPROVAL/DENIED",
+                    "code", "INVALID_STATUS"));
                 return;
             }
             if (status.isBlank()) status = null;

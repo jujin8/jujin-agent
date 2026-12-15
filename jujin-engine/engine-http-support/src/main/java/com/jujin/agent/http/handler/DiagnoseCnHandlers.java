@@ -462,7 +462,8 @@ public final class DiagnoseCnHandlers {
                 file = persistReport(graph.diagnose(requestAccounts.id(), code, Market.CN, null, style), code, Market.CN, style);
             }
             if (file.isEmpty()) {
-                ctx.sendJson(500, Map.of("error", "报告生成失败"));
+                ctx.sendJson(500, Map.of("error", "报告生成失败",
+                    "code", "REPORT_GENERATION_FAILED"));
                 return;
             }
             ctx.setHeader("Content-Type", "text/html; charset=utf-8");

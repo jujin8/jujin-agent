@@ -423,7 +423,7 @@ public final class ApiContracts {
             req("skippedNoData", integer())));
 
         component("MessageBody", obj(req("message", str())));
-        component("ErrorText", obj(req("error", str())));
+        component("ErrorText", obj(req("error", str()), opt("code", str())));
         component("ReportSummary", obj(
             req("reportId", str()), req("title", str()), req("indexed", bool()),
             req("createdAt", str())));

@@ -310,7 +310,8 @@ public final class MarketDataHandlers {
                 var result = backfill.start(phases, codes, sinceDate, restart);
                 ctx.sendJson(200, backfillView(result, true));
             } catch (IllegalArgumentException e) {
-                ctx.sendJson(400, Map.of("error", e.getMessage()));
+                ctx.sendJson(400, Map.of("error", e.getMessage(),
+                    "code", "INVALID_REQUEST"));
             }
         }
 

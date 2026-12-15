@@ -100,7 +100,7 @@ final class BffHttpRouter {
                 return;
             }
             if (!path.startsWith(BffApplication.EXTERNAL_PREFIX)) {
-                sendJson(exchange, 404, "{\"error\":\"not_found\"}");
+                sendJson(exchange, 404, BffJson.error("NOT_FOUND", "not_found"));
                 return;
             }
             if (path.equals(BffApplication.LOGIN_PATH)
@@ -132,12 +132,13 @@ final class BffHttpRouter {
                 claims = BffJwt.verify(bearer(exchange.getRequestHeaders().getFirst("Authorization")),
                     config.userJwtSecret(), config.userIssuer(), config.userAudience());
             } catch (BffJwt.InvalidToken e) {
-                sendJson(exchange, 401, json("error", "unauthenticated", "detail", e.getMessage()));
+                sendJson(exchange, 401, BffJson.error("UNAUTHENTICATED", "unauthenticated",
+                    Map.of("detail", e.getMessage() == null ? "" : e.getMessage())));
                 return;
             }
             if (!limiter.allow(claims.accountId())) {
-                sendJson(exchange, 429, json("error", "rate_limited",
-                    "detail", "请求过于频繁，请稍后重试"));
+                sendJson(exchange, 429, BffJson.error("RATE_LIMITED", "rate_limited",
+                    Map.of("detail", "请求过于频繁，请稍后重试")));
                 return;
             }
             if (path.equals(BffApplication.ME_PATH)) {
@@ -196,7 +197,7 @@ final class BffHttpRouter {
             String internalPath = BffApplication.INTERNAL_PREFIX
                 + path.substring(BffApplication.EXTERNAL_PREFIX.length());
             if (!BffProxyRoutes.permits(exchange.getRequestMethod(), internalPath)) {
-                sendJson(exchange, 404, "{\"error\":\"not_found\"}");
+                sendJson(exchange, 404, BffJson.error("NOT_FOUND", "not_found"));
                 return;
             }
             String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");

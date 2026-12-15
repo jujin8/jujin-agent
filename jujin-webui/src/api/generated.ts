@@ -681,6 +681,7 @@ export interface ErrorBody {
 /** ErrorText */
 export interface ErrorText {
   error: string;
+  code?: string;
 }
 
 /** FactorItem */

@@ -399,7 +399,8 @@ public final class SystemHandlers {
                 String cron = body == null ? null : strOf(body.get("cron"));
                 String condition = body == null ? null : strOf(body.get("condition"));
                 if (name == null || prompt == null || cron == null) {
-                    ctx.sendJson(400, Map.of("error", "需要 name / prompt / cron"));
+                    ctx.sendJson(400, Map.of("error", "需要 name / prompt / cron",
+                        "code", "INVALID_REQUEST"));
                     return;
                 }
                 ctx.sendJson(200, new com.jujin.agent.http.dto.ScheduleViews.Created(
@@ -465,7 +466,8 @@ public final class SystemHandlers {
             var result = service.run(accountId, id);
             switch (result.outcome()) {
                 case NOT_FOUND, ACCOUNT_MISSING -> {
-                    ctx.sendJson(404, Map.of("error", result.message()));
+                    ctx.sendJson(404, Map.of("error", result.message(),
+                        "code", "SCHEDULE_NOT_FOUND"));
                     return;
                 }
                 case BUSY, UNSUPPORTED -> {

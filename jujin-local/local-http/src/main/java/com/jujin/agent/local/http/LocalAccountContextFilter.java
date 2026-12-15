@@ -46,6 +46,7 @@ public final class LocalAccountContextFilter implements HttpFilter {
         if (account == null) {
             ctx.sendJson(400, Map.of(
                 "error", "未知或非法的本地账户：" + accountId,
+                "code", "ACCOUNT_NOT_FOUND",
                 "hint", "不传 " + ACCOUNT_HEADER + " 时使用当前本地账户"));
             return;
         }

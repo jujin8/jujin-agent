@@ -73,11 +73,13 @@ public final class PlaybookHandlers {
             String id = com.jujin.agent.http.support.ApiSupport.pathVar(ctx, "id");
             var e = playbook.get(accountId, id);
             if (e == null) {
-                ctx.sendJson(404, Map.of("error", "没有这条心法：" + id));
+                ctx.sendJson(404, Map.of("error", "没有这条心法：" + id,
+                    "code", "PLAYBOOK_NOT_FOUND"));
                 return;
             }
             if (!"candidate".equals(e.status())) {
-                ctx.sendJson(409, Map.of("error", "只有 candidate 可以验证，当前 " + e.status()));
+                ctx.sendJson(409, Map.of("error", "只有 candidate 可以验证，当前 " + e.status(),
+                    "code", "PLAYBOOK_NOT_CANDIDATE"));
                 return;
             }
             var v = generator.verify(accountId, e);

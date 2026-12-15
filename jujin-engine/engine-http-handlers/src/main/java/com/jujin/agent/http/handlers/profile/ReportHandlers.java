@@ -60,7 +60,8 @@ public final class ReportHandlers {
             var entry = reports.entries(accountId).stream()
                 .filter(e -> e.reportId().equals(id)).findFirst().orElse(null);
             if (entry == null) {
-                ctx.sendJson(404, Map.of("error", "报告不存在：" + id));
+                ctx.sendJson(404, Map.of("error", "报告不存在：" + id,
+                    "code", "REPORT_NOT_FOUND"));
                 return;
             }
             String markdown = reports.bodyOf(accountId, entry.mdKey())
