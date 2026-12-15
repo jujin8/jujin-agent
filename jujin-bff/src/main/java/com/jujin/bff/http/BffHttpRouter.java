@@ -406,11 +406,11 @@ final class BffHttpRouter {
                 return;
             }
             var claim = paymentEvents.claim(p, eventId, "refund");
-            if (claim == BffPaymentEventPort.Claim.PROCESSED) {
+            if (claim.claim() == BffPaymentEventPort.Claim.PROCESSED) {
                 sendJson(exchange, 200, "{\"code\":\"SUCCESS\",\"message\":\"重复回调已处理\"}");
                 return;
             }
-            if (claim == BffPaymentEventPort.Claim.IN_PROGRESS) {
+            if (claim.claim() == BffPaymentEventPort.Claim.IN_PROGRESS) {
                 sendJson(exchange, 500, BffJson.error("CALLBACK_IN_PROGRESS",
                     "同一退款回调正在处理，请稍后重试"));
                 return;
@@ -419,7 +419,7 @@ final class BffHttpRouter {
                 topupService.completeRefund(p, n.refundNo(), n.status());
                 paymentEvents.markProcessed(p, eventId);
             } catch (RuntimeException e) {
-                paymentEvents.release(p, eventId);
+                paymentEvents.release(p, eventId, claim.token());
                 throw e;
             }
             sendJson(exchange, 200, "{\"code\":\"SUCCESS\",\"message\":\"成功\"}");

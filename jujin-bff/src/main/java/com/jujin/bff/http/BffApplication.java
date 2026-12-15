@@ -150,6 +150,8 @@ public final class BffApplication {
         var topups = stores.topups();
         var paymentEvents = stores.paymentEvents();
         long paymentEventRetentionDays = Long.parseLong(env("BFF_PAYMENT_EVENT_RETENTION_DAYS", "90"));
+        long paymentStaleClaimDays = Math.max(1,
+            Long.parseLong(env("BFF_PAYMENT_EVENT_STALE_CLAIM_DAYS", "7")));
         var paymentSettings = BffPaymentSettings.fromEnvironment();
         var paymentProviders = new BffPaymentProviderRegistry(
             new BffWechatPayProvider(paymentSettings), new BffAlipayProvider(paymentSettings));
@@ -216,7 +218,7 @@ public final class BffApplication {
                             : paymentEvents.purgeProcessedBefore(Instant.now()
                                 .minus(Duration.ofDays(paymentEventRetentionDays)));
                         int staleClaimsPurged = paymentEvents.purgeStaleClaimsBefore(
-                            Instant.now().minus(Duration.ofDays(7)));
+                            Instant.now().minus(Duration.ofDays(paymentStaleClaimDays)));
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.cleanup(refreshPurged, loginPurged, durationMs);
                         var snapshot = stats.snapshot();

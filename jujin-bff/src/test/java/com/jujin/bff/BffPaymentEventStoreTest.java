@@ -1,6 +1,7 @@
 package com.jujin.bff;
 
 import com.jujin.bff.port.BffPaymentEventPort;
+import com.jujin.bff.port.BffPaymentEventPort.ClaimResult;
 import com.jujin.bff.storage.postgres.BffPostgres;
 import com.jujin.bff.storage.postgres.BffPostgresPaymentEventStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,22 +17,24 @@ class BffPaymentEventStoreTest {
         BffTestPg.clean();
     }
 
+    private static ClaimResult claim(BffPostgresPaymentEventStore store, String eventId) {
+        return store.claim("wechat", eventId, "refund");
+    }
+
     @Test
     void eventClaimIsIdempotentAndReleaseAllowsRetry() throws Exception {
         var store = new BffPostgresPaymentEventStore(BffTestPg.pg());
 
-        assertEquals(BffPaymentEventPort.Claim.NEW,
-            store.claim("wechat", "refund-event-1", "refund"));
-        assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS,
-            store.claim("wechat", "refund-event-1", "refund"));
+        var first = claim(store, "refund-event-1");
+        assertEquals(BffPaymentEventPort.Claim.NEW, first.claim());
+        assertNotNull(first.token());
+        assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS, claim(store, "refund-event-1").claim());
 
-        store.release("wechat", "refund-event-1");
-        assertEquals(BffPaymentEventPort.Claim.NEW,
-            store.claim("wechat", "refund-event-1", "refund"));
+        store.release("wechat", "refund-event-1", first.token());
+        assertEquals(BffPaymentEventPort.Claim.NEW, claim(store, "refund-event-1").claim());
 
         store.markProcessed("wechat", "refund-event-1");
-        assertEquals(BffPaymentEventPort.Claim.PROCESSED,
-            store.claim("wechat", "refund-event-1", "refund"));
+        assertEquals(BffPaymentEventPort.Claim.PROCESSED, claim(store, "refund-event-1").claim());
     }
 
     @Test
@@ -39,21 +42,41 @@ class BffPaymentEventStoreTest {
         var pg = BffTestPg.pg();
         var store = new BffPostgresPaymentEventStore(pg);
 
-        assertEquals(BffPaymentEventPort.Claim.NEW, store.claim("wechat", "crash-claim", "refund"));
-        assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS,
-            store.claim("wechat", "crash-claim", "refund"));
+        assertEquals(BffPaymentEventPort.Claim.NEW, claim(store, "crash-claim").claim());
+        assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS, claim(store, "crash-claim").claim());
 
         // 模拟“claim 后进程崩溃”：received_at 拨到 6 分钟前（TTL=5 分钟）。
         ageClaim(pg, "crash-claim", java.time.Duration.ofMinutes(6));
         assertEquals(BffPaymentEventPort.Claim.NEW,
-            store.claim("wechat", "crash-claim", "refund"), "超过 TTL 应允许接管");
+            claim(store, "crash-claim").claim(), "超过 TTL 应允许接管");
 
         // 再放旧一次，验证兜底清理；清理后可重新 claim。
         ageClaim(pg, "crash-claim", java.time.Duration.ofMinutes(6));
         int purged = store.purgeStaleClaimsBefore(java.time.Instant.now());
         assertEquals(1, purged);
-        assertEquals(BffPaymentEventPort.Claim.NEW,
-            store.claim("wechat", "crash-claim", "refund"));
+        assertEquals(BffPaymentEventPort.Claim.NEW, claim(store, "crash-claim").claim());
+    }
+
+    @Test
+    void staleClaimReleaseCannotDeleteNewClaimAfterTakeover() throws Exception {
+        var pg = BffTestPg.pg();
+        var store = new BffPostgresPaymentEventStore(pg);
+
+        var old = claim(store, "takeover-claim");
+        assertEquals(BffPaymentEventPort.Claim.NEW, old.claim());
+        ageClaim(pg, "takeover-claim", java.time.Duration.ofMinutes(6));
+        var takeover = claim(store, "takeover-claim");
+        assertEquals(BffPaymentEventPort.Claim.NEW, takeover.claim());
+        assertNotEquals(old.token(), takeover.token());
+
+        // 旧请求失败调用 release：token 已过期，不能删掉新请求的 CLAIMED。
+        store.release("wechat", "takeover-claim", old.token());
+        assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS, claim(store, "takeover-claim").claim(),
+            "旧 token 的 release 不得释放新 claim");
+
+        // 新请求释放自己的 token 才允许渠道重试重新 claim。
+        store.release("wechat", "takeover-claim", takeover.token());
+        assertEquals(BffPaymentEventPort.Claim.NEW, claim(store, "takeover-claim").claim());
     }
 
     private static void ageClaim(BffPostgres pg, String eventId, java.time.Duration age)
@@ -69,11 +92,11 @@ class BffPaymentEventStoreTest {
     @Test
     void purgeOnlyRemovesOldProcessedEvents() throws Exception {
         var store = new BffPostgresPaymentEventStore(BffTestPg.pg());
-        store.claim("wechat", "old-processed", "refund");
+        claim(store, "old-processed");
         store.markProcessed("wechat", "old-processed");
-        store.claim("wechat", "new-processed", "refund");
+        claim(store, "new-processed");
         store.markProcessed("wechat", "new-processed");
-        store.claim("wechat", "in-progress", "refund");
+        claim(store, "in-progress");
 
         try (var c = BffTestPg.pg().open(); var ps = c.prepareStatement(
             "UPDATE bff_payment_event SET processed_at=? WHERE event_id='old-processed'")) {
@@ -85,10 +108,10 @@ class BffPaymentEventStoreTest {
             java.time.Instant.now().minus(java.time.Duration.ofDays(90)));
         assertEquals(1, purged);
         assertEquals(BffPaymentEventPort.Claim.PROCESSED,
-            store.claim("wechat", "new-processed", "refund"));
+            claim(store, "new-processed").claim());
         assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS,
-            store.claim("wechat", "in-progress", "refund"));
+            claim(store, "in-progress").claim());
         assertEquals(BffPaymentEventPort.Claim.NEW,
-            store.claim("wechat", "old-processed", "refund"), "清理后可重新 claim");
+            claim(store, "old-processed").claim(), "清理后可重新 claim");
     }
 }

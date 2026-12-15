@@ -27,6 +27,9 @@ class BffPostgresBaselineTest {
             assertTrue(rs.next());
             assertEquals(9, rs.getInt(1));
             assertNotNull(rs.getString(2));
+            assertTrue(rs.next(), "应包含 V10+ 增量迁移");
+            assertEquals(10, rs.getInt(1));
+            assertNotNull(rs.getString(2));
             assertFalse(rs.next(), "V1–V8 的历史账本行必须已清理");
         }
         try (var c = pg.open(); var st = c.createStatement()) {
@@ -61,7 +64,7 @@ class BffPostgresBaselineTest {
                 .getResourceAsStream("db/schema/bff/migrations.txt")) {
             assertNotNull(in);
             String manifest = new String(in.readAllBytes(), StandardCharsets.UTF_8).strip();
-            assertEquals("V9__baseline.sql", manifest);
+            assertEquals("V9__baseline.sql\nV10__payment_event_claim_token.sql", manifest);
         }
     }
 }
