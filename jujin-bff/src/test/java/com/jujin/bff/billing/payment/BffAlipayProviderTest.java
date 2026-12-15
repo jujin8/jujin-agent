@@ -1,7 +1,10 @@
 package com.jujin.bff.billing.payment;
 
 import com.alipay.api.AlipayClient;
+import com.alipay.api.domain.AlipayTradeFastpayRefundQueryModel;
+import com.alipay.api.request.AlipayTradeFastpayRefundQueryRequest;
 import com.alipay.api.request.AlipayTradeRefundRequest;
+import com.alipay.api.response.AlipayTradeFastpayRefundQueryResponse;
 import com.alipay.api.response.AlipayTradeRefundResponse;
 import com.jujin.bff.billing.BffPaymentException;
 import com.jujin.bff.billing.BffPaymentSettings;
@@ -73,5 +76,72 @@ class BffAlipayProviderTest {
             () -> provider.refund("topup-x", "refund-x", new BigDecimal("1.00"), "test"));
         assertEquals("ALIPAY_REFUND_FAILED", error.code());
         assertEquals(502, error.status());
+    }
+
+    @Test
+    void queryRefundMapsAlipayRefundStatusAndUsesOrderAndRefundNumbers() throws Exception {
+        var seen = new AtomicReference<AlipayTradeFastpayRefundQueryRequest>();
+        AlipayClient client = (AlipayClient) Proxy.newProxyInstance(
+            BffAlipayProviderTest.class.getClassLoader(),
+            new Class<?>[]{AlipayClient.class}, (proxy, method, args) -> {
+                if ("execute".equals(method.getName()) && args != null
+                        && args[0] instanceof AlipayTradeFastpayRefundQueryRequest request) {
+                    seen.set(request);
+                    var response = new AlipayTradeFastpayRefundQueryResponse();
+                    response.setCode("10000");
+                    response.setMsg("Success");
+                    response.setRefundStatus("REFUND_SUCCESS");
+                    response.setBody("{\"code\":\"10000\"}");
+                    return response;
+                }
+                return null;
+            });
+        var provider = new BffAlipayProvider(settings(), client);
+
+        var result = provider.queryRefund("topup-1", "refund-1");
+
+        assertEquals("SUCCESS", result.status());
+        var model = (AlipayTradeFastpayRefundQueryModel) seen.get().getBizModel();
+        assertEquals("topup-1", model.getOutTradeNo());
+        assertEquals("refund-1", model.getOutRequestNo());
+    }
+
+    @Test
+    void queryRefundTreatsMissingRefundAsNotFound() throws Exception {
+        AlipayClient client = (AlipayClient) Proxy.newProxyInstance(
+            BffAlipayProviderTest.class.getClassLoader(),
+            new Class<?>[]{AlipayClient.class}, (proxy, method, args) -> {
+                if ("execute".equals(method.getName())) {
+                    var response = new AlipayTradeFastpayRefundQueryResponse();
+                    response.setCode("10000");
+                    response.setMsg("Success");
+                    response.setBody("{\"code\":\"10000\"}");
+                    return response;
+                }
+                return null;
+            });
+        var provider = new BffAlipayProvider(settings(), client);
+
+        assertEquals("NOT_FOUND", provider.queryRefund("topup-1", "refund-1").status());
+    }
+
+    @Test
+    void queryRefundMapsTradeNotExistSubCodeToNotFound() throws Exception {
+        AlipayClient client = (AlipayClient) Proxy.newProxyInstance(
+            BffAlipayProviderTest.class.getClassLoader(),
+            new Class<?>[]{AlipayClient.class}, (proxy, method, args) -> {
+                if ("execute".equals(method.getName())) {
+                    var response = new AlipayTradeFastpayRefundQueryResponse();
+                    response.setCode("40004");
+                    response.setMsg("Business Failed");
+                    response.setSubCode("ACQ.TRADE_NOT_EXIST");
+                    response.setSubMsg("trade not exist");
+                    return response;
+                }
+                return null;
+            });
+        var provider = new BffAlipayProvider(settings(), client);
+
+        assertEquals("NOT_FOUND", provider.queryRefund("topup-1", "refund-1").status());
     }
 }

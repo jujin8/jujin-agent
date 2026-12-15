@@ -155,12 +155,35 @@ public final class BffWechatPayProvider implements BffPaymentProvider {
         requireEnabled();
         var request = new com.wechat.pay.java.service.refund.model.QueryByOutRefundNoRequest();
         request.setOutRefundNo(refundId);
-        var refund = new RefundService.Builder().config(sdk()).build().queryByOutRefundNo(request);
-        Status status = refund == null ? null : refund.getStatus();
-        String state = status == null ? "PROCESSING" : status.name();
-        return new RefundResult(refund == null ? refundId
-            : (refund.getOutRefundNo() == null ? refundId : refund.getOutRefundNo()),
-            state, refund == null ? "" : refund.toString());
+        try {
+            var refund = new RefundService.Builder().config(sdk()).build().queryByOutRefundNo(request);
+            Status status = refund == null ? null : refund.getStatus();
+            String state = normalizeRefundStatus(status);
+            return new RefundResult(refund == null ? refundId
+                : (refund.getOutRefundNo() == null ? refundId : refund.getOutRefundNo()),
+                state, refund == null ? "" : refund.toString());
+        } catch (com.wechat.pay.java.core.exception.ServiceException e) {
+            if (isRefundNotFound(e)) {
+                return new RefundResult(refundId, "NOT_FOUND", e.getResponseBody());
+            }
+            throw e;
+        }
+    }
+
+    /** 微信退款状态站内映射：除 SUCCESS/PROCESSING 外都视为失败（CLOSED/ABNORMAL 等）。 */
+    static String normalizeRefundStatus(Status status) {
+        if (status == null) return "PROCESSING";
+        return switch (status) {
+            case SUCCESS -> "SUCCESS";
+            case PROCESSING -> "PROCESSING";
+            default -> "FAILED";
+        };
+    }
+
+    private static boolean isRefundNotFound(
+            com.wechat.pay.java.core.exception.ServiceException e) {
+        return e.getHttpStatusCode() == 404
+            || "RESOURCE_NOT_EXISTS".equalsIgnoreCase(e.getErrorCode());
     }
 
     @Override

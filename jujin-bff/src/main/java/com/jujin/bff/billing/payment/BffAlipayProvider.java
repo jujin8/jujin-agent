@@ -5,8 +5,11 @@ import com.alipay.api.DefaultAlipayClient;
 import com.alipay.api.domain.AlipayDataDataserviceBillDownloadurlQueryModel;
 import com.alipay.api.request.AlipayDataDataserviceBillDownloadurlQueryRequest;
 import com.alipay.api.request.AlipayTradePrecreateRequest;
+import com.alipay.api.domain.AlipayTradeFastpayRefundQueryModel;
+import com.alipay.api.request.AlipayTradeFastpayRefundQueryRequest;
 import com.alipay.api.request.AlipayTradeRefundRequest;
 import com.alipay.api.response.AlipayDataDataserviceBillDownloadurlQueryResponse;
+import com.alipay.api.response.AlipayTradeFastpayRefundQueryResponse;
 import com.alipay.api.response.AlipayTradePrecreateResponse;
 import com.alipay.api.response.AlipayTradeRefundResponse;
 import com.alipay.api.internal.util.AlipaySignature;
@@ -22,6 +25,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /** 支付宝当面付（预创建二维码）、异步通知验签、退款与账单下载。 */
@@ -162,6 +166,41 @@ public final class BffAlipayProvider implements BffPaymentProvider {
             throw e;
         } catch (Exception e) {
             throw new BffPaymentException(502, "ALIPAY_REFUND_FAILED", "支付宝退款失败: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public RefundResult queryRefund(String orderId, String refundId) {
+        requireEnabled();
+        try {
+            var request = new AlipayTradeFastpayRefundQueryRequest();
+            var model = new AlipayTradeFastpayRefundQueryModel();
+            model.setOutTradeNo(orderId);
+            model.setOutRequestNo(refundId);
+            request.setBizModel(model);
+            AlipayTradeFastpayRefundQueryResponse response = client().execute(request);
+            if (response == null) {
+                return new RefundResult(refundId, "NOT_FOUND", "");
+            }
+            if (!response.isSuccess()) {
+                String subCode = response.getSubCode() == null ? "" : response.getSubCode();
+                if ("ACQ.TRADE_NOT_EXIST".equals(subCode)
+                        || subCode.toUpperCase(Locale.ROOT).contains("NOT_EXIST")) {
+                    return new RefundResult(refundId, "NOT_FOUND", response.getBody());
+                }
+                throw new BffPaymentException(502, "ALIPAY_REFUND_QUERY_FAILED",
+                    alipayError(response));
+            }
+            String status = response.getRefundStatus() == null
+                ? "" : response.getRefundStatus().strip();
+            String state = "REFUND_SUCCESS".equalsIgnoreCase(status) ? "SUCCESS"
+                : (status.isEmpty() ? "NOT_FOUND" : "PROCESSING");
+            return new RefundResult(refundId, state, response.getBody());
+        } catch (BffPaymentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BffPaymentException(502, "ALIPAY_REFUND_QUERY_FAILED",
+                "支付宝退款状态查询失败: " + e.getMessage());
         }
     }
 

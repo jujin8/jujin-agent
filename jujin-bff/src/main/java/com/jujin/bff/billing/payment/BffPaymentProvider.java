@@ -27,6 +27,14 @@ public interface BffPaymentProvider {
     /** 主动回查退款状态；不支持/未配置返回 null。 */
     default RefundResult queryRefund(String refundId) { return null; }
 
+    /**
+     * 带订单号的退款状态回查（支付宝按 out_trade_no + out_request_no 查询）。
+     * 默认回落到单参实现，保持各渠道适配器兼容。
+     */
+    default RefundResult queryRefund(String orderId, String refundId) {
+        return queryRefund(refundId);
+    }
+
     RefundNotification verifyRefund(Map<String, String> headers, String body, Map<String, String> form);
 
     /** 渠道账单下载地址；不支持/未配置返回 null。 */

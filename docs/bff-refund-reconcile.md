@@ -31,8 +31,11 @@ Content-Type: application/json
 BFF 调用对应支付渠道的退款查询：
 
 - `SUCCESS`：`REFUNDING -> REFUNDED`
-- `FAILED`：退回已扣钱包金额，`REFUNDING -> PAID`
+- `FAILED`（含微信 `CLOSED`/`ABNORMAL`）：退回已扣钱包金额，`REFUNDING -> PAID`
 - `PROCESSING`/空：保持 `REFUNDING`，安排下一次后台回查
+- `NOT_FOUND`（渠道无此退款单，例如扣款提交后、渠道请求前崩溃）：手工查询保持
+  `REFUNDING` 并安排后台回查；后台对账连续两次查无退款单后按 `FAILED` 回退 `PAID`
+  并退回钱包（渠道退款单以 `refundRef` 幂等，若实际已受理后续仍会收敛到 `REFUNDED`）
 - 渠道未配置/不可用：返回 `503 REFUND_PROVIDER_UNAVAILABLE`
 - 订单不在退款中：返回 `409 REFUND_NOT_PENDING`
 
@@ -57,4 +60,7 @@ BFF 调用对应支付渠道的退款查询：
 - 该端点不会创建退款；退款仍从 `POST /bff/v1/wallet/topups/{topupId}/refund` 发起；
 - `FAILED` 会执行与渠道回调相同的钱包退回逻辑，重复调用幂等；
 - 查询路径不会覆盖渠道返回的 `PROCESSING`，避免把未完成退款误标成功；
+- 后台对账对查无退款单（`NOT_FOUND`）有宽限期（前两次仅退避），超过后才回退钱包；
+- 支付宝退款查询使用 `alipay.trade.fastpay.refund.query`（`out_trade_no` +
+  `out_request_no`），微信使用 `queryByOutRefundNo`，查无记录映射为 `NOT_FOUND`；
 - 端点不属于 `external-app.openapi.json` 的普通客户端契约，不加入 `BffRoutes`。

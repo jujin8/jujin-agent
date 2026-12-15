@@ -17,6 +17,14 @@ import java.util.UUID;
 /** 充值订单与钱包入账；只有验签回调可以推进 PAID。 */
 public final class BffTopupService {
 
+    /**
+     * 渠道查无退款单（崩溃在扣款提交后、渠道调用前）的宽限次数：
+     * 前两次回查仍按处理中退避，避免渠道短暂延迟/请求在途时误判失败；
+     * 超过后按 FAILED 回退 PAID 并退回钱包。渠道退款单以 refundRef 幂等，
+     * 若实际已受理后续仍会由成功查询/回调收敛到 REFUNDED。
+     */
+    private static final int REFUND_NOT_FOUND_GRACE_ATTEMPTS = 2;
+
     private final BffTopupStorePort topups;
     private final BffWalletStorePort wallets;
     private final BffPaymentProviderRegistry providers;
@@ -249,18 +257,23 @@ public final class BffTopupService {
                 "退款渠道不可用，请人工核实后显式传 status");
         }
         try {
-            var result = gateway.queryRefund(topup.refundRef());
-            if (result == null || "PROCESSING".equalsIgnoreCase(result.status())) {
+            var result = gateway.queryRefund(topup.id(), topup.refundRef());
+            String queryState = queryStatus(result);
+            if (queryState.isEmpty() || "PROCESSING".equals(queryState)
+                    || "NOT_FOUND".equals(queryState)) {
                 scheduleRefundRetry(topup.id(), 0);
                 System.err.printf("[bff] manual refund reconcile topup=%s ref=%s "
-                        + "action=query result=PROCESSING%n",
-                    topup.id(), topup.refundRef());
+                        + "action=query result=%s%n",
+                    topup.id(), topup.refundRef(),
+                    queryState.isEmpty() ? "PROCESSING" : queryState);
                 return topup;
             }
-            var updated = completeRefund(providerId, topup.refundRef(), result.status());
+            // 渠道终态：SUCCESS 完成，其余（FAILED/CLOSED/ABNORMAL）回退钱包。
+            String outcome = "SUCCESS".equals(queryState) ? "SUCCESS" : "FAILED";
+            var updated = completeRefund(providerId, topup.refundRef(), outcome);
             System.err.printf("[bff] manual refund reconcile topup=%s ref=%s "
                     + "action=query result=%s state=%s%n",
-                topup.id(), topup.refundRef(), result.status(), updated.status());
+                topup.id(), topup.refundRef(), queryState, updated.status());
             return updated;
         } catch (BffPaymentException e) {
             throw e;
@@ -338,12 +351,28 @@ public final class BffTopupService {
                 continue;
             }
             try {
-                var result = gateway.queryRefund(topup.refundRef());
-                if (result == null || "PROCESSING".equalsIgnoreCase(result.status())) {
+                var result = gateway.queryRefund(topup.id(), topup.refundRef());
+                String status = queryStatus(result);
+                if (status.isEmpty() || "PROCESSING".equals(status)) {
                     scheduleRefundRetry(topup.id(), due.attempts());
                     continue;
                 }
-                var updated = completeRefund(providerId, topup.refundRef(), result.status());
+                if ("NOT_FOUND".equals(status)) {
+                    // 扣款提交后、渠道请求前崩溃：渠道无退款单。给渠道/在途请求留
+                    // 宽限期后按 FAILED 回退 PAID（钱包加回）；若渠道其实已受理，
+                    // 后续查询/回调仍能把订单推进到 REFUNDED（refundRef 幂等）。
+                    if (due.attempts() < REFUND_NOT_FOUND_GRACE_ATTEMPTS) {
+                        scheduleRefundRetry(topup.id(), due.attempts());
+                        continue;
+                    }
+                    var reverted = completeRefund(providerId, topup.refundRef(), "FAILED");
+                    System.err.printf("[bff] topup refund not found at provider, reverted "
+                            + "id=%s ref=%s state=%s%n",
+                        topup.id(), topup.refundRef(), reverted.status());
+                    continue;
+                }
+                String outcome = "SUCCESS".equals(status) ? "SUCCESS" : "FAILED";
+                var updated = completeRefund(providerId, topup.refundRef(), outcome);
                 if (updated.status() == BffTopup.Status.REFUNDED) changed++;
             } catch (RuntimeException | IOException e) {
                 System.err.printf("[bff] topup refund query failed id=%s ref=%s error=%s%n",
@@ -352,6 +381,11 @@ public final class BffTopupService {
             }
         }
         return changed;
+    }
+
+    private static String queryStatus(BffPaymentProvider.RefundResult result) {
+        if (result == null || result.status() == null) return "";
+        return result.status().strip().toUpperCase(java.util.Locale.ROOT);
     }
 
     private void scheduleRefundRetry(String id, int attempts) {

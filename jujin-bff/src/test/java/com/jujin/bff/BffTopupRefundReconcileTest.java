@@ -171,6 +171,78 @@ class BffTopupRefundReconcileTest {
             service.manualReconcile(topup.id(), null, null).status());
     }
 
+    @Test
+    void notFoundRefundIsRevertedAfterGraceAndCreditsWallet() throws Exception {
+        var pg = BffTestPg.pg();
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        var provider = new FakeProvider();
+        var service = new BffTopupService(topups, wallets,
+            new BffPaymentProviderRegistry(List.of(provider)));
+
+        var topup = topups.create("acct-crash", new BigDecimal("5.00"), "CNY",
+            "refund-crash-before-gateway", "wechat", "native");
+        service.markPaid(topup.id(), "pay-1");
+        provider.refundStatus = "PROCESSING";
+        provider.queryStatus = "NOT_FOUND";
+        var refunding = service.refund("acct-crash", topup.id(), "crash simulation");
+        assertEquals(BffTopup.Status.REFUNDING, refunding.status());
+        assertEquals(0, BigDecimal.ZERO.compareTo(wallets.wallet("acct-crash").balance()),
+            "退款发起即扣钱包");
+
+        // 前两次查无退款单仍按处理中退避，不提前回退。
+        makeRefundDue(pg, topup.id());
+        assertEquals(0, service.reconcileRefunds());
+        assertEquals(BffTopup.Status.REFUNDING,
+            topups.find(topup.id()).orElseThrow().status());
+        makeRefundDue(pg, topup.id());
+        assertEquals(0, service.reconcileRefunds());
+        assertEquals(BffTopup.Status.REFUNDING,
+            topups.find(topup.id()).orElseThrow().status());
+
+        // 超过宽限期仍无退款单：回退 PAID 并退回钱包。
+        makeRefundDue(pg, topup.id());
+        assertEquals(0, service.reconcileRefunds());
+        assertEquals(BffTopup.Status.PAID,
+            topups.find(topup.id()).orElseThrow().status());
+        assertEquals(0, new BigDecimal("5.00").compareTo(
+            wallets.wallet("acct-crash").balance()), "查无退款单必须退回钱包");
+    }
+
+    @Test
+    void closedChannelStatusRevertsRefundToPaid() throws Exception {
+        var pg = BffTestPg.pg();
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        var provider = new FakeProvider();
+        var service = new BffTopupService(topups, wallets,
+            new BffPaymentProviderRegistry(List.of(provider)));
+
+        var topup = topups.create("acct-closed", new BigDecimal("5.00"), "CNY",
+            "refund-closed-status", "wechat", "native");
+        service.markPaid(topup.id(), "pay-1");
+        provider.refundStatus = "PROCESSING";
+        provider.queryStatus = "CLOSED";
+        assertEquals(BffTopup.Status.REFUNDING,
+            service.refund("acct-closed", topup.id(), "closed").status());
+        makeRefundDue(pg, topup.id());
+        service.reconcileRefunds();
+        assertEquals(BffTopup.Status.PAID,
+            topups.find(topup.id()).orElseThrow().status());
+        assertEquals(0, new BigDecimal("5.00").compareTo(
+            wallets.wallet("acct-closed").balance()));
+    }
+
+    private static void makeRefundDue(com.jujin.bff.storage.postgres.BffPostgres pg,
+                                      String topupId) throws Exception {
+        try (var c = pg.open(); var ps = c.prepareStatement(
+            "UPDATE bff_topup SET refund_next_attempt_at=now()-interval '1 second' " +
+                "WHERE id=? AND status='REFUNDING'")) {
+            ps.setString(1, topupId);
+            ps.executeUpdate();
+        }
+    }
+
     private static final class FakeProvider implements BffPaymentProvider {
         String refundStatus = "SUCCESS";
         String queryStatus = "PROCESSING";

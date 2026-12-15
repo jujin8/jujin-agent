@@ -167,7 +167,9 @@ export BFF_REFUND_AUTO_APPROVE_LIMIT='10.00'
 
 ## 5. 人工对账
 
-退款查询接口不可用或后台回查长期不收敛时，使用内部密钥保护的
+后台对账会主动查询渠道退款状态：支付宝走 `alipay.trade.fastpay.refund.query`，
+微信走 `queryByOutRefundNo`；渠道查无退款单（扣款提交后、渠道调用前崩溃）在宽限期后
+自动回退 `PAID` 并退回钱包。退款查询接口不可用或后台回查长期不收敛时，使用内部密钥保护的
 [`POST /bff/v1/payments/refunds/reconcile`](bff-refund-reconcile.md) 按订单或退款号查询；
 必要时由运营在渠道后台核实后显式确认 `SUCCESS`/`FAILED`。真实联调时要验证这条人工
 路径不会绕过钱包退回语义。
