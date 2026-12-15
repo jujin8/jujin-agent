@@ -34,7 +34,8 @@ class NotifyEventTest {
             new NotifyEvent.DiagnosisDone("acct-secret", "600519", "CN", "BUY", 80, 20),
             new NotifyEvent.DiagnosisFailed("acct-secret", "600519", "boom"),
             new NotifyEvent.PriceAlert("acct-secret", "600519", "茅台", "above",
-                new BigDecimal("1800"), "hit")
+                new BigDecimal("1800"), "hit"),
+            new NotifyEvent.WatchReview("acct-secret", "s1", "e1", "summary", "t1", true)
         };
         for (var event : events) {
             String sse = event.toSse();

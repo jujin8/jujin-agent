@@ -112,7 +112,7 @@ public sealed interface NotifyEvent {
             }
             case WatchReview w -> {
                 m.put("type", "watch:review");
-                m.put("accountId", w.accountId());
+                // 与其他账户内事件一致：accountId 只用于服务端按账户投递，不输出给客户端。
                 m.put("sessionId", w.sessionId());
                 m.put("eventId", w.eventId());
                 m.put("summary", w.summary());
