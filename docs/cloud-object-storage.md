@@ -21,6 +21,16 @@ PostgreSQL 后端默认单对象 **8 MiB**，按报告/正文/JSON 的实际场�
 `put` / `putStream` 超限直接抛 `IOException`。报告、JSON、回测结果适合放 PG；
 对象内容使用 TOAST，当前列压缩为 LZ4（V35），小文本不额外压缩，大文本解压更快。
 
+## 列举与分页
+
+`ObjectStoragePort.list(bucket, prefix)` 保留“返回全部”的旧语义；大 bucket 使用四参
+`list(bucket, prefix, limit, offset)`（默认上限 5000）：
+
+- `PostgresObjectStorage` 走 SQL `ORDER BY object_key LIMIT/OFFSET`；
+- `S3ObjectStorage` 走 ListObjectsV2 `max-keys` + `continuation-token`，只翻页到
+  `offset+limit` 覆盖的位置，不拉全 bucket；
+- `CloudObjectStorage` 会把四参调用直接委托给当前后端（不再先取全量再内存切片）。
+
 ## 归档与清理
 
 生命周期：

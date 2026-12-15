@@ -126,47 +126,111 @@ public final class S3ObjectStorage implements ObjectStoragePort {
 
     @Override
     public List<ObjectInfo> list(String bucket, String prefix) throws IOException {
-        String fullPrefix = objectKey(bucket, prefix == null ? "" : prefix);
-        if (!fullPrefix.endsWith("/")) fullPrefix += "/";
+        String fullPrefix = listPrefix(bucket, prefix);
         String continuation = null;
         var out = new ArrayList<ObjectInfo>();
         do {
-            var query = new LinkedHashMap<String, String>();
-            query.put("list-type", "2");
-            query.put("prefix", fullPrefix);
-            query.put("max-keys", "1000");
-            if (continuation != null) query.put("continuation-token", continuation);
-            var response = sendBytes("GET", listUri(query), new byte[0], null);
-            check(response.statusCode(), "LIST", response.body());
-            Document doc;
-            try {
-                var factory = DocumentBuilderFactory.newInstance();
-                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-                doc = factory.newDocumentBuilder()
-                    .parse(new ByteArrayInputStream(response.body()));
-            } catch (Exception e) {
-                throw new IOException("解析 S3 ListObjectsV2 响应失败", e);
-            }
-            NodeList keys = doc.getElementsByTagName("Key");
-            NodeList sizes = doc.getElementsByTagName("Size");
-            NodeList times = doc.getElementsByTagName("LastModified");
-            for (int i = 0; i < keys.getLength(); i++) {
-                String full = keys.item(i).getTextContent();
-                String logical = full.substring(fullPrefix.length());
-                if (logical.isEmpty()) continue;
-                long size = i < sizes.getLength() ? Long.parseLong(sizes.item(i).getTextContent()) : 0;
-                Instant modified = i < times.getLength()
-                    ? Instant.parse(times.item(i).getTextContent()) : Instant.EPOCH;
-                out.add(new ObjectInfo(logical, size, modified));
-            }
-            NodeList truncated = doc.getElementsByTagName("IsTruncated");
-            boolean more = truncated.getLength() > 0
-                && "true".equalsIgnoreCase(truncated.item(0).getTextContent());
-            NodeList token = doc.getElementsByTagName("NextContinuationToken");
-            continuation = more && token.getLength() > 0 ? token.item(0).getTextContent() : null;
+            var page = fetchListPage(fullPrefix, continuation, 1000);
+            out.addAll(page.items());
+            continuation = page.nextToken();
         } while (continuation != null);
         out.sort(Comparator.comparing(ObjectInfo::modifiedAt).reversed());
         return List.copyOf(out);
+    }
+
+    /**
+     * 服务端分页：按 S3 ListObjectsV2 key 字典序（与 Postgres 实现一致），
+     * 只翻页到 offset+limit 覆盖的位置，不把整个 bucket 拉进内存。
+     */
+    @Override
+    public List<ObjectInfo> list(String bucket, String prefix, int limit, int offset)
+            throws IOException {
+        String fullPrefix = listPrefix(bucket, prefix);
+        long skip = Math.max(0, offset);
+        int max = limit <= 0 ? ObjectStoragePort.DEFAULT_LIST_LIMIT : limit;
+        long target = skip + max;
+        var out = new ArrayList<ObjectInfo>();
+        String continuation = null;
+        long seen = 0;
+        do {
+            long remaining = target - seen;
+            int pageSize = (int) Math.min(1000, Math.max(1, remaining));
+            var page = fetchListPage(fullPrefix, continuation, pageSize);
+            for (var info : page.items()) {
+                if (seen++ < skip) continue;
+                out.add(info);
+                if (out.size() >= max) return List.copyOf(out);
+            }
+            continuation = page.nextToken();
+        } while (continuation != null);
+        return List.copyOf(out);
+    }
+
+    private String listPrefix(String bucket, String prefix) {
+        String fullPrefix = objectKey(bucket, prefix == null ? "" : prefix);
+        return fullPrefix.endsWith("/") ? fullPrefix : fullPrefix + "/";
+    }
+
+    private record ListPage(List<ObjectInfo> items, String nextToken) {}
+
+    private ListPage fetchListPage(String fullPrefix, String continuation, int maxKeys)
+            throws IOException {
+        var query = new LinkedHashMap<String, String>();
+        query.put("list-type", "2");
+        query.put("prefix", fullPrefix);
+        query.put("max-keys", String.valueOf(Math.max(1, Math.min(1000, maxKeys))));
+        if (continuation != null) query.put("continuation-token", continuation);
+        var response = sendBytes("GET", listUri(query), new byte[0], null);
+        check(response.statusCode(), "LIST", response.body());
+        Document doc;
+        try {
+            var factory = DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            doc = factory.newDocumentBuilder()
+                .parse(new ByteArrayInputStream(response.body()));
+        } catch (Exception e) {
+            throw new IOException("解析 S3 ListObjectsV2 响应失败", e);
+        }
+        var items = new ArrayList<ObjectInfo>();
+        NodeList contents = doc.getElementsByTagName("Contents");
+        for (int i = 0; i < contents.getLength(); i++) {
+            var entry = (org.w3c.dom.Element) contents.item(i);
+            String full = firstText(entry, "Key");
+            if (full == null || !full.startsWith(fullPrefix)) continue;
+            String logical = full.substring(fullPrefix.length());
+            if (logical.isEmpty()) continue;
+            long size = parseLong(firstText(entry, "Size"), 0);
+            Instant modified = parseInstant(firstText(entry, "LastModified"));
+            items.add(new ObjectInfo(logical, size, modified));
+        }
+        NodeList truncated = doc.getElementsByTagName("IsTruncated");
+        boolean more = truncated.getLength() > 0
+            && "true".equalsIgnoreCase(truncated.item(0).getTextContent());
+        NodeList token = doc.getElementsByTagName("NextContinuationToken");
+        String next = more && token.getLength() > 0 ? token.item(0).getTextContent() : null;
+        return new ListPage(List.copyOf(items), next == null || next.isBlank() ? null : next);
+    }
+
+    private static String firstText(org.w3c.dom.Element parent, String tag) {
+        NodeList nodes = parent.getElementsByTagName(tag);
+        if (nodes.getLength() == 0) return null;
+        return nodes.item(0).getTextContent();
+    }
+
+    private static long parseLong(String raw, long fallback) {
+        try {
+            return raw == null ? fallback : Long.parseLong(raw.strip());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static Instant parseInstant(String raw) {
+        try {
+            return raw == null || raw.isBlank() ? Instant.EPOCH : Instant.parse(raw.strip());
+        } catch (java.time.format.DateTimeParseException e) {
+            return Instant.EPOCH;
+        }
     }
 
     private byte[] getBytes(String logicalBucket, String key) throws IOException {

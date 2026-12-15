@@ -28,17 +28,44 @@ class S3ObjectStorageTest {
                 + " auth=" + exchange.getRequestHeaders().getFirst("Authorization"));
             byte[] body = exchange.getRequestBody().readAllBytes();
             if ("GET".equals(method) && query != null && query.contains("list-type=2")) {
-                byte[] xml = ("""
-                    <?xml version="1.0" encoding="UTF-8"?>
-                    <ListBucketResult>
-                      <IsTruncated>false</IsTruncated>
-                      <Contents>
-                        <Key>prefix/accounts/a/b.txt</Key>
-                        <Size>3</Size>
-                        <LastModified>2026-12-03T00:00:00Z</LastModified>
-                      </Contents>
-                    </ListBucketResult>
-                    """).getBytes(StandardCharsets.UTF_8);
+                String xmlText;
+                if (query.contains("continuation-token=token-2")) {
+                    xmlText = """
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <ListBucketResult>
+                          <IsTruncated>false</IsTruncated>
+                          <Contents>
+                            <Key>prefix/accounts/paged/k3</Key>
+                            <Size>3</Size>
+                            <LastModified>2026-12-03T00:00:03Z</LastModified>
+                          </Contents>
+                        </ListBucketResult>
+                        """;
+                } else if (query.contains("paged")) {
+                    boolean truncated = !(query.contains("max-keys=1&") || query.endsWith("max-keys=1"));
+                    xmlText = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<ListBucketResult><IsTruncated>" + truncated + "</IsTruncated>"
+                        + (truncated
+                            ? "<NextContinuationToken>token-2</NextContinuationToken>" : "")
+                        + "<Contents><Key>prefix/accounts/paged/k1</Key><Size>1</Size>"
+                        + "<LastModified>2026-12-03T00:00:01Z</LastModified></Contents>"
+                        + "<Contents><Key>prefix/accounts/paged/k2</Key><Size>2</Size>"
+                        + "<LastModified>2026-12-03T00:00:02Z</LastModified></Contents>"
+                        + "</ListBucketResult>";
+                } else {
+                    xmlText = """
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <ListBucketResult>
+                          <IsTruncated>false</IsTruncated>
+                          <Contents>
+                            <Key>prefix/accounts/a/b.txt</Key>
+                            <Size>3</Size>
+                            <LastModified>2026-12-03T00:00:00Z</LastModified>
+                          </Contents>
+                        </ListBucketResult>
+                        """;
+                }
+                byte[] xml = xmlText.getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, xml.length);
                 exchange.getResponseBody().write(xml);
             } else if ("GET".equals(method)) {
@@ -81,5 +108,32 @@ class S3ObjectStorageTest {
         assertTrue(requests.stream().anyMatch(r -> r.startsWith("PUT /physical/prefix/accounts/a/b.txt")));
         assertTrue(requests.stream().anyMatch(r -> r.startsWith("GET /physical/?list-type=2")));
         assertTrue(requests.stream().anyMatch(r -> r.contains("auth=AWS4-HMAC-SHA256 Credential=ak/")));
+    }
+
+    @Test
+    void pagedListFollowsContinuationTokensAndStopsWhenPageIsFull() throws Exception {
+        requests.clear();
+        var fullPage = storage.list("accounts", "paged/", 2, 1);
+        assertEquals(2, fullPage.size());
+        assertEquals("k2", fullPage.get(0).key());
+        assertEquals("k3", fullPage.get(1).key());
+        assertTrue(requests.stream().anyMatch(r -> r.contains("continuation-token=token-2")),
+            "需要第二页时继续用 continuation-token 拉取");
+
+        requests.clear();
+        var first = storage.list("accounts", "paged/", 1, 0);
+        assertEquals(1, first.size());
+        assertEquals("k1", first.get(0).key());
+        assertTrue(requests.stream().noneMatch(r -> r.contains("continuation-token")),
+            "凑够 limit 后不再请求后续页");
+    }
+
+    @Test
+    void fullListStillFollowsAllPagesAndSortsByModifiedDesc() throws Exception {
+        var list = storage.list("accounts", "paged/");
+        assertEquals(3, list.size());
+        assertEquals("k3", list.get(0).key());
+        assertEquals("k2", list.get(1).key());
+        assertEquals("k1", list.get(2).key());
     }
 }

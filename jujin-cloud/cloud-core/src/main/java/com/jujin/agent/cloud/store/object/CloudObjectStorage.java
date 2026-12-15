@@ -58,6 +58,11 @@ public final class CloudObjectStorage implements com.jujin.agent.storage.object.
         return delegate.list(bucket, prefix);
     }
 
+    @Override public List<ObjectInfo> list(String bucket, String prefix, int limit, int offset)
+            throws IOException {
+        return delegate.list(bucket, prefix, limit, offset);
+    }
+
     @Override public Optional<InputStream> getStream(String bucket, String key) throws IOException {
         return delegate.getStream(bucket, key);
     }
