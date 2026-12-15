@@ -46,7 +46,8 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
 ## 构建与运行
 
 ```bash
-mvn -o -DskipFrontend=true verify        # 全量后端验证（本机无 npm 时必须带 skipFrontend）
+mvn -o -DskipFrontend=true verify        # 全量验证（跳过 Vite bundle；前端检查仍需 npm）
+mvn -o -DskipFrontend=true -DskipFrontendChecks=true verify  # 无 npm 环境显式跳过前端检查
 mvn -o -pl jujin-local/local-app -am install -DskipTests
 mvn -o -pl jujin-local/local-app test -Dtest=XxxTest    # 单项测试
 mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=com.jujin.agent.local.AgentApp   # local :8080

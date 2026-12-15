@@ -27,7 +27,14 @@ contracts/local-app.openapi.json（守卫要求与快照一致）
 - local 路由表在 `jujin-local/local-http/src/main/java/com/jujin/agent/local/http/HttpModule.java`；
   契约清单在 `jujin-local/local-http/src/main/java/com/jujin/agent/local/http/openapi/ApiContracts.java`。
 - `OpenApiDocument.java`：生成器；未建模路由自动补通用 JSON 对象并打 `x-unmodeled`。
-- `docs/openapi.json`：**生成物**，不要手改。
+- `docs/openapi.json`：**生成物**，不要手改；用独立脚本生成并同步契约副本：
+
+  ```bash
+  bash scripts/gen-local-openapi.sh
+  ```
+
+  脚本会跑 `OpenApiSnapshotTest` 更新 `docs/openapi.json`、复制到
+  `contracts/local-app.openapi.json`、有 npm 时重生成前端类型，最后跑契约守卫。
 
 cloud：
 
@@ -177,10 +184,10 @@ store / view 的响应类型直接 import `src/api/generated`（行情、K 线�
 
 1. 在 `ApiContracts.defineComponents()` 里登记（复用 `Schemas.obj/req/opt/arr/ref`）。
 2. 在对应域的 `define*()` 里用 `op(METHOD, path, summary, params, body, responses)` 声明。
-3. 重新生成快照：
+3. 重新生成快照与前端类型：
 
 ```bash
-mvn -o -pl jujin-local/local-app -am test -Dtest=OpenApiSnapshotTest -Djujin.openapi.update=true
+bash scripts/gen-local-openapi.sh
 ```
 
 4. review `docs/openapi.json` 的 diff —— 那份 diff 就是 API 变更单。

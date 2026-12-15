@@ -55,8 +55,10 @@ jujin-bff ── contracts/HTTP ──→ cloud-http
 ```bash
 # Freeway 2.0.3 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
 # 缓存齐全后可加 -o。
-# 后端-only 迭代（不构建前端）
+# 后端-only 迭代（跳过 Vite bundle；前端 Vitest/vue-tsc/API 守卫仍需 npm）
 mvn -DskipFrontend=true verify           # 全量：编译 + 测试 + 五道架构断言（数量见输出）
+# 确实没有 npm 的环境需显式跳过前端检查：
+# mvn -DskipFrontend=true -DskipFrontendChecks=true verify
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
 mvn -pl jujin-local/local-app -am install -DskipTests
