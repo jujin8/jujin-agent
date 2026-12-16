@@ -11,6 +11,10 @@ max-depth = 20
 [repos.vendor]
 url = "../vendor"
 
+[repos.freeway]
+type = "jeno"
+url = "https://dzb.github.io/freeway/"
+
 [repos.vendor-maven]
 type = "maven"
 url = "../vendor"
@@ -29,8 +33,8 @@ url = "../vendor"
 "jujin-engine-session" = "vendor:0.2.1"
 "jujin-engine-runtime" = "vendor:0.2.1"
 
-"com.jujin8.freeway:freeway-commons" = "2.0.3"
-"com.jujin8.freeway:freeway-ioc" = "2.0.3"
+"freeway-commons" = "freeway:2.0.5"
+"freeway-ioc" = "freeway:2.0.5"
 [deps-dev]
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
 "jujin-engine-testkit" = "vendor:0.2.1"

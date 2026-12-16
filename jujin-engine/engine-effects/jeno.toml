@@ -11,6 +11,10 @@ max-depth = 20
 [repos.vendor]
 url = "../vendor"
 
+[repos.freeway]
+type = "jeno"
+url = "https://dzb.github.io/freeway/"
+
 [deps]
 "jujin-engine-runtime" = "vendor:0.2.1"
 

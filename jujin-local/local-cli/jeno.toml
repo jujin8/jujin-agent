@@ -12,8 +12,12 @@ max-depth = 20
 [repos.vendor]
 url = "../vendor"
 
+[repos.freeway]
+type = "jeno"
+url = "https://dzb.github.io/freeway/"
+
 [deps]
-"com.jujin8.freeway:freeway-commons" = "2.0.3"
+"freeway-commons" = "freeway:2.0.5"
 "org.jline:jline" = "4.7.0"
 
 [deps-dev]

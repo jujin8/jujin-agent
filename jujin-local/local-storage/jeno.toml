@@ -11,15 +11,19 @@ max-depth = 20
 [repos.vendor]
 url = "../vendor"
 
+[repos.freeway]
+type = "jeno"
+url = "https://dzb.github.io/freeway/"
+
 [deps]
 "jujin-engine-account" = "vendor:0.2.1"
 "jujin-engine-config" = "vendor:0.2.1"
 "jujin-engine-model" = "vendor:0.2.1"
 "jujin-engine-ports" = "vendor:0.2.1"
 "jujin-engine-runtime" = "vendor:0.2.1"
-"com.jujin8.freeway:freeway-ioc" = "2.0.3"
-"com.jujin8.freeway:freeway-commons" = "2.0.3"
-"com.jujin8.freeway:freeway-db" = "2.0.3"
+"freeway-ioc" = "freeway:2.0.5"
+"freeway-commons" = "freeway:2.0.5"
+"freeway-db" = "freeway:2.0.5"
 "org.slf4j:slf4j-api" = "2.0.18"
 "org.xerial:sqlite-jdbc" = "3.54.1.0"
 "jujin-engine-content" = "vendor:0.2.1"
