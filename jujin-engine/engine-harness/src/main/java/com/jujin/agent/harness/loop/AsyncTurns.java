@@ -135,6 +135,22 @@ public final class AsyncTurns {
                                java.util.function.Function<T, java.util.List<String>> awaitingTools,
                                java.util.function.Function<T, String> failureOf,
                                Runnable afterTurn) {
+        return submit(accountId, sessionId, body, awaitingTools, failureOf, afterTurn, null);
+    }
+
+    /**
+     * 提交一轮，并在 {@code afterTurn} 之后、运行登记与并发槽释放完成后执行 {@code afterCleanup}。
+     *
+     * <p>为什么需要这个钩子：drain 取空队列到 running 登记移除之间存在窗口；
+     * 期间到达的新消息会看到会话忙而进入队列，但 drain 已经退出。此时由 afterCleanup
+     * 在登记释放后复查队列并重新拉起 drain，避免消息永久滞留。仅在任务真正执行后调用
+     * （拒绝提交/未执行即被 shutdown 排空的任务不触发）。
+     */
+    public <T> Accepted submit(String accountId, String sessionId,
+                               TurnRunner.Body<T> body,
+                               java.util.function.Function<T, java.util.List<String>> awaitingTools,
+                               java.util.function.Function<T, String> failureOf,
+                               Runnable afterTurn, Runnable afterCleanup) {
         if (accountId == null || accountId.isBlank() || sessionId == null || sessionId.isBlank()) {
             return Accepted.rejected(Accepted.Kind.INVALID, "缺少账户或会话 id");
         }
@@ -212,7 +228,7 @@ public final class AsyncTurns {
             } catch (RuntimeException e) {
                 LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());
             }
-        }, cleanup);
+        }, cleanup, afterCleanup);
         try {
             pool.execute(task);
             return Accepted.ok();
@@ -232,12 +248,18 @@ public final class AsyncTurns {
     private static final class TrackedTask implements Runnable {
         private final Runnable body;
         private final Runnable cleanup;
+        private final Runnable afterCleanup;
         private final java.util.concurrent.atomic.AtomicBoolean cleaned =
             new java.util.concurrent.atomic.AtomicBoolean(false);
 
         TrackedTask(Runnable body, Runnable cleanup) {
+            this(body, cleanup, null);
+        }
+
+        TrackedTask(Runnable body, Runnable cleanup, Runnable afterCleanup) {
             this.body = body;
             this.cleanup = cleanup;
+            this.afterCleanup = afterCleanup;
         }
 
         @Override public void run() {
@@ -245,6 +267,13 @@ public final class AsyncTurns {
                 body.run();
             } finally {
                 cleanupNow();
+                if (afterCleanup != null) {
+                    try {
+                        afterCleanup.run();
+                    } catch (RuntimeException e) {
+                        LOG.warn("[async] 任务收尾回调失败: {}", e.getMessage());
+                    }
+                }
             }
         }
 

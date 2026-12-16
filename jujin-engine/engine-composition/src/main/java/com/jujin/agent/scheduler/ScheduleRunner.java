@@ -98,11 +98,24 @@ public final class ScheduleRunner implements AutoCloseable {
      * </ol>
      */
     public String fire(AccountContext account, ScheduleStorePort.Schedule s) {
-        return fire(account, s, "local");
+        return fire(account, s, "local", false);
     }
 
     /** owner 用于续租；空/未知 owner 时只续运行心跳。 */
     public String fire(AccountContext account, ScheduleStorePort.Schedule s, String leaseOwner) {
+        return fire(account, s, leaseOwner, false);
+    }
+
+    /**
+     * 手动运行：调用方必须已通过 {@code claimManual} 占租约；收口只更新 last_* 并释放租约，
+     * 不改变 cron 的 next_fire_at、暂停状态和连续失败计数。
+     */
+    public String fireManual(AccountContext account, ScheduleStorePort.Schedule s, String owner) {
+        return fire(account, s, owner, true);
+    }
+
+    private String fire(AccountContext account, ScheduleStorePort.Schedule s,
+                        String leaseOwner, boolean manual) {
         String accountId = account.accountId();
         long firedAt = System.currentTimeMillis();
         String runId = "run-" + UUID.randomUUID().toString().substring(0, 8);
@@ -114,7 +127,7 @@ public final class ScheduleRunner implements AutoCloseable {
                 store.beginRun(accountId, runId, s.id(), firedAt);
                 store.closeRun(accountId, runId, "skipped", true, null, null, true,
                     verdict.reason());
-                finishSchedule(accountId, s, leaseOwner,
+                finishSchedule(accountId, s, leaseOwner, manual,
                     ScheduleStore.nextFireAt(s.cron(), System.currentTimeMillis()), true, null);
             } catch (RuntimeException e) {
                 LOG.warn("[schedule] 记录跳过失败 {}: {}", s.id(), e.getMessage());
@@ -175,12 +188,16 @@ public final class ScheduleRunner implements AutoCloseable {
             store.closeRun(accountId, runId, ok ? "ok" : "failed", ok, text, error, silent, null);
             // 失败运行不能污染“上次成功数据签名”：否则重试成功时会因签名相同被误判静默。
             if (ok) store.setFingerprints(accountId, s.id(), resultHash, dataSig);
-            finishSchedule(accountId, s, leaseOwner, next, ok, error);
+            finishSchedule(accountId, s, leaseOwner, manual, next, ok, error);
         } catch (RuntimeException e) {
             LOG.warn("[schedule] 记录结果失败 {}: {}", s.id(), e.getMessage());
         }
 
         if (!ok) {
+            if (manual) {
+                LOG.warn("[schedule] 手动运行 {} 失败: {}", s.name(), error);
+                return "失败：" + error;
+            }
             boolean disabled = nextFailureCount >= ScheduleStore.MAX_CONSECUTIVE_FAILURES;
             LOG.warn("[schedule] {} 失败（连续 {} 次{}）: {}", s.name(), nextFailureCount,
                 disabled ? "，已自动停用" : "，退避后重试", error);
@@ -196,9 +213,10 @@ public final class ScheduleRunner implements AutoCloseable {
     }
 
     private void finishSchedule(String accountId, ScheduleStorePort.Schedule schedule, String owner,
-                                long nextFireAt, boolean ok, String error) {
-        // Manual runs do not claim the cron lease; scheduled workers must prove ownership.
-        if (owner == null || owner.isBlank() || "manual".equals(owner)) {
+                                boolean manual, long nextFireAt, boolean ok, String error) {
+        if (manual) {
+            store.finishManual(accountId, schedule.id(), owner, ok, error);
+        } else if (owner == null || owner.isBlank() || "manual".equals(owner)) {
             store.finish(accountId, schedule.id(), nextFireAt, ok, error);
         } else {
             store.finish(accountId, schedule.id(), owner, nextFireAt, ok, error);

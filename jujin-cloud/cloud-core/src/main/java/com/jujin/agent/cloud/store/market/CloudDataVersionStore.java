@@ -48,17 +48,71 @@ public final class CloudDataVersionStore {
     }
 
     public void promote(String dataset, long ingestId, String dataVersion) {
+        if (dataset == null || dataset.isBlank()) {
+            throw new IllegalArgumentException("promote 需要 dataset");
+        }
+        if (dataVersion == null || dataVersion.isBlank()) {
+            throw new IllegalArgumentException("promote 需要 dataVersion");
+        }
+        if ("live".equals(dataVersion)) {
+            throw new IllegalArgumentException("live 为保留版本名，不能通过批次 promote 写入");
+        }
         db.transaction(() -> {
             // 与 ensureLiveIngest 共用同一 dataset advisory lock，串行化版本切换。
             db.query("SELECT pg_advisory_xact_lock(hashtext(?))", dataset).list(Row.class);
+            var candidate = db.query("SELECT dataset, status, data_version, started_at "
+                    + "FROM cloud_data_ingest WHERE ingest_id = ?", ingestId)
+                .one(Row.class).orElse(null);
+            if (candidate == null) {
+                throw new IllegalStateException("promote 失败：ingest 不存在: " + ingestId);
+            }
+            String candidateDataset = candidate.asString("dataset");
+            if (!dataset.equals(candidateDataset)) {
+                throw new IllegalStateException("promote 失败：ingest " + ingestId
+                    + " 属于 " + candidateDataset + "，不能发布到 " + dataset);
+            }
+            String status = candidate.asString("status");
+            if ("FAILED".equals(status) || "SKIPPED".equals(status)) {
+                throw new IllegalStateException("promote 失败：ingest 状态为 " + status
+                    + "，不能发布: " + ingestId);
+            }
+            // live ingest 由在线写入原地维护，批次 promote 不能接管它的身份/版本标签。
+            if ("live".equals(candidate.asString("data_version"))) {
+                throw new IllegalStateException(
+                    "promote 失败：live ingest 不能通过批次 promote 发布: " + ingestId);
+            }
+            long now = System.currentTimeMillis();
+            var current = db.query("SELECT v.active_ingest_id, i.data_version, i.started_at "
+                    + "FROM cloud_data_version v JOIN cloud_data_ingest i "
+                    + "ON i.ingest_id = v.active_ingest_id WHERE v.dataset = ?", dataset)
+                .one(Row.class).orElse(null);
+            if (current != null) {
+                long currentId = current.asLong("active_ingest_id");
+                boolean currentLive = "live".equals(current.asString("data_version"));
+                if (currentId != ingestId) {
+                    // 批次版本按开始时间单调推进：早开始、晚结束的过期批次不能覆盖更新的批次。
+                    if (!currentLive) {
+                        long started = candidate.asLong("started_at");
+                        long activeStarted = current.asLong("started_at");
+                        if (started < activeStarted
+                                || (started == activeStarted && ingestId < currentId)) {
+                            throw new IllegalStateException("promote 失败：ingest " + ingestId
+                                + " 已过期（active=" + currentId + "）");
+                        }
+                    }
+                    db.execute("UPDATE cloud_data_ingest SET status = 'SUPERSEDED' "
+                        + "WHERE ingest_id = ? AND dataset = ?", currentId, dataset);
+                }
+            }
             db.execute("UPDATE cloud_data_ingest SET status = 'ACTIVE', data_version = ?, "
-                    + "completed_at = COALESCE(completed_at, ?) WHERE ingest_id = ?",
-                dataVersion, System.currentTimeMillis(), ingestId);
+                    + "completed_at = COALESCE(completed_at, ?), error = NULL "
+                    + "WHERE ingest_id = ? AND dataset = ?",
+                dataVersion, now, ingestId, dataset);
             db.execute("INSERT INTO cloud_data_version(dataset, active_ingest_id, data_version, "
                     + "promoted_at) VALUES (?, ?, ?, ?) "
                     + "ON CONFLICT (dataset) DO UPDATE SET active_ingest_id = EXCLUDED.active_ingest_id, "
                     + "data_version = EXCLUDED.data_version, promoted_at = EXCLUDED.promoted_at",
-                dataset, ingestId, dataVersion, System.currentTimeMillis());
+                dataset, ingestId, dataVersion, now);
         });
     }
 
@@ -80,8 +134,13 @@ public final class CloudDataVersionStore {
             db.query("SELECT pg_advisory_xact_lock(hashtext(?))", dataset).list(Row.class);
             var current = active(dataset);
             if (current.isPresent()) {
-                result.set(current.get());
-                return;
+                var owner = db.query("SELECT dataset FROM cloud_data_ingest WHERE ingest_id = ?",
+                        current.get().ingestId())
+                    .one(Row.class).orElse(null);
+                if (owner != null && dataset.equals(owner.asString("dataset"))) {
+                    result.set(current.get());
+                    return;
+                }
             }
             long now = System.currentTimeMillis();
             long ingestId = db.query("INSERT INTO cloud_data_ingest(dataset, source, checksum, "

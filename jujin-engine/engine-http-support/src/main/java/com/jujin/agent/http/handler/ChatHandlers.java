@@ -17,6 +17,12 @@ import java.util.Map;
  */
 public final class ChatHandlers {
 
+    /** 归档/永久删除借用的会话租约代数；与 TurnRunner 的代数不需要共用。 */
+    private static final java.util.concurrent.atomic.AtomicLong ADMIN_GENERATION =
+        new java.util.concurrent.atomic.AtomicLong(
+            java.util.concurrent.ThreadLocalRandom.current()
+                .nextLong(1, Long.MAX_VALUE - 1_000_000L));
+
     private ChatHandlers() {}
 
     /**
@@ -108,13 +114,14 @@ public final class ChatHandlers {
                 Boolean.TRUE.equals(body.get("hitl")));
 
             if (!accepted.accepted()) {
-                // HITL 未处理不是容量问题；不能回 429 引导用户重发。
-                boolean approvalPending = accepted.reason() != null
-                    && accepted.reason().contains("工具审批");
+                // HITL 未处理/会话已归档不是容量问题；不能回 429 引导用户重发。
+                boolean nonRetryable = accepted.reason() != null
+                    && (accepted.reason().contains("工具审批")
+                        || accepted.reason().contains("已归档"));
                 // 忙 ≠ 出错：用 429 让客户端知道"可以重试"，而不是 500
-                ctx.sendJson(approvalPending ? 409 : 429, Map.of(
+                ctx.sendJson(nonRetryable ? 409 : 429, Map.of(
                     "accepted", false, "reason", accepted.reason(), "sessionId", sessionId,
-                    "retryable", !approvalPending));
+                    "retryable", !nonRetryable));
                 return;
             }
             ctx.sendJson(202, acceptedBody(accepted.reason(), sessionId, eventsBase(ctx)));
@@ -257,22 +264,33 @@ public final class ChatHandlers {
         private final com.jujin.agent.http.support.RequestAccounts requestAccounts;
         private final com.jujin.agent.harness.loop.TurnQueue queue;
         private final com.jujin.agent.effects.ApprovalGrants grants;
+        private final com.jujin.agent.harness.loop.TurnLeaseStore leases;
 
         public ClearSession(SessionStorePort sessions,
                             com.jujin.agent.http.support.RequestAccounts requestAccounts) {
             this(sessions, requestAccounts, new com.jujin.agent.harness.loop.TurnQueue(),
-                new com.jujin.agent.effects.ApprovalGrants());
+                new com.jujin.agent.effects.ApprovalGrants(), null);
+        }
+
+        public ClearSession(SessionStorePort sessions,
+                            com.jujin.agent.http.support.RequestAccounts requestAccounts,
+                            com.jujin.agent.harness.loop.TurnQueue queue,
+                            com.jujin.agent.effects.ApprovalGrants grants) {
+            this(sessions, requestAccounts, queue, grants, null);
         }
 
         @Inject
         public ClearSession(@Inject SessionStorePort sessions,
                             @Inject com.jujin.agent.http.support.RequestAccounts requestAccounts,
                             com.jujin.agent.harness.loop.TurnQueue queue,
-                            com.jujin.agent.effects.ApprovalGrants grants) {
+                            com.jujin.agent.effects.ApprovalGrants grants,
+                            com.jujin.agent.harness.loop.TurnLeaseStore leases) {
             this.sessions = sessions;
             this.requestAccounts = requestAccounts;
             this.queue = queue == null ? new com.jujin.agent.harness.loop.TurnQueue() : queue;
             this.grants = grants == null ? new com.jujin.agent.effects.ApprovalGrants() : grants;
+            this.leases = leases == null
+                ? new com.jujin.agent.harness.loop.InMemoryTurnLeaseStore() : leases;
         }
 
         @Override
@@ -288,44 +306,63 @@ public final class ChatHandlers {
                     "会话不存在：" + sessionId, null));
                 return;
             }
-            // 运行中的会话不能被“归档”成一个用户看不见、但后台仍在写的对象。
-            // 先停止/等这一轮结束，再归档；否则用户会以为已经清空。
-            if (sessions.live(userId, sessionId,
-                    com.jujin.agent.session.SessionStore.LIVE_STALE_MS)) {
+            // 与 TurnRunner 共用会话租约：检查 + 归档期间不允许新轮次启动，
+            // 避免刚确认“没在跑”就被并发轮次写入一个已归档会话。
+            var key = com.jujin.agent.runtime.session.SessionKey.of(userId, sessionId);
+            long generation = ADMIN_GENERATION.incrementAndGet();
+            if (!leases.tryStart(key, generation)) {
                 ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Archived(
                     false, false, null, sessionId, null, null, null,
                     "会话正在执行，请先停止或等这一轮结束再归档", "SESSION_RUNNING"));
                 return;
             }
-            var queued = sessions.loadQueue(userId, sessionId);
-            var key = com.jujin.agent.runtime.session.SessionKey.of(userId, sessionId);
-            int queuedCount = Math.max(queued == null ? 0 : queued.items().size(),
-                queue.size(key));
-            if (queuedCount > 0) {
-                ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Archived(
-                    false, false, null, sessionId, null, null, queuedCount,
-                    "会话还有 " + queuedCount + " 条排队输入，请先处理完或停止队列再归档",
-                    "SESSION_QUEUED"));
-                return;
-            }
-            int count = sessions.messages(userId, sessionId).size();
-            boolean alreadyArchived = !sessions.visible(userId, sessionId);
-            if (!alreadyArchived) {
-                sessions.setVisible(userId, sessionId, false);
-                if (sessions.visible(userId, sessionId)) {
-                    ctx.sendJson(500, new com.jujin.agent.http.dto.SessionViews.Archived(
-                        false, false, null, sessionId, null, null, null,
-                        "归档写入失败，会话仍可见", "ARCHIVE_FAILED"));
+            try {
+                if (!sessions.exists(userId, sessionId)) {
+                    ctx.sendJson(404, new com.jujin.agent.http.dto.SessionViews.Archived(
+                        false, null, null, sessionId, null, null, null,
+                        "会话不存在：" + sessionId, null));
                     return;
                 }
+                // 运行中的会话不能被“归档”成一个用户看不见、但后台仍在写的对象。
+                // 先停止/等这一轮结束，再归档；否则用户会以为已经清空。
+                if (sessions.live(userId, sessionId,
+                        com.jujin.agent.session.SessionStore.LIVE_STALE_MS)) {
+                    ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Archived(
+                        false, false, null, sessionId, null, null, null,
+                        "会话正在执行，请先停止或等这一轮结束再归档", "SESSION_RUNNING"));
+                    return;
+                }
+                var queued = sessions.loadQueue(userId, sessionId);
+                int queuedCount = Math.max(queued == null ? 0 : queued.items().size(),
+                    queue.size(key));
+                if (queuedCount > 0) {
+                    ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Archived(
+                        false, false, null, sessionId, null, null, queuedCount,
+                        "会话还有 " + queuedCount + " 条排队输入，请先处理完或停止队列再归档",
+                        "SESSION_QUEUED"));
+                    return;
+                }
+                int count = sessions.messages(userId, sessionId).size();
+                boolean alreadyArchived = !sessions.visible(userId, sessionId);
+                if (!alreadyArchived) {
+                    sessions.setVisible(userId, sessionId, false);
+                    if (sessions.visible(userId, sessionId)) {
+                        ctx.sendJson(500, new com.jujin.agent.http.dto.SessionViews.Archived(
+                            false, false, null, sessionId, null, null, null,
+                            "归档写入失败，会话仍可见", "ARCHIVE_FAILED"));
+                        return;
+                    }
+                }
+                // 归档后会话不再接受新操作；会话级授权不能跨归档继续生效。
+                grants.clear(key);
+                // 归档后必须给客户端一个可写的“新会话 id”。main 是固定 id，不能原地复活；
+                // 否则下一条消息会写进已归档的 main，普通历史里看不到。
+                ctx.sendJson(200, new com.jujin.agent.http.dto.SessionViews.Archived(
+                    true, true, alreadyArchived, sessionId,
+                    com.jujin.agent.session.Sessions.next(), count, null, null, null));
+            } finally {
+                leases.finish(key, generation);
             }
-            // 归档后会话不再接受新操作；会话级授权不能跨归档继续生效。
-            grants.clear(key);
-            // 归档后必须给客户端一个可写的“新会话 id”。main 是固定 id，不能原地复活；
-            // 否则下一条消息会写进已归档的 main，普通历史里看不到。
-            ctx.sendJson(200, new com.jujin.agent.http.dto.SessionViews.Archived(
-                true, true, alreadyArchived, sessionId,
-                com.jujin.agent.session.Sessions.next(), count, null, null, null));
         }
     }
 
@@ -389,13 +426,22 @@ public final class ChatHandlers {
         private final com.jujin.agent.effects.ApprovalGrants grants;
         private final com.jujin.agent.harness.loop.SteerMailbox steer;
         private final com.jujin.agent.harness.loop.TurnQueue queue;
+        private final com.jujin.agent.harness.loop.TurnLeaseStore leases;
 
         public PermanentDeleteSession(SessionStorePort sessions,
                                       com.jujin.agent.http.support.RequestAccounts requestAccounts,
                                       com.jujin.agent.effects.ApprovalGrants grants,
                                       com.jujin.agent.harness.loop.SteerMailbox steer) {
             this(sessions, requestAccounts, grants, steer,
-                new com.jujin.agent.harness.loop.TurnQueue());
+                new com.jujin.agent.harness.loop.TurnQueue(), null);
+        }
+
+        public PermanentDeleteSession(SessionStorePort sessions,
+                                      com.jujin.agent.http.support.RequestAccounts requestAccounts,
+                                      com.jujin.agent.effects.ApprovalGrants grants,
+                                      com.jujin.agent.harness.loop.SteerMailbox steer,
+                                      com.jujin.agent.harness.loop.TurnQueue queue) {
+            this(sessions, requestAccounts, grants, steer, queue, null);
         }
 
         @Inject
@@ -403,12 +449,15 @@ public final class ChatHandlers {
                                       com.jujin.agent.http.support.RequestAccounts requestAccounts,
                                       com.jujin.agent.effects.ApprovalGrants grants,
                                       com.jujin.agent.harness.loop.SteerMailbox steer,
-                                      com.jujin.agent.harness.loop.TurnQueue queue) {
+                                      com.jujin.agent.harness.loop.TurnQueue queue,
+                                      com.jujin.agent.harness.loop.TurnLeaseStore leases) {
             this.sessions = sessions;
             this.requestAccounts = requestAccounts;
             this.grants = grants;
             this.steer = steer;
             this.queue = queue == null ? new com.jujin.agent.harness.loop.TurnQueue() : queue;
+            this.leases = leases == null
+                ? new com.jujin.agent.harness.loop.InMemoryTurnLeaseStore() : leases;
         }
 
         @Override
@@ -439,40 +488,63 @@ public final class ChatHandlers {
                     "只能永久删除已归档会话；请先归档", "SESSION_NOT_ARCHIVED"));
                 return;
             }
-            if (sessions.live(userId, sessionId,
-                    com.jujin.agent.session.SessionStore.LIVE_STALE_MS)) {
+            // 与 TurnRunner 共用会话租约：检查 + purge 期间不允许新轮次启动。
+            var key = com.jujin.agent.runtime.session.SessionKey.of(userId, sessionId);
+            long generation = ADMIN_GENERATION.incrementAndGet();
+            if (!leases.tryStart(key, generation)) {
                 ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Purged(
                     false, false, sessionId, null, null,
                     "会话正在执行，不能永久删除", "SESSION_RUNNING"));
                 return;
             }
-            var queued = sessions.loadQueue(userId, sessionId);
-            var key = com.jujin.agent.runtime.session.SessionKey.of(userId, sessionId);
-            int queuedCount = Math.max(queued == null ? 0 : queued.items().size(),
-                queue.size(key));
-            if (queuedCount > 0) {
-                ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Purged(
-                    false, false, sessionId, null, queuedCount,
-                    "会话还有 " + queuedCount + " 条排队输入，不能永久删除",
-                    "SESSION_QUEUED"));
-                return;
+            try {
+                if (!sessions.exists(userId, sessionId)) {
+                    ctx.sendJson(404, new com.jujin.agent.http.dto.SessionViews.Purged(
+                        false, false, sessionId, null, null,
+                        "会话不存在：" + sessionId, "SESSION_NOT_FOUND"));
+                    return;
+                }
+                if (sessions.visible(userId, sessionId)) {
+                    ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Purged(
+                        false, false, sessionId, null, null,
+                        "只能永久删除已归档会话；请先归档", "SESSION_NOT_ARCHIVED"));
+                    return;
+                }
+                if (sessions.live(userId, sessionId,
+                        com.jujin.agent.session.SessionStore.LIVE_STALE_MS)) {
+                    ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Purged(
+                        false, false, sessionId, null, null,
+                        "会话正在执行，不能永久删除", "SESSION_RUNNING"));
+                    return;
+                }
+                var queued = sessions.loadQueue(userId, sessionId);
+                int queuedCount = Math.max(queued == null ? 0 : queued.items().size(),
+                    queue.size(key));
+                if (queuedCount > 0) {
+                    ctx.sendJson(409, new com.jujin.agent.http.dto.SessionViews.Purged(
+                        false, false, sessionId, null, queuedCount,
+                        "会话还有 " + queuedCount + " 条排队输入，不能永久删除",
+                        "SESSION_QUEUED"));
+                    return;
+                }
+                int count = sessions.messages(userId, sessionId).size();
+                if (!sessions.purge(userId, sessionId)) {
+                    ctx.sendJson(500, new com.jujin.agent.http.dto.SessionViews.Purged(
+                        false, false, sessionId, null, null,
+                        "会话永久删除失败，存储未确认清空", "PURGE_FAILED"));
+                    return;
+                }
+                grants.clear(key);
+                steer.clear(key);
+                queue.clear(key);
+                org.slf4j.LoggerFactory.getLogger(ChatHandlers.class)
+                    .warn("[session] 永久删除 account={} session={} messages={}",
+                        userId, sessionId, count);
+                ctx.sendJson(200, new com.jujin.agent.http.dto.SessionViews.Purged(
+                    true, true, sessionId, count, null, null, null));
+            } finally {
+                leases.finish(key, generation);
             }
-            int count = sessions.messages(userId, sessionId).size();
-            if (!sessions.purge(userId, sessionId)) {
-                ctx.sendJson(500, new com.jujin.agent.http.dto.SessionViews.Purged(
-                    false, false, sessionId, null, null,
-                    "会话永久删除失败，存储未确认清空", "PURGE_FAILED"));
-                return;
-            }
-            grants.clear(key);
-            steer.clear(key);
-            queue.clear(key);
-            org.slf4j.LoggerFactory.getLogger(ChatHandlers.class)
-                .warn("[session] 永久删除 account={} session={} messages={}",
-                    userId, sessionId, count);
-            ctx.sendJson(200, new com.jujin.agent.http.dto.SessionViews.Purged(
-                true, true, sessionId, count, null, null, null));
         }
     }
-
 }

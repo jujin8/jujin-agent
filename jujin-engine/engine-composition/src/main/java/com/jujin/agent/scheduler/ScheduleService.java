@@ -146,16 +146,40 @@ public final class ScheduleService implements AutomationAbility.Schedules {
         if (!running.add(key)) {
             return new RunResult(RunOutcome.BUSY, "任务已在手动运行：" + id);
         }
-        Thread.ofVirtual().name("schedule-manual-" + id).start(() -> {
+        // 与 cron 共用 schedule 租约：先原子占租约，避免手动与定时触发同时跑同一会话，
+        // 也避免另一方把它当成失败计入连续失败/自动停用。手动租约不改 next_fire_at。
+        String owner = "manual-" + UUID.randomUUID();
+        if (!store.claimManual(accountId, id, owner, ScheduleLoop.LEASE_TTL_MS)) {
+            running.remove(key);
+            return new RunResult(RunOutcome.BUSY, "任务正在运行：" + id);
+        }
+        try {
+            Thread.ofVirtual().name("schedule-manual-" + id).start(() -> {
+                try {
+                    var fresh = store.get(accountId, id);
+                    runner.fireManual(account, fresh != null ? fresh : schedule, owner);
+                } catch (RuntimeException e) {
+                    // 尽量释放租约并记录 last_error；已正常收口时 owner 条件不匹配，是幂等空操作。
+                    try {
+                        store.finishManual(accountId, id, owner, false, String.valueOf(e.getMessage()));
+                    } catch (RuntimeException releaseErr) {
+                        LOG.warn("[schedule] 手动运行失败后释放租约失败 {}: {}",
+                            id, releaseErr.getMessage());
+                    }
+                    LOG.warn("[schedule] 手动运行失败 {}: {}", id, e.getMessage());
+                } finally {
+                    running.remove(key);
+                }
+            });
+        } catch (RuntimeException e) {
             try {
-                runner.fire(account, schedule, "manual");
-            } catch (RuntimeException e) {
-                // runner 已写 last_error / run 记录；这里只负责释放去重闸。
-                LOG.warn("[schedule] 手动运行失败 {}: {}", id, e.getMessage());
-            } finally {
-                running.remove(key);
+                store.finishManual(accountId, id, owner, false, String.valueOf(e.getMessage()));
+            } catch (RuntimeException releaseErr) {
+                LOG.warn("[schedule] 手动运行启动失败后释放租约失败 {}: {}", id, releaseErr.getMessage());
             }
-        });
+            running.remove(key);
+            return new RunResult(RunOutcome.UNSUPPORTED, "无法启动手动运行：" + id);
+        }
         return new RunResult(RunOutcome.STARTED,
             "已提交手动运行：" + id + "（结果写入任务运行历史，不改变下次 cron）");
     }

@@ -3,6 +3,24 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 审计收尾：会话租约、异步收尾与版本/反思一致性（2026-12-16）
+
+- 会话生命周期：`ClearSession` / `PermanentDeleteSession` 与 `TurnRunner` 共用 `TurnLeaseStore` 会话租约，
+  检查与归档/删除期间阻止并发轮次启动，拿租约后复查存在/可见/运行/队列；`TurnRunner` 与交互入口拒绝
+  已归档会话重新接收输入。
+- 异步队列：`AsyncTurns` 增加任务清理后钩子；`TurnQueueDrain` / `TurnFactory` / `TurnInteractive` 在
+  running 登记释放后复查队列并重新拉起 drain，修复 drain 已取空到登记移除窗口内入队消息无人消费。
+- 定时任务：`ScheduleStorePort` 与本地/云存储增加 `claimManual` / `finishManual`；手动运行先占同一
+  schedule 租约再执行，不修改 `next_fire_at` / 暂停状态 / 失败计数，避免与 cron 并发执行、误记失败或
+  收口丢失；续租不再要求 `next_fire_at=0`。
+- 云端数据版本：`CloudDataVersionStore.promote` 校验 ingest 存在、dataset 归属、非 FAILED/SKIPPED，
+  拒绝 live ingest 与保留版本名，拒绝早开始晚完成的过期批次覆盖新批次，并将旧 active 降级
+  `SUPERSEDED`；`ensureLiveIngest` 校验 active 行归属。
+- 诊断反思：`DiagnosisMemoryStore.MemoryIO` 增加按 key 的 `saveLastReflection` / `deleteLastReflection`；
+  `DiagnosisMemory` 改为逐 key 落盘并同步写操作；Cloud 用事务内 `SELECT ... FOR UPDATE` 原子合并/删除，
+  本地文件按文件锁做 read-modify-write，避免整表覆盖丢更新与删除复活。
+- 测试：补充归档租约拒绝、异步清理后重提、手动/定时租约隔离、版本 promote 校验、并发反思写入等回归并同步 CHANGELOG。
+
 ## 并发、事务边界与幂等性专项审计（2026-12-16）
 
 - 会话/HITL/租约：审批恢复在取得会话租约后、执行任何已批准工具前先严格落盘 `approval_resumed` 认领，

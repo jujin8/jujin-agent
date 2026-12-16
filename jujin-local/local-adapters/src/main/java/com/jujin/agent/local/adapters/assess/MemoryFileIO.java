@@ -167,20 +167,22 @@ final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
         return baseDir.resolve(".last_reflections.json");
     }
 
-    @Override
-    public void saveLastReflections(Map<String, String> reflections) {
-        try {
-            var copy = new LinkedHashMap<String, Object>();
-            StoreFormat.putVersion(copy, DiagnosisMemory.MEMORY_FORMAT_VERSION);
-            copy.putAll(reflections);
-            com.jujin.agent.config.AtomicFile.writeString(lastReflectionsFile(), JsonUtils.toJson(copy));
-        } catch (IOException e) {
-            LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
-        }
+    private static final java.util.concurrent.ConcurrentHashMap<Path, Object> REFLECTION_LOCKS =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    private Object reflectionLock() {
+        return REFLECTION_LOCKS.computeIfAbsent(
+            lastReflectionsFile().toAbsolutePath().normalize(), k -> new Object());
     }
 
-    @Override
-    public Map<String, String> loadLastReflections() {
+    private void writeLastReflectionsLocked(Map<String, String> reflections) throws IOException {
+        var copy = new LinkedHashMap<String, Object>();
+        StoreFormat.putVersion(copy, DiagnosisMemory.MEMORY_FORMAT_VERSION);
+        copy.putAll(reflections);
+        com.jujin.agent.config.AtomicFile.writeString(lastReflectionsFile(), JsonUtils.toJson(copy));
+    }
+
+    private LinkedHashMap<String, String> readLastReflectionsFile() {
         var loaded = new LinkedHashMap<String, String>();
         Path f = lastReflectionsFile();
         if (!Files.exists(f)) return loaded;
@@ -192,12 +194,61 @@ final class MemoryFileIO implements DiagnosisMemoryStore.MemoryIO {
                     String val = obj.getString(key);
                     if (val != null) loaded.put(key, val);
                 }
-                LOG.info("Loaded {} lastReflections entries from disk", loaded.size());
             }
         } catch (Exception e) {
             LOG.warn("Failed to load lastReflections: {}", e.getMessage());
         }
         return loaded;
+    }
+
+    @Override
+    public void saveLastReflections(Map<String, String> reflections) {
+        synchronized (reflectionLock()) {
+            try {
+                writeLastReflectionsLocked(reflections);
+            } catch (IOException e) {
+                LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
+            }
+        }
+    }
+
+    @Override
+    public void saveLastReflection(String key, String reflection) {
+        if (key == null || key.isBlank() || reflection == null) return;
+        synchronized (reflectionLock()) {
+            try {
+                var merged = readLastReflectionsFile();
+                merged.put(key, reflection);
+                writeLastReflectionsLocked(merged);
+            } catch (IOException e) {
+                LOG.warn("Failed to persist lastReflection: {}", e.getMessage());
+            }
+        }
+    }
+
+    @Override
+    public void deleteLastReflection(String key) {
+        if (key == null || key.isBlank()) return;
+        synchronized (reflectionLock()) {
+            try {
+                var merged = readLastReflectionsFile();
+                if (merged.remove(key) == null) return;
+                writeLastReflectionsLocked(merged);
+            } catch (IOException e) {
+                LOG.warn("Failed to delete lastReflection: {}", e.getMessage());
+            }
+        }
+    }
+
+    @Override
+    public Map<String, String> loadLastReflections() {
+        synchronized (reflectionLock()) {
+            var loaded = readLastReflectionsFile();
+            if (!loaded.isEmpty()) {
+                LOG.info("Loaded {} lastReflections entries from disk", loaded.size());
+            }
+            return loaded;
+        }
     }
 
     @Override

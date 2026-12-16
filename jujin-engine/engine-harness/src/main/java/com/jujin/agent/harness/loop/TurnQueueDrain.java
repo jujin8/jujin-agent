@@ -58,12 +58,24 @@ final class TurnQueueDrain {
         if (sessionId == null || sessionId.isBlank()) return 0;
         var key = SessionKey.of(account.accountId(), sessionId);
         queue.resume(key);
+        return submitDrain(account, sessionId, hitl);
+    }
+
+    /** 后台启动一次 drain；不解除暂停、不消费队列条目本身。 */
+    int submitDrain(AccountContext account, String sessionId, boolean hitl) {
+        if (sessionId == null || sessionId.isBlank()) return 0;
+        var key = SessionKey.of(account.accountId(), sessionId);
+        if (queue.isPaused(key)) return 0;
+        if (pending != null && pending.pending(account.accountId(), sessionId).isPresent()) {
+            return 0;
+        }
         int n = queue.size(key);
         if (n == 0) return 0;
         // 借一次异步提交把 drain 跑起来：body 什么都不做，真正的活在 afterTurn 里。
         // 这样它仍然走同一把会话闸，和其它轮次互斥。
         var accepted = asyncTurns.submit(account.accountId(), sessionId, ctx -> Boolean.TRUE,
-            null, null, () -> drain(account, sessionId, hitl));
+            null, null, () -> drain(account, sessionId, hitl),
+            () -> recheckAfterRelease(account, sessionId, hitl));
         if (!accepted.accepted()) {
             if (accepted.kind() == AsyncTurns.Accepted.Kind.SESSION_BUSY) {
                 // 正在跑的轮次结束后会走 afterTurn/drainAsync，队列不会被遗忘。
@@ -74,6 +86,22 @@ final class TurnQueueDrain {
             return -1;
         }
         return n;
+    }
+
+    /**
+     * 任务登记释放后的复查：drain 取空到 running 移除之间新入队的消息，
+     * 在这里重新拉起 drain；否则它们会留在队列里无人消费。
+     */
+    void recheckAfterRelease(AccountContext account, String sessionId, boolean hitl) {
+        if (sessionId == null || sessionId.isBlank()) return;
+        var key = SessionKey.of(account.accountId(), sessionId);
+        if (queue.isPaused(key) || queue.size(key) == 0) return;
+        if (pending != null && pending.pending(account.accountId(), sessionId).isPresent()) {
+            return;
+        }
+        if (turns != null && turns.isRunning(account.accountId(), sessionId)) return;
+        if (asyncTurns.isRunning(account.accountId(), sessionId)) return;
+        submitDrain(account, sessionId, hitl);
     }
 
     boolean paused(String accountId, String sessionId) {

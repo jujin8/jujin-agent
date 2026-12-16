@@ -137,6 +137,35 @@ class ChatHandlersSessionTest {
     }
 
     @Test
+    void archiveUsesSharedSessionLeaseAndRejectsConcurrentTurn() throws Exception {
+        var leases = new com.jujin.agent.harness.loop.InMemoryTurnLeaseStore();
+        var key = com.jujin.agent.runtime.session.SessionKey.of(ACC, SID);
+        assertTrue(leases.tryStart(key, 7L));
+        var busy = new FakeCtx().q("sessionId", SID);
+        inRequest(() -> {
+            new ChatHandlers.ClearSession(store, accounts, new TurnQueue(),
+                new ApprovalGrants(), leases).handle(busy.proxy());
+            return null;
+        });
+        assertEquals(409, busy.status);
+        assertTrue(busy.json.contains("SESSION_RUNNING"), busy.json);
+        assertTrue(store.visible(ACC, SID), "租约占用时不能归档");
+
+        leases.finish(key, 7L);
+        var ok = new FakeCtx().q("sessionId", SID);
+        inRequest(() -> {
+            new ChatHandlers.ClearSession(store, accounts, new TurnQueue(),
+                new ApprovalGrants(), leases).handle(ok.proxy());
+            return null;
+        });
+        assertEquals(200, ok.status, ok.json);
+        assertFalse(store.visible(ACC, SID));
+        // 释放后同一租约可被下一轮/下一次管理操作重新获得
+        assertTrue(leases.tryStart(key, 8L));
+        leases.finish(key, 8L);
+    }
+
+    @Test
     void clearMissingSessionReturns404() throws Exception {
         var ctx = new FakeCtx().q("sessionId", "missing");
         inRequest(() -> {

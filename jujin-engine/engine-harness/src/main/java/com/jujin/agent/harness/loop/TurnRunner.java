@@ -356,6 +356,22 @@ public final class TurnRunner implements AutoCloseable {
                 reason, false, null);
         }
 
+        // 已归档会话不再接受新轮次：归档/删除与 TurnRunner 共用同一会话租约，
+        // 拿到租约后复查可见性，避免归档完成后又被迟到输入写回已归档会话。
+        boolean sessionVisible;
+        try {
+            sessionVisible = store.visible(accountId, sessionId);
+        } catch (RuntimeException e) {
+            leases.finish(key, generation);
+            throw e;
+        }
+        if (!sessionVisible) {
+            leases.finish(key, generation);
+            LOG.info("turn 拒绝：会话 {} 已归档", sessionId);
+            return new Result(null, false, 0, 0, "会话已归档，不能继续发送",
+                RejectReason.NOT_DEFERRABLE, false, null);
+        }
+
         // 租约生命周期从这里开始：tryStart 成功后的**所有**准备步骤都在这个 try 里，
         // 任一步抛异常都必须走 finally 释放会话闸（local 内存租约没有 TTL，泄漏即永久 BUSY）。
         String turnId = null;

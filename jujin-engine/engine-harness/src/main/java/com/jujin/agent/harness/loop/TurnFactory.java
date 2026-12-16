@@ -297,10 +297,8 @@ public final class TurnFactory {
         var key = SessionKey.of(account.accountId(), sessionId);
         if (queue.size(key) == 0 || queue.isPaused(key)) return;
         if (pendingApprovals.pending(account.accountId(), sessionId).isPresent()) return;
-        var accepted = asyncTurns.submit(account.accountId(), sessionId, ctx -> Boolean.TRUE,
-            null, null, () -> drain.drain(account, sessionId, hitl));
-        if (!accepted.accepted()) {
-            LOG.debug("排队消息暂未续跑 session={}: {}", sessionId, accepted.reason());
+        if (drain.submitDrain(account, sessionId, hitl) < 0) {
+            LOG.debug("排队消息暂未续跑 session={}", sessionId);
         }
     }
 

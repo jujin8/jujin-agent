@@ -31,5 +31,23 @@ public interface DiagnosisMemoryStore {
         void delete(String ticker, String investStyle);
 
         void saveLastReflections(Map<String, String> reflections);
+
+        /**
+         * 只更新一条反思。跨副本并发写入时不能整表覆盖；实现应按 key 原子落库。
+         * 默认实现兼容旧替身：读取当前映射后单 key 更新再整表保存。
+         */
+        default void saveLastReflection(String key, String reflection) {
+            if (key == null || key.isBlank() || reflection == null) return;
+            var merged = new java.util.LinkedHashMap<>(loadLastReflections());
+            merged.put(key, reflection);
+            saveLastReflections(merged);
+        }
+
+        /** 只删除一条反思；默认实现兼容旧替身。 */
+        default void deleteLastReflection(String key) {
+            if (key == null || key.isBlank()) return;
+            var merged = new java.util.LinkedHashMap<>(loadLastReflections());
+            if (merged.remove(key) != null) saveLastReflections(merged);
+        }
     }
 }

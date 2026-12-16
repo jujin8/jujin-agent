@@ -73,6 +73,24 @@ class DiagnosisMemoriesTest {
         assertTrue(Files.exists(legacy.resolve("600519_value.json")), "旧文件保留原处，等离线迁移");
     }
 
+    /** 反思副表按 key 落盘：多次更新不能整表互覆盖，删除只删目标 key。 */
+    @Test
+    void reflectionUpdatesArePerKeyAndDeleteIsTargeted(@TempDir Path home) throws Exception {
+        Path dir = home.resolve(StoragePaths.accountDiagnosisMemory("local"));
+        Files.createDirectories(dir);
+        var io = new MemoryFileIO(dir, FIXED);
+        io.saveLastReflection("600519_value", "a");
+        io.saveLastReflection("000001_momentum", "b");
+        var loaded = io.loadLastReflections();
+        assertEquals("a", loaded.get("600519_value"));
+        assertEquals("b", loaded.get("000001_momentum"));
+
+        io.deleteLastReflection("600519_value");
+        loaded = io.loadLastReflections();
+        assertFalse(loaded.containsKey("600519_value"));
+        assertEquals("b", loaded.get("000001_momentum"));
+    }
+
     private static void write(Path home, String accountId, String tag) throws Exception {
         Path dir = home.resolve(StoragePaths.accountDiagnosisMemory(accountId));
         Files.createDirectories(dir);

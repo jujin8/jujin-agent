@@ -72,10 +72,21 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
     }
 
     @Override
+    public boolean claimManual(String accountId, String id, String owner, long leaseTtlMs) {
+        if (owner == null || owner.isBlank()) return false;
+        long now = System.currentTimeMillis();
+        long expires = leaseTtlMs > 0 ? now + leaseTtlMs : 0;
+        return db.execute("UPDATE cloud_schedule SET lease_owner = ?, lease_expires_at = ? "
+                + "WHERE account_id = ? AND id = ? "
+                + "AND (lease_owner IS NULL OR lease_expires_at <= ?)",
+            owner, expires, accountId, id, now).rows() > 0;
+    }
+
+    @Override
     public boolean renewLease(String accountId, String id, String owner, long leaseTtlMs) {
         if (leaseTtlMs <= 0) return false;
         return db.execute("UPDATE cloud_schedule SET lease_expires_at = ? WHERE account_id = ? "
-                + "AND id = ? AND lease_owner = ? AND next_fire_at = 0",
+                + "AND id = ? AND lease_owner = ?",
             System.currentTimeMillis() + leaseTtlMs, accountId, id, owner).rows() > 0;
     }
 
@@ -131,6 +142,15 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
                 + "lease_owner = NULL, lease_expires_at = 0 "
                 + "WHERE account_id = ? AND id = ?" + ownerPredicate,
             args.toArray());
+    }
+
+    @Override
+    public void finishManual(String accountId, String id, String owner, boolean ok, String error) {
+        if (owner == null || owner.isBlank()) return;
+        db.execute("UPDATE cloud_schedule SET last_fired_at = ?, last_status = ?, "
+                + "last_error = ?, lease_owner = NULL, lease_expires_at = 0 "
+                + "WHERE account_id = ? AND id = ? AND lease_owner = ?",
+            System.currentTimeMillis(), ok ? "ok" : "failed", error, accountId, id, owner);
     }
 
     @Override

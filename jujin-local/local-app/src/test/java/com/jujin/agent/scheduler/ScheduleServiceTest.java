@@ -56,6 +56,36 @@ class ScheduleServiceTest {
     }
 
     @Test
+    void manualRunLeaseDoesNotPolluteCronScheduleOrOverlap(@TempDir Path dir) {
+        var schedules = new ScheduleStore(new AccountDatabases(dir));
+        long next = System.currentTimeMillis() + 60_000;
+        schedules.create(ACC, "sch-manual", "任务", "p", "0 9 * * *", next);
+        assertTrue(schedules.claimManual(ACC, "sch-manual", "manual-1", 60_000));
+        assertEquals(next, schedules.get(ACC, "sch-manual").nextFireAt(),
+            "手动租约不能改 next_fire_at");
+        assertFalse(schedules.claimDue(ACC, "sch-manual", next, "cron-a", 60_000),
+            "手动运行期间 cron 不能重复触发");
+        assertFalse(schedules.claimManual(ACC, "sch-manual", "manual-2", 60_000),
+            "同一任务不能并发手动运行");
+        assertTrue(schedules.renewLease(ACC, "sch-manual", "manual-1", 60_000),
+            "手动租约也能续租（next_fire_at 仍为未来值）");
+
+        schedules.finishManual(ACC, "sch-manual", "stale-owner", true, null);
+        var s = schedules.get(ACC, "sch-manual");
+        assertEquals(next, s.nextFireAt(), "过期 owner 不能清租约/改状态");
+        assertFalse(schedules.claimManual(ACC, "sch-manual", "manual-2", 60_000));
+
+        schedules.finishManual(ACC, "sch-manual", "manual-1", false, "boom");
+        s = schedules.get(ACC, "sch-manual");
+        assertEquals(next, s.nextFireAt(), "手动失败不改变下次 cron");
+        assertFalse(s.paused(), "手动失败不应自动停用任务");
+        assertEquals(0, s.failureCount(), "手动失败不计入 cron 连续失败");
+        assertEquals("failed", s.lastStatus());
+        assertTrue(schedules.claimDue(ACC, "sch-manual", next, "cron-a", 60_000),
+            "手动收口后 cron 可正常认领");
+    }
+
+    @Test
     void runReportsMissingTaskAndUnsupportedRuntime(@TempDir Path dir) {
         var schedules = new ScheduleStore(new AccountDatabases(dir));
         var service = new ScheduleService(schedules);

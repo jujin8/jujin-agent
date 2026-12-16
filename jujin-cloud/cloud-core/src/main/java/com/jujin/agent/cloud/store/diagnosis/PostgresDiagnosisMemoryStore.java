@@ -121,6 +121,50 @@ public final class PostgresDiagnosisMemoryStore implements DiagnosisMemoryStore 
                 """, accountId, JsonUtils.toJson(obj));
         }
 
+        @Override
+        public void saveLastReflection(String key, String reflection) {
+            if (key == null || key.isBlank() || reflection == null) return;
+            database.db().transaction(() -> {
+                var merged = lockReflections();
+                merged.put(key, reflection);
+                writeReflections(merged);
+            });
+        }
+
+        @Override
+        public void deleteLastReflection(String key) {
+            if (key == null || key.isBlank()) return;
+            database.db().transaction(() -> {
+                String payload = database.db().query("SELECT payload FROM cloud_diagnosis_reflection "
+                        + "WHERE account_id = ? FOR UPDATE", accountId).one(String.class).orElse(null);
+                if (payload == null) return;
+                var merged = parseReflections(payload);
+                if (merged.remove(key) == null) return;
+                writeReflections(merged);
+            });
+        }
+
+        /** 事务内锁定当前账户反思行（不存在则先占位插入），返回基于锁内最新 payload 的映射。 */
+        private Map<String, String> lockReflections() {
+            String payload = database.db().query("SELECT payload FROM cloud_diagnosis_reflection "
+                    + "WHERE account_id = ? FOR UPDATE", accountId).one(String.class).orElse(null);
+            if (payload == null) {
+                database.db().execute("INSERT INTO cloud_diagnosis_reflection(account_id, payload) "
+                        + "VALUES (?, '{}') ON CONFLICT (account_id) DO NOTHING", accountId);
+                payload = database.db().query("SELECT payload FROM cloud_diagnosis_reflection "
+                        + "WHERE account_id = ? FOR UPDATE", accountId).one(String.class).orElse("{}");
+            }
+            return parseReflections(payload);
+        }
+
+        private void writeReflections(Map<String, String> reflections) {
+            var obj = JsonUtils.object();
+            reflections.forEach(obj::put);
+            database.db().execute("UPDATE cloud_diagnosis_reflection SET payload = ?, "
+                    + "updated_at = CURRENT_TIMESTAMP WHERE account_id = ?",
+                JsonUtils.toJson(obj), accountId);
+        }
+
         private Map<String, String> parseReflections(String json) {
             var out = new LinkedHashMap<String, String>();
             JsonObject obj = JsonUtils.parseObject(json);

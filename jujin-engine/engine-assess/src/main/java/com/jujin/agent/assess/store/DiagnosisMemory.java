@@ -198,7 +198,8 @@ public final class DiagnosisMemory {
     }
 
     /** Store a pending decision with investStyle tag. */
-    public void markPending(String ticker, String investStyle, Market market, DiagnosisResult result) {
+    public synchronized void markPending(String ticker, String investStyle, Market market,
+                                         DiagnosisResult result) {
         if (result == null) return;
         // Serialize analyst reports for per-role memory
         String reportsJson = null;
@@ -220,8 +221,7 @@ public final class DiagnosisMemory {
         // Snapshot previous resolved reflection before overwriting (for self-assessment)
         var old = cache.get(DiagnosisMemoryKeys.key(ticker, investStyle));
         if (old != null && !old.pending() && old.reflection() != null) {
-            lastReflections.put(DiagnosisMemoryKeys.key(ticker, investStyle), old.reflection());
-            io.saveLastReflections(lastReflections);
+            rememberReflection(DiagnosisMemoryKeys.key(ticker, investStyle), old.reflection());
         }
 
         var entry = new PastEntry(
@@ -320,7 +320,7 @@ public final class DiagnosisMemory {
     }
 
     /** Resolve a pending entry for a specific investStyle. */
-    public void resolve(String ticker, String investStyle, Outcome outcome) {
+    public synchronized void resolve(String ticker, String investStyle, Outcome outcome) {
         var old = cache.get(DiagnosisMemoryKeys.key(ticker, investStyle));
         if (old == null || !old.pending()) return;
         String rawFmt = String.format("%+.1f%%", outcome.rawReturn() * 100);
@@ -343,9 +343,20 @@ public final class DiagnosisMemory {
         io.save(resolved);
         // Also snapshot for self-assessment continuity
         if (outcome.reflection() != null) {
-            lastReflections.put(DiagnosisMemoryKeys.key(ticker, investStyle), outcome.reflection());
-            io.saveLastReflections(lastReflections);
+            rememberReflection(DiagnosisMemoryKeys.key(ticker, investStyle), outcome.reflection());
         }
+    }
+
+    private void rememberReflection(String key, String reflection) {
+        if (key == null || key.isBlank() || reflection == null) return;
+        lastReflections.put(key, reflection);
+        io.saveLastReflection(key, reflection);
+    }
+
+    private void forgetReflection(String key) {
+        if (key == null || key.isBlank()) return;
+        lastReflections.remove(key);
+        io.deleteLastReflection(key);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -619,7 +630,7 @@ public final class DiagnosisMemory {
     }
 
     /** Delete an entry by ticker + investStyle. */
-    public boolean deleteEntry(String ticker, String investStyle) {
+    public synchronized boolean deleteEntry(String ticker, String investStyle) {
         String removalKey;
         PastEntry removed;
         if (investStyle != null) {
@@ -627,8 +638,7 @@ public final class DiagnosisMemory {
             removed = cache.remove(removalKey);
             if (removed != null) {
                 io.delete(removed.ticker(), removed.investStyle());
-                lastReflections.remove(removalKey);
-                io.saveLastReflections(lastReflections);
+                forgetReflection(removalKey);
             }
             return removed != null;
         } else {
@@ -641,11 +651,10 @@ public final class DiagnosisMemory {
                 if (DiagnosisMemoryKeys.key(e.getValue().ticker()).equals(k)) {
                     iter.remove();
                     io.delete(e.getValue().ticker(), e.getValue().investStyle());
-                    lastReflections.remove(e.getKey());
+                    forgetReflection(e.getKey());
                     any = true;
                 }
             }
-            if (any) io.saveLastReflections(lastReflections);
             return any;
         }
     }

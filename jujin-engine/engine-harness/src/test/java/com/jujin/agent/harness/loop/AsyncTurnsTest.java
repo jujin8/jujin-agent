@@ -132,6 +132,34 @@ class AsyncTurnsTest {
     }
 
     @Test
+    void afterCleanupRunsAfterRunningReleasedAndCanSubmitAgain(@TempDir Path dir) throws Exception {
+        var store = new SessionStore(new InMemorySessionRepository());
+        var async = async(dir, store);
+        var cleaned = new CountDownLatch(1);
+        var secondRan = new CountDownLatch(1);
+        var runningDuringCleanup = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var resubmitRejected = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        assertTrue(async.submit(ACC, SID, ctx -> "first", null, null,
+            () -> { },
+            () -> {
+                runningDuringCleanup.set(async.isRunning(ACC, SID));
+                var again = async.submit(ACC, SID, ctx -> {
+                    secondRan.countDown();
+                    return "second";
+                }, null);
+                resubmitRejected.set(!again.accepted());
+                cleaned.countDown();
+            }).accepted());
+
+        assertTrue(cleaned.await(2, TimeUnit.SECONDS), "afterCleanup 应执行");
+        assertFalse(runningDuringCleanup.get(), "afterCleanup 必须在 running 登记移除后运行");
+        assertFalse(resubmitRejected.get(), "收尾后应能立即再次提交同一会话");
+        assertTrue(secondRan.await(2, TimeUnit.SECONDS), "二次提交应真正执行");
+        async.shutdown();
+    }
+
+    @Test
     void missingSessionIdIsRejected(@TempDir Path dir) {
         var store = new SessionStore(new InMemorySessionRepository());
         var async = async(dir, store);

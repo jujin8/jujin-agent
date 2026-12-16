@@ -68,6 +68,10 @@ final class TurnInteractive {
             return new TurnFactory.TurnOutcome(null, "会话有未处理的工具审批，请先允许或拒绝", false,
                 RejectReason.APPROVAL_PENDING, false, null, java.util.List.of(), null, null);
         }
+        if (!owner.sessions().visible(account.accountId(), sessionId)) {
+            return new TurnFactory.TurnOutcome(null, "会话已归档，不能继续发送", false,
+                RejectReason.NOT_DEFERRABLE, false, null, java.util.List.of(), null, null);
+        }
         expireStaleApproval(account, recorder, sessionId);
         var ref = new AtomicReference<TurnExecution.Result>();
         var turn = owner.turns().run(account.accountId(), sessionId,
@@ -136,6 +140,10 @@ final class TurnInteractive {
             return AsyncTurns.Accepted.rejected(AsyncTurns.Accepted.Kind.INVALID,
                 "会话有未处理的工具审批，请先允许或拒绝");
         }
+        if (!owner.sessions().visible(account.accountId(), sessionId)) {
+            return AsyncTurns.Accepted.rejected(AsyncTurns.Accepted.Kind.INVALID,
+                "会话已归档，不能继续发送");
+        }
         expireStaleApproval(account, recorder, sessionId);
         // AsyncTurns 的 running 登记看不到同步/单请求流路径的租约（`/api/chat`、
         // BFF `chat/stream`）。不先看租约就受理，异步线程稍后会拿到 BUSY 并直接
@@ -158,7 +166,8 @@ final class TurnInteractive {
             () -> {
                 owner.settleSteers(account, sessionId, false);
                 owner.drain().drain(account, sessionId, hitl);
-            });
+            },
+            () -> owner.drain().recheckAfterRelease(account, sessionId, hitl));
 
         // 会话忙 → 排队；队列也满 → 明确拒绝
         if (!accepted.accepted() && accepted.kind() == AsyncTurns.Accepted.Kind.SESSION_BUSY) {

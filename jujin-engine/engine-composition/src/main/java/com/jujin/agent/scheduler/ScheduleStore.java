@@ -125,11 +125,25 @@ public final class ScheduleStore implements ScheduleStorePort {
         return r != null && r.rows() > 0;
     }
 
-    /** 续租；只有当前 owner 仍持有租约时成功。 */
+    /** 手动运行认领租约：只占 lease，不动 next_fire_at（保留 cron 排期）。 */
+    @Override
+    public boolean claimManual(String accountId, String id, String owner, long leaseTtlMs) {
+        if (owner == null || owner.isBlank()) return false;
+        long now = System.currentTimeMillis();
+        long expires = leaseTtlMs > 0 ? now + leaseTtlMs : 0;
+        var r = db(accountId).query("UPDATE schedule SET lease_owner = :owner, "
+                + "lease_expires_at = :expires WHERE id = :id "
+                + "AND (lease_owner IS NULL OR lease_expires_at <= :now)")
+            .bind("owner", owner).bind("expires", expires).bind("now", now).bind("id", id)
+            .execute();
+        return r != null && r.rows() > 0;
+    }
+
+    /** 续租；只有当前 owner 仍持有租约时成功（cron 与手动运行都适用）。 */
     public boolean renewLease(String accountId, String id, String owner, long leaseTtlMs) {
         if (leaseTtlMs <= 0) return false;
         return db(accountId).query("UPDATE schedule SET lease_expires_at = :expires "
-                + "WHERE id = :id AND lease_owner = :owner AND next_fire_at = 0")
+                + "WHERE id = :id AND lease_owner = :owner")
             .bind("expires", System.currentTimeMillis() + leaseTtlMs)
             .bind("id", id).bind("owner", owner)
             .execute().rows() > 0;
@@ -187,6 +201,19 @@ public final class ScheduleStore implements ScheduleStorePort {
             .bind("id", id);
         if (owner != null) q.bind("owner", owner);
         q.execute();
+    }
+
+    @Override
+    public void finishManual(String accountId, String id, String owner, boolean ok, String error) {
+        if (owner == null || owner.isBlank()) return;
+        db(accountId).query("UPDATE schedule SET last_fired_at = :now, last_status = :status, "
+                + "last_error = :err, lease_owner = NULL, lease_expires_at = 0 "
+                + "WHERE id = :id AND lease_owner = :owner")
+            .bind("now", System.currentTimeMillis())
+            .bind("status", ok ? "ok" : "failed")
+            .bind("err", error)
+            .bind("id", id).bind("owner", owner)
+            .execute();
     }
 
     /** 兼容旧调用：真正的策略在 engine SchedulerRules。 */

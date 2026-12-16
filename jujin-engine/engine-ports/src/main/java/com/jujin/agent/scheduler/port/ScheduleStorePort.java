@@ -35,6 +35,12 @@ public interface ScheduleStorePort {
     boolean claimDue(String accountId, String id, long expectedNextFireAt,
                      String owner, long leaseTtlMs);
 
+    /**
+     * 手动运行认领租约：不修改 next_fire_at / paused / failure_count，
+     * 只要求当前没有其他运行者持有有效租约。
+     */
+    boolean claimManual(String accountId, String id, String owner, long leaseTtlMs);
+
     boolean renewLease(String accountId, String id, String owner, long leaseTtlMs);
 
     int reclaimExpiredLeases(String accountId, long now);
@@ -46,6 +52,11 @@ public interface ScheduleStorePort {
                         boolean ok, String error) {
         finish(accountId, id, nextFireAt, ok, error);
     }
+
+    /**
+     * 手动运行收口：只更新 last_* 并释放租约，不改变 cron 排期/暂停状态/失败计数。
+     */
+    void finishManual(String accountId, String id, String owner, boolean ok, String error);
 
     void recordRun(String accountId, Run run);
 
