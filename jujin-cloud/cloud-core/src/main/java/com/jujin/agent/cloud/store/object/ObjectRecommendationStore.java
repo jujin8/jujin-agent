@@ -61,7 +61,8 @@ public final class ObjectRecommendationStore implements RecommendationStore {
             byte[] body = RecommendationCodec.toJson(recommendation).getBytes(StandardCharsets.UTF_8);
             objects.put(BUCKET, TODAY, body, "application/json");
             objects.put(BUCKET, recommendation.date() + ".json", body, "application/json");
-        } catch (Exception ignored) {
+        } catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalStateException("持久化每日荐股失败: " + e.getMessage(), e);
         }
     }
 }

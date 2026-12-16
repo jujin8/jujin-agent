@@ -91,7 +91,7 @@ public final class ContentIndexExportHandlers {
                 put(m, options, "fetchedAt", ref.fetchedAt().toString());
                 put(m, options, "bodyKey", accountId + "/documents/" + ref.sha256() + ".txt");
                 if (options.includeBody() && options.want("text")) {
-                    documents.textOf(accountId, ref.sha256()).ifPresent(text -> m.put("text", text));
+                    documents.textOfChecked(accountId, ref.sha256()).ifPresent(text -> m.put("text", text));
                 }
                 items.add(m);
             }

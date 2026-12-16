@@ -153,6 +153,7 @@ public final class DiagnosisRunService {
             }
         } catch (RuntimeException e) {
             LOG.error("[run] {} 提交 durable queue 失败：{}", id, e.toString());
+            cancellations.clear(id);
             finishIfActive(id, RunStatus.FAILED, null,
                 "任务队列不可用：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
             return runs.get(id).orElse(handle);

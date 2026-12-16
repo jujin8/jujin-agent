@@ -59,10 +59,13 @@ public final class LimitUpCache {
         }
         if (query(snap.date()).isPresent()) {
             LOG.debug("LimitUpCache: snapshot for {} already exists, skipping", snap.date());
+            pendingDates.remove(snap.date());
             return;
         }
         try {
-            writer.appendAsync(cachePath, serialize(snap));
+            // 成功或失败都要释放 pending：失败后允许下次重试，成功时文件已可见由 query 去重。
+            writer.appendAsync(cachePath, serialize(snap))
+                .whenComplete((v, err) -> pendingDates.remove(snap.date()));
         } catch (RuntimeException e) {
             pendingDates.remove(snap.date());
             throw e;

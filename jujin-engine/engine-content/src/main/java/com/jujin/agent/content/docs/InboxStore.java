@@ -76,20 +76,25 @@ public final class InboxStore {
     /** 投喂箱条目。 */
     public record Item(String name, long size, Instant modifiedAt, String extension) {}
 
-    /** 列出某账户的投喂文件（按修改时间倒序，最新在前）。 */
-    public List<Item> list(String accountId) {
+    /** 列出某账户的投喂文件；存储读取失败抛 IOException（不能伪装成空箱子）。 */
+    public List<Item> listChecked(String accountId) throws IOException {
         String prefix = prefix(accountId);
+        var out = new ArrayList<Item>();
+        for (var info : objects.list(BUCKET, prefix)) {
+            String name = info.key().substring(prefix.length());
+            if (name.isBlank() || name.contains("/")) continue;
+            out.add(new Item(name, info.size(), info.modifiedAt(), extensionOf(name)));
+        }
+        out.sort(Comparator.comparing(Item::modifiedAt).reversed());
+        return out;
+    }
+
+    /** 列出某账户的投喂文件（按修改时间倒序，最新在前；IO 失败降级为空以便旧调用方兼容）。 */
+    public List<Item> list(String accountId) {
         try {
-            var out = new ArrayList<Item>();
-            for (var info : objects.list(BUCKET, prefix)) {
-                String name = info.key().substring(prefix.length());
-                if (name.isBlank() || name.contains("/")) continue;
-                out.add(new Item(name, info.size(), info.modifiedAt(), extensionOf(name)));
-            }
-            out.sort(Comparator.comparing(Item::modifiedAt).reversed());
-            return out;
+            return listChecked(accountId);
         } catch (IOException e) {
-            LOG.warn("投喂箱列举失败 {}: {}", prefix, e.getMessage());
+            LOG.warn("投喂箱列举失败 {}: {}", prefix(accountId), e.getMessage());
             return List.of();
         }
     }

@@ -283,11 +283,20 @@ public final class BacktestJobService {
             }
         }
 
-        track(initialRun);
-        persist(initialRun, null);
-        Thread.ofVirtual().name("backtest-" + runId)
-            .start(() -> runBacktest(runId, req, listener));
-        return new Accepted(runId, plugin.id(), totalDays);
+        try {
+            track(initialRun);
+            persist(initialRun, null);
+            Thread.ofVirtual().name("backtest-" + runId)
+                .start(() -> runBacktest(runId, req, listener));
+            return new Accepted(runId, plugin.id(), totalDays);
+        } catch (RuntimeException | Error e) {
+            runs.remove(runId);
+            cancelled.remove(runId);
+            slots.release();
+            LOG.error("Backtest launch failed runId={}: {}", runId, e.toString());
+            return new Rejected(503, "回测启动失败：" + (e.getMessage() == null
+                ? e.getClass().getSimpleName() : e.getMessage()));
+        }
     }
 
     /**

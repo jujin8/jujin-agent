@@ -51,4 +51,13 @@ async function bootstrap() {
   app.mount('#app')
 }
 
-void bootstrap()
+void bootstrap().catch((e) => {
+  console.error('[bootstrap] 初始化失败', e)
+  const root = document.getElementById('app')
+  if (root) {
+    root.textContent = '应用初始化失败，请刷新页面重试'
+    root.setAttribute('role', 'alert')
+    root.setAttribute('style',
+      'display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif')
+  }
+})

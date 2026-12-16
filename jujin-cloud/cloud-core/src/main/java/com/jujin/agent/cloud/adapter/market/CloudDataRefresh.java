@@ -103,6 +103,9 @@ public final class CloudDataRefresh implements MarketDataRefreshPort {
             return bars.size();
         } catch (IllegalArgumentException e) {
             throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("刷新 " + normalized + " 被中断", e);
         } catch (Exception e) {
             throw new IllegalStateException("刷新 " + normalized + " 失败: " + e.getMessage(), e);
         }
@@ -120,6 +123,7 @@ public final class CloudDataRefresh implements MarketDataRefreshPort {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception e) {
+                if (Thread.currentThread().isInterrupted()) break;
                 failed++;
                 LOG.warn("[cloud-refresh] 指数 {} 失败: {}", code, e.getMessage());
             }
@@ -151,6 +155,9 @@ public final class CloudDataRefresh implements MarketDataRefreshPort {
             return bars.size();
         } catch (IllegalArgumentException e) {
             throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("刷新指数 " + normalized + " 被中断", e);
         } catch (Exception e) {
             throw new IllegalStateException("刷新指数 " + normalized + " 失败: " + e.getMessage(), e);
         }
@@ -205,6 +212,7 @@ public final class CloudDataRefresh implements MarketDataRefreshPort {
                 Thread.currentThread().interrupt();
                 break;
             } catch (Exception e) {
+                if (Thread.currentThread().isInterrupted()) break;
                 failed++;
                 LOG.debug("[cloud-refresh] {} 失败: {}", code, e.getMessage());
             }

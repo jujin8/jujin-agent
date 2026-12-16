@@ -27,6 +27,7 @@ export const useMarketStore = defineStore('market', () => {
   const kline = ref<KlineBar[]>([])
   const signals = ref<ScreenSignal[]>([])
   const loading = ref(false)
+  const actionError = ref('')
   const activeMarket = ref<Market>('CN')
   const selectedCode = ref('')     // 当前选中的股票代码,HomeView/AppHeader 共享
   const apiBase = '/api'
@@ -86,24 +87,39 @@ export const useMarketStore = defineStore('market', () => {
 
   // ── Screener ──────────────────────────────────────────
   async function runScreener() {
-    signals.value = await api.get<ScreenSignal[]>(`${apiBase}/screen`)
+    actionError.value = ''
+    try {
+      signals.value = await api.get<ScreenSignal[]>(`${apiBase}/screen`)
+    } catch (e: any) {
+      actionError.value = '获取选股信号失败：' + (e?.message || '网络错误')
+    }
   }
 
   // ── Watchlist management ─────────────────────────────
   async function addToWatchlist(market: Market, code: string) {
-    const current = await loadWatchlist(market)
-    if (current.includes(code)) return
-    current.push(code)
-    await api.post(`/api/watchlist/${market}?stocks=${current.join(',')}`)
-    watchlistCache.value[market] = current
-    fetchQuotes(market)
+    actionError.value = ''
+    try {
+      const current = await loadWatchlist(market)
+      if (current.includes(code)) return
+      const next = [...current, code]
+      await api.post(`/api/watchlist/${market}?stocks=${next.join(',')}`)
+      watchlistCache.value[market] = next
+      await fetchQuotes(market)
+    } catch (e: any) {
+      actionError.value = '添加自选失败：' + (e?.message || '网络错误')
+    }
   }
 
   async function removeFromWatchlist(market: Market, code: string) {
-    const current = (await loadWatchlist(market)).filter(c => c !== code)
-    await api.post(`/api/watchlist/${market}?stocks=${current.join(',')}`)
-    watchlistCache.value[market] = current
-    fetchQuotes(market)
+    actionError.value = ''
+    try {
+      const current = (await loadWatchlist(market)).filter(c => c !== code)
+      await api.post(`/api/watchlist/${market}?stocks=${current.join(',')}`)
+      watchlistCache.value[market] = current
+      await fetchQuotes(market)
+    } catch (e: any) {
+      actionError.value = '移除自选失败：' + (e?.message || '网络错误')
+    }
   }
 
   // ── Stock search ──────────────────────────────────────
@@ -131,7 +147,7 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   return {
-    quotes, kline, signals, loading, activeMarket, selectedCode, searchResults,
+    quotes, kline, signals, loading, actionError, activeMarket, selectedCode, searchResults,
     loadWatchlist, fetchQuotes, fetchKLine, runScreener, switchMarket,
     addToWatchlist, removeFromWatchlist, searchStocks,
   }

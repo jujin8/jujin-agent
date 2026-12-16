@@ -77,25 +77,51 @@ public final class CloudObjectArchiver implements RuntimeHook {
             TimeUnit.MINUTES);
     }
 
-    /** 选主后执行一轮；异常不终止后续周期。 */
+    /** 选主后执行一轮；任何包括选主/续租/释放阶段的异常都不能终止后续周期。 */
     void runOnce() {
-        if (!retention.acquireLease(ownerId, LEASE_TTL_MS)) return;
-        var renewal = renewalExecutor.scheduleWithFixedDelay(() -> {
-            if (!retention.renewLease(ownerId, LEASE_TTL_MS)) {
-                LOG.warn("[cloud] 对象归档租约续租失败（owner={}）", ownerId);
-            }
-        }, LEASE_TTL_MS / 3, LEASE_TTL_MS / 3, TimeUnit.MILLISECONDS);
         try {
-            var report = retention.archiveAndPurge(liveDays, archiveDays, batch, false);
-            lastReport.set(report);
-            lastRunAt = Instant.now();
-            LOG.info("[cloud] 对象归档完成 archived={} purged={} oversized={}（owner={}）",
-                report.archived(), report.purged(), report.oversized(), ownerId);
+            boolean owned;
+            try {
+                owned = retention.acquireLease(ownerId, LEASE_TTL_MS);
+            } catch (RuntimeException e) {
+                LOG.warn("[cloud] 对象归档取得租约失败: {}", e.getMessage());
+                return;
+            }
+            if (!owned) return;
+            java.util.concurrent.ScheduledFuture<?> renewal = null;
+            try {
+                try {
+                    renewal = renewalExecutor.scheduleWithFixedDelay(() -> {
+                        try {
+                            if (!retention.renewLease(ownerId, LEASE_TTL_MS)) {
+                                LOG.warn("[cloud] 对象归档租约续租失败（owner={}）", ownerId);
+                            }
+                        } catch (RuntimeException e) {
+                            LOG.warn("[cloud] 对象归档续租异常（owner={}）: {}", ownerId,
+                                e.getMessage());
+                        }
+                    }, LEASE_TTL_MS / 3, LEASE_TTL_MS / 3, TimeUnit.MILLISECONDS);
+                } catch (RuntimeException e) {
+                    LOG.warn("[cloud] 对象归档续租调度失败，本轮跳过: {}", e.getMessage());
+                    return;
+                }
+                var report = retention.archiveAndPurge(liveDays, archiveDays, batch, false);
+                lastReport.set(report);
+                lastRunAt = Instant.now();
+                LOG.info("[cloud] 对象归档完成 archived={} purged={} oversized={}（owner={}）",
+                    report.archived(), report.purged(), report.oversized(), ownerId);
+            } catch (RuntimeException e) {
+                LOG.warn("[cloud] 对象归档失败: {}", e.getMessage());
+            } finally {
+                if (renewal != null) renewal.cancel(false);
+                try {
+                    retention.releaseLease(ownerId);
+                } catch (RuntimeException e) {
+                    LOG.warn("[cloud] 对象归档释放租约失败: {}", e.getMessage());
+                }
+            }
         } catch (RuntimeException e) {
-            LOG.warn("[cloud] 对象归档失败: {}", e.getMessage());
-        } finally {
-            renewal.cancel(false);
-            retention.releaseLease(ownerId);
+            LOG.warn("[cloud] 对象归档任务异常: {}", e.getMessage());
         }
     }
 

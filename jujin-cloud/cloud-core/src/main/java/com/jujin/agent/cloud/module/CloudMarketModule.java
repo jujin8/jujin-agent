@@ -76,7 +76,11 @@ public final class CloudMarketModule implements ModuleEx {
         });
         b.contribute(RuntimeHook.class).add("data.cache.shutdown", new RuntimeHook() {
             @Override public void start(Container c) { }
-            @Override public void stop(Container c) { }
+            @Override public void stop(Container c) {
+                try {
+                    c.get(com.jujin.agent.cloud.adapter.market.CloudDerivedDataRefresher.class).close();
+                } catch (RuntimeException ignored) { }
+            }
         });
         b.bind(Path.class).id("dataDir").to(c -> data);
         b.bind(StockCatalogPort.class).to(CloudStockCatalog.class);
@@ -97,6 +101,8 @@ public final class CloudMarketModule implements ModuleEx {
             .to(com.jujin.agent.market.service.FundamentalsRefresher.class);
         b.bind(CloudDataRefresh.class).to(CloudDataRefresh.class);
         b.bind(MarketDataRefreshPort.class).to(c -> c.get(CloudDataRefresh.class));
+        b.bind(com.jujin.agent.cloud.adapter.market.CloudDerivedDataRefresherPort.class)
+            .to(com.jujin.agent.cloud.adapter.market.CloudDerivedDataRefresher.class);
         b.bind(com.jujin.agent.market.client.MarginClient.class)
             .to(c -> new com.jujin.agent.market.client.MarginClient(c.get(HttpGateway.class)));
         b.bind(com.jujin.agent.market.client.ValuationClient.class)

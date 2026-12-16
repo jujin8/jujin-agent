@@ -118,8 +118,10 @@ public final class BffBillingService {
             return null;
         }
         var cloud = client.fetch(userId, accountId, sessionId, turnId);
-        if (cloud.status() == 404) return recordPending(userId, accountId, sessionId, turnId);
-        if (cloud.status() != 200) return null;
+        if (cloud.status() != 200) {
+            // Cloud 404 或暂时 5xx/超时：必须落 PENDING 账单，否则这次用量永远没有对账入口。
+            return recordPending(userId, accountId, sessionId, turnId);
+        }
         return recordFromCloud(userId, accountId, sessionId, turnId, cloud.body());
     }
 

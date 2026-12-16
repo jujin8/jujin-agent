@@ -118,7 +118,7 @@ public final class PendingQuestions {
         }
         append(accountId, sessionId, SessionEventType.QUESTION_ANSWERED, answeredEvent);
         // 让下一轮模型从正常历史看到回答；问题状态仍由 question_answered 事件表达。
-        recorder(accountId, sessionId).message("user", "[用户回答] " + a,
+        recorder(accountId, sessionId).messageStrict("user", "[用户回答] " + a,
             java.util.List.of(), "", "", true, q.turnId());
         Question answered = new Question(q.questionId(), q.sessionId(), q.turnId(), q.text(),
             q.options(), Status.ANSWERED, a, q.createdAt(), System.currentTimeMillis());
@@ -174,7 +174,11 @@ public final class PendingQuestions {
 
     private void append(String accountId, String sessionId, SessionEventType type,
                         Map<String, Object> data) {
-        recorder(accountId, sessionId).progress(type.type(), data);
+        // 状态变更必须落盘成功才能返回 OK；不能经 progress() 的吞异常降级。
+        store.appendNext(accountId, sessionId,
+            s -> new EventProtocol.Envelope(EventProtocol.VERSION, s, type.type(),
+                System.currentTimeMillis(), data),
+            e -> { if (hub != null) hub.publish(accountId, sessionId, e); });
     }
 
     private SessionRecorder recorder(String accountId, String sessionId) {

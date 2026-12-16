@@ -3,6 +3,35 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 错误处理与资源清理专项审计（2026-12-16）
+
+- 会话/调度：`AsyncTurns` 心跳续期捕获单次 DB 异常避免周期任务被永久取消，异步任务受理失败/shutdown 排空队列时
+  释放 running 登记与并发槽；`SchedulerCoordinator` 任务锁续租失败不再杀死周期续租；`CloudJobRunner` 心跳钩子
+  异常不再跳过租约续期；`WatchService` 复核状态复位移入 finally；`CommandAuditStore.complete` 失败释放 RUNNING
+  占位且 `SimpleCommandBus` 对 Error 也收口幂等占位；回退与问题回答事件写盘失败不再吞掉后返回成功；SSE 注销/
+  shutdown 主动中断消费者并关闭 emitter，`SessionStore.purge` 清理广播锁；`ChatStreamQueue.awaitSubscriber` 正确
+  识别取消；`LlmAccountContext` 包装工具执行线程。
+- 量化/市场/LLM：预计算 writer 失败不再被 `writeChunks` 吞掉、`finish()` 不再超时返回假成功、主流程异常会中止并
+  回收 writer 线程；增量预计算/进度落盘失败始终释放全局运行锁；批量评分与回测启动失败释放槽位/运行状态并按失败
+  落库；`DabanClient` 失败冷却按池隔离并移除完成的 in-flight future；LLM 请求超时取消并关闭迟到流，重建 client
+  改为优雅关闭旧 client；并行工具批次取消未完成任务并 shutdownNow；`DiagnosisRunService` 入队失败清理取消标记；
+  `EventBackfillService` 启动失败回滚 running 状态。
+- 本地存储：`DataL0Check` 查询异常不再伪装 0 违规；`PayloadStore` 写入失败抛 `DataWriteException`；
+  `MarketDailyStore` 日快照写入事务化、读取失败抛 `DataReadException`；`PrecomputedFactorStore` 批量写入/清表
+  事务化并关闭归档连接；`AccountDatabases` 迁移失败关闭连接池；`LimitUpCache` 异步写失败释放 pending；
+  `FileDiagnosisStore` 写盘失败不再先把账本记为已决策；`FourDbMigration` 临时文件及 sidecar 失败清理；
+  `ApiKeyStore.saveAccount` 多键保存失败回滚已写项。
+- 云/BFF：`CloudDatabase` 事务改用独立单连接并按线程重定向，修复共享 Database 跨线程事务守卫导致并发请求报错；
+  `BffHttpRouter` 兜底未捕获异常返回 JSON 500，`BffProxy` 区分上游超时 504/不可用 502 并保证 SSE 上游 body 关闭；
+  `BffBillingService.settleTurn` 非 200 也落 PENDING 供对账；归档定时任务选主/续租/释放异常不再终止周期；
+  `PostgresRunJobQueue` 坏 payload 标记 FAILED；派生数据重建失败保留 pending 区间带退避重试并接线关闭钩子；
+  `CloudDataRefresh`/`CloudMarketDataGateway` 保留中断标记；因子 catalog 分配移出批量事务；对象荐股/回填游标
+  写入失败显式抛出；诊断 history+index 同事务落库。
+- 前端/脚本：bearer SSE 旧连接迟到帧/重连不再污染新会话；ChatView/SetupView/BacktestView 卸载保护与审批失效
+  停流；诊断取消显式收口在途 Promise；market 操作错误提示与失败不污染缓存；`main.ts` 启动失败展示错误页；
+  恢复演练自动 dump 在失败路径清理；`bin/precompute.sh` 区分状态接口失败与完成；`bin/jujin.sh` 启动超时回收
+  子进程；`bin/jujin-agent.sh` 运行但健康检查失败时拒绝重复启动；补充回归测试并同步 CHANGELOG。
+
 ## 全面审计二轮：跨项目正确性、一致性与竞态收敛（2026-12-16）
 
 - 会话/调度：`TurnQueueDrain` 不再对“已抢闸但 body 未执行”的条目录死循环回队，被 BUSY 拒绝的同步请求不再抽干

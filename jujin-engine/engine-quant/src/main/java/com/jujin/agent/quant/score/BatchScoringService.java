@@ -156,11 +156,15 @@ public final class BatchScoringService {
         }
         cancelled = false;
         currentJobId = "batch-" + System.currentTimeMillis();
-        persist(new BatchRunStatus(LocalDate.now(), "running", 0, 0, List.of()));
         try {
+            persist(new BatchRunStatus(LocalDate.now(), "running", 0, 0, List.of()));
             return executeRun();
         } catch (RuntimeException e) {
-            persist(new BatchRunStatus(LocalDate.now(), "failed", 0, 0, List.of()));
+            try {
+                persist(new BatchRunStatus(LocalDate.now(), "failed", 0, 0, List.of()));
+            } catch (RuntimeException pe) {
+                LOG.warn("Persist failed batch status failed: {}", pe.getMessage());
+            }
             throw e;
         } finally {
             running.set(false);
@@ -198,18 +202,29 @@ public final class BatchScoringService {
         currentJobId = jobId;
         cancelled = false;
         lastStatus = initial;
-        persist(initial);
-        Thread.ofVirtual().name("batch-score-" + jobId).start(() -> {
-            try {
-                executeRun();
-            } catch (Throwable t) {
-                LOG.error("[batch] 后台评分异常终止 job={}", jobId, t);
-                markFailedIfActive(jobId, t.toString());
-            } finally {
-                running.set(false);
-                currentJobId = null;
-            }
-        });
+        try {
+            persist(initial);
+            Thread.ofVirtual().name("batch-score-" + jobId).start(() -> {
+                try {
+                    executeRun();
+                } catch (Throwable t) {
+                    LOG.error("[batch] 后台评分异常终止 job={}", jobId, t);
+                    try {
+                        markFailedIfActive(jobId, t.toString());
+                    } catch (RuntimeException pe) {
+                        LOG.warn("Mark batch failed status failed: {}", pe.getMessage());
+                    }
+                } finally {
+                    running.set(false);
+                    currentJobId = null;
+                }
+            });
+        } catch (RuntimeException | Error e) {
+            running.set(false);
+            currentJobId = null;
+            lastStatus = new BatchRunStatus(today, "failed", 0, 0, List.of());
+            throw e;
+        }
         return initial;
     }
 
@@ -226,6 +241,14 @@ public final class BatchScoringService {
         try {
             persist(new BatchRunStatus(LocalDate.now(), "running", 0, 0, List.of()));
             executeRun();
+        } catch (RuntimeException e) {
+            lastStatus = new BatchRunStatus(LocalDate.now(), "failed", 0, 0, List.of());
+            try {
+                persist(lastStatus);
+            } catch (RuntimeException pe) {
+                LOG.warn("Persist failed batch status failed: {}", pe.getMessage());
+            }
+            throw e;
         } finally {
             running.set(false);
             currentJobId = null;
@@ -342,6 +365,7 @@ public final class BatchScoringService {
             this.scores.write(today, scores);
         } catch (IOException e) {
             LOG.error("Failed to persist batch scores: {}", e.getMessage());
+            throw new IllegalStateException("批量评分结果写入失败: " + e.getMessage(), e);
         }
 
         // 自动生成荐股

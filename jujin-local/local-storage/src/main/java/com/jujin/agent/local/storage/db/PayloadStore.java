@@ -98,6 +98,8 @@ public final class PayloadStore implements EventCoveragePort {
             }
         } catch (RuntimeException e) {
             LOG.warn("[payload] 写入 {} {}@{} 失败: {}", table, code, asOf, e.getMessage());
+            throw new com.jujin.agent.storage.DataWriteException(table + ":" + code + "@" + asOf,
+                "写入 " + table + " 失败", e);
         }
     }
 
@@ -155,7 +157,7 @@ public final class PayloadStore implements EventCoveragePort {
             }
         } catch (RuntimeException e) {
             LOG.warn("[payload] 批量写入 {} {}@{} 失败: {}", table, code, asOf, e.getMessage());
-            throw new DataReadException(table + ":" + code,
+            throw new com.jujin.agent.storage.DataWriteException(table + ":" + code,
                 "批量写入 " + table + " 失败", e);
         }
     }

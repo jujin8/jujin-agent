@@ -4,6 +4,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -84,11 +85,20 @@ public final class DocSearchStore {
 
         String q = query.trim();
         var hits = new ArrayList<Hit>();
+        int readFailures = 0;
+        String readError = null;
         for (var ref : refs) {
             if (kinds != null && !kinds.isEmpty() && !kinds.contains(ref.kind())) continue;
             if (!inWindow(ref, from, to)) continue;
 
-            String text = docs.textOf(accountId, ref.sha256()).orElse("");
+            String text;
+            try {
+                text = docs.textOfChecked(accountId, ref.sha256()).orElse("");
+            } catch (IOException e) {
+                readFailures++;
+                if (readError == null) readError = e.getMessage();
+                continue;
+            }
             if (text.isEmpty()) continue;
 
             int score = score(text, q);
@@ -99,6 +109,10 @@ public final class DocSearchStore {
 
         hits.sort(Comparator.comparingInt(Hit::score).reversed());
         if (hits.size() > limit) hits = new ArrayList<>(hits.subList(0, limit));
+        if (readFailures > 0) {
+            return new Result(List.copyOf(hits), true,
+                "正文读取失败 " + readFailures + " 篇（结果可能不完整）：" + readError);
+        }
         return new Result(List.copyOf(hits), false,
             hits.isEmpty() ? "已检索 " + refs.size() + " 篇，没有命中" : null);
     }

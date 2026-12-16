@@ -106,12 +106,17 @@ public final class DocumentStore {
         return ref;
     }
 
-    /** 按哈希取回正文（命中缓存时省一次往返）。 */
-    public Optional<String> textOf(String accountId, String sha256) {
+    /** 按哈希取回正文；存储 IO 失败抛 IOException，供调用方区分“正文缺失”与“读取失败”。 */
+    public Optional<String> textOfChecked(String accountId, String sha256) throws IOException {
         if (sha256 == null || sha256.isBlank()) return Optional.empty();
+        return objects.get(BUCKET, bodyKey(accountId, sha256))
+            .map(bytes -> new String(bytes, StandardCharsets.UTF_8));
+    }
+
+    /** 兼容读取：按哈希取回正文，IO 失败按缺失降级（需要区分失败语义时用 textOfChecked）。 */
+    public Optional<String> textOf(String accountId, String sha256) {
         try {
-            return objects.get(BUCKET, bodyKey(accountId, sha256))
-                .map(bytes -> new String(bytes, StandardCharsets.UTF_8));
+            return textOfChecked(accountId, sha256);
         } catch (IOException e) {
             return Optional.empty();
         }

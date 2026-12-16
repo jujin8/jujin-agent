@@ -55,7 +55,8 @@ final class ChatStreamQueue implements Flow.Publisher<SseEvent> {
      * 旧逻辑仍会把整轮跑完并把事件堆在无人消费的队列里。
      */
     boolean awaitSubscriber(long timeoutMs) throws InterruptedException {
-        return subscribed.await(Math.max(1, timeoutMs), java.util.concurrent.TimeUnit.MILLISECONDS);
+        return subscribed.await(Math.max(1, timeoutMs), java.util.concurrent.TimeUnit.MILLISECONDS)
+            && !isCancelled();
     }
 
     /** 执行线程入队；不阻塞，也不改变 TurnRunner 的写盘顺序。 */

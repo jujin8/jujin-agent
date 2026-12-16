@@ -93,14 +93,19 @@ public final class DabanClient {
      * 按日缓存 + 并发去重 + 失败冷却的通用入口。
      * 并发调用共享同一 in-flight future（等待结果而非拿空）；失败记录冷却时间。
      */
-    private <T> List<T> poolByDate(String date,
+    private static String failedKey(String pool, String date) {
+        return pool + "|" + date;
+    }
+
+    private <T> List<T> poolByDate(String pool, String date,
                                    java.util.concurrent.ConcurrentHashMap<String, List<T>> cache,
                                    java.util.concurrent.ConcurrentHashMap<String,
                                        java.util.concurrent.CompletableFuture<List<T>>> inFlight,
                                    PoolFetcher<T> fetcher) throws IOException, InterruptedException {
         var cached = cache.get(date);
         if (cached != null) return cached;
-        Long lastFail = failedAt.get(date);
+        String failKey = failedKey(pool, date);
+        Long lastFail = failedAt.get(failKey);
         if (lastFail != null && System.currentTimeMillis() - lastFail < FAILURE_COOLDOWN_MS) {
             return List.of();  // 冷却窗口内快速降级，不再请求
         }
@@ -118,8 +123,7 @@ public final class DabanClient {
             return fut.join();
         } catch (java.util.concurrent.CompletionException ce) {
             Throwable c = ce.getCause() != null ? ce.getCause() : ce;
-            inFlight.remove(date);
-            failedAt.put(date, System.currentTimeMillis());
+            failedAt.put(failKey, System.currentTimeMillis());
             if (c instanceof IOException io) throw io;
             if (c instanceof InterruptedException ie) {
                 Thread.currentThread().interrupt();
@@ -127,6 +131,9 @@ public final class DabanClient {
             }
             if (c instanceof RuntimeException re) throw re;
             throw new IOException(c);
+        } finally {
+            // 成功/失败都移除：否则每日期永久保留已完成的 future（含 null 值路径）。
+            inFlight.remove(date, fut);
         }
     }
 
@@ -144,7 +151,7 @@ public final class DabanClient {
 
     /** Fetch 涨停池 (limit-up pool). date=YYYYMMDD. 结果按日缓存。 */
     public List<ZTEntry> fetchZTPool(String date) throws IOException, InterruptedException {
-        return poolByDate(date, ztCache, ztInFlight, () -> {
+        return poolByDate("zt", date, ztCache, ztInFlight, () -> {
             var raw = fetchPush2ex("getTopicZTPool", "fbt:asc", date);
             List<ZTEntry> out = new ArrayList<>();
             for (var p : raw) {
@@ -174,7 +181,7 @@ public final class DabanClient {
 
     /** Fetch 炸板池 (limit-up opened). date=YYYYMMDD. 结果按日缓存。 */
     public List<ZBEntry> fetchZBPool(String date) throws IOException, InterruptedException {
-        return poolByDate(date, zbCache, zbInFlight, () -> {
+        return poolByDate("zb", date, zbCache, zbInFlight, () -> {
             var raw = fetchPush2ex("getTopicZBPool", "fbt:asc", date);
             List<ZBEntry> out = new ArrayList<>();
             for (var p : raw) {
@@ -204,7 +211,7 @@ public final class DabanClient {
 
     /** Fetch 跌停池 (limit-down pool). date=YYYYMMDD. 结果按日缓存。 */
     public List<DTEntry> fetchDTPool(String date) throws IOException, InterruptedException {
-        return poolByDate(date, dtCache, dtInFlight, () -> {
+        return poolByDate("dt", date, dtCache, dtInFlight, () -> {
             var raw = fetchPush2ex("getTopicDTPool", "fund:asc", date);
             List<DTEntry> out = new ArrayList<>();
             for (var p : raw) {
@@ -232,7 +239,7 @@ public final class DabanClient {
 
     /** Fetch 昨日涨停池 (yesterday's limit-up today performance). date=YYYYMMDD. 结果按日缓存。 */
     public List<YZTEntry> fetchYesterdayZTPool(String date) throws IOException, InterruptedException {
-        return poolByDate(date, yztCache, yztInFlight, () -> {
+        return poolByDate("yzt", date, yztCache, yztInFlight, () -> {
             var raw = fetchPush2ex("getYesterdayZTPool", "zs:desc", date);
             List<YZTEntry> out = new ArrayList<>();
             for (var p : raw) {
@@ -264,7 +271,8 @@ public final class DabanClient {
     public Sentiment calcSentiment(String date) {
         var cached = sentimentCache.get(date);
         if (cached != null) return cached;
-        Long lastFail = failedAt.get(date);
+        String failKey = failedKey("sentiment", date);
+        Long lastFail = failedAt.get(failKey);
         if (lastFail != null && System.currentTimeMillis() - lastFail < FAILURE_COOLDOWN_MS) {
             return null;  // 冷却窗口内快速降级
         }
@@ -303,10 +311,12 @@ public final class DabanClient {
             return fut.join();
         } catch (java.util.concurrent.CompletionException ce) {
             Throwable c = ce.getCause() != null ? ce.getCause() : ce;
-            sentimentInFlight.remove(date);
-            failedAt.put(date, System.currentTimeMillis());
+            failedAt.put(failKey, System.currentTimeMillis());
             LOG.warn("calcSentiment failed for {}: {}", date, c.toString());
             return null;
+        } finally {
+            // 空池返回 null 的未来同样必须移除，否则该日期 sentiment 被永久钉死在 null。
+            sentimentInFlight.remove(date, fut);
         }
     }
 
@@ -328,7 +338,7 @@ public final class DabanClient {
      * 可用于与东财涨停池联动：东财给"谁涨停了"，同花顺给"为什么涨停"。
      */
     public List<ThsLimitUpEntry> fetchThsLimitUp(String date) throws IOException, InterruptedException {
-        return poolByDate(date, thsCache, thsInFlight, () -> {
+        return poolByDate("ths", date, thsCache, thsInFlight, () -> {
             String url = THS_LIMIT_UP_URL
                 + "?page=1&limit=200"
                 + "&field=199112,10,9001,330323,330324,330325,9002,330329,133971,133970,1968584,3475914,9003,9004"

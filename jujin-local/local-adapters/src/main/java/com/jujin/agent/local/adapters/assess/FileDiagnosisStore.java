@@ -204,12 +204,6 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
             if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
                 return;
             }
-            // 决策账本：与"诊断落库"同点写入，且落在幂等闸之后 —— 重跑不重复记账
-            recordDecisionLedger(accountId, result, market, style);
-            // 失效条件种类累计：回答"这些条件里有多少是机器可自动判定的"。
-            // 放在同一处（幂等闸之后）→ 同一份结果只记一次。
-            recordInvalidationKinds(accountId, result);
-
             // 1. Per-stock history entry (full)
             var full = DiagnosisCodec.serializeFull(result, style, fingerprint);
             appendLine(histFile, HISTORY_KIND, HISTORY_FORMAT_VERSION, JsonUtils.toJson(full));
@@ -217,6 +211,10 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
             // 2. Style index entry (minimal)
             var idx = DiagnosisCodec.serializeIndex(result, style, fingerprint);
             appendLine(indexFile(accountId, market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.toJson(idx));
+
+            // 历史与索引都写成功后才记账本/失效统计：避免写盘失败却留下"已决策"账本。
+            recordDecisionLedger(accountId, result, market, style);
+            recordInvalidationKinds(accountId, result);
         }
     }
 
@@ -273,6 +271,8 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             LOG.error("Failed to append to {}: {}", file.getFileName(), e.getMessage());
+            throw new com.jujin.agent.storage.DataWriteException(
+                "diagnosis:" + file.getFileName(), "写入诊断历史失败", e);
         }
     }
 

@@ -664,10 +664,13 @@ public final class AgentLoop {
                 }
                 for (var call : calls) run.emit(new AgentEvent.ToolStarted(turn, call.id(), call.name()));
                 var executions = new ArrayList<ToolExecution>(calls.size());
-                try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-                    var futures = new ArrayList<java.util.concurrent.Future<ToolExecution>>(calls.size());
+                var executor = Executors.newVirtualThreadPerTaskExecutor();
+                var futures = new ArrayList<java.util.concurrent.Future<ToolExecution>>(calls.size());
+                try {
                     for (var call : calls) {
-                        futures.add(executor.submit(() -> executeAllowedTool(registry, call)));
+                        futures.add(executor.submit(
+                            com.jujin.agent.runtime.identity.LlmAccountContext.wrap(
+                                () -> executeAllowedTool(registry, call))));
                     }
                     for (var future : futures) {
                         try {
@@ -686,6 +689,12 @@ public final class AgentLoop {
                                 ToolResult.failed(String.valueOf(cause.getMessage())), e.toString(), 0));
                         }
                     }
+                } finally {
+                    // 中断/失败时取消未完成任务并立即关闭执行器，不等待每个工具跑到超时。
+                    for (var future : futures) {
+                        if (!future.isDone()) future.cancel(true);
+                    }
+                    executor.shutdownNow();
                 }
                 for (int i = 0; i < calls.size(); i++) {
                     recordToolExecution(run, counts, calls.get(i), executions.get(i), registry,
@@ -865,7 +874,9 @@ public final class AgentLoop {
         if (!toolPolicy.bounded() || toolExecutor == null) {
             return registry.invoke(call.name(), call.args());
         }
-        var future = toolExecutor.submit(() -> registry.invoke(call.name(), call.args()));
+        var future = toolExecutor.submit(
+            com.jujin.agent.runtime.identity.LlmAccountContext.wrap(
+                () -> registry.invoke(call.name(), call.args())));
         try {
             return future.get(toolPolicy.timeoutMs(), TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException te) {

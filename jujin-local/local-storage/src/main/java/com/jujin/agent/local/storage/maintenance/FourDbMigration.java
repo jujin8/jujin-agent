@@ -88,11 +88,11 @@ public final class FourDbMigration {
         System.out.println("已生成 quote.db / factor.db 的一致性快照（源库只读）");
 
         Path referenceFile = target.resolve(StoragePaths.DB_REFERENCE);
+        List<Path> attachedTemp = new ArrayList<>();
         try (Database db = open(referenceFile)) {
             PublicDatabases.migrate(db, StoragePaths.DB_REFERENCE);
             System.out.println("已建 reference.db（V600 schema）");
 
-            List<Path> attachedTemp = new ArrayList<>();
             for (var e : LEGACY_TABLES.entrySet()) {
                 Path legacy = source.resolve(e.getKey());
                 if (!Files.isRegularFile(legacy)) {
@@ -123,15 +123,16 @@ public final class FourDbMigration {
                 System.out.println("已合并 " + e.getKey() + "（attach: " + attachedFrom + "）");
             }
 
-            for (Path tmp : attachedTemp) {
-                Files.deleteIfExists(tmp);
-            }
-
             System.out.println("== 行数复核");
             for (var e : LEGACY_TABLES.entrySet()) {
                 for (String table : e.getValue()) {
                     System.out.println("  " + table + ": " + count(db, "main." + table));
                 }
+            }
+        } finally {
+            // 无论成功或中途失败都清理临时副本及其 SQLite sidecar，避免重试被"目标目录非空"挡住。
+            for (Path tmp : attachedTemp) {
+                deleteTempWithSidecars(tmp);
             }
         }
         System.out.println("== 完成（源目录未被写入）");
@@ -258,10 +259,27 @@ public final class FourDbMigration {
         Path tmp = target.resolve("." + legacy.getFileName() + ".migrating.tmp");
         // 默认（源已停并 checkpoint）直接复制主文件即一致快照，不打开源库；
         // --allow-live-source 时才用 VACUUM INTO 读取运行中的内容。
-        snapshotInto(legacy, tmp, allowLive);
+        try {
+            snapshotInto(legacy, tmp, allowLive);
+        } catch (Exception e) {
+            deleteTempWithSidecars(tmp);
+            throw e;
+        }
         tempFiles.add(tmp);
-        db.execute("ATTACH DATABASE '" + tmp.toString().replace("'", "''") + "' AS " + alias);
+        try {
+            db.execute("ATTACH DATABASE '" + tmp.toString().replace("'", "''") + "' AS " + alias);
+        } catch (Exception e) {
+            deleteTempWithSidecars(tmp);
+            tempFiles.remove(tmp);
+            throw e;
+        }
         return tmp + " (源库副本，源目录不写入)";
+    }
+
+    private static void deleteTempWithSidecars(Path tmp) {
+        for (String suffix : new String[]{"", "-wal", "-shm", "-journal"}) {
+            try { Files.deleteIfExists(Path.of(tmp + suffix)); } catch (Exception ignored) { }
+        }
     }
 
     private static boolean tableExists(Database db, String alias, String table) {

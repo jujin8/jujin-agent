@@ -354,17 +354,35 @@ public class LlmClientDefault implements LlmClient {
                 .build();
 
             HttpResponse<java.util.stream.Stream<String>> resp;
+            var rawFuture = transport.http().sendAsync(req, HttpResponse.BodyHandlers.ofLines());
+            var headersTimedOut = new java.util.concurrent.atomic.AtomicBoolean(false);
+            // 超时后迟到的响应也必须关闭 body 流，否则连接/读取器泄漏到 GC。
+            rawFuture.whenComplete((r, err) -> {
+                if (r != null && (headersTimedOut.get() || rawFuture.isCancelled())) {
+                    try { r.body().close(); } catch (RuntimeException ignored) { }
+                }
+            });
             try {
-                resp = transport.http().sendAsync(req, HttpResponse.BodyHandlers.ofLines())
+                resp = rawFuture
                     .orTimeout(transport.deadlineSeconds(), java.util.concurrent.TimeUnit.SECONDS)
                     .join();
             } catch (java.util.concurrent.CompletionException ce) {
                 var cause = ce.getCause() != null ? ce.getCause() : ce;
                 if (cause instanceof InterruptedException || LlmRetryPolicy.isInterruption(cause)) {
+                    rawFuture.cancel(true);
                     Thread.currentThread().interrupt();
                     throw LlmApiException.interrupted("LLM 流式请求被中断", cause);
                 }
                 if (cause instanceof java.util.concurrent.TimeoutException) {
+                    headersTimedOut.set(true);
+                    rawFuture.cancel(true);
+                    if (rawFuture.isDone() && !rawFuture.isCompletedExceptionally()
+                            && !rawFuture.isCancelled()) {
+                        var late = rawFuture.getNow(null);
+                        if (late != null) {
+                            try { late.body().close(); } catch (RuntimeException ignored) { }
+                        }
+                    }
                     throw LlmApiException.network("LLM stream response headers timed out ("
                         + transport.deadlineSeconds() + "s)", cause);
                 }

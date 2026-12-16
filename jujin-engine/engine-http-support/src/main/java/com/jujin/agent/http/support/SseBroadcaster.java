@@ -27,8 +27,17 @@ public final class SseBroadcaster implements AutoCloseable {
     /** 有界队列 — 挂死/慢客户端不无限堆积内存（溢出即丢弃，SSE 容忍丢事件）。 */
     private static final int QUEUE_CAPACITY = 1000;
 
-    /** 订阅者：队列 + 账户作用域（{@code null} = 只收全局事件）。 */
-    private record Client(LinkedBlockingQueue<Object> queue, String accountId) {}
+    /** 订阅者：队列 + 账户作用域（{@code null} = 只收全局事件）+ 消费者线程。 */
+    private static final class Client {
+        final LinkedBlockingQueue<Object> queue;
+        final String accountId;
+        volatile Thread thread;
+
+        Client(LinkedBlockingQueue<Object> queue, String accountId) {
+            this.queue = queue;
+            this.accountId = accountId;
+        }
+    }
 
     private final Map<SseEmitter, Client> clients = new ConcurrentHashMap<>();
 
@@ -41,15 +50,16 @@ public final class SseBroadcaster implements AutoCloseable {
     public void register(SseEmitter emitter, String accountId) {
         var queue = new LinkedBlockingQueue<Object>(QUEUE_CAPACITY);
         String scope = accountId == null || accountId.isBlank() ? null : accountId;
-        clients.put(emitter, new Client(queue, scope));
-        Thread.ofVirtual().name("sse-broadcast").start(() -> {
+        var client = new Client(queue, scope);
+        clients.put(emitter, client);
+        var thread = Thread.ofVirtual().name("sse-broadcast").unstarted(() -> {
             try {
                 while (true) {
                     Object item = queue.take();
                     if (item == POISON) break;
                     try {
                         emitter.send((String) item);
-                    } catch (IOException e) {
+                    } catch (IOException | RuntimeException e) {
                         break;  // 客户端断开
                     }
                 }
@@ -57,10 +67,22 @@ public final class SseBroadcaster implements AutoCloseable {
                 // 中断即退出：本 catch 在 while 之外，之后直接进 finally 清理，不会回循环
                 Thread.currentThread().interrupt();
             } finally {
-                clients.remove(emitter);
+                clients.remove(emitter, client);
                 try { emitter.close(); } catch (IOException ignored) {}
             }
         });
+        client.thread = thread;
+        thread.start();
+    }
+
+    private void detach(SseEmitter emitter, Client client) {
+        clients.remove(emitter, client);
+        client.queue.clear();
+        client.queue.offer(POISON);
+        var thread = client.thread;
+        if (thread != null) thread.interrupt();
+        // 慢/挂死客户端的阻塞写不响应中断时，关闭 emitter 让写返回 IOException 退出线程。
+        try { emitter.close(); } catch (IOException ignored) {}
     }
 
     /**
@@ -73,8 +95,8 @@ public final class SseBroadcaster implements AutoCloseable {
     public void broadcast(String accountId, String sse) {
         boolean global = accountId == null || accountId.isBlank();
         for (var client : clients.values()) {
-            if (global || accountId.equals(client.accountId())) {
-                client.queue().offer(sse);
+            if (global || accountId.equals(client.accountId)) {
+                client.queue.offer(sse);
             }
         }
     }
@@ -86,7 +108,7 @@ public final class SseBroadcaster implements AutoCloseable {
      */
     public void send(SseEmitter emitter, String sse) {
         var client = clients.get(emitter);
-        if (client != null) client.queue().offer(sse);
+        if (client != null) client.queue.offer(sse);
     }
 
     /**
@@ -95,10 +117,7 @@ public final class SseBroadcaster implements AutoCloseable {
      */
     public void unregister(SseEmitter emitter) {
         var client = clients.get(emitter);
-        if (client != null) {
-            client.queue().clear();
-            client.queue().offer(POISON);
-        }
+        if (client != null) detach(emitter, client);
     }
 
     /** 客户端是否仍注册（供连接线程自检退出 — 修复断线后心跳线程泄漏）。 */
@@ -111,12 +130,8 @@ public final class SseBroadcaster implements AutoCloseable {
 
     @Override
     public void close() {
-        for (var client : clients.values()) {
-            client.queue().clear();
-            client.queue().offer(POISON);  // 让消费者线程退出
-        }
-        for (var emitter : clients.keySet()) {
-            try { emitter.close(); } catch (IOException ignored) {}
+        for (var entry : java.util.List.copyOf(clients.entrySet())) {
+            detach(entry.getKey(), entry.getValue());
         }
         clients.clear();
     }

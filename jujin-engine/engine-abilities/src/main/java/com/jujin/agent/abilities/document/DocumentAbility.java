@@ -87,7 +87,13 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
             @Override public ToolResult invoke(Map<String, Object> args) {
                 Object rawName = args.get("name");
                 String name = rawName == null ? "" : String.valueOf(rawName).trim();
-                if (name.isEmpty()) return ToolResult.ok(listText(account));
+                if (name.isEmpty()) {
+                    try {
+                        return ToolResult.ok(listText(account));
+                    } catch (java.io.IOException e) {
+                        return ToolResult.failed("读取投喂箱失败：" + e.getMessage());
+                    }
+                }
                 byte[] bytes;
                 try {
                     bytes = inbox.read(account.accountId(), name);
@@ -120,8 +126,8 @@ public final class DocumentAbility implements com.jujin.agent.runtime.tool.Abili
         };
     }
 
-    private String listText(AccountContext account) {
-        var items = inbox.listFor(account);
+    private String listText(AccountContext account) throws java.io.IOException {
+        var items = inbox.listChecked(account.accountId());
         if (items.isEmpty()) {
             return "投喂箱是空的（账户：" + account.accountName()
                 + "）。用户需要先把文件放进收件箱。";

@@ -190,17 +190,28 @@ public final class SchedulerCoordinator {
             long now = System.currentTimeMillis();
             String runId = id + "-" + Long.toHexString(now) + "-"
                 + UUID.randomUUID().toString().substring(0, 8);
-            if (!jobs.tryStart(id, runId, owner, timing.jobTtlMs())) {
-                LOG.info("[{}] skipped: another replica holds the job lock", id);
+            try {
+                if (!jobs.tryStart(id, runId, owner, timing.jobTtlMs())) {
+                    LOG.info("[{}] skipped: another replica holds the job lock", id);
+                    return;
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("[{}] job lock acquire failed: {}", id, e.getMessage());
                 return;
             }
             ScheduledFuture<?> renewal = null;
             try {
                 long every = Math.max(1000, timing.jobTtlMs() / 3);
                 renewal = jobTicker.scheduleWithFixedDelay(() -> {
-                    if (!jobs.renew(id, owner, timing.jobTtlMs())) {
-                        LOG.warn("[{}] job lock renewal failed (owner={}, runId={})",
-                            id, owner, runId);
+                    try {
+                        if (!jobs.renew(id, owner, timing.jobTtlMs())) {
+                            LOG.warn("[{}] job lock renewal failed (owner={}, runId={})",
+                                id, owner, runId);
+                        }
+                    } catch (RuntimeException e) {
+                        // 周期任务抛异常会被永久取消续租；单次 DB 抖动吞在 tick 内，下次继续。
+                        LOG.warn("[{}] job lock renewal error (owner={}, runId={}): {}",
+                            id, owner, runId, e.getMessage());
                     }
                 }, every, every, TimeUnit.MILLISECONDS);
             } catch (RejectedExecutionException e) {

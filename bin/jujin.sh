@@ -99,6 +99,7 @@ cmd_start() {
     mkdir -p "$APP_DIR/logs"
     echo "==> starting: mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=$MAIN_CLASS"
     nohup mvn -pl jujin-local/local-app exec:java -Dexec.mainClass="$MAIN_CLASS" > "$LOG" 2>&1 &
+    local pid=$!
     for i in $(seq 1 60); do
         sleep 2
         if health; then
@@ -108,6 +109,10 @@ cmd_start() {
         fi
     done
     echo "ERROR: backend did not become healthy within 120s (log: $LOG)"
+    # 回收启动失败的 Maven/子 JVM，避免留下孤儿进程占端口/锁库。
+    pkill -P "$pid" 2>/dev/null || true
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
     tail -20 "$LOG" || true
     return 1
 }

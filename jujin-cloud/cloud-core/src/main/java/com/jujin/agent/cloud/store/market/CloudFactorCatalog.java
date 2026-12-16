@@ -32,25 +32,49 @@ public final class CloudFactorCatalog {
     }
 
     public int idOf(String kind, String name) {
-        // 并发首插：两个新 name 可能同时算出 MAX(id)+1，后提交者撞主键。
-        // 单语句分配 + 有限重试：不嵌套事务，撞键后重查/重算即可收敛。
-        for (int attempt = 0; attempt < 5; attempt++) {
-            var existing = db.query("SELECT id FROM cloud_factor_key WHERE kind = ? AND name = ?",
-                kind, name).one(Row.class).map(r -> r.asInt("id"));
-            if (existing.isPresent()) return existing.get();
+        var existing = findId(kind, name);
+        if (existing.isPresent()) return existing.get();
+        if ("postgresql".equals(db.dialect().dialectId())) {
+            // 并发首插用 per-kind 事务级 advisory lock 串行分配：不会在主键冲突后让事务进入
+            // aborted 状态，也不需要靠有限重试碰运气。
+            final int[] out = new int[1];
+            db.transaction(() -> {
+                db.query("SELECT pg_advisory_xact_lock(hashtext(?))",
+                    "cloud_factor_key:" + kind).list(Row.class);
+                var again = findId(kind, name);
+                if (again.isPresent()) {
+                    out[0] = again.get();
+                    return;
+                }
+                int next = db.query("SELECT COALESCE(MAX(id), 0) + 1 AS next "
+                        + "FROM cloud_factor_key WHERE kind = ?", kind)
+                    .one(Row.class).map(r -> r.asInt("next")).orElse(1);
+                db.execute("INSERT INTO cloud_factor_key(kind, id, name) VALUES (?, ?, ?)",
+                    kind, next, name);
+                out[0] = next;
+            });
+            return out[0];
+        }
+        for (int attempt = 0; attempt < 64; attempt++) {
+            var found = findId(kind, name);
+            if (found.isPresent()) return found.get();
             try {
                 db.execute("INSERT INTO cloud_factor_key(kind, id, name) "
                     + "SELECT ?, COALESCE(MAX(id), 0) + 1, ? FROM cloud_factor_key WHERE kind = ? "
                     + "ON CONFLICT (kind, name) DO NOTHING", kind, name, kind);
             } catch (RuntimeException e) {
                 if (!isUniqueViolation(e)) throw e;
-                // 主键冲突：另一个并发插入已占用该 id，重试会读到更大的 MAX(id)。
             }
-            var found = db.query("SELECT id FROM cloud_factor_key WHERE kind = ? AND name = ?",
-                kind, name).one(Row.class).map(r -> r.asInt("id"));
-            if (found.isPresent()) return found.get();
+            var after = findId(kind, name);
+            if (after.isPresent()) return after.get();
+            Thread.onSpinWait();
         }
-        throw new IllegalStateException("因子 key 并发分配失败（重试 5 次）: " + kind + "/" + name);
+        throw new IllegalStateException("因子 key 并发分配失败（重试 64 次）: " + kind + "/" + name);
+    }
+
+    private java.util.Optional<Integer> findId(String kind, String name) {
+        return db.query("SELECT id FROM cloud_factor_key WHERE kind = ? AND name = ?",
+            kind, name).one(Row.class).map(r -> r.asInt("id"));
     }
 
     private static boolean isUniqueViolation(Throwable error) {

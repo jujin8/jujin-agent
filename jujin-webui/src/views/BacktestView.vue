@@ -39,7 +39,7 @@ function yearAgo(): string {
   return d.toISOString().slice(0, 10)
 }
 
-import { computed, h, ref } from 'vue'
+import { computed, h, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
 import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
@@ -90,6 +90,28 @@ interface BtResult {
 }
 const btLoading = ref(false)
 const btResult = ref<BtResult | null>(null)
+let disposed = false
+let cancelSleep: (() => void) | null = null
+
+onUnmounted(() => {
+  disposed = true
+  cancelSleep?.()
+  cancelSleep = null
+})
+
+function cancellableSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cancelSleep = null
+      resolve()
+    }, ms)
+    cancelSleep = () => {
+      clearTimeout(timer)
+      cancelSleep = null
+      resolve()
+    }
+  })
+}
 
 const btPeriodColumns: DataTableColumns = [
   { title: '日期', key: 'date', width: 96 },
@@ -140,20 +162,25 @@ function fmtPct(v: number | null | undefined) {
 }
 
 async function runBacktest() {
+  if (disposed) return
   btLoading.value = true
   btResult.value = null
   try {
     // 后端为异步 202：立即返回 {status, runId, totalDays}，结果在 /api/backtest/results/{runId}
     const start = await api.post<QuantBacktestSubmit>(
       `/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=${yearAgo()}`)
+    if (disposed) return
     if (!start.runId) throw new Error('回测启动失败: 无 runId')
     // 轮询进度（每秒一次）直到 running=false
     let running = true
     let miss = 0
     while (running) {
-      await new Promise(res => setTimeout(res, 1000))
+      if (disposed) return
+      await cancellableSleep(1000)
+      if (disposed) return
       const p = await api.get<QuantBacktestProgress>(
         `/api/backtest/progress?runId=${start.runId}`).catch(() => null)
+      if (disposed) return
       if (p) {
         running = !!p.running
         miss = 0
@@ -164,12 +191,13 @@ async function runBacktest() {
     // 取结果
     const result = await api.get<BtResult & { error?: string }>(
       `/api/backtest/results/${start.runId}`)
+    if (disposed) return
     if (result.error) throw new Error(result.error)
     btResult.value = result
   } catch (e: unknown) {
-    alert('回测失败: ' + ((e as Error).message ?? String(e)))
+    if (!disposed) alert('回测失败: ' + ((e as Error).message ?? String(e)))
   } finally {
-    btLoading.value = false
+    if (!disposed) btLoading.value = false
   }
 }
 </script>

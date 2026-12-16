@@ -43,6 +43,9 @@ import java.util.function.Function;
  */
 public final class ApiKeyStore {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(ApiKeyStore.class);
+
     /** 一个可配置的键（设置页展示用）。 */
     public record KeySpec(String key, String label, String usage, String requiredFor, String hint,
                           boolean secret) {}
@@ -231,33 +234,81 @@ public final class ApiKeyStore {
         }
         Map<String, String> updates = validate(values, clear, true);
         List<String> removals = knownOnly(clear, true);
+        // 逐键保存不是事务：先快照旧值，任一写入失败时逆序回滚已写入项，避免半套配置。
+        var prior = new LinkedHashMap<String, String>();
+        var touched = new java.util.ArrayList<String>();
+        for (String key : updates.keySet()) {
+            prior.put(key, readAccountValue(accountId, key));
+        }
+        for (String key : removals) {
+            prior.putIfAbsent(key, readAccountValue(accountId, key));
+        }
         try {
             for (var e : updates.entrySet()) {
-                if (AccountSecretKeys.isPerAccount(e.getKey())) {
-                    if (accountSecrets == null) {
-                        throw new IllegalStateException("当前进程没有账户密钥存储");
-                    }
-                    accountSecrets.put(accountId, e.getKey(), e.getValue());
-                } else {
-                    if (accountSettings == null) {
-                        throw new IllegalStateException("当前进程没有账户配置存储");
-                    }
-                    accountSettings.put(accountId, e.getKey(), e.getValue());
-                }
+                writeAccountValue(accountId, e.getKey(), e.getValue());
+                touched.add(e.getKey());
             }
             for (String key : removals) {
                 if (AccountSecretKeys.isPerAccount(key)) {
                     if (accountSecrets != null) accountSecrets.clear(accountId, key);
+                    touched.add(key);
                 } else if (accountSettings != null) {
                     accountSettings.clear(accountId, key);
+                    touched.add(key);
                 }
             }
         } catch (IllegalArgumentException | IllegalStateException e) {
+            rollbackAccount(accountId, touched, prior);
             throw e;
         } catch (RuntimeException e) {
+            rollbackAccount(accountId, touched, prior);
             throw new IllegalStateException("保存账户配置失败：" + e.getMessage(), e);
         }
         return status(accountId);
+    }
+
+    private String readAccountValue(String accountId, String key) {
+        if (AccountSecretKeys.isPerAccount(key)) {
+            if (accountSecrets == null) return null;
+            return accountSecrets.find(accountId, key).orElse(null);
+        }
+        if (accountSettings == null) return null;
+        return accountSettings.find(accountId, key).orElse(null);
+    }
+
+    private void writeAccountValue(String accountId, String key, String value) {
+        if (AccountSecretKeys.isPerAccount(key)) {
+            if (accountSecrets == null) {
+                throw new IllegalStateException("当前进程没有账户密钥存储");
+            }
+            accountSecrets.put(accountId, key, value);
+        } else {
+            if (accountSettings == null) {
+                throw new IllegalStateException("当前进程没有账户配置存储");
+            }
+            accountSettings.put(accountId, key, value);
+        }
+    }
+
+    private void rollbackAccount(String accountId, List<String> touched,
+                                 Map<String, String> prior) {
+        for (int i = touched.size() - 1; i >= 0; i--) {
+            String key = touched.get(i);
+            try {
+                String old = prior.get(key);
+                if (old == null) {
+                    if (AccountSecretKeys.isPerAccount(key)) {
+                        if (accountSecrets != null) accountSecrets.clear(accountId, key);
+                    } else if (accountSettings != null) {
+                        accountSettings.clear(accountId, key);
+                    }
+                } else {
+                    writeAccountValue(accountId, key, old);
+                }
+            } catch (RuntimeException rollbackErr) {
+                LOG.warn("账户配置回滚失败 key={}: {}", key, rollbackErr.getMessage());
+            }
+        }
     }
 
     private Snapshot saveGlobal(Map<String, String> values, List<String> clear,

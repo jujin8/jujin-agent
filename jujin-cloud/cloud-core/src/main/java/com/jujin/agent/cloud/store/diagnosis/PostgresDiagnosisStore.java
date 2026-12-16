@@ -52,8 +52,12 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
         String full = JsonUtils.toJson(DiagnosisCodec.serializeFull(result, style, fingerprint));
         String index = JsonUtils.toJson(DiagnosisCodec.serializeIndex(result, style, fingerprint));
         long now = System.currentTimeMillis();
-        insert(accountId, market, result, style, fingerprint, "history", full, now);
-        insert(accountId, market, result, style, fingerprint, "index", index, now);
+        // history + index 必须同成同败：只写一半会让 latest 命中 history 直接返回，
+        // 重试也永远补不回 index，范围查询永久看不到这条诊断。
+        db.transaction(() -> {
+            insert(accountId, market, result, style, fingerprint, "history", full, now);
+            insert(accountId, market, result, style, fingerprint, "index", index, now);
+        });
     }
 
     @Override public void save(String accountId, DiagnosisResult result, Market market, String investStyle) {

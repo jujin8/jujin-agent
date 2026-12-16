@@ -97,7 +97,11 @@ public final class CloudMarketDataGateway implements MarketDataGateway {
     public GlobalQuote getQuote(StockIdentity stock) {
         try {
             return quotes.latest(stock);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
         } catch (Exception e) {
+            if (Thread.currentThread().isInterrupted()) return null;
             return null;
         }
     }

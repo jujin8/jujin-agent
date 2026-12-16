@@ -19,6 +19,7 @@ interface DiagnosisError {
 }
 
 let activeDiagStream: { close(): void } | null = null
+let activeDiagFinish: (() => void) | null = null
 
 /** 流式分区的固定顺序（与 DAG 先后一致；未列出的排在最后）。 */
 const STREAM_ORDER: Record<string, number> = {
@@ -75,8 +76,13 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   }
 
   function abortDiagnosis() {
+    const finish = activeDiagFinish
+    activeDiagFinish = null
     try { activeDiagStream?.close() } catch (_) { /* ignore */ }
     activeDiagStream = null
+    // EventSource.close() 不会触发 error/onmessage；必须显式收口在途 Promise，
+    // 否则取消后 runDiagnosis 永远 pending、诊断锁无法释放。
+    if (finish) finish()
   }
 
   /** 最近一次诊断使用的策略风格 — history 查询按它过滤（后端按 style 分桶，
@@ -112,8 +118,11 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
           if (settled) return
           settled = true
           try { activeDiagStream?.close() } catch (_) { /* ignore */ }
+          activeDiagStream = null
+          if (activeDiagFinish === finish) activeDiagFinish = null
           resolve()
         }
+        activeDiagFinish = finish
         const failIfNeeded = () => {
           if (!received) {
             diagnosis.value = lastError
@@ -241,6 +250,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     } catch (_) {
     } finally {
       activeDiagStream = null
+      activeDiagFinish = null
       diagLoading.value = false
       diagProgress.value = 0
       diagLabel.value = ''

@@ -20,6 +20,9 @@
             </NSpace>
           </div>
         </template>
+        <NAlert v-if="marketStore.actionError" type="warning" :show-icon="false" style="margin-bottom:8px">
+          {{ marketStore.actionError }}
+        </NAlert>
         <NDataTable :columns="quoteColumns" :data="marketStore.quotes" :loading="marketStore.loading"
           size="small" :row-props="rp"
           :row-class-name="rowCls" />
@@ -117,7 +120,7 @@
 import { computed, h, ref } from 'vue'
 import { api } from '../api/client'
 import type { IndicatorRow, IndicatorSeries, MemoryDetail, MemoryReflect } from '../api/generated'
-import { NCard, NDataTable, NButton, NSpace, NTag, NEmpty, NAutoComplete } from 'naive-ui'
+import { NAlert, NCard, NDataTable, NButton, NSpace, NTag, NEmpty, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from '../components/KLineChart.vue'
 import SectorPanel from '../components/SectorPanel.vue'

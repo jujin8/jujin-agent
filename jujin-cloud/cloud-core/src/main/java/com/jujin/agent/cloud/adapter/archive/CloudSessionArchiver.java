@@ -68,30 +68,59 @@ public final class CloudSessionArchiver implements RuntimeHook {
             retentionMonths, intervalMinutes);
     }
 
-    /** 只有选主成功的副本执行；异常不终止后续周期。 */
+    /** 只有选主成功的副本执行；任何包括选主/续租/释放阶段的异常都不终止后续周期。 */
     void runArchiveAsLeader() {
-        if (!store.acquireArchiveLease(ownerId, LEASE_TTL_MS)) {
-            LOG.debug("[cloud] 本副本未取得归档租约，跳过本轮");
-            return;
-        }
-        var renewal = renewalExecutor.scheduleWithFixedDelay(() -> {
-            if (!store.renewArchiveLease(ownerId, LEASE_TTL_MS)) {
-                LOG.warn("[cloud] 归档租约续租失败，另一副本可能已接管（owner={}）", ownerId);
-            }
-        }, LEASE_TTL_MS / 3, LEASE_TTL_MS / 3, TimeUnit.MILLISECONDS);
         try {
-            int archived = store.archiveOldPartitions(retentionMonths);
-            lastArchived = archived;
-            lastRunAt = Instant.now();
-            lastError = null;
-            LOG.info("[cloud] 会话事件归档完成 archived={} owner={} retentionMonths={}",
-                archived, ownerId, retentionMonths);
+            boolean owned;
+            try {
+                owned = store.acquireArchiveLease(ownerId, LEASE_TTL_MS);
+            } catch (RuntimeException e) {
+                lastError = e.getMessage();
+                LOG.warn("[cloud] 取得归档租约失败: {}", e.getMessage());
+                return;
+            }
+            if (!owned) {
+                LOG.debug("[cloud] 本副本未取得归档租约，跳过本轮");
+                return;
+            }
+            java.util.concurrent.ScheduledFuture<?> renewal = null;
+            try {
+                try {
+                    renewal = renewalExecutor.scheduleWithFixedDelay(() -> {
+                        try {
+                            if (!store.renewArchiveLease(ownerId, LEASE_TTL_MS)) {
+                                LOG.warn("[cloud] 归档租约续租失败，另一副本可能已接管（owner={}）",
+                                    ownerId);
+                            }
+                        } catch (RuntimeException e) {
+                            LOG.warn("[cloud] 归档续租异常（owner={}）: {}", ownerId,
+                                e.getMessage());
+                        }
+                    }, LEASE_TTL_MS / 3, LEASE_TTL_MS / 3, TimeUnit.MILLISECONDS);
+                } catch (RuntimeException e) {
+                    lastError = e.getMessage();
+                    LOG.warn("[cloud] 归档续租调度失败，本轮跳过: {}", e.getMessage());
+                    return;
+                }
+                int archived = store.archiveOldPartitions(retentionMonths);
+                lastArchived = archived;
+                lastRunAt = Instant.now();
+                lastError = null;
+                LOG.info("[cloud] 会话事件归档完成 archived={} owner={} retentionMonths={}",
+                    archived, ownerId, retentionMonths);
+            } catch (RuntimeException e) {
+                lastError = e.getMessage();
+                LOG.warn("[cloud] 会话事件归档跳过: {}", e.getMessage());
+            } finally {
+                if (renewal != null) renewal.cancel(false);
+                try {
+                    store.releaseArchiveLease(ownerId);
+                } catch (RuntimeException e) {
+                    LOG.warn("[cloud] 归档释放租约失败: {}", e.getMessage());
+                }
+            }
         } catch (RuntimeException e) {
-            lastError = e.getMessage();
-            LOG.warn("[cloud] 会话事件归档跳过: {}", e.getMessage());
-        } finally {
-            renewal.cancel(false);
-            store.releaseArchiveLease(ownerId);
+            LOG.warn("[cloud] 会话归档任务异常: {}", e.getMessage());
         }
     }
 

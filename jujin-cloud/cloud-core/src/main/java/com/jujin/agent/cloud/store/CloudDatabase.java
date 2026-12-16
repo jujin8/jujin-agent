@@ -3,8 +3,15 @@ package com.jujin.agent.cloud.store;
 import com.jujin.agent.cloud.config.CloudPostgresConfig;
 
 
+import com.jujin.freeway.db.BatchQuery;
 import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.ExecuteResult;
+import com.jujin.freeway.db.IsolationLevel;
 import com.jujin.freeway.db.PoolConfig;
+import com.jujin.freeway.db.PoolStats;
+import com.jujin.freeway.db.Query;
+import com.jujin.freeway.db.Sql;
+import com.jujin.freeway.db.Transactional;
 import com.jujin.freeway.db.migration.MigrationRunner;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSpec;
@@ -36,7 +43,11 @@ public final class CloudDatabase implements AutoCloseable {
             v -> com.jujin.agent.config.DurationParser.parse(
                 v, com.jujin.agent.cloud.config.CloudPostgresConfig.POOL_TIMEOUT));
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(CloudDatabase.class);
+
     private final Database db;
+    private final Database exposed;
 
     @Inject
     public CloudDatabase(com.jujin.freeway.ioc.symbol.SymbolSource symbols) {
@@ -50,6 +61,11 @@ public final class CloudDatabase implements AutoCloseable {
             .withMinIdle(Math.max(0, symbols.resolve(MIN)))
             .withConnectionTimeout(symbols.resolve(TIMEOUT));
         this.db = Database.create(pool);
+        // Freeway 的 Database.transaction 是线程绑定且事务期间拒绝其他线程访问同一实例；
+        // 共享 CloudDatabase 上直接开事务会让并发 HTTP/runner 请求随机报 foreign transaction。
+        // 事务走独立单连接 Database + ThreadLocal 重定向，事务内仍经本对象访问同一 txDb。
+        this.exposed = new IsolatedTransactionDatabase(db,
+            pool.withMinIdle(0).withMaxSize(1));
         int applied = new MigrationRunner(db, MigrationRunner.Options.defaults()
             .withPath("db/schema/cloud/")
             .withTable("_migrations_cloud")).run();
@@ -60,11 +76,104 @@ public final class CloudDatabase implements AutoCloseable {
     }
 
     public Database db() {
-        return db;
+        return exposed;
     }
 
     @Override
     public void close() {
-        db.close();
+        exposed.close();
+    }
+
+    /**
+     * 共享连接池上的事务隔离视图：普通查询走共享 Database；{@code transaction(...)}
+     * 为当前线程创建独立单连接 Database 并绑定到 ThreadLocal，事务内所有 query/execute
+     * 自动落到该连接，其他线程不受事务窗口影响。
+     */
+    private static final class IsolatedTransactionDatabase implements Database {
+        private final Database shared;
+        private final PoolConfig txConfig;
+        private final ThreadLocal<Database> current = new ThreadLocal<>();
+
+        IsolatedTransactionDatabase(Database shared, PoolConfig txConfig) {
+            this.shared = shared;
+            this.txConfig = txConfig;
+        }
+
+        private Database active() {
+            var tx = current.get();
+            return tx != null ? tx : shared;
+        }
+
+        @Override public com.jujin.freeway.db.dialect.Dialect dialect() {
+            return shared.dialect();
+        }
+
+        @Override public Query query(String sql, Object... params) {
+            return active().query(sql, params);
+        }
+
+        @Override public ExecuteResult execute(String sql, Object... params) {
+            return active().execute(sql, params);
+        }
+
+        @Override public BatchQuery batch(String sql) {
+            return active().batch(sql);
+        }
+
+        @Override public void transaction(Transactional work) {
+            var existing = current.get();
+            if (existing != null) {
+                existing.transaction(work);
+                return;
+            }
+            Database tx = Database.create(txConfig);
+            current.set(tx);
+            try {
+                tx.transaction(work);
+            } finally {
+                current.remove();
+                try {
+                    tx.close();
+                } catch (Exception e) {
+                    LOG.warn("[cloud] 关闭事务连接失败: {}", e.getMessage());
+                }
+            }
+        }
+
+        @Override public void transaction(IsolationLevel isolation, Transactional work) {
+            var existing = current.get();
+            if (existing != null) {
+                existing.transaction(isolation, work);
+                return;
+            }
+            Database tx = Database.create(txConfig);
+            current.set(tx);
+            try {
+                tx.transaction(isolation, work);
+            } finally {
+                current.remove();
+                try {
+                    tx.close();
+                } catch (Exception e) {
+                    LOG.warn("[cloud] 关闭事务连接失败: {}", e.getMessage());
+                }
+            }
+        }
+
+        @Override public boolean inTransaction() {
+            return active().inTransaction();
+        }
+
+        @Override public boolean ping() {
+            return shared.ping();
+        }
+
+        @Override public PoolStats stats() {
+            return shared.stats();
+        }
+
+        @Override public void close() {
+            shared.close();
+        }
     }
 }

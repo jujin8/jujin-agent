@@ -144,54 +144,117 @@ public final class AsyncTurns {
                 "该会话已有任务在跑：" + sessionId);
         }
         String owner = "async-" + java.util.UUID.randomUUID();
-        int slot = slots.tryAcquire(owner, RUNNING_HEARTBEAT_MS * 4);
+        int slot;
+        try {
+            slot = slots.tryAcquire(owner, RUNNING_HEARTBEAT_MS * 4);
+        } catch (RuntimeException e) {
+            running.remove(key);
+            throw e;
+        }
         if (slot < 0) {
             running.remove(key);
             return Accepted.rejected(Accepted.Kind.POOL_FULL,
                 "当前并发已满（全副本上限 " + MAX_CONCURRENT + "）");
         }
-        var beat = heartbeat.scheduleAtFixedRate(() -> {
-            if (!running.touch(key)) {
-                LOG.warn("[async] 会话 {} 运行登记续期失败（可能已过期）", sessionId);
-            }
-            if (!slots.touch(slot, owner, RUNNING_HEARTBEAT_MS * 4)) {
-                LOG.warn("[async] 并发槽 {} 续期失败", slot);
-            }
-        }, RUNNING_HEARTBEAT_MS, RUNNING_HEARTBEAT_MS, TimeUnit.MILLISECONDS);
+        ScheduledFuture<?> beat;
         try {
-            pool.execute(() -> {
+            beat = heartbeat.scheduleAtFixedRate(() -> {
+                // 周期任务抛异常会被 ScheduledExecutorService 永久取消后续执行：
+                // 单次续期/DB 抖动必须吞在本 tick 内，下一次继续续租。
                 try {
-                    var r = turns.run(accountId, sessionId, body, awaitingTools, failureOf);
-                    // 同步入口可能在登记之后抢到租约：此时 BUSY 拒绝没有执行 body（消息未丢副作用），
-                    // 等闸释放后重试，不能把已经 202 受理的消息静默丢掉。
-                    while (r.busy() && !Thread.currentThread().isInterrupted()) {
-                        try {
-                            Thread.sleep(50);
-                        } catch (InterruptedException ie) {
-                            Thread.currentThread().interrupt();
-                            break;
-                        }
-                        r = turns.run(accountId, sessionId, body, awaitingTools, failureOf);
+                    if (!running.touch(key)) {
+                        LOG.warn("[async] 会话 {} 运行登记续期失败（可能已过期）", sessionId);
                     }
-                    if (!r.ok()) LOG.warn("[async] 会话 {} 这一轮失败: {}", sessionId, r.error());
-                    if (afterTurn != null) afterTurn.run();
+                    if (!slots.touch(slot, owner, RUNNING_HEARTBEAT_MS * 4)) {
+                        LOG.warn("[async] 并发槽 {} 续期失败", slot);
+                    }
                 } catch (RuntimeException e) {
-                    LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());
-                } finally {
-                    beat.cancel(false);
-                    slots.release(slot, owner);
-                    running.remove(key);
+                    LOG.warn("[async] 会话 {} 心跳续期异常: {}", sessionId, e.getMessage());
                 }
-            });
+            }, RUNNING_HEARTBEAT_MS, RUNNING_HEARTBEAT_MS, TimeUnit.MILLISECONDS);
+        } catch (RuntimeException e) {
+            try { slots.release(slot, owner); }
+            catch (RuntimeException releaseErr) {
+                LOG.warn("[async] 心跳调度失败后释放并发槽 {} 失败: {}", slot, releaseErr.getMessage());
+            }
+            running.remove(key);
+            LOG.warn("[async] 会话 {} 心跳调度失败: {}", sessionId, e.getMessage());
+            return Accepted.rejected(Accepted.Kind.POOL_FULL, "异步任务调度暂不可用，请稍后重试");
+        }
+        var cleaned = new java.util.concurrent.atomic.AtomicBoolean(false);
+        Runnable cleanup = () -> {
+            if (!cleaned.compareAndSet(false, true)) return;
+            beat.cancel(false);
+            try {
+                slots.release(slot, owner);
+            } catch (RuntimeException e) {
+                LOG.warn("[async] 释放并发槽 {} 失败: {}", slot, e.getMessage());
+            } finally {
+                running.remove(key);
+            }
+        };
+        var task = new TrackedTask(() -> {
+            try {
+                var r = turns.run(accountId, sessionId, body, awaitingTools, failureOf);
+                // 同步入口可能在登记之后抢到租约：此时 BUSY 拒绝没有执行 body（消息未丢副作用），
+                // 等闸释放后重试，不能把已经 202 受理的消息静默丢掉。
+                while (r.busy() && !Thread.currentThread().isInterrupted()) {
+                    try {
+                        Thread.sleep(50);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    r = turns.run(accountId, sessionId, body, awaitingTools, failureOf);
+                }
+                if (!r.ok()) LOG.warn("[async] 会话 {} 这一轮失败: {}", sessionId, r.error());
+                if (afterTurn != null) afterTurn.run();
+            } catch (RuntimeException e) {
+                LOG.warn("[async] 会话 {} 提交的任务异常: {}", sessionId, e.getMessage());
+            }
+        }, cleanup);
+        try {
+            pool.execute(task);
             return Accepted.ok();
         } catch (java.util.concurrent.RejectedExecutionException e) {
-            beat.cancel(false);
-            slots.release(slot, owner);
-            running.remove(key);
+            task.cleanupNow();
             // 说清是"忙"而不是"错了" —— 用户/客户端据此重试
             return Accepted.rejected(Accepted.Kind.POOL_FULL,
                 "当前并发已满（" + MAX_CONCURRENT + " 个任务在跑，"
                 + QUEUE + " 个排队），请稍后重试");
+        } catch (RuntimeException e) {
+            task.cleanupNow();
+            throw e;
+        }
+    }
+
+    /** 带幂等清理的任务包装：正常跑完、拒绝执行或 shutdownNow 排空队列都会释放登记/槽位。 */
+    private static final class TrackedTask implements Runnable {
+        private final Runnable body;
+        private final Runnable cleanup;
+        private final java.util.concurrent.atomic.AtomicBoolean cleaned =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        TrackedTask(Runnable body, Runnable cleanup) {
+            this.body = body;
+            this.cleanup = cleanup;
+        }
+
+        @Override public void run() {
+            try {
+                body.run();
+            } finally {
+                cleanupNow();
+            }
+        }
+
+        void cleanupNow() {
+            if (!cleaned.compareAndSet(false, true)) return;
+            try {
+                cleanup.run();
+            } catch (RuntimeException e) {
+                LOG.warn("[async] 任务清理失败: {}", e.getMessage());
+            }
         }
     }
 
@@ -218,9 +281,11 @@ public final class AsyncTurns {
         return pool.getQueue().size();
     }
 
-    /** 关闭（测试/停机）。 */
+    /** 关闭（测试/停机）：排空未执行队列并释放其 running/slot 登记。 */
     public void shutdown() {
-        pool.shutdownNow();
+        for (Runnable queued : pool.shutdownNow()) {
+            if (queued instanceof TrackedTask task) task.cleanupNow();
+        }
         heartbeat.shutdownNow();
     }
 }

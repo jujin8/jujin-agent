@@ -90,10 +90,16 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
         this.quoteBars = new QuoteBars(dbs);
     }
 
-    /** 校验结果：总行数 + 每条规则的违规数（0 = 通过）。 */
-    public record Report(long totalBars, Map<String, Long> violations) {
+    /** 校验结果：总行数 + 每条规则违规数（0 = 通过）+ 查询失败（不能伪装通过）。 */
+    public record Report(long totalBars, Map<String, Long> violations,
+                         Map<String, String> errors) {
+        public Report(long totalBars, Map<String, Long> violations) {
+            this(totalBars, violations, Map.of());
+        }
+
         public boolean ok() {
-            return violations.values().stream().allMatch(v -> v == 0);
+            return errors.isEmpty()
+                && violations.values().stream().allMatch(v -> v == 0);
         }
 
         public long total() {
@@ -102,6 +108,12 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
 
         /** 单行人读摘要（日志/工具共用）。 */
         public String summary() {
+            if (!errors.isEmpty()) {
+                var failed = new ArrayList<String>();
+                errors.forEach((k, v) -> failed.add(k + ": " + v));
+                return "L0 ❌ " + failed.size() + " 条规则执行失败（bars " + totalBars
+                    + " 行）：" + String.join("；", failed);
+            }
             if (ok()) return "L0 ✅ 全部通过（bars " + totalBars + " 行）";
             var bad = new ArrayList<String>();
             violations.forEach((k, v) -> {
@@ -112,26 +124,42 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
         }
     }
 
-    /** 全量跑一遍（各库分别查询；表不存在按 0 处理，不因此报违规）。 */
+    private static boolean missingTable(Throwable e) {
+        String message = e.getMessage();
+        return message != null && message.toLowerCase(java.util.Locale.ROOT)
+            .contains("no such table");
+    }
+
+    /** 全量跑一遍（各库分别查询；仅"表不存在"按 0 处理，其余查询失败必须可见）。 */
     public Report check() {
         Map<String, Long> out = new LinkedHashMap<>();
+        Map<String, String> errors = new LinkedHashMap<>();
         long totalBars = 0;
         try {
             totalBars = count(StoragePaths.DB_QUOTE, "SELECT COUNT(*) FROM bars");
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            if (!missingTable(e)) {
+                errors.put("bars.total", String.valueOf(e.getMessage()));
+            }
         }
         for (Rule r : RULES) {
             long n;
             try {
                 n = count(r.db(), r.sql());
             } catch (RuntimeException e) {
-                // 表还没建（全新库/该库未启用）→ 不算违规
-                n = 0;
+                // 表还没建（全新库/该库未启用）→ 不算违规；其他失败不能伪装成 0。
+                if (missingTable(e)) {
+                    n = 0;
+                } else {
+                    n = 0;
+                    errors.put(r.rule().displayName(), String.valueOf(e.getMessage()));
+                }
             }
             out.put(r.rule().displayName(), n);
         }
-        out.put(L0Rule.MISSING_LATEST_STOCK_BARS.displayName(), missingStockBarsOnLatestDay(totalBars));
-        return new Report(totalBars, out);
+        out.put(L0Rule.MISSING_LATEST_STOCK_BARS.displayName(),
+            missingStockBarsOnLatestDay(totalBars, errors));
+        return new Report(totalBars, out, errors);
     }
 
     /**
@@ -140,7 +168,7 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
      * <p>上游偶尔只补了指数或周月线，个股日线整日缺失；此时行情页"最新数据"看起来有值，
      * 回测/选股却整日落空。库为空或查询失败按 0（不算违规，表未建不是缺陷）。
      */
-    private long missingStockBarsOnLatestDay(long totalBars) {
+    private long missingStockBarsOnLatestDay(long totalBars, Map<String, String> errors) {
         if (totalBars <= 0) return 0;
         LocalDate latest;
         try {
@@ -151,12 +179,20 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
                 .map(LocalDate::ofEpochDay)
                 .orElse(null);
         } catch (RuntimeException e) {
-            return 0;   // 表未建/查询失败 → 不判违规
+            if (!missingTable(e)) {
+                errors.put(L0Rule.MISSING_LATEST_STOCK_BARS.displayName(),
+                    String.valueOf(e.getMessage()));
+            }
+            return 0;
         }
         if (latest == null) return 0;
         try {
             return quoteBars.countForDay(latest, KlinePeriod.DAILY.code(), false) > 0 ? 0 : 1;
         } catch (RuntimeException e) {
+            if (!missingTable(e)) {
+                errors.put(L0Rule.MISSING_LATEST_STOCK_BARS.displayName(),
+                    String.valueOf(e.getMessage()));
+            }
             return 0;
         }
     }
@@ -165,6 +201,10 @@ public final class DataL0Check implements com.jujin.agent.storage.port.DataQuali
     @Override
     public com.jujin.agent.storage.model.DataQualityReport quality() {
         var r = check();
+        if (!r.errors().isEmpty()) {
+            throw new com.jujin.agent.storage.DataReadException("l0",
+                "L0 校验查询失败：" + r.summary(), null);
+        }
         return new com.jujin.agent.storage.model.DataQualityReport(r.totalBars(), r.violations());
     }
 

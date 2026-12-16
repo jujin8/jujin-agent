@@ -78,6 +78,17 @@ final class BffHttpRouter {
                 route(exchange);
             } catch (BffBodies.TooLarge e) {
                 sendJson(exchange, 413, BffJson.error("PAYLOAD_TOO_LARGE", e.getMessage()));
+            } catch (RuntimeException | IOException e) {
+                // route() 内底层异常（Postgres 故障、上游连接失败、认证/账单 IOException）若逃出
+                // HttpHandler，com.sun.net.httpserver 会直接断连不给任何 JSON/状态码。
+                System.err.println("[bff] unhandled request error: " + e);
+                if (exchange.getResponseCode() == -1) {
+                    try {
+                        sendJson(exchange, 500, BffJson.error("INTERNAL_ERROR", "internal_error"));
+                    } catch (IOException ignored) {
+                        // 客户端已断开，无法再写响应
+                    }
+                }
             }
         }
     }

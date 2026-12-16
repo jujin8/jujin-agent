@@ -157,7 +157,7 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
     public void upsertDailyChunk(LocalDate asOf, List<SnapshotRow> rows) {
         if (rows == null || rows.isEmpty()) return;
         try {
-            WriteGate.shared().write(() -> {
+            WriteGate.shared().write(() -> db.transaction(() -> {
                 for (var r : rows) {
                     db.query("INSERT INTO daily_universe (code, as_of, is_st, tradeable, liquid) "
                             + "VALUES (:code, :as_of, :st, :tr, :lq) "
@@ -171,9 +171,12 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
                         .bind("lq", r.liquid() ? 1 : 0)
                         .execute();
                 }
-            });
+            }));
         } catch (Exception e) {
             LOG.error("upsertDailyUniverse failed {} ({} rows): {}", asOf, rows.size(), e.getMessage(), e);
+            if (e instanceof com.jujin.agent.storage.DataWriteException dwe) throw dwe;
+            throw new com.jujin.agent.storage.DataWriteException("daily_universe:" + asOf,
+                "写入 daily_universe 失败", e);
         }
     }
 
@@ -245,10 +248,10 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
             }
             return out;
         } catch (RuntimeException e) {
-            // **必须 warn**：这里曾把 NPE/SQL 异常吞成 debug，
-            // 表现为"库里明明有 588 万行，回测却报缺快照数据"，排查了两轮
             LOG.warn("loadDay failed {}: {}", asOf, e.toString());
-            return Map.of();
+            if (e instanceof com.jujin.agent.storage.DataReadException dre) throw dre;
+            throw new com.jujin.agent.storage.DataReadException("snapshot:" + asOf,
+                "读取日快照失败", e);
         }
     }
 
@@ -332,8 +335,10 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
             }
             return result;
         } catch (Exception e) {
-            LOG.debug("getAllMarketContexts failed {}~{}: {}", from, to, e.getMessage());
-            return Map.of();
+            LOG.warn("getAllMarketContexts failed {}~{}: {}", from, to, e.getMessage());
+            if (e instanceof com.jujin.agent.storage.DataReadException dre) throw dre;
+            throw new com.jujin.agent.storage.DataReadException("market_context:" + from + "~" + to,
+                "读取市场上下文失败", e);
         }
     }
 
@@ -350,7 +355,9 @@ public final class MarketDailyStore implements com.jujin.agent.storage.port.Mark
                     e.trendRegime(), e.benchmarkChange(),
                     PrecomputedFactorStore.deserializeSectorHeat(e.sectorHeatJson())));
         } catch (Exception e) {
-            return Optional.empty();
+            if (e instanceof com.jujin.agent.storage.DataReadException dre) throw dre;
+            throw new com.jujin.agent.storage.DataReadException("market_context:" + asOf,
+                "读取市场上下文失败", e);
         }
     }
 

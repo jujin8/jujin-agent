@@ -87,21 +87,52 @@ final class FactorRowWriter {
         return failure.get() != null;
     }
 
-    /** 收尾：放哨兵、等落盘，把写侧错误抛回主线程。 */
+    /** 收尾：放哨兵、等落盘，把写侧错误/中断抛回主线程；不允许 writer 仍在运行时返回成功。 */
     void finish() {
+        if (writer == null) return;
+        boolean interrupted = false;
         try {
             while (!queue.offer(POISON, 2, TimeUnit.SECONDS)) {
                 if (failure.get() != null) break;
             }
-            writer.join(30_000);
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            interrupted = true;
+            failure.compareAndSet(null, "interrupted while flushing writer");
+            writer.interrupt();
             LOG.warn("precompute interrupted while flushing writer: {}", e.getMessage());
         }
+        while (writer.isAlive()) {
+            try {
+                writer.join();
+            } catch (InterruptedException e) {
+                interrupted = true;
+                failure.compareAndSet(null, "interrupted while waiting writer");
+                writer.interrupt();
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
         LOG.info("SQLite write done ({} rows, streaming)", rowsWritten.get());
         if (failure.get() != null) {
             throw new IllegalStateException("预计算写入失败: " + failure.get());
         }
+    }
+
+    /** 主线程异常时中止 writer（不等业务完成），避免泄漏平台线程。 */
+    void abort() {
+        failure.compareAndSet(null, "precompute aborted");
+        if (writer == null) return;
+        queue.clear();
+        writer.interrupt();
+        boolean interrupted = false;
+        while (writer.isAlive()) {
+            try {
+                writer.join();
+            } catch (InterruptedException e) {
+                interrupted = true;
+                writer.interrupt();
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
     }
 
     private void drain() {
@@ -162,8 +193,8 @@ final class FactorRowWriter {
             try {
                 marketStore.upsertDailyChunk(d, rows);
             } catch (Exception ex) {
-                LOG.warn("flush daily chunk failed {} ({} rows): {}",
-                    d, rows.size(), ex.getMessage());
+                fail(ex, "flush daily chunk failed " + d + " (" + rows.size() + " rows)");
+                break;
             }
         }
         pending.clear();

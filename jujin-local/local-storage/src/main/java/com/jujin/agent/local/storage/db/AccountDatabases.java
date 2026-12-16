@@ -83,11 +83,18 @@ public final class AccountDatabases implements AccountDatabasePort {
             } catch (RuntimeException e) {
                 throw new IllegalStateException("无法打开账户库 " + file + ": " + e.getMessage(), e);
             }
-            int applied = PublicDatabases.migrate(db, DB_SCHEMA);
-            if (applied > 0) LOG.info("[account] {} 应用 {} 个迁移", id, applied);
-            // 退场表清理跟着 open 走（幂等）：账户库的"schema 就绪"= 迁移 + 清理退场表
-            LegacyTables.cleanup(db);
-            return db;
+            try {
+                int applied = PublicDatabases.migrate(db, DB_SCHEMA);
+                if (applied > 0) LOG.info("[account] {} 应用 {} 个迁移", id, applied);
+                // 退场表清理跟着 open 走（幂等）：账户库的"schema 就绪"= 迁移 + 清理退场表
+                LegacyTables.cleanup(db);
+                return db;
+            } catch (RuntimeException e) {
+                try { db.close(); } catch (Exception closeErr) {
+                    LOG.debug("迁移失败后关闭账户库失败: {}", closeErr.getMessage());
+                }
+                throw e;
+            }
         });
     }
 

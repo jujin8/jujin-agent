@@ -88,12 +88,15 @@ final class PrecomputeJobProgress {
 
     /** 结束本次运行：落终态并释放全局锁（调用方还要复位自己的冻结/缓存开关）。 */
     void finish() {
-        if (currentJobId != null) {
-            persistJob(jobFailed ? JobStore.FAILED : JobStore.DONE, progressPhase);
+        try {
+            if (currentJobId != null) {
+                persistJob(jobFailed ? JobStore.FAILED : JobStore.DONE, progressPhase);
+            }
+        } finally {
             currentJobId = null;
+            jobFailed = false;
+            RUNNING.set(false);
         }
-        jobFailed = false;
-        RUNNING.set(false);
     }
 
     /** 当前进度快照（跨副本优先读 JobStore 的最近一条）。 */

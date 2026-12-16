@@ -145,20 +145,24 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
 
   async function openFetchStream(path: string, sessionId: string) {
     const controller = new AbortController()
+    const localSource = { close: () => controller.abort() }
     abortController = controller
-    source = { close: () => controller.abort() }
+    source = localSource
+    // 身份校验必须绑定本次连接：start() 重置 stopped/active 后，旧连接的迟到回调
+    // 不能把旧会话帧写进新会话，更不能 retryOrFail 去关掉/重连新会话。
+    const isCurrent = () => source === localSource && !stopped && !controller.signal.aborted
     try {
       const response = await api.stream(path, { signal: controller.signal })
+      if (!isCurrent()) return
       const reader = response.body?.getReader()
       if (!reader) throw new Error('SSE 响应没有 body')
       const decoder = new TextDecoder()
       let buffer = ''
-      while (!stopped && progress.active && !controller.signal.aborted) {
+      while (isCurrent() && progress.active) {
         const { value, done } = await reader.read()
         // A read may settle at the same time as a session switch aborts this controller.
         // Never apply a late frame from the previous session to the new session's state.
-        if (stopped || !progress.active || controller.signal.aborted) break
-        if (done) break
+        if (!isCurrent() || !progress.active || done) break
         buffer += decoder.decode(value, { stream: true })
         // SSE permits LF, CRLF and CR line endings. A CRLF separator may also
         // be split across network chunks, so search the accumulated buffer each time.
@@ -171,15 +175,16 @@ export function useSessionStream(handlers: SessionStreamHandlers) {
           match = separator.exec(buffer)
         }
       }
+      if (!isCurrent() || !progress.active) return
       // A final SSE event is valid even when the server closes without a blank-line
       // terminator. Flush any buffered UTF-8 bytes before dispatching that last frame.
-      if (!stopped && buffer.length > 0) {
+      if (buffer.length > 0) {
         buffer += decoder.decode()
         if (buffer.length > 0) dispatchFrame(buffer)
       }
-      if (!stopped && progress.active) retryOrFail(sessionId)
+      if (isCurrent() && progress.active) retryOrFail(sessionId)
     } catch (e: any) {
-      if (stopped || controller.signal.aborted || e?.name === 'AbortError') return
+      if (!isCurrent() || e?.name === 'AbortError') return
       retryOrFail(sessionId)
     }
   }

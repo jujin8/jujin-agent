@@ -93,6 +93,16 @@ public final class TechPrecomputeService {
         if (!running.compareAndSet(false, true)) {
             throw new IllegalStateException("技术指标预计算正在运行中，请等待完成后再试");
         }
+        var counter = new java.util.concurrent.atomic.AtomicInteger(0);
+        var writerCount = new java.util.concurrent.atomic.AtomicLong(0);
+        // 边算边写：有界队列 + 单 writer 批量落盘，避免全量结果驻留内存（与策略因子同款模式）
+        var queue = new LinkedBlockingQueue<List<TechRow>>(32);
+        // 写者硬化（照抄策略因子侧的既有教训）：upsert 抛错必须记录并退出循环，
+        // 否则写者死亡 → 队列满 → 生产者永久阻塞在 put → join 永不返回、
+        // running 永真。旧实现只捕 InterruptedException，是已知缺陷的孪生遗漏。
+        var writerError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        Thread writer = null;
+        boolean finished = false;
         try {
             var allCodes = stockInfoIndex.allCnCodes();
             var tradingDays = collectTradingDays(from, to);
@@ -102,94 +112,114 @@ public final class TechPrecomputeService {
             PrecomputeGlobals.step("tech").done = 0;
             PrecomputeGlobals.step("tech").running = true;
 
-        var counter = new java.util.concurrent.atomic.AtomicInteger(0);
-        var writerCount = new java.util.concurrent.atomic.AtomicLong(0);
-
-        // 边算边写：有界队列 + 单 writer 批量落盘，避免全量结果驻留内存（与策略因子同款模式）
-        var queue = new LinkedBlockingQueue<List<TechRow>>(32);
-        // 写者硬化（照抄策略因子侧的既有教训）：upsert 抛错必须记录并退出循环，
-        // 否则写者死亡 → 队列满 → 生产者永久阻塞在 put → join 永不返回、
-        // running 永真。旧实现只捕 InterruptedException，是已知缺陷的孪生遗漏。
-        var writerError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
-        var writer = Thread.ofPlatform().name("tech-writer").daemon(true).start(() -> {
-            var batch = new ArrayList<TechRow>();
-            try {
-                while (writerError.get() == null) {
-                    var rows = queue.take();
-                    if (rows == POISON) break;
-                    batch.addAll(rows);
-                    if (batch.size() >= WRITE_BATCH_SIZE) {
+            writer = Thread.ofPlatform().name("tech-writer").daemon(true).start(() -> {
+                var batch = new ArrayList<TechRow>();
+                try {
+                    while (writerError.get() == null) {
+                        var rows = queue.take();
+                        if (rows == POISON) break;
+                        batch.addAll(rows);
+                        if (batch.size() >= WRITE_BATCH_SIZE) {
+                            try {
+                                writeSession.runScoped(() -> store.upsertTechBatch(batch));
+                                writerCount.addAndGet(batch.size());
+                            } catch (Throwable t) {
+                                writerError.set(t);
+                                return;
+                            }
+                            batch.clear();
+                        }
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    if (!batch.isEmpty() && writerError.get() == null) {
                         try {
                             writeSession.runScoped(() -> store.upsertTechBatch(batch));
                             writerCount.addAndGet(batch.size());
                         } catch (Throwable t) {
-                            writerError.set(t);
-                            return;
+                            writerError.compareAndSet(null, t);
                         }
-                        batch.clear();
                     }
+                }
+            });
+
+            try (var executor = Executors.newThreadPerTaskExecutor(
+                    Thread.ofVirtual().name("tech-", 0).factory())) {
+                var futures = new ArrayList<CompletableFuture<Void>>(allCodes.size());
+                for (String code : allCodes) {
+                    String c = code;
+                    futures.add(CompletableFuture.runAsync(() -> {
+                        if (writerError.get() != null) return; // 写者已死，快速让路
+                        var rows = computeStock(c, tradingDays);
+                        try {
+                            // 队列满时背压（writer 慢则计算端阻塞，内存不会堆积）——与策略因子侧
+                            // (FactorPrecomputeService) 同款语义：只有 writer 真死（writerError
+                            // 已置位）才放弃本股结果。旧实现单次 offer 只等 60s 就判定 writer
+                            // 死亡并中止整批，而 H2 MERGE 的 UPDATE 路径（表内已有大量行时）
+                            // 单批耗时即可数分钟——误把"慢"当"死"，批次永远跑不完。
+                            while (!queue.offer(rows, 2, java.util.concurrent.TimeUnit.SECONDS)) {
+                                if (writerError.get() != null) return;
+                            }
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        int done = counter.incrementAndGet();
+                        if (done % 200 == 0 || done == allCodes.size()) {
+                            PrecomputeGlobals.step("tech").done = done;
+                            LOG.info("  tech progress: {}/{} ({}%)", done, allCodes.size(),
+                                done * 100 / allCodes.size());
+                        }
+                    }, executor).exceptionally(ex -> {
+                        LOG.warn("Tech precompute failed for {}: {}", c, ex.getMessage());
+                        return null;
+                    }));
+                }
+                for (var f : futures) f.join();
+            }
+
+            // 全部计算完成 → 通知 writer 收尾并等待落盘完成（不允许 writer 仍存活时返回成功）
+            boolean interrupted = false;
+            try {
+                while (writerError.get() == null) {
+                    if (queue.offer(POISON, 2, java.util.concurrent.TimeUnit.SECONDS)) break;
                 }
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } finally {
-                if (!batch.isEmpty() && writerError.get() == null) {
-                    try {
-                        writeSession.runScoped(() -> store.upsertTechBatch(batch));
-                        writerCount.addAndGet(batch.size());
-                    } catch (Throwable t) {
-                        writerError.compareAndSet(null, t);
-                    }
+                interrupted = true;
+                writerError.compareAndSet(null, e);
+                writer.interrupt();
+            }
+            while (writer.isAlive()) {
+                try {
+                    writer.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                    writerError.compareAndSet(null, e);
+                    writer.interrupt();
                 }
             }
-        });
-
-        try (var executor = Executors.newThreadPerTaskExecutor(
-                Thread.ofVirtual().name("tech-", 0).factory())) {
-            var futures = new ArrayList<CompletableFuture<Void>>(allCodes.size());
-            for (String code : allCodes) {
-                String c = code;
-                futures.add(CompletableFuture.runAsync(() -> {
-                    if (writerError.get() != null) return; // 写者已死，快速让路
-                    var rows = computeStock(c, tradingDays);
-                    try {
-                        // 队列满时背压（writer 慢则计算端阻塞，内存不会堆积）——与策略因子侧
-                        // (FactorPrecomputeService) 同款语义：只有 writer 真死（writerError
-                        // 已置位）才放弃本股结果。旧实现单次 offer 只等 60s 就判定 writer
-                        // 死亡并中止整批，而 H2 MERGE 的 UPDATE 路径（表内已有大量行时）
-                        // 单批耗时即可数分钟——误把"慢"当"死"，批次永远跑不完。
-                        while (!queue.offer(rows, 2, java.util.concurrent.TimeUnit.SECONDS)) {
-                            if (writerError.get() != null) return;
-                        }
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                    int done = counter.incrementAndGet();
-                    if (done % 200 == 0 || done == allCodes.size()) {
-                        PrecomputeGlobals.step("tech").done = done;
-                        LOG.info("  tech progress: {}/{} ({}%)", done, allCodes.size(), done * 100 / allCodes.size());
-                    }
-                }, executor).exceptionally(ex -> {
-                    LOG.warn("Tech precompute failed for {}: {}", c, ex.getMessage());
-                    return null;
-                }));
+            if (interrupted) Thread.currentThread().interrupt();
+            if (writerError.get() != null) {
+                throw new IllegalStateException("技术指标落盘失败，批次中止", writerError.get());
             }
-            for (var f : futures) f.join();
-        }
-
-        // 全部计算完成 → 通知 writer 收尾并等待落盘完成（有界）
-        try {
-            while (writerError.get() == null) {
-                if (queue.offer(POISON, 2, java.util.concurrent.TimeUnit.SECONDS)) break;
-            }
-            writer.join();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        if (writerError.get() != null) {
-            throw new IllegalStateException("技术指标落盘失败，批次中止", writerError.get());
-        }
-        LOG.info("TechPrecomputeService done: {} rows (streaming)", writerCount.get());
+            finished = true;
+            LOG.info("TechPrecomputeService done: {} rows (streaming)", writerCount.get());
         } finally {
+            if (!finished && writer != null) {
+                writerError.compareAndSet(null, new IllegalStateException("tech precompute aborted"));
+                queue.clear();
+                writer.interrupt();
+                boolean interrupted = false;
+                while (writer.isAlive()) {
+                    try {
+                        writer.join();
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                        writer.interrupt();
+                    }
+                }
+                if (interrupted) Thread.currentThread().interrupt();
+            }
             PrecomputeGlobals.step("tech").running = false;
             running.set(false);
         }

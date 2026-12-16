@@ -76,11 +76,18 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
             Math.max(0, options.newsLimit()));
         cancelled = false;
         running.set(true);
+        var previous = progress;
         var initial = new EventBackfillPort.Progress(true, "starting", 0, "准备开始", from, to, 0, 0,
             java.time.Instant.now().toString());
         progress = initial;
-        persist(initial);
-        Thread.ofVirtual().name("event-backfill").start(() -> run(opts));
+        try {
+            persist(initial);
+            Thread.ofVirtual().name("event-backfill").start(() -> run(opts));
+        } catch (RuntimeException | Error e) {
+            progress = previous;
+            running.set(false);
+            throw e;
+        }
         return initial;
     }
 

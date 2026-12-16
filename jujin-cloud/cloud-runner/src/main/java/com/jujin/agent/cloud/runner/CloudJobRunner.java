@@ -257,7 +257,6 @@ public final class CloudJobRunner implements AutoCloseable {
                 try {
                     Thread.sleep(heartbeatEvery.toMillis());
                     if (!active.get()) return;
-                    handler.onHeartbeat(job);
                     if (!queue.heartbeat(job.runId(), taskLease, lease)) {
                         leaseLost.set(true);
                         LOG.warn("[cloud-runner] lease lost run={}", job.runId());
@@ -271,6 +270,13 @@ public final class CloudJobRunner implements AutoCloseable {
                         var jt = jobThread.get();
                         if (jt != null) jt.interrupt();
                         return;
+                    }
+                    // handler 钩子失败不能跳过租约续期：否则 handler 持续异常会让租约过期被别的副本接管。
+                    try {
+                        handler.onHeartbeat(job);
+                    } catch (RuntimeException e) {
+                        LOG.warn("[cloud-runner] onHeartbeat failed run={}: {}",
+                            job.runId(), e.getMessage());
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();

@@ -86,8 +86,27 @@ public final class SimpleCommandBus implements CommandBus {
         try {
             result = entry.handler.execute(invocation.context(), invocation.args());
             if (result == null) result = CommandResult.failed("命令没有返回结果：" + invocation.commandId());
-        } catch (Exception e) {
+        } catch (Throwable t) {
+            if (t instanceof Error err) {
+                // Error 也要收口幂等占位，避免永久 RUNNING；审计失败本身不掩盖 Error。
+                if (audit != null) {
+                    try {
+                        var failed = CommandResult.failed("命令执行异常：" + err,
+                            err.getClass().getSimpleName());
+                        if (claimId != null) {
+                            audit.complete(invocation.context().accountId(), claimId, failed);
+                        } else {
+                            audit.record(invocation.context().accountId(), invocation, failed);
+                        }
+                    } catch (RuntimeException auditErr) {
+                        LOG.warn("命令异常后审计收口失败 {}: {}", invocation.commandId(),
+                            auditErr.getMessage());
+                    }
+                }
+                throw err;
+            }
             // 执行体失败要保留原因给 UI/模型；不要把异常吞成"成功但没数据"。
+            Exception e = (Exception) t;
             LOG.warn("命令执行失败 {}: {}", invocation.commandId(), e.getMessage());
             result = CommandResult.failed("命令执行失败：" + e.getMessage(),
                 e.getClass().getSimpleName());

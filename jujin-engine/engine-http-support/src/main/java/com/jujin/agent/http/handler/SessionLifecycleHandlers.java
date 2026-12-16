@@ -212,10 +212,13 @@ public final class SessionLifecycleHandlers {
                 data.put("cutSeq", t.cutSeq());
                 data.put("hiddenTurns", t.hiddenTurns());
                 data.put("reason", reason);
-                var recorder = new com.jujin.agent.session.SessionRecorder(
-                    store, accountId, sessionId, e -> hub.publish(accountId, sessionId, e));
-                recorder.progress(com.jujin.agent.runtime.event.SessionEventType
-                    .MESSAGE_REWIND.type(), data);
+                // 回退标记必须可见成败：不能经 SessionRecorder.progress 吞掉写盘异常后仍回 200。
+                store.appendNext(accountId, sessionId,
+                    s -> new com.jujin.agent.runtime.event.EventProtocol.Envelope(
+                        com.jujin.agent.runtime.event.EventProtocol.VERSION, s,
+                        com.jujin.agent.runtime.event.SessionEventType.MESSAGE_REWIND.type(),
+                        System.currentTimeMillis(), data),
+                    e -> hub.publish(accountId, sessionId, e));
 
                 ctx.sendJson(200, Map.of(
                     "rewound", true,

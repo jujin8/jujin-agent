@@ -394,11 +394,13 @@ public final class FactorPrecomputeService {
                 "因子口径已过期（" + caliber + "），不允许增量：请执行一次全量预计算（会清库重算）。");
         }
         tracker.claim("预计算");
-        tracker.start("incremental", from, to);
         long t0 = System.currentTimeMillis();
-        sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
-        tracker.phase("market-ctx");
         try {
+            // start/freeze 也可能抛（JobStore 落盘失败/快照读取失败），必须在 try 内，
+            // 否则 releaseRunningLock 永远不执行、全局运行锁永久占用。
+            tracker.start("incremental", from, to);
+            sectorHeatService.freeze();  // 冻结板块快照 — 批次内因子确定
+            tracker.phase("market-ctx");
             marketContext.precompute(from, to);
 
             tracker.phase("factors");
@@ -441,10 +443,23 @@ public final class FactorPrecomputeService {
 
     /** 复位 running 锁 — 任何异常路径都不允许残留占用（否则后续预计算永久 409）。 */
     private void releaseRunningLock() {
-        tracker.finish();
-        sectorHeatService.unfreeze();
-        factorEngine.setCacheOnly(false);
-        PrecomputeGlobals.step("factor").running = false;
+        try {
+            tracker.finish();
+        } catch (RuntimeException e) {
+            LOG.warn("预计算结束状态落盘失败（运行锁仍会释放）: {}", e.getMessage());
+        } finally {
+            try {
+                sectorHeatService.unfreeze();
+            } catch (RuntimeException e) {
+                LOG.warn("解除板块快照冻结失败: {}", e.getMessage());
+            }
+            try {
+                factorEngine.setCacheOnly(false);
+            } catch (RuntimeException e) {
+                LOG.warn("复位因子缓存开关失败: {}", e.getMessage());
+            }
+            PrecomputeGlobals.step("factor").running = false;
+        }
     }
 
     /** 当前进度快照（实现见 {@link PrecomputeJobProgress}）。 */
@@ -480,17 +495,14 @@ public final class FactorPrecomputeService {
         factorEngine.setCacheOnly(true);  // 预计算只用本地缓存，不拉实时 API
         var allCodes = stockInfoIndex.allCnCodes();
         var tradingDays = PrecomputeCalendar.tradingDays(from, to);
+        if (tradingDays.isEmpty()) {
+            throw new IllegalArgumentException("预计算区间内没有交易日: " + from + " → " + to);
+        }
         tracker.reset(allCodes.size());
         LOG.info("Precomputing factors for {} stocks across {} trading days [{}, {}]...",
             allCodes.size(), tradingDays.size(), from, to);
 
         var doneCounter = new AtomicInteger(0);
-
-        // 边算边写：结果经有界队列交给单 writer 线程批量落盘。
-        // 旧实现把全部行驻留内存（384天≈12GB、954天≈30GB+）→ OOM/GC 悬崖；
-        // 新实现内存占用 O(批次)，且计算与写入流水线并行。
-        var writer = new FactorRowWriter(store, marketStore, session);
-        writer.start();
 
         // 预加载全市场基本面数据（串行查 H2，避免 5534 个 VT 并发撑爆连接池）
         LOG.info("Pre-loading fundamental data for {} stocks...", allCodes.size());
@@ -536,6 +548,12 @@ public final class FactorPrecomputeService {
         final var marginCacheMap = marginPreload;
         final var valuationCacheMap = valuationPreload;
 
+        // 边算边写：结果经有界队列交给单 writer 线程批量落盘。
+        // 预加载全部完成后才启动 writer；任何异常路径都必须 abort，避免泄漏平台线程。
+        var writer = new FactorRowWriter(store, marketStore, session);
+        boolean finished = false;
+        try {
+        writer.start();
         // VT 并行，信号量限流避免 H2 连接池耗尽
         int concurrency = Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
         var sem = new java.util.concurrent.Semaphore(concurrency);
@@ -580,6 +598,10 @@ public final class FactorPrecomputeService {
 
         // 全部计算完成 → 通知 writer 收尾并等待落盘完成（失败会在这里抛出）
         writer.finish();
+        finished = true;
+        } finally {
+            if (!finished) writer.abort();
+        }
     }
 
     /** 获取预计算覆盖范围。 */

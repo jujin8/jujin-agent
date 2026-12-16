@@ -25,6 +25,8 @@ import java.util.Optional;
  */
 public final class PostgresRunJobQueue implements RunJobDispatch {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(PostgresRunJobQueue.class);
     private static final String PENDING = "PENDING";
     private static final String LEASED = "LEASED";
     private static final String DONE = "DONE";
@@ -90,7 +92,29 @@ public final class PostgresRunJobQueue implements RunJobDispatch {
                 RETURNING j.*
                 """.formatted(placeholders);
         var row = db.query(sql, args.toArray()).one(Row.class);
-        return row.map(r -> new Claimed(toJob(r), r.asInt("attempts") == null ? 0 : r.asInt("attempts")));
+        if (row.isEmpty()) return Optional.empty();
+        Row r = row.get();
+        int attempts = r.asInt("attempts") == null ? 0 : r.asInt("attempts");
+        try {
+            return Optional.of(new Claimed(toJob(r), attempts));
+        } catch (RuntimeException e) {
+            // 坏 payload 不能每次领取都抛异常后停在 LEASED 反复过期重领：立即落 FAILED 终态。
+            String runId = r.asString("run_id");
+            try {
+                db.execute("UPDATE cloud_run_job SET state = ?, lease_owner = NULL, "
+                        + "lease_until = NULL, last_error = ?, updated_at = ? "
+                        + "WHERE run_id = ? AND state = ? AND lease_owner = ? AND attempts = ?",
+                    FAILED, "payload 无法解析: " + e.getMessage(), System.currentTimeMillis(),
+                    runId, LEASED, workerId, attempts);
+            } catch (RuntimeException markErr) {
+                LOG.warn("[cloud-runner] 标记坏 payload 任务失败时出错 run={}: {}",
+                    runId, markErr.getMessage());
+            }
+            LOG.warn("[cloud-runner] 任务 payload 无法解析，已标记 FAILED run={}: {}",
+                runId, e.getMessage());
+            // 保留可诊断的显式失败（调用方/测试期待拒绝坏 payload），但已落 FAILED 不再反复领取。
+            throw e;
+        }
     }
 
     /**

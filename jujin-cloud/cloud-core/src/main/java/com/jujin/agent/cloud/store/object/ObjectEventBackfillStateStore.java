@@ -58,7 +58,8 @@ public final class ObjectEventBackfillStateStore implements EventBackfillStateSt
             m.put("updatedAt", p.updatedAt());
             objects.put(BUCKET, PROGRESS,
                 JsonUtils.toJson(m).getBytes(StandardCharsets.UTF_8), "application/json");
-        } catch (Exception ignored) {
+        } catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalStateException("保存事件回填进度失败: " + e.getMessage(), e);
         }
     }
 
@@ -77,7 +78,8 @@ public final class ObjectEventBackfillStateStore implements EventBackfillStateSt
         try {
             objects.put(BUCKET, CURSOR, Integer.toString(cursor).getBytes(StandardCharsets.UTF_8),
                 "text/plain");
-        } catch (Exception ignored) {
+        } catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalStateException("保存新闻回填游标失败: " + e.getMessage(), e);
         }
     }
 

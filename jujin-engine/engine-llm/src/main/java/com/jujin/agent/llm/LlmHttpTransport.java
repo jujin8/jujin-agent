@@ -190,11 +190,16 @@ final class LlmHttpTransport {
      * 300 秒后 HTTP 请求仍未返回。
      */
     private synchronized void rebuildClient() {
-        try { http.shutdownNow(); } catch (Exception ignored) {}
+        var stale = http;
         http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
             .build();
-        LOG.warn("LLM HttpClient rebuilt — dropped stale pooled connections");
+        // 只淘汰旧 client 的空闲连接并交给它完成在途请求，不能 shutdownNow 打断同端点的并发
+        // 分析师/聊天流请求；旧 client 在途请求结束后自行回收。
+        if (stale != null) {
+            try { stale.shutdown(); } catch (Exception ignored) {}
+        }
+        LOG.warn("LLM HttpClient rebuilt — retired stale pooled connections");
     }
 
     /**
@@ -227,17 +232,20 @@ final class LlmHttpTransport {
         // 下不触发（表现为"服务活着但所有 LLM 调用挂死"，2026-10-15 实测两次）。
         // sendAsync + orTimeout 至少保证调用方能拿到异常走重试/换网关。
         HttpResponse<String> resp;
+        var rawFuture = http.sendAsync(req, HttpResponse.BodyHandlers.ofString());
         try {
-            resp = http.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+            resp = rawFuture
                 .orTimeout(deadlineSeconds, java.util.concurrent.TimeUnit.SECONDS)
                 .join();
         } catch (java.util.concurrent.CompletionException ce) {
             Throwable cause = ce.getCause() != null ? ce.getCause() : ce;
             if (cause instanceof InterruptedException || LlmRetryPolicy.isInterruption(cause)) {
+                rawFuture.cancel(true);
                 Thread.currentThread().interrupt();
                 throw LlmApiException.interrupted("LLM request interrupted", cause);
             }
             if (cause instanceof java.util.concurrent.TimeoutException) {
+                rawFuture.cancel(true);
                 throw LlmApiException.network("LLM request deadline exceeded ("
                     + deadlineSeconds + "s) — stale connection?", cause);
             }

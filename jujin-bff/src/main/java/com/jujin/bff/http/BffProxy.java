@@ -45,29 +45,42 @@ final class BffProxy {
         builder.method(exchange.getRequestMethod(),
             body.length == 0 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofByteArray(body));
+        HttpResponse<InputStream> response;
         try {
-            var response = UPSTREAM.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
-            String contentType = response.headers().firstValue("Content-Type")
-                .orElse("application/json");
-            boolean sse = contentType.toLowerCase(Locale.ROOT).contains("text/event-stream");
-            if (!sse) {
-                byte[] bytes;
-                try (InputStream in = response.body()) {
-                    bytes = in.readAllBytes();
-                }
-                recordBillIfNeeded(external, response.statusCode(), bytes, claims, billing);
-                BffApplication.send(exchange, response.statusCode(), contentType, bytes);
-                return;
+            response = UPSTREAM.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            sendUpstreamError(exchange, 502, "UPSTREAM_INTERRUPTED", "upstream_interrupted");
+            return;
+        } catch (java.net.http.HttpTimeoutException e) {
+            sendUpstreamError(exchange, 504, "UPSTREAM_TIMEOUT", "upstream_timeout");
+            return;
+        } catch (IOException e) {
+            sendUpstreamError(exchange, 502, "UPSTREAM_UNAVAILABLE", "upstream_unavailable");
+            return;
+        }
+        String contentType = response.headers().firstValue("Content-Type")
+            .orElse("application/json");
+        boolean sse = contentType.toLowerCase(Locale.ROOT).contains("text/event-stream");
+        if (!sse) {
+            byte[] bytes;
+            try (InputStream in = response.body()) {
+                bytes = in.readAllBytes();
             }
+            recordBillIfNeeded(external, response.statusCode(), bytes, claims, billing);
+            BffApplication.send(exchange, response.statusCode(), contentType, bytes);
+            return;
+        }
+        var tap = new BffStreamTap();
+        boolean settled = false;
+        // body 必须在 try-with-resources 内：sendResponseHeaders 抛错/客户端中途断开也会关闭上游流。
+        try (InputStream in = response.body()) {
             exchange.getResponseHeaders().set("Content-Type", contentType);
             exchange.getResponseHeaders().set("Cache-Control", "no-cache, no-transform");
             exchange.getResponseHeaders().set("X-Accel-Buffering", "no");
             exchange.getResponseHeaders().set("X-Request-Id", requestId);
             exchange.sendResponseHeaders(response.statusCode(), 0);
-            var tap = new BffStreamTap();
-            boolean settled = false;
-            try (InputStream in = response.body();
-                 var out = exchange.getResponseBody()) {
+            try (var out = exchange.getResponseBody()) {
                 byte[] buffer = new byte[4096];
                 int n;
                 while ((n = in.read(buffer)) != -1) {
@@ -79,15 +92,17 @@ final class BffProxy {
                 // 必须能看到已结算状态，不能依赖一个异步 finally 的竞态。
                 settle(tap.turnEnd(), claims, billing);
                 settled = true;
-            } finally {
-                if (!settled) settle(tap.turnEnd(), claims, billing);
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            BffApplication.send(exchange, 502, "application/json",
-                com.jujin.bff.json.BffJson.error("UPSTREAM_INTERRUPTED", "upstream_interrupted")
-                    .getBytes(StandardCharsets.UTF_8));
+        } finally {
+            if (!settled) settle(tap.turnEnd(), claims, billing);
         }
+    }
+
+    private static void sendUpstreamError(HttpExchange exchange, int status, String code,
+                                          String message) throws IOException {
+        BffApplication.send(exchange, status, "application/json",
+            com.jujin.bff.json.BffJson.error(code, message)
+                .getBytes(StandardCharsets.UTF_8));
     }
 
     private static void settle(BffStreamTap.TurnRef ref, BffJwt.Claims claims,
@@ -115,7 +130,7 @@ final class BffProxy {
                 billing.recordFromCloud(claims.userId(), claims.accountId(), parts[0], parts[1],
                     new String(body, StandardCharsets.UTF_8));
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             System.err.println("[bff] turn_bill 记账失败: " + e.getMessage());
         }
     }

@@ -491,6 +491,7 @@ public final class SessionStore implements SessionStorePort {
         String key = accountId + "|" + sessionId;
         seenSeq.remove(key);
         seqCounters.remove(accountId + "/" + sessionId);
+        broadcastLocks.remove(accountId + "/" + sessionId);
         live.remove(SessionKey.of(accountId, sessionId));
         progress.remove(SessionKey.of(accountId, sessionId));
         return true;

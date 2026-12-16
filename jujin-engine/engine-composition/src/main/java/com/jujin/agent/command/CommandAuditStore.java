@@ -96,7 +96,17 @@ public final class CommandAuditStore {
                 .bind("id", id)
                 .execute();
         } catch (RuntimeException e) {
-            LOG.warn("命令审计完成写入失败（不影响结果） {}: {}", id, e.getMessage());
+            LOG.warn("命令审计完成写入失败，释放 RUNNING 占位以便幂等键可重试 {}: {}",
+                id, e.getMessage());
+            // 完成写失败时不能让 RUNNING 行永久挡住同一幂等键；尽力删除该占位，使重试重新执行。
+            try {
+                databases.forAccount(accountId).query("DELETE FROM command_audit"
+                        + " WHERE account_id = :a AND id = :id AND status = :st")
+                    .bind("a", accountId).bind("id", id).bind("st", RUNNING)
+                    .execute();
+            } catch (RuntimeException cleanupErr) {
+                LOG.warn("命令审计 RUNNING 占位清理失败 {}: {}", id, cleanupErr.getMessage());
+            }
         }
     }
 

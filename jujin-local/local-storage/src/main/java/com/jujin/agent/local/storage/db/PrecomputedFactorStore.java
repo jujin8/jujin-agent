@@ -74,7 +74,7 @@ import java.util.*;
  *       重采一次脏一次且不报错** —— 由 {@code PublicStoreIdempotencyTest} 钉住</li>
  * </ol>
  */
-public final class PrecomputedFactorStore implements com.jujin.agent.storage.port.FactorStorePort , com.jujin.agent.storage.port.FactorMaintenancePort {
+public final class PrecomputedFactorStore implements com.jujin.agent.storage.port.FactorStorePort , com.jujin.agent.storage.port.FactorMaintenancePort, AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(PrecomputedFactorStore.class);
 
@@ -204,6 +204,11 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     public ReadMode readMode() { return readMode; }
     public WriteMode writeMode() { return writeMode; }
     public FactorArchive archive() { return archive; }
+
+    @Override
+    public void close() {
+        archive.close();
+    }
 
     /**
      * 因子库的**逻辑数据版本**：行数 + 最新日期 + computed_at，而不是文件 mtime。
@@ -377,35 +382,39 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
         // 分块过闸：块间让出写权，避免长批量把短期写（版本键/单日快照）堵到分钟级
         WriteGate.shared().writeChunked(rows, WriteGate.DEFAULT_CHUNK, chunk -> {
             try {
-                if (writeMode != WriteMode.V2) {
-                    db.batch(upsertFactorsSql(db))
-                        .rowsNamed(chunk.stream().map(r -> {
-                            Map<String, Object> m = new java.util.LinkedHashMap<>();
-                            m.put("code", r.code()); m.put("as_of", r.asOf());
-                            m.put("factors_json", serializeFactorMap(r.factors()));
-                            m.put("available_count", r.availableCount());
-                            return m;
-                        }).toList())
-                        .execute();
-                }
-                if (writeMode != WriteMode.JSON) {
-                    db.batch(upsertFactorsV2Sql(db))
-                        .rowsNamed(chunk.stream().map(r -> {
-                            Map<String, Object> m = new java.util.LinkedHashMap<>();
-                            m.put("code", r.code()); m.put("as_of", r.asOf());
-                            m.put("format_version", FactorCompactCodec.FORMAT_VERSION);
-                            m.put("payload", encodeFactorPayload(r.factors(), r.code(), r.asOf()));
-                            m.put("available_count", r.availableCount());
-                            m.put("factor_count", r.factors().size());
-                            return m;
-                        }).toList())
-                        .execute();
-                }
+                db.transaction(() -> {
+                    if (writeMode != WriteMode.V2) {
+                        db.batch(upsertFactorsSql(db))
+                            .rowsNamed(chunk.stream().map(r -> {
+                                Map<String, Object> m = new java.util.LinkedHashMap<>();
+                                m.put("code", r.code()); m.put("as_of", r.asOf());
+                                m.put("factors_json", serializeFactorMap(r.factors()));
+                                m.put("available_count", r.availableCount());
+                                return m;
+                            }).toList())
+                            .execute();
+                    }
+                    if (writeMode != WriteMode.JSON) {
+                        db.batch(upsertFactorsV2Sql(db))
+                            .rowsNamed(chunk.stream().map(r -> {
+                                Map<String, Object> m = new java.util.LinkedHashMap<>();
+                                m.put("code", r.code()); m.put("as_of", r.asOf());
+                                m.put("format_version", FactorCompactCodec.FORMAT_VERSION);
+                                m.put("payload", encodeFactorPayload(r.factors(), r.code(), r.asOf()));
+                                m.put("available_count", r.availableCount());
+                                m.put("factor_count", r.factors().size());
+                                return m;
+                            }).toList())
+                            .execute();
+                    }
+                });
             } catch (Exception e) {
-                LOG.error("batch upsert failed ({} rows, mode={}/{}): {}",
+                LOG.error("batch upsert failed ({} rows, mode={}/{}): {}, falling back row-by-row",
                     chunk.size(), readMode, writeMode, e.getMessage(), e);
-                // 回退到逐条写入（同线程内重入写闸）；编码错误会在逐条路径上再次显式抛出
-                for (FactorRow r : chunk) persistFactorRow(r, null);
+                // 整块在一个事务里回退逐条写入；失败则整块回滚并显式抛出，不留半截数据
+                db.transaction(() -> {
+                    for (FactorRow r : chunk) persistFactorRow(r, null);
+                });
             }
         });
     }
@@ -419,31 +428,35 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
         if (rows.isEmpty()) return;
         WriteGate.shared().writeChunked(rows, WriteGate.DEFAULT_CHUNK, chunk -> {
             try {
-                if (writeMode != WriteMode.V2) {
-                    db.batch(upsertTechSql(db))
-                        .rowsNamed(chunk.stream().map(r -> {
-                            Map<String, Object> m = new java.util.LinkedHashMap<>();
-                            m.put("code", r.code()); m.put("as_of", r.asOf());
-                            m.put("indicators_json", r.indicatorsJson());
-                            return m;
-                        }).toList())
-                        .execute();
-                }
-                if (writeMode != WriteMode.JSON) {
-                    db.batch(upsertTechV2Sql(db))
-                        .rowsNamed(chunk.stream().map(r -> {
-                            Map<String, Object> m = new java.util.LinkedHashMap<>();
-                            m.put("code", r.code()); m.put("as_of", r.asOf());
-                            m.put("format_version", FactorCompactCodec.FORMAT_VERSION);
-                            m.put("payload", encodeTechPayload(r.indicatorsJson(), r.code(), r.asOf()));
-                            return m;
-                        }).toList())
-                        .execute();
-                }
+                db.transaction(() -> {
+                    if (writeMode != WriteMode.V2) {
+                        db.batch(upsertTechSql(db))
+                            .rowsNamed(chunk.stream().map(r -> {
+                                Map<String, Object> m = new java.util.LinkedHashMap<>();
+                                m.put("code", r.code()); m.put("as_of", r.asOf());
+                                m.put("indicators_json", r.indicatorsJson());
+                                return m;
+                            }).toList())
+                            .execute();
+                    }
+                    if (writeMode != WriteMode.JSON) {
+                        db.batch(upsertTechV2Sql(db))
+                            .rowsNamed(chunk.stream().map(r -> {
+                                Map<String, Object> m = new java.util.LinkedHashMap<>();
+                                m.put("code", r.code()); m.put("as_of", r.asOf());
+                                m.put("format_version", FactorCompactCodec.FORMAT_VERSION);
+                                m.put("payload", encodeTechPayload(r.indicatorsJson(), r.code(), r.asOf()));
+                                return m;
+                            }).toList())
+                            .execute();
+                    }
+                });
             } catch (Exception e) {
-                LOG.error("batch upsert tech failed ({} rows, mode={}/{}): {}",
+                LOG.error("batch upsert tech failed ({} rows, mode={}/{}): {}, falling back row-by-row",
                     chunk.size(), readMode, writeMode, e.getMessage(), e);
-                for (TechRow r : chunk) persistTechRow(r.code(), r.asOf(), r.indicatorsJson());
+                db.transaction(() -> {
+                    for (TechRow r : chunk) persistTechRow(r.code(), r.asOf(), r.indicatorsJson());
+                });
             }
         });
     }
@@ -549,8 +562,10 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
     private void truncateTechInternal() {
         // 过写闸：清表也是写，别的写路径都在闸内，这里曾是唯一例外
         WriteGate.shared().write(() -> {
-            db.execute("DELETE FROM tech_indicators");
-            db.execute("DELETE FROM tech_indicators_v2");
+            db.transaction(() -> {
+                db.execute("DELETE FROM tech_indicators");
+                db.execute("DELETE FROM tech_indicators_v2");
+            });
             LOG.info("Truncated tech_indicators (json + v2)");
         });
     }
@@ -750,10 +765,12 @@ public final class PrecomputedFactorStore implements com.jujin.agent.storage.por
         // 过写闸：这是最危险的一条写路径（一次清四张表），却在 2026-11-10 之前完全绕过了闸。
         // catalog 保留：名称↔id 的对应关系与数据无关，清掉只会让下次写入重新分配。
         WriteGate.shared().write(() -> {
-            db.execute("DELETE FROM precomputed_factors");
-            db.execute("DELETE FROM precomputed_factors_v2");
-            db.execute("DELETE FROM tech_indicators");
-            db.execute("DELETE FROM tech_indicators_v2");
+            db.transaction(() -> {
+                db.execute("DELETE FROM precomputed_factors");
+                db.execute("DELETE FROM precomputed_factors_v2");
+                db.execute("DELETE FROM tech_indicators");
+                db.execute("DELETE FROM tech_indicators_v2");
+            });
             LOG.info("Reset all precomputed tables (rows cleared, schema/catalog kept)");
         });
     }

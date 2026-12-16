@@ -34,24 +34,32 @@ public final class JsonlCacheWriter {
             new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
     }
 
-    /** 异步追加一行；同一 writer 的写入串行执行。 */
-    public void appendAsync(Path file, String content) {
-        if (content == null || content.isBlank()) return;
-        writeExecutor.submit(() -> {
-            try {
+    /** 异步追加一行；同一 writer 的写入串行执行。返回的 future 完成/失败可被需要去重清理的调用方观察。 */
+    public java.util.concurrent.CompletableFuture<Void> appendAsync(Path file, String content) {
+        if (content == null || content.isBlank()) {
+            return java.util.concurrent.CompletableFuture.completedFuture(null);
+        }
+        try {
+            return java.util.concurrent.CompletableFuture.runAsync(() -> {
                 try {
-                    rollIfNeeded(file);
-                } catch (IOException rollErr) {
-                    LOG.warn("{} roll failed for {} ({}), appending anyway",
-                        kind, file.getFileName(), rollErr.getMessage());
+                    try {
+                        rollIfNeeded(file);
+                    } catch (IOException rollErr) {
+                        LOG.warn("{} roll failed for {} ({}), appending anyway",
+                            kind, file.getFileName(), rollErr.getMessage());
+                    }
+                    StoreFormat.writeMetaIfAbsent(file, kind, 1);
+                    Files.writeString(file, content,
+                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                } catch (IOException e) {
+                    LOG.warn("{} append failed for {}: {}", kind, file.getFileName(), e.getMessage());
+                    throw new java.util.concurrent.CompletionException(e);
                 }
-                StoreFormat.writeMetaIfAbsent(file, kind, 1);
-                Files.writeString(file, content,
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } catch (IOException e) {
-                LOG.warn("{} append failed for {}: {}", kind, file.getFileName(), e.getMessage());
-            }
-        });
+            }, writeExecutor);
+        } catch (RuntimeException e) {
+            LOG.warn("{} append submit failed for {}: {}", kind, file.getFileName(), e.getMessage());
+            return java.util.concurrent.CompletableFuture.failedFuture(e);
+        }
     }
 
     /** 向手工拼的 JSONL 对象追加一个数值字段；null 跳过。 */

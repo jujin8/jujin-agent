@@ -277,14 +277,24 @@ public final class PostgresFactorStore implements FactorStorePort, FactorMainten
         long ingest = activeSession != null ? activeSession.factorIngest
             : active(FACTOR_DATASET).orElse(-1L);
         long now = System.currentTimeMillis();
+        // catalog id 分配可能撞唯一键重试（autocommit）；必须在批量事务外先完成，
+        // 否则事务内唯一键冲突会让 PostgreSQL 事务进入 25P02 无法继续。
+        var encodedFactors = new Object[rows.size()];
+        if (ingest > 0) {
+            for (int i = 0; i < rows.size(); i++) {
+                var factors = rows.get(i).factors() == null ? Map.<String, Double>of() : rows.get(i).factors();
+                var byId = new HashMap<Integer, Double>();
+                for (var e : factors.entrySet()) {
+                    byId.put(catalog.idOf(CloudFactorCatalog.FACTOR, e.getKey()), e.getValue());
+                }
+                encodedFactors[i] = FactorCompactCodec.encode(byId);
+            }
+        }
         db.transaction(() -> {
-            for (FactorRow row : rows) {
+            for (int i = 0; i < rows.size(); i++) {
+                FactorRow row = rows.get(i);
                 var factors = row.factors() == null ? Map.<String, Double>of() : row.factors();
                 if (ingest > 0) {
-                    var byId = new HashMap<Integer, Double>();
-                    for (var e : factors.entrySet()) {
-                        byId.put(catalog.idOf(CloudFactorCatalog.FACTOR, e.getKey()), e.getValue());
-                    }
                     db.execute("INSERT INTO cloud_factor_v2(code, as_of, format_version, payload, "
                             + "available_count, factor_count, ingest_id) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (code, as_of, ingest_id) "
@@ -292,7 +302,7 @@ public final class PostgresFactorStore implements FactorStorePort, FactorMainten
                             + "payload = EXCLUDED.payload, available_count = EXCLUDED.available_count, "
                             + "factor_count = EXCLUDED.factor_count",
                         row.code(), row.asOf(), FactorCompactCodec.FORMAT_VERSION,
-                        FactorCompactCodec.encode(byId), row.availableCount(), factors.size(), ingest);
+                        encodedFactors[i], row.availableCount(), factors.size(), ingest);
                 } else {
                     db.execute("INSERT INTO cloud_factor(code, as_of, payload, available_count, "
                             + "factor_count, computed_at) VALUES (?, ?, ?, ?, ?, ?) "
@@ -313,20 +323,27 @@ public final class PostgresFactorStore implements FactorStorePort, FactorMainten
         long ingest = activeSession != null ? activeSession.techIngest
             : active(TECH_DATASET).orElse(-1L);
         long now = System.currentTimeMillis();
+        var encodedTech = new Object[rows.size()];
+        if (ingest > 0) {
+            for (int i = 0; i < rows.size(); i++) {
+                var map = decodeJsonMap(rows.get(i).indicatorsJson());
+                var byId = new HashMap<Integer, Double>();
+                for (var e : map.entrySet()) {
+                    byId.put(catalog.idOf(CloudFactorCatalog.TECH, e.getKey()), e.getValue());
+                }
+                encodedTech[i] = FactorCompactCodec.encode(byId);
+            }
+        }
         db.transaction(() -> {
-            for (TechRow row : rows) {
+            for (int i = 0; i < rows.size(); i++) {
+                TechRow row = rows.get(i);
                 if (ingest > 0) {
-                    var map = decodeJsonMap(row.indicatorsJson());
-                    var byId = new HashMap<Integer, Double>();
-                    for (var e : map.entrySet()) {
-                        byId.put(catalog.idOf(CloudFactorCatalog.TECH, e.getKey()), e.getValue());
-                    }
                     db.execute("INSERT INTO cloud_tech_v2(code, as_of, format_version, payload, "
                             + "ingest_id) VALUES (?, ?, ?, ?, ?) "
                             + "ON CONFLICT (code, as_of, ingest_id) DO UPDATE SET "
                             + "format_version = EXCLUDED.format_version, payload = EXCLUDED.payload",
                         row.code(), row.asOf(), FactorCompactCodec.FORMAT_VERSION,
-                        FactorCompactCodec.encode(byId), ingest);
+                        encodedTech[i], ingest);
                 } else {
                     db.execute("INSERT INTO cloud_tech(code, as_of, payload, computed_at) "
                             + "VALUES (?, ?, ?, ?) ON CONFLICT (code, as_of) DO UPDATE SET "

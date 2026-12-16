@@ -167,6 +167,7 @@ const saved = ref(false)
 let timer: ReturnType<typeof setInterval> | null = null
 let prefilled = false
 let testSeq = 0
+let alive = true
 
 const keyPlaceholder = computed(() => {
   if (status.value?.llm.keySource === 'account') return '已配置，留空保留当前 key'
@@ -313,10 +314,11 @@ async function startBackfill() {
 }
 
 function restartTimer() {
+  if (!alive) return
   if (timer) clearInterval(timer)
   const ms = status.value?.data.backfill.running ? 3_000 : 15_000
   timer = setInterval(() => {
-    if (setup.unavailable) return
+    if (!alive || setup.unavailable) return
     setup.load()
   }, ms)
 }
@@ -325,11 +327,16 @@ watch(() => status.value?.data.backfill.running, restartTimer)
 
 onMounted(async () => {
   await setup.load({ probe: true })
+  if (!alive) return
   restartTimer()
 })
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
+  alive = false
+  if (timer) {
+    clearInterval(timer)
+    timer = null
+  }
 })
 </script>
 

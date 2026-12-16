@@ -215,23 +215,36 @@ public final class SessionRecorder {
                         java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
                         String stop, String kind, boolean usable, String explicitTurnId) {
         try {
-            var data = new java.util.LinkedHashMap<String, Object>();
-            data.put("role", role == null ? "" : role);
-            data.put("text", text == null ? "" : text);
-            if (citations != null && !citations.isEmpty()) {
-                data.put("citations",
-                    com.jujin.agent.runtime.core.AgentCitationRegistry.toMaps(citations));
-            }
-            if (stop != null && !stop.isBlank()) data.put("stop", stop);
-            if (kind != null && !kind.isBlank()) data.put("kind", kind);
-            if (!usable) data.put("usable", false);
-            store.appendNext(accountId, sessionId,
-                s -> new EventProtocol.Envelope(EventProtocol.VERSION, s, "message",
-                    System.currentTimeMillis(), withTurnId(data, explicitTurnId)),
-                onAppend);
+            appendMessage(role, text, citations, stop, kind, usable, explicitTurnId);
         } catch (RuntimeException e) {
             LOG.warn("消息写入失败（事件缺失）: {}", e.getMessage());
         }
+    }
+
+    /** 与 {@link #message} 相同但写盘失败会抛异常：调用方明确要求“落盘成功才算成功”时用。 */
+    public void messageStrict(String role, String text,
+                              java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
+                              String stop, String kind, boolean usable, String explicitTurnId) {
+        appendMessage(role, text, citations, stop, kind, usable, explicitTurnId);
+    }
+
+    private void appendMessage(String role, String text,
+                               java.util.List<com.jujin.agent.runtime.core.AgentCitation> citations,
+                               String stop, String kind, boolean usable, String explicitTurnId) {
+        var data = new java.util.LinkedHashMap<String, Object>();
+        data.put("role", role == null ? "" : role);
+        data.put("text", text == null ? "" : text);
+        if (citations != null && !citations.isEmpty()) {
+            data.put("citations",
+                com.jujin.agent.runtime.core.AgentCitationRegistry.toMaps(citations));
+        }
+        if (stop != null && !stop.isBlank()) data.put("stop", stop);
+        if (kind != null && !kind.isBlank()) data.put("kind", kind);
+        if (!usable) data.put("usable", false);
+        store.appendNext(accountId, sessionId,
+            s -> new EventProtocol.Envelope(EventProtocol.VERSION, s, "message",
+                System.currentTimeMillis(), withTurnId(data, explicitTurnId)),
+            onAppend);
     }
 
     /** 没有 assistant 正文的失败/停止轮次：给历史过滤器一个明确的结束标记。 */

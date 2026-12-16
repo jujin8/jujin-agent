@@ -102,7 +102,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, nextTick, onMounted } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { NAlert, NInput, NButton, NTag, useMessage } from 'naive-ui'
 import ChatMessageList from '../components/chat/ChatMessageList.vue'
 import DiagProgressBar from '../components/chat/DiagProgressBar.vue'
@@ -177,6 +177,7 @@ let turnFinalized = false
 let settled = false
 let settleTimer: ReturnType<typeof setTimeout> | null = null
 const SETTLE_FALLBACK_MS = 1500
+let viewAlive = true
 
 
 const examplePrompts = [
@@ -340,6 +341,12 @@ onMounted(async () => {
   }
 })
 
+onUnmounted(() => {
+  viewAlive = false
+  clearSettleTimer()
+  stream.stop()
+})
+
 async function loadPendingApproval() {
   const sid = sessionId.value || 'main'
   try {
@@ -360,6 +367,7 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
   try {
     armContinuation()
     await startSessionProgress()
+    if (!viewAlive) return
     const sid = sessionId.value || 'main'
     const data = await api.post<ApprovalDecision>(`/api/sessions/${encodeURIComponent(sid)}/approvals/`
       + `${encodeURIComponent(approval.approvalId)}/decide`,
@@ -400,8 +408,10 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
     const code = e instanceof ApiError ? e.code : ''
     if (code === 'APPROVAL_EXPIRED' || code === 'APPROVAL_NOT_FOUND') {
       pendingApproval.value = null
+      clearSettleTimer()
       thinking.value = false
       diagProgress.active = false
+      stream.stop()
       messageApi.error('审批已失效：' + (e.message || '请重新发起'))
     } else {
       failSend('审批失败：' + (e.message || '网络错误'))
@@ -470,6 +480,7 @@ async function answerQuestion(q: PendingQuestion, text: string, continueTurn: bo
   if (continueTurn) {
     armContinuationBubble()
     await startSessionProgress()
+    if (!viewAlive) return
   }
   try {
     const sid = sessionId.value || 'main'
@@ -627,6 +638,7 @@ async function beginSteerTurnMode(userMsg: ChatMsg) {
   diagProgress.tools = []
   diagProgress.analysts = []
   if (!wasActive) await startSessionProgress()
+  if (!viewAlive) return
   diagProgress.status = '已开始新一轮…'
   scrollDown()
 }
@@ -694,6 +706,7 @@ async function sendMessage() {
   try {
     // 先订阅再提交：从当前最新 seq 之后开始，避免回放历史事件串到本轮。
     await startSessionProgress()
+    if (!viewAlive) return
 
     const subscribedSid = sessionId.value || 'main'
     const data = await api.post<ChatAccepted>('/api/chat/async', {
@@ -702,6 +715,7 @@ async function sendMessage() {
       // 有审批卡 UI：让写操作走 HITL，而不是默认全放行。
       hitl: true,
     })
+    if (!viewAlive) return
 
     // 以服务端返回的 sessionId 为准：首轮若分配了新 id，预订阅的是旧 id，必须改订阅。
     const serverSid = String(data.sessionId || '')
@@ -890,6 +904,7 @@ function armContinuationBubble() {
  * 显式传 afterSeq 时直接用；否则先查 /status.lastSeq，失败按 0。
  */
 async function startSessionProgress(afterSeq?: number) {
+  if (!viewAlive) return
   const sid = sessionId.value || 'main'
   let after = afterSeq
   if (after === undefined) {
@@ -902,6 +917,7 @@ async function startSessionProgress(afterSeq?: number) {
       after = 0
     }
   }
+  if (!viewAlive) return
   stream.start(sid, after ?? 0)
 }
 

@@ -155,25 +155,34 @@ public final class WatchService implements AutoCloseable {
 
     private void runReview(String accountId, List<WatchEvent> batch) {
         long startedAt = clock.millis();
-        WatchReviewer.ReviewResult result;
-        try {
-            var account = accounts.find(accountId).orElse(null);
-            result = account == null
-                ? WatchReviewer.ReviewResult.failed("账户不存在")
-                : reviewer.review(account, List.copyOf(batch));
-        } catch (RuntimeException e) {
-            LOG.warn("[watch] 复核失败 account={}: {}", accountId, e.getMessage());
-            result = WatchReviewer.ReviewResult.failed(
-                e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-        }
-        long finishedAt = clock.millis();
         var st = state(accountId);
-        synchronized (st.lock) {
-            recordReview(accountId, batch, result, startedAt, finishedAt);
-            st.running = false;
-            if (!st.pending.isEmpty()) {
-                long wait = Math.max(1, st.lastReviewAt + minIntervalMs - clock.millis());
-                scheduleLocked(st, accountId, wait);
+        try {
+            WatchReviewer.ReviewResult result;
+            try {
+                var account = accounts.find(accountId).orElse(null);
+                result = account == null
+                    ? WatchReviewer.ReviewResult.failed("账户不存在")
+                    : reviewer.review(account, List.copyOf(batch));
+            } catch (RuntimeException e) {
+                LOG.warn("[watch] 复核失败 account={}: {}", accountId, e.getMessage());
+                result = WatchReviewer.ReviewResult.failed(
+                    e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            }
+            long finishedAt = clock.millis();
+            synchronized (st.lock) {
+                try {
+                    recordReview(accountId, batch, result, startedAt, finishedAt);
+                } catch (RuntimeException e) {
+                    LOG.warn("[watch] 记录复核结果失败 account={}: {}", accountId, e.getMessage());
+                }
+            }
+        } finally {
+            synchronized (st.lock) {
+                st.running = false;
+                if (!st.pending.isEmpty()) {
+                    long wait = Math.max(1, st.lastReviewAt + minIntervalMs - clock.millis());
+                    scheduleLocked(st, accountId, wait);
+                }
             }
         }
     }

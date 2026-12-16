@@ -208,10 +208,14 @@ setup_hint() {
 cmd_start() {
     local port=$(default_port "$1")
 
-    if running && health; then
-        echo "jujin-agent 已在运行 (PID $(agent_pid))"
-        setup_hint "$(agent_port)"
-        return 0
+    if running; then
+        if health; then
+            echo "jujin-agent 已在运行 (PID $(agent_pid))"
+            setup_hint "$(agent_port)"
+            return 0
+        fi
+        echo "ERROR: 进程在运行但 /healthz 不正常（PID $(agent_pid)）。先 stop，或查看日志。" >&2
+        return 1
     fi
     [ -f "$JAR" ] || { echo "错误: $JAR 不存在，请先 jujin-agent.sh build"; exit 1; }
 

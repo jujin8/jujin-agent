@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  * 行情刷新后的派生数据重建：按被刷新日期区间重算 cloud_snapshot 和 market_context。
  * 多次刷新通过短延迟合并为一次，避免 refreshAll 每只股票都重算全表。
  */
-public final class CloudDerivedDataRefresher implements CloudDerivedDataRefresherPort {
+public final class CloudDerivedDataRefresher implements CloudDerivedDataRefresherPort, AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(CloudDerivedDataRefresher.class);
     private static final long DEBOUNCE_MS = 1500;
@@ -39,6 +39,7 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
     private LocalDate pendingFrom;
     private LocalDate pendingTo;
     private boolean scheduled;
+    private int consecutiveFailures;
 
     @Inject
     public CloudDerivedDataRefresher(CloudDatabase database, CloudDataVersionStore versions,
@@ -55,14 +56,27 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
         if (from == null || to == null || from.isAfter(to)) return;
         pendingFrom = pendingFrom == null || from.isBefore(pendingFrom) ? from : pendingFrom;
         pendingTo = pendingTo == null || to.isAfter(pendingTo) ? to : pendingTo;
+        scheduleLocked(DEBOUNCE_MS);
+    }
+
+    private synchronized void scheduleLocked(long delayMs) {
         if (scheduled) return;
         scheduled = true;
-        executor.schedule(() -> {
-            synchronized (this) {
-                scheduled = false;
-            }
-            runNow();
-        }, DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        try {
+            executor.schedule(() -> {
+                synchronized (this) {
+                    scheduled = false;
+                }
+                try {
+                    runNow();
+                } catch (RuntimeException e) {
+                    LOG.warn("[cloud] 派生数据异步重建失败: {}", e.getMessage());
+                }
+            }, Math.max(1, delayMs), TimeUnit.MILLISECONDS);
+        } catch (RuntimeException e) {
+            scheduled = false;
+            LOG.warn("[cloud] 派生数据重建调度失败: {}", e.getMessage());
+        }
     }
 
     /** 同步执行当前合并区间；测试/关闭前显式 flush 用。 */
@@ -76,7 +90,23 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
             pendingTo = null;
         }
         if (from == null || to == null) return;
-        rebuild(from, to);
+        try {
+            rebuild(from, to);
+            synchronized (this) {
+                consecutiveFailures = 0;
+            }
+        } catch (RuntimeException e) {
+            // 失败必须保留/合并待处理区间并带退避重试，否则刷新的 bars 永远缺对应 snapshot/context。
+            synchronized (this) {
+                pendingFrom = pendingFrom == null || from.isBefore(pendingFrom) ? from : pendingFrom;
+                pendingTo = pendingTo == null || to.isAfter(pendingTo) ? to : pendingTo;
+                consecutiveFailures = Math.min(consecutiveFailures + 1, 10);
+                long delay = Math.min(30 * 60 * 1000L,
+                    30_000L << Math.min(consecutiveFailures - 1, 6));
+                scheduleLocked(delay);
+            }
+            throw e;
+        }
     }
 
     /** 运维入口：同步重建指定区间的 snapshot 和 market_context。 */
@@ -143,6 +173,12 @@ public final class CloudDerivedDataRefresher implements CloudDerivedDataRefreshe
                 ON CONFLICT (code, market, as_of, ingest_id) DO NOTHING
                 """, universe, bars.get().ingestId(), d);
         }
+    }
+
+    /** 停机时停止定时器（未执行区间留在 pending，下次启动刷新或运维重建可补）。 */
+    @Override
+    public void close() {
+        executor.shutdownNow();
     }
 
     private void rebuildSnapshot(LocalDate from, LocalDate to) {

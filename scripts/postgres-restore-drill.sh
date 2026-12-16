@@ -23,7 +23,8 @@ for cmd in pg_dump pg_restore psql; do
 done
 
 DB_NAME="jujin_restore_drill_$(date +%Y%m%d%H%M%S)_$$"
-DUMP="${JJ_DRILL_DUMP:-$(mktemp -t jujin-restore-drill.XXXXXX.dump)}"
+DUMP=""
+AUTO_DUMP=0
 if [ -n "${JJ_DRILL_RESTORE_DSN:-}" ]; then
   RESTORE_DSN="$JJ_DRILL_RESTORE_DSN"
 else
@@ -36,6 +37,9 @@ else
 fi
 
 cleanup() {
+  if [ -n "$DUMP" ] && [ "$AUTO_DUMP" = "1" ] && [ "${JJ_DRILL_KEEP:-0}" != "1" ]; then
+    rm -f "$DUMP" || true
+  fi
   if [ "${JJ_DRILL_KEEP:-0}" = "1" ]; then
     echo "[pg-restore-drill] keep temp db: $DB_NAME" >&2
     return
@@ -44,6 +48,13 @@ cleanup() {
     -c "DROP DATABASE IF EXISTS \"$DB_NAME\"" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+
+if [ -n "${JJ_DRILL_DUMP:-}" ]; then
+  DUMP="$JJ_DRILL_DUMP"
+else
+  DUMP="$(mktemp -t jujin-restore-drill.XXXXXX.dump)"
+  AUTO_DUMP=1
+fi
 
 echo "[pg-restore-drill] dump source"
 pg_dump --format=custom --no-owner --no-privileges \
@@ -69,7 +80,4 @@ version=$(psql "$RESTORE_DSN" -v ON_ERROR_STOP=1 -qAt \
   -c "SELECT COUNT(*) FROM cloud_data_version" 2>/dev/null || echo "n/a")
 echo "[pg-restore-drill] tables=$tables cloud_data_version=$version"
 
-if [ "${JJ_DRILL_KEEP:-0}" != "1" ]; then
-  rm -f "$DUMP"
-fi
 echo "[pg-restore-drill] OK"

@@ -126,11 +126,21 @@ public final class ProfileHandlers {
         }
 
         private static BigDecimal toBigDecimal(Object raw, double def) {
-            if (raw instanceof Number n) return BigDecimal.valueOf(n.doubleValue());
-            if (raw instanceof String s && !s.isBlank()) {
-                try { return new BigDecimal(s); } catch (Exception ignored) {}
+            if (raw == null) return BigDecimal.valueOf(def);
+            if (raw instanceof Number n) {
+                double v = n.doubleValue();
+                if (!Double.isFinite(v)) throw ApiSupport.badRequest("数值格式无效: " + raw);
+                return BigDecimal.valueOf(v);
             }
-            return BigDecimal.valueOf(def);
+            if (raw instanceof String s) {
+                if (s.isBlank()) return BigDecimal.valueOf(def);
+                try {
+                    return new BigDecimal(s.trim());
+                } catch (NumberFormatException e) {
+                    throw ApiSupport.badRequest("数值格式无效: " + raw);
+                }
+            }
+            throw ApiSupport.badRequest("数值格式无效: " + raw);
         }
     }
 
