@@ -109,6 +109,26 @@ class PortfolioAttributionCalculatorTest {
         assertEquals(0.05, r.industries().get(0).bReturn(), 1e-9, "等权基准：(10%+0)/2");
     }
 
+    @Test
+    void marketCapModeFallsBackToEqualWeightWhenCapsMissing() {
+        var history = history(Map.of("600001", 0.10, "600002", 0.00), 3);
+        var cls = new FakeClassification();
+        cls.add("600001", "甲", "银行");
+        cls.add("600002", "乙", "银行");
+        var holdings = List.of(
+            new PortfolioAttributionCalculator.HoldingInput("600001", "甲", 100, 11.0, "银行"));
+
+        var r = PortfolioAttributionCalculator.compute(holdings, 0, history, cls,
+            Map.of(), true, Map.of(), new int[]{3});
+
+        var bank = row(r, "银行");
+        assertEquals(0.05, bank.bReturn(), 1e-9, "缺市值时主收益退回等权");
+        var trend = r.trends().stream().filter(t -> t.industry().equals("银行"))
+            .findFirst().orElseThrow();
+        assertEquals(0.05, trend.returns().get(3), 1e-9,
+            "缺市值时窗口趋势也要退回等权，不能给 NaN");
+    }
+
     // ── helpers ────────────────────────────────────────────
 
     private static PortfolioAttributionCalculator.IndustryRow row(

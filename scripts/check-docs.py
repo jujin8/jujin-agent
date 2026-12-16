@@ -44,7 +44,7 @@ def check_group(rel: str, pattern: str, expected: list, what: str) -> None:
 # ── 1) 顶层工程数与全 reactor POM 数 ──
 modules = re.findall(r"<module>([^<]+)</module>", read("pom.xml"))
 module_count = len(modules)
-pom_count = len([p for p in Path(".").rglob("pom.xml") if "target" not in p.parts])
+pom_count = len([p for p in ROOT.rglob("pom.xml") if "target" not in p.parts])
 check_group("README.md", r"## 项目结构（(\d+) 个顶层工程 / (\d+) 个 Maven reactor 项目）",
             [module_count, pom_count], "顶层工程/Reactor 项目数")
 check_group("AGENTS.md", r"^(\d+) 个顶层工程，共 (\d+) 个 Maven reactor 项目", [module_count, pom_count], "顶层工程/Reactor 项目数")

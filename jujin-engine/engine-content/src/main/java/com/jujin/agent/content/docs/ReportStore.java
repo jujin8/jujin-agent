@@ -117,8 +117,13 @@ public final class ReportStore {
         }
 
         String slug = slugify(d.title());
-        String mdKey = prefix(accountId) + "agent-" + LocalDate.now() + "-" + slug + ".md";
-        String htmlKey = prefix(accountId) + "agent-" + LocalDate.now() + "-" + slug + ".html";
+        // 同一天同名报告也必须落不同对象键：reportId 是正文哈希，取前 12 位做稳定后缀
+        // （同一草稿重复存档键不变，幂等；不同正文/标题不会互相覆盖）。
+        String hash = d.reportId().startsWith("report:")
+            ? d.reportId().substring("report:".length()) : DocumentStore.sha256(d.reportId());
+        String suffix = hash.length() > 12 ? hash.substring(0, 12) : hash;
+        String mdKey = prefix(accountId) + "agent-" + LocalDate.now() + "-" + slug + "-" + suffix + ".md";
+        String htmlKey = prefix(accountId) + "agent-" + LocalDate.now() + "-" + slug + "-" + suffix + ".html";
 
         objects.put(BUCKET, mdKey, mdContent(d).getBytes(StandardCharsets.UTF_8),
             "text/markdown; charset=utf-8");
@@ -257,6 +262,8 @@ public final class ReportStore {
                     }
                 }
             }
+        } catch (IOException e) {
+            issues.add(new IndexAudit.Issue("STORAGE_ERROR", accountId, e.getMessage()));
         } catch (RuntimeException e) {
             issues.add(new IndexAudit.Issue("INDEX_ERROR", accountId, e.getMessage()));
         }
@@ -303,9 +310,16 @@ public final class ReportStore {
                 String id = r.asString("report_id");
                 String md = r.asString("md_key");
                 String html = r.asString("html_key");
-                boolean mdMissing = md != null && !md.isBlank() && !exists(md);
-                boolean htmlMissing = html != null && !html.isBlank() && !exists(html)
-                    && (md == null || md.isBlank() || !exists(md));
+                boolean mdMissing;
+                boolean htmlMissing;
+                try {
+                    mdMissing = md != null && !md.isBlank() && !exists(md);
+                    htmlMissing = html != null && !html.isBlank() && !exists(html)
+                        && (md == null || md.isBlank() || !exists(md));
+                } catch (IOException io) {
+                    LOG.warn("报告索引修复跳过 {}（存储读取失败）: {}", id, io.getMessage());
+                    continue;
+                }
                 boolean missing = mdMissing || htmlMissing;
                 if (missing && pruneDangling) {
                     actions.add(new IndexRepair.Action("PRUNE_DANGLING_REPORT", id,
@@ -326,12 +340,9 @@ public final class ReportStore {
         return List.copyOf(actions);
     }
 
-    private boolean exists(String key) {
-        try {
-            return objects.get(BUCKET, key).isPresent();
-        } catch (IOException e) {
-            return false;
-        }
+    private boolean exists(String key) throws IOException {
+        // I/O 失败 ≠ 对象不存在：调用方必须区分，不能在读取故障时把有效索引当作悬空删除。
+        return objects.get(BUCKET, key).isPresent();
     }
 
     /** 对象键 → 展示用文件名。 */
@@ -362,6 +373,10 @@ public final class ReportStore {
     /** 按对象键读取正文；HTML key 在对象不存在时由 Markdown 按需渲染。 */
     public Optional<byte[]> bodyOf(String accountId, String key) {
         requireAccount(accountId);
+        if (key == null || key.isBlank()) return Optional.empty();
+        if (!key.startsWith(prefix(accountId))) {
+            throw new IllegalArgumentException("对象键不属于当前账户: " + key);
+        }
         try {
             var raw = objects.get(BUCKET, key);
             if (raw.isPresent() || key == null || !key.endsWith(".html")) return raw;

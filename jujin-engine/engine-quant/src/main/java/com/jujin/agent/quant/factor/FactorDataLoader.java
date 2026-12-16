@@ -190,14 +190,16 @@ final class FactorDataLoader {
         List<FactorEngine.FundLine> parsedFunds = funds;
         if (parsedFunds == null) {
             List<String> raw;
+            boolean acquired = false;
             try {
                 H2_QUOTA.acquire();
+                acquired = true;
                 raw = finDataStore.queryHistory(code, to, 90, 32);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return null;
             } finally {
-                H2_QUOTA.release();
+                if (acquired) H2_QUOTA.release();
             }
             // 把基本面预解析为 FundLine 对象列表（每股票一次 JSON 解析，逐日二分截断复用）
             parsedFunds = parseFundLines(raw);

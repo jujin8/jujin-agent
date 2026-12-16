@@ -102,6 +102,10 @@ class AccountStoreTest {
 
         assertEquals(AccountContext.LOCAL_ID, store.current().accountId(), "损坏时回落 local 自愈");
         assertEquals(1, store.list().size());
+        try (var files = Files.list(accountsFile.getParent())) {
+            assertTrue(files.anyMatch(p -> p.getFileName().toString().startsWith("accounts.json.corrupt-")),
+                "损坏原文件必须先备份，不能被 seed 覆盖丢失");
+        }
     }
 
     // ── 隔离：切账户即换数据域 ───────────────────────────────

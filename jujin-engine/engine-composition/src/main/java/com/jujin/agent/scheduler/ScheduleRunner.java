@@ -173,7 +173,8 @@ public final class ScheduleRunner implements AutoCloseable {
             : ScheduleStore.retryAt(nextFailureCount, now);
         try {
             store.closeRun(accountId, runId, ok ? "ok" : "failed", ok, text, error, silent, null);
-            store.setFingerprints(accountId, s.id(), resultHash, dataSig);
+            // 失败运行不能污染“上次成功数据签名”：否则重试成功时会因签名相同被误判静默。
+            if (ok) store.setFingerprints(accountId, s.id(), resultHash, dataSig);
             finishSchedule(accountId, s, leaseOwner, next, ok, error);
         } catch (RuntimeException e) {
             LOG.warn("[schedule] 记录结果失败 {}: {}", s.id(), e.getMessage());

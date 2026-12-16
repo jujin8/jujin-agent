@@ -18,7 +18,8 @@ import java.time.format.DateTimeFormatter;
  *
  * <h3>产出文件</h3>
  * <ol>
- *   <li>{@code latest_result.json} — 最新结果（每次覆盖，方便快速查看）</li>
+ *   <li>{@code latest_{strategyId}_result.json} — 各策略最新结果（每次覆盖；
+ *       旧版本 {@code latest_result.json} 仍兼容读取）</li>
  *   <li>{@code {strategyId}_{start}_{end}_{timestamp}.{runId}.json}
  *       — 版本快照，runId 由 {@code BacktestJobService} 生成，
  *       用于 {@code GET /api/backtest/results/{runId}} 精确查找</li>
@@ -27,7 +28,7 @@ import java.time.format.DateTimeFormatter;
  *
  * <h3>并发安全</h3>
  * <p>多个 virtual thread 可能同时完成回测。版本快照因包含唯一 runId 天然隔离；
- * {@code latest_result.json} 和 {@code log.jsonl} 的写入在 {@code synchronized}
+ * {@code latest_*_result.json} 和 {@code log.jsonl} 的写入在 {@code synchronized}
  * 块内执行，防止行交错和文件损坏。
  */
 public final class FileBacktestResultRepository implements BacktestResultRepository {
@@ -73,7 +74,7 @@ public final class FileBacktestResultRepository implements BacktestResultReposit
             var now = LocalDateTime.now().format(TS_FMT);
             var metrics = result.metrics();
 
-            // 并发保护：多个 virtual thread 同时写 log.jsonl / latest_result.json
+            // 并发保护：多个 virtual thread 同时写 log.jsonl / latest_*_result.json
             // 时不会交错。版本快照因包含唯一 runId 天然隔离。
             synchronized (FileBacktestResultRepository.class) {
                 // 1. 最新结果（按策略分文件，避免并发覆盖）
@@ -85,21 +86,27 @@ public final class FileBacktestResultRepository implements BacktestResultReposit
                     result.strategyId(), cfg.startDate(), cfg.endDate(), now, runId);
                 Files.writeString(outputDir.resolve(verName), json);
 
-                // 3. 运行日志（追加摘要）
-                var logLine = String.format(
-                    "{\"runId\":\"%s\",\"strategy\":\"%s\",\"start\":\"%s\",\"end\":\"%s\"," +
-                    "\"totalReturn\":%.4f,\"annReturn\":%.4f,\"sharpe\":%.2f," +
-                    "\"maxDrawdown\":%.4f,\"sortino\":%.2f,\"calmar\":%.2f," +
-                    "\"winRate\":%.3f,\"trades\":%d,\"periods\":%d,\"timestamp\":\"%s\"," +
-                    "\"realtimeSupplementedStocks\":%d," +
-                    "\"realtimeSupplementedDays\":%d}\n",
-                    runId, result.strategyId(), cfg.startDate(), cfg.endDate(),
-                    metrics.totalReturn(), metrics.annualizedReturn(), metrics.sharpe(),
-                    metrics.maxDrawdown(), metrics.sortino(), metrics.calmar(),
-                    metrics.winRate(), metrics.totalTrades(), metrics.totalPeriods(), now,
-                    num(diagnostics, "realtimeSupplementedStocks"),
-                    num(diagnostics, "realtimeSupplementedDays"));
-                Files.writeString(outputDir.resolve("log.jsonl"), logLine,
+                // 3. 运行日志（追加摘要）：统一走 JSON 序列化，避免字符串拼接/locale 小数逗号破坏 JSONL。
+                var logEntry = JsonUtils.object()
+                    .put("runId", runId)
+                    .put("strategy", result.strategyId())
+                    .put("start", cfg.startDate().toString())
+                    .put("end", cfg.endDate().toString())
+                    .put("totalReturn", metrics.totalReturn())
+                    .put("annReturn", metrics.annualizedReturn())
+                    .put("sharpe", metrics.sharpe())
+                    .put("maxDrawdown", metrics.maxDrawdown())
+                    .put("sortino", metrics.sortino())
+                    .put("calmar", metrics.calmar())
+                    .put("winRate", metrics.winRate())
+                    .put("trades", metrics.totalTrades())
+                    .put("periods", metrics.totalPeriods())
+                    .put("timestamp", now)
+                    .put("realtimeSupplementedStocks",
+                        num(diagnostics, "realtimeSupplementedStocks"))
+                    .put("realtimeSupplementedDays",
+                        num(diagnostics, "realtimeSupplementedDays"));
+                Files.writeString(outputDir.resolve("log.jsonl"), JsonUtils.toJson(logEntry) + "\n",
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             }
 
@@ -129,14 +136,19 @@ public final class FileBacktestResultRepository implements BacktestResultReposit
     @Override
     public java.util.List<JsonObject> recent(int limit) {
         Path log = outputDir.resolve("log.jsonl");
-        if (!Files.exists(log)) return java.util.List.of();
-        try {
-            var lines = Files.readAllLines(log);
-            int from = Math.max(0, lines.size() - Math.max(0, limit));
+        if (!Files.exists(log) || limit <= 0) return java.util.List.of();
+        try (var reader = Files.newBufferedReader(log, java.nio.charset.StandardCharsets.UTF_8)) {
+            // 顺序流式读取，只保留末尾 limit 条非空摘要；不再整文件读入或依赖“读全部行再切尾”。
+            var tail = new java.util.ArrayDeque<String>();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank()) continue;
+                tail.addLast(line);
+                if (tail.size() > limit) tail.removeFirst();
+            }
             var out = new java.util.ArrayList<JsonObject>();
-            for (int i = from; i < lines.size(); i++) {
-                if (lines.get(i).isBlank()) continue;
-                var obj = JsonUtils.parseObject(lines.get(i));
+            for (String raw : tail) {
+                var obj = JsonUtils.parseObject(raw);
                 if (obj != null) out.add(obj);
             }
             java.util.Collections.reverse(out);
@@ -149,27 +161,35 @@ public final class FileBacktestResultRepository implements BacktestResultReposit
     @Override
     public java.util.Optional<JsonObject> latest() {
         if (!Files.isDirectory(outputDir)) return java.util.Optional.empty();
-        var legacy = outputDir.resolve("latest_result.json");
-        Path chosen = Files.exists(legacy) ? legacy : null;
-        if (chosen == null) {
-            try (var files = Files.list(outputDir)) {
-                chosen = files
-                    .filter(p -> p.getFileName().toString().startsWith("latest_")
-                        && p.getFileName().toString().endsWith("_result.json"))
-                    .max(java.util.Comparator.comparingLong(p -> {
-                        try { return Files.getLastModifiedTime(p).toMillis(); }
-                        catch (IOException e) { return 0L; }
-                    }))
-                    .orElse(null);
-            } catch (IOException e) {
-                return java.util.Optional.empty();
-            }
+        Path chosen;
+        try (var files = Files.list(outputDir)) {
+            // 旧版本只有 latest_result.json；升级后新结果写 latest_<strategy>_result.json。
+            // 必须按修改时间取最新，不能只要旧文件还在就永远返回旧快照。
+            chosen = files
+                .filter(p -> {
+                    String name = p.getFileName().toString();
+                    return "latest_result.json".equals(name)
+                        || (name.startsWith("latest_") && name.endsWith("_result.json"));
+                })
+                .max(java.util.Comparator.comparingLong(FileBacktestResultRepository::mtime)
+                    .thenComparing(p -> p.getFileName().toString()))
+                .orElse(null);
+        } catch (IOException e) {
+            return java.util.Optional.empty();
         }
         if (chosen == null) return java.util.Optional.empty();
         try {
             return java.util.Optional.ofNullable(JsonUtils.parseObject(Files.readString(chosen)));
         } catch (IOException e) {
             return java.util.Optional.empty();
+        }
+    }
+
+    private static long mtime(Path p) {
+        try {
+            return Files.getLastModifiedTime(p).toMillis();
+        } catch (IOException e) {
+            return 0L;
         }
     }
 

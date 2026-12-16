@@ -208,7 +208,12 @@ public final class TurnRunner implements AutoCloseable {
      * <p>代数用于"只有本轮才能收尾"：收尾前比对代数，迟到的旧轮不会覆盖新轮。
      */
     private final java.util.concurrent.atomic.AtomicLong runGeneration =
-        new java.util.concurrent.atomic.AtomicLong();
+        new java.util.concurrent.atomic.AtomicLong(initialGenerationSeed());
+    /** 跨副本唯一：不能从 0 开始（否则每个副本都产生 generation=1，租约围栏会串号）。 */
+    private static long initialGenerationSeed() {
+        return java.util.concurrent.ThreadLocalRandom.current()
+            .nextLong(1, Long.MAX_VALUE - 1_000_000L);
+    }
     /** 会话 → 当前执行中的 turnId（插话需要把 user 消息挂到正在跑的这一轮）。 */
     private final java.util.Map<SessionKey, String> activeTurns =
         new ConcurrentHashMap<>();

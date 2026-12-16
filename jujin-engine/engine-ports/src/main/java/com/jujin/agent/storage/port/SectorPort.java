@@ -18,7 +18,7 @@ public interface SectorPort {
     /** 某个来源/板块类型的最新快照日期。 */
     Optional<LocalDate> latestDate(String source, String type);
 
-    /** 某来源/板块类型在时间窗内的日序列（按日期升序）。 */
+    /** 某来源/板块类型在时间窗内的日序列（按日期升序，最早在前）。 */
     List<SectorDay> query(String source, String type, LocalDate from, LocalDate to);
 
     /** 现有 source/type 组合（板块热度预计算用）。 */

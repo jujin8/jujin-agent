@@ -157,4 +157,29 @@ class BffPostgresStoreTest {
         assertEquals(BffTopup.Status.PAID,
             store.markPaid(first.id(), "pay-2").status());
     }
+
+    @Test
+    void atomicMarkPaidCreditsWalletOnceAndNeverAfterFailed() throws Exception {
+        var topups = new BffPostgresTopupStore(pg);
+        var wallets = new BffPostgresWalletStore(pg);
+        String account = "acct-" + UUID.randomUUID();
+        var paid = topups.create(account, new BigDecimal("5.00"), "CNY", "idem-paid-" + UUID.randomUUID());
+        assertEquals(BffTopup.Status.PAID,
+            topups.markPaidAndCredit(paid.id(), "pay-1", new BigDecimal("5.00")).status());
+        assertEquals(0, new BigDecimal("5.00").compareTo(wallets.wallet(account).balance()));
+
+        // 重复回调：状态已终态，不重复加钱。
+        assertEquals(BffTopup.Status.PAID,
+            topups.markPaidAndCredit(paid.id(), "pay-2", new BigDecimal("5.00")).status());
+        assertEquals(0, new BigDecimal("5.00").compareTo(wallets.wallet(account).balance()));
+
+        // 已失败订单不能被迟到支付回调重新入账。
+        String failedAccount = "acct-" + UUID.randomUUID();
+        var failed = topups.create(failedAccount, new BigDecimal("7.00"), "CNY",
+            "idem-failed-" + UUID.randomUUID());
+        assertEquals(BffTopup.Status.FAILED, topups.markFailed(failed.id()).status());
+        assertEquals(BffTopup.Status.FAILED,
+            topups.markPaidAndCredit(failed.id(), "pay-late", new BigDecimal("7.00")).status());
+        assertEquals(0, BigDecimal.ZERO.compareTo(wallets.wallet(failedAccount).balance()));
+    }
 }

@@ -65,7 +65,7 @@ HTTP="$(curl -sS -N --max-time "$CLOUD_DIAGNOSIS_TIMEOUT_SECONDS" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Accept: text/event-stream' \
   -o "$OUT" -w '%{http_code}' \
-  "$CLOUD_AGENT_URL/internal/v1/diagnose/$CLOUD_DIAGNOSIS_CODE/stream?mode=$CLOUD_DIAGNOSIS_MODE")"
+  "$CLOUD_AGENT_URL/internal/v1/analysis/$CLOUD_DIAGNOSIS_CODE/stream?mode=$CLOUD_DIAGNOSIS_MODE")"
 RC=$?
 set -e
 ELAPSED=$(( $(date +%s) - START ))

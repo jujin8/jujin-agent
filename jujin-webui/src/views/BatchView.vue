@@ -14,6 +14,7 @@
       <NTab name="value">价值型</NTab>
       <NTab name="momentum">动量型</NTab>
       <NTab name="garp">成长型(GARP)</NTab>
+      <NTab name="aigu">艾古型(AIGU)</NTab>
     </NTabs>
     <div style="margin-top:8px">
       <NDataTable size="small" :columns="batchColumns" :data="batchDisplay"

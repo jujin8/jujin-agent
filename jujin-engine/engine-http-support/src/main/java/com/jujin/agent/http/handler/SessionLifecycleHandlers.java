@@ -123,7 +123,9 @@ public final class SessionLifecycleHandlers {
         private final com.jujin.agent.harness.loop.TurnLeaseStore leases;
         /** rewind 的租约代数仅需唯一；与 TurnRunner 的代数不需要共用。 */
         private static final java.util.concurrent.atomic.AtomicLong REWIND_GENERATION =
-            new java.util.concurrent.atomic.AtomicLong();
+            new java.util.concurrent.atomic.AtomicLong(
+                java.util.concurrent.ThreadLocalRandom.current()
+                    .nextLong(1, Long.MAX_VALUE - 1_000_000L));
 
         @Inject
         public Rewind(SessionStorePort store,

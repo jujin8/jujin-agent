@@ -529,7 +529,11 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
             return ToolResult.failed("shares 必须是正整数。");
         }
         int shares = ((Number) args.get("shares")).intValue();
-        BigDecimal price = decimal(args.get("price"));
+        Object rawPrice = args.get("price");
+        BigDecimal price = decimal(rawPrice);
+        boolean priceSupplied = rawPrice != null
+            && !(rawPrice instanceof String s && s.isBlank());
+        if (priceSupplied && price == null) return ToolResult.failed("price 必须是合法数字。");
         if (price != null && price.signum() <= 0) return ToolResult.failed("price 必须 > 0。");
 
         Market m = Market.detect(code);

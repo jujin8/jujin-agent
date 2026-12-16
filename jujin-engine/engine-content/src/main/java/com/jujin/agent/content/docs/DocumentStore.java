@@ -265,7 +265,8 @@ public final class DocumentStore {
                 .toList();
         } catch (RuntimeException e) {
             LOG.warn("索引读取失败: {}", e.getMessage());
-            return List.of();
+            throw new com.jujin.agent.storage.DataReadException(
+                "document_index:" + accountId, "文档索引读取失败", e);
         }
     }
 

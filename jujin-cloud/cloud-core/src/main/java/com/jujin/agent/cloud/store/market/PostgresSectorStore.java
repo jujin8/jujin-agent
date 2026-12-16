@@ -62,7 +62,7 @@ public final class PostgresSectorStore extends ReferenceReadSupport
         args.add(id.get());
         if (from != null) { sql.append(" AND as_of >= ?"); args.add(from); }
         if (to != null) { sql.append(" AND as_of <= ?"); args.add(to); }
-        sql.append(" ORDER BY as_of DESC");
+        sql.append(" ORDER BY as_of ASC");
         var byDay = new LinkedHashMap<LocalDate, List<SectorEntry>>();
         for (Row r : db.query(sql.toString(), args.toArray()).list(Row.class)) {
             var d = r.asLocalDate("as_of");
@@ -93,7 +93,11 @@ public final class PostgresSectorStore extends ReferenceReadSupport
         if (id.isEmpty()) return "";
         return db.query("SELECT COUNT(*) AS n, MAX(as_of) AS d FROM cloud_sector_snapshot "
                 + "WHERE ingest_id = ?", id.get()).one(Row.class)
-            .map(r -> r.asLong("n") + "@" + r.asString("d"))
+            .map(r -> {
+                long n = r.asLong("n") == null ? 0 : r.asLong("n");
+                String d = r.asString("d");
+                return n <= 0 || d == null || d.isBlank() ? "" : n + "@" + d;
+            })
             .orElse("");
     }
 }

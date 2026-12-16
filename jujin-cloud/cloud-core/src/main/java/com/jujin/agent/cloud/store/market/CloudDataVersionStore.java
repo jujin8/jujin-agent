@@ -95,6 +95,22 @@ public final class CloudDataVersionStore {
         return result.get();
     }
 
+    /** live ingest 的跨副本变更版本；无行/旧 schema 返回 0。 */
+    public long liveRevision(long ingestId) {
+        return db.query("SELECT COALESCE(live_revision, 0) AS r FROM cloud_data_ingest "
+                + "WHERE ingest_id = ?", ingestId)
+            .one(Long.class).orElse(0L);
+    }
+
+    /** live ingest 原地写入后原子递增版本，返回新版本；读侧缓存键必须纳入它。 */
+    public long bumpLiveRevision(long ingestId) {
+        return db.query("UPDATE cloud_data_ingest "
+                + "SET live_revision = COALESCE(live_revision, 0) + 1 "
+                + "WHERE ingest_id = ? RETURNING live_revision", ingestId)
+            .one(Long.class).orElseThrow(() ->
+                new IllegalStateException("live ingest 不存在，无法递增版本: " + ingestId));
+    }
+
     /** 按前缀列出已 active 的数据集（用于 factor archive 年份路由）。 */
     public java.util.List<String> datasets(String prefix) {
         return db.query("SELECT dataset FROM cloud_data_version WHERE dataset LIKE ? ORDER BY dataset",

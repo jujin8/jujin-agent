@@ -47,6 +47,23 @@ class MarketHandlersTest {
     }
 
     @Test
+    void alertAddRejectsInvalidTargetAndDirection() throws Exception {
+        var store = new FakeAlerts();
+        var service = new AlertService(store);
+        for (var params : List.of(
+                Map.of("code", "600519", "target", "not-a-number"),
+                Map.of("code", "600519", "target", "0"),
+                Map.of("code", "600519", "target", "-1"),
+                Map.of("code", "600519", "target", "10", "direction", "up"))) {
+            var ex = HttpExchangeStub.of("POST", "/api/alerts", params, Map.of(), null);
+            var error = assertThrows(com.jujin.agent.http.support.ApiException.class,
+                () -> run(() -> new MarketHandlers.AlertsAdd(service, accounts).handle(ex.exchange())));
+            assertEquals(400, error.status(), params.toString());
+        }
+        assertTrue(store.load("local").isEmpty());
+    }
+
+    @Test
     void watchlistGetAndSaveExposeExplicitMarket() throws Exception {
         var watchlist = new FakeWatchlist();
         watchlist.save("local", Market.CN, Set.of("600519"));

@@ -170,7 +170,7 @@ class FactorSyncCaliberTest {
         var kline = new FakeKline(l1Latest);
         FundamentalPort fin = (code, asOf, publishLagDays, maxQuarters) -> List.of();
         var engine = new FactorEngine(kline, fin, null, null, null, null, null);
-        var sector = new SectorHeatService(NO_SECTORS, new com.jujin.agent.local.adapters.quant.FileSectorHistory(dir));
+        var sector = new SectorHeatService(NO_SECTORS, new com.jujin.agent.local.adapters.quant.LocalSectorHistory(NO_SECTORS, index));
         var tech = new TechPrecomputeService(kline, index, store);
         return new FactorPrecomputeService(engine, index, kline, fin, store, caliber,
             null, sector, tech, null, null, null, null);

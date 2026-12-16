@@ -74,11 +74,18 @@ public final class BffWechatPayProvider implements BffPaymentProvider {
         amt.setTotal(fen(amount));
         amt.setCurrency("CNY");
         request.setAmount(amt);
-        PrepayResponse response = new NativePayService.Builder().config(sdk()).build().prepay(request);
-        if (response == null || response.getCodeUrl() == null || response.getCodeUrl().isBlank()) {
-            throw new BffPaymentException(502, "WECHAT_PAY_LINK_FAILED", "微信支付未返回 code_url");
+        try {
+            PrepayResponse response = new NativePayService.Builder().config(sdk()).build().prepay(request);
+            if (response == null || response.getCodeUrl() == null || response.getCodeUrl().isBlank()) {
+                throw new BffPaymentException(502, "WECHAT_PAY_LINK_FAILED", "微信支付未返回 code_url");
+            }
+            return new PayLink("QR", response.getCodeUrl(), response.toString());
+        } catch (BffPaymentException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new BffPaymentException(502, "WECHAT_PAY_LINK_FAILED",
+                "微信支付预下单失败: " + e.getMessage());
         }
-        return new PayLink("QR", response.getCodeUrl(), response.toString());
     }
 
     @Override
@@ -216,8 +223,11 @@ public final class BffWechatPayProvider implements BffPaymentProvider {
                 case PROCESSING -> "PROCESSING";
                 default -> "FAILED";
             };
-            return new RefundNotification(
-                refund.getRefundId() == null ? refund.getOutRefundNo() : refund.getRefundId(),
+            String baseEventId = refund.getRefundId() == null
+                ? refund.getOutRefundNo() : refund.getRefundId();
+            // 同一退款单会先后收到 PROCESSING/SUCCESS 等不同通知；事件键必须带状态，
+            // 否则第一条处理后把后续状态变化也当成重复回调吞掉。
+            return new RefundNotification(baseEventId + ":" + status,
                 refund.getOutRefundNo(), status, body);
         } catch (RuntimeException e) {
             throw new BffPaymentException(401, "WECHAT_REFUND_SIGNATURE_INVALID",

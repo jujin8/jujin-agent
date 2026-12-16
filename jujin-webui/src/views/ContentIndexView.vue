@@ -55,6 +55,7 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
 import { api } from '../api/client'
+import { downloadBlob } from '../utils/download'
 import type { RepairList, RepairRow } from '../api/generated'
 import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NSelect, NPagination } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
@@ -111,7 +112,9 @@ const columns: DataTableColumns<RepairRow> = [
   { title: 'runId', key: 'runId', width: 100, render: row => h('span', { class: 'mono' }, row.runId.slice(0, 8)) },
 ]
 
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
@@ -121,14 +124,15 @@ async function load() {
     })
     if (filterCode.value) params.set('code', filterCode.value)
     const data = await api.get<RepairList>('/api/content-index/repairs?' + params.toString())
+    if (seq !== loadSeq) return
     account.value = data.account || ''
     total.value = Number(data.total) || 0
     codes.value = Array.isArray(data.codes) ? data.codes : []
     rows.value = Array.isArray(data.repairs) ? data.repairs : []
   } catch (e: any) {
-    error.value = '读取索引修复记录失败：' + (e?.message || '网络错误')
+    if (seq === loadSeq) error.value = '读取索引修复记录失败：' + (e?.message || '网络错误')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -136,9 +140,15 @@ function onPageChange(p: number) { page.value = p; load() }
 function onPageSizeChange(size: number) { pageSize.value = size; page.value = 1; load() }
 function onFilterChange() { page.value = 1; load() }
 
-function exportIndex(kind: 'documents' | 'reports') {
-  // JSONL 下载；需要正文时在 URL 后加 &includeBody=true
-  window.open(`/api/content-index/${kind}/export`, '_blank')
+async function exportIndex(kind: 'documents' | 'reports') {
+  // 必须经统一 API client（含 /bff/v1 映射与 Bearer 鉴权），不能 window.open 裸路径。
+  try {
+    const text = await api.text(`/api/content-index/${kind}/export`)
+    downloadBlob(new Blob([text], { type: 'application/x-ndjson;charset=utf-8' }),
+      `${kind}-index.jsonl`)
+  } catch (e: any) {
+    error.value = '导出失败：' + (e?.message || '网络错误')
+  }
 }
 
 onMounted(load)

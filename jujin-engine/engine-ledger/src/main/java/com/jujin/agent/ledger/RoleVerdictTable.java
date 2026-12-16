@@ -70,6 +70,27 @@ final class RoleVerdictTable {
         }
     }
 
+    /** 按 diagnosis_id 精确取待判角色：不被全库固定 LIMIT 窗口饿死。 */
+    List<LedgerModels.PendingRole> pendingForDiagnosis(String accountId, String diagnosisId,
+                                                       LocalDate before) {
+        AttributionDb.requireAccount(accountId);
+        if (diagnosisId == null || diagnosisId.isBlank()) return List.of();
+        try {
+            return this.db.of(accountId).query("SELECT diagnosis_id, role, as_of, market, ticker, stance"
+                    + " FROM role_verdict WHERE account_id = :a AND diagnosis_id = :d"
+                    + " AND backfilled_at IS NULL AND as_of <= :b ORDER BY as_of")
+                .bind("a", accountId).bind("d", diagnosisId).bind("b", before)
+                .list(com.jujin.freeway.db.Row.class)
+                .stream()
+                .map(r -> new LedgerModels.PendingRole(r.asString("diagnosis_id"), r.asString("role"),
+                    r.asLocalDate("as_of"), r.asString("market"), r.asString("ticker"), r.asString("stance")))
+                .toList();
+        } catch (RuntimeException e) {
+            LOG.debug("待判责查询失败: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
     /**
      * 回填一条角色判责。
      *
@@ -104,16 +125,25 @@ final class RoleVerdictTable {
     }
 
     List<LedgerModels.RoleSample> samples(String accountId, String role, String stance) {
+        return samples(accountId, role, stance, null, null);
+    }
+
+    List<LedgerModels.RoleSample> samples(String accountId, String role, String stance,
+                                          String slice, String bucket) {
         AttributionDb.requireAccount(accountId);
         var out = new java.util.ArrayList<LedgerModels.RoleSample>();
         try {
-            for (var r : this.db.of(accountId).query(
-                    "SELECT diagnosis_id, as_of, ret_at_horizon, direction_hit"
-                        + " FROM role_verdict WHERE account_id = :a AND role = :r"
-                        + " AND stance = :s AND direction_hit IS NOT NULL"
-                        + " ORDER BY as_of")
-                .bind("a", accountId).bind("r", role).bind("s", stance)
-                .list(com.jujin.freeway.db.Row.class)) {
+            boolean filtered = slice != null && !slice.isBlank()
+                && bucket != null && !bucket.isBlank();
+            String sql = "SELECT diagnosis_id, as_of, ret_at_horizon, direction_hit"
+                + " FROM role_verdict WHERE account_id = :a AND role = :r"
+                + " AND stance = :s AND direction_hit IS NOT NULL"
+                + (filtered ? " AND (" + AttributionDb.bucketExpr(slice) + ") = :bucket" : "")
+                + " ORDER BY as_of";
+            var q = this.db.of(accountId).query(sql)
+                .bind("a", accountId).bind("r", role).bind("s", stance);
+            if (filtered) q.bind("bucket", bucket);
+            for (var r : q.list(com.jujin.freeway.db.Row.class)) {
                 Double ret = r.get("ret_at_horizon", Double.class);
                 Integer hit = r.asInt("direction_hit");
                 out.add(new LedgerModels.RoleSample(r.asString("diagnosis_id"), r.asLocalDate("as_of"),

@@ -17,11 +17,19 @@ public interface AttributionStorePort extends AttributionPort, DecisionHistoryPo
 
     List<LedgerModels.PendingRole> pendingRoleVerdicts(String accountId, LocalDate before, int limit);
 
+    /** 某条诊断下的待判角色（按 diagnosis_id 精确取，不再被全库固定窗口饿死）。 */
+    List<LedgerModels.PendingRole> pendingRoleVerdictsForDiagnosis(
+        String accountId, String diagnosisId, LocalDate before);
+
     void backfillRoleVerdict(String accountId, String diagnosisId, String role,
                              int horizon, Double ret, Boolean directionHit,
                              Double score, String verdict, LedgerModels.RoleContext ctx);
 
     List<LedgerModels.RoleSample> roleSamples(String accountId, String role, String stance);
+
+    /** 按情境切片过滤角色样本（slice=pos/trend/vol，bucket=high/low/...）；时间外检验必须用同一口径。 */
+    List<LedgerModels.RoleSample> roleSamples(String accountId, String role, String stance,
+                                              String slice, String bucket);
 
     List<LedgerModels.RoleStats> roleStats(String accountId);
 

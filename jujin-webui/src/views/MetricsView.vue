@@ -150,19 +150,22 @@ const columns: DataTableColumns<SessionFreshness> = [
   { title: '过期证据', key: 'staleEntries', minWidth: 280, render: entryTags },
 ]
 
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
     const data = await api.get<ToolFreshnessReport>('/api/metrics/tool-freshness')
+    if (seq !== loadSeq) return
     summary.value = data.summary ?? summary.value
     sessions.value = Array.isArray(data.sessions) ? data.sessions : []
     accountId.value = data.accountId || ''
     checkedAt.value = data.checkedAt ? new Date(data.checkedAt).toLocaleTimeString('zh-CN', { hour12: false }) : ''
   } catch (e: any) {
-    error.value = '读取工具证据健康指标失败：' + (e?.message || '网络错误')
+    if (seq === loadSeq) error.value = '读取工具证据健康指标失败：' + (e?.message || '网络错误')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

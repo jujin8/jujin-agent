@@ -3,10 +3,12 @@ package com.jujin.agent.cloud.store.market;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.quant.factor.SectorHeatService.SectorEntry;
 import com.jujin.agent.quant.factor.SectorHistoryPort;
+import com.jujin.agent.storage.model.SectorDay;
 import com.jujin.agent.storage.port.SectorPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,7 +32,9 @@ public final class PostgresSectorHistory implements SectorHistoryPort {
         for (var pair : sectors.distinctSources()) {
             var days = sectors.query(pair[0], pair[1], null, asOf);
             if (days.isEmpty()) continue;
-            var day = days.get(days.size() - 1);
+            // 不依赖实现返回顺序：取 <= asOf 的最新一天。
+            SectorDay day = days.stream().max(Comparator.comparing(SectorDay::date)).orElse(null);
+            if (day == null) continue;
             var parsed = toEntries(day.sectors());
             if (parsed.isEmpty()) continue;
             if (bestDate == null || day.date().isAfter(bestDate)

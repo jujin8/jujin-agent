@@ -3,6 +3,7 @@ package com.jujin.bff.storage.postgres;
 import com.jujin.bff.model.BffTopup;
 import com.jujin.bff.model.BffInsufficientFundsException;
 import com.jujin.bff.port.BffAtomicRefundStore;
+import com.jujin.bff.port.BffAtomicTopupStore;
 import com.jujin.bff.port.BffTopupStorePort;
 
 import java.io.IOException;
@@ -19,7 +20,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** PostgreSQL 充值订单：account_id+idempotency_key 唯一。 */
-public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomicRefundStore {
+public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomicRefundStore,
+    BffAtomicTopupStore {
 
     private final BffPostgres db;
 
@@ -33,7 +35,10 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
                  "INSERT INTO bff_topup(id,account_id,amount,currency,status,idempotency_key," +
                      "provider,channel,created_at) VALUES (?,?,?,?, 'PENDING',?,?,?,?) " +
                      "ON CONFLICT (account_id,idempotency_key) DO NOTHING")) {
-            ps.setString(1, "topup_" + UUID.randomUUID());
+            // 微信支付 out_trade_no 限 32 字符：使用 tp_ + 29 位 hex（总长 32），
+            // 不能把带连字符的 "topup_"+UUID（42 字符）直接传给渠道。
+            ps.setString(1, "tp_" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 29));
             ps.setString(2, accountId);
             ps.setBigDecimal(3, amount);
             ps.setString(4, currency == null ? "CNY" : currency);
@@ -94,6 +99,77 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
             throw new IOException("更新充值订单失败", e);
         }
         return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override
+    public BffTopup markPaidAndCredit(String id, String providerRef, BigDecimal expectedAmount)
+            throws IOException {
+        try (Connection c = db.open()) {
+            c.setAutoCommit(false);
+            try {
+                String accountId;
+                BigDecimal amount;
+                String status;
+                try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT account_id,amount,status FROM bff_topup WHERE id=? FOR UPDATE")) {
+                    ps.setString(1, id);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            throw new IOException("充值订单不存在: " + id);
+                        }
+                        accountId = rs.getString("account_id");
+                        amount = rs.getBigDecimal("amount");
+                        status = rs.getString("status");
+                    }
+                }
+                if (expectedAmount != null && amount.compareTo(expectedAmount) != 0) {
+                    c.rollback();
+                    throw new IOException("充值订单金额不一致");
+                }
+                if (!"PENDING".equals(status)) {
+                    // 已 PAID/FAILED/其他终态：幂等返回，绝不再改钱包。
+                    c.commit();
+                    return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+                }
+                ensureWallet(c, accountId);
+                BigDecimal balance;
+                try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT balance FROM bff_wallet WHERE account_id=? FOR UPDATE")) {
+                    ps.setString(1, accountId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        balance = rs.getBigDecimal(1);
+                    }
+                }
+                String creditRef = "topup:" + id;
+                if (!walletTxExists(c, accountId, creditRef)) {
+                    Instant now = Instant.now();
+                    BigDecimal next = balance.add(amount);
+                    updateWallet(c, accountId, next, now);
+                    insertWalletTx(c, accountId, "CREDIT", amount, next, creditRef, now);
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE bff_topup SET status='PAID',provider_ref=?,paid_at=? "
+                        + "WHERE id=? AND status='PENDING'")) {
+                    ps.setString(1, providerRef == null ? "" : providerRef);
+                    ps.setTimestamp(2, Timestamp.from(Instant.now()));
+                    ps.setString(3, id);
+                    if (ps.executeUpdate() != 1) {
+                        c.rollback();
+                        return find(id).orElseThrow(() ->
+                            new IOException("读取充值订单失败: " + id));
+                    }
+                }
+                c.commit();
+                return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw new IOException("原子充值入账失败", e);
+        }
     }
 
     @Override public BffTopup markFailed(String id) throws IOException {

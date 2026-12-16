@@ -46,28 +46,42 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   // ── Quote fetching ────────────────────────────────────
+  let quoteSeq = 0
+  let klineSeq = 0
+  let searchSeq = 0
   async function fetchQuotes(market?: Market) {
     const m = market || activeMarket.value
+    const seq = ++quoteSeq
     const codes = await loadWatchlist(m)
-    if (!codes.length) { quotes.value = []; return } // 空自选不发 ?codes=（旧版 400 的 body 直接进数组）
+    if (seq !== quoteSeq) return
+    if (!codes.length) { quotes.value = []; loading.value = false; return } // 空自选不发 ?codes=（旧版 400 的 body 直接进数组）
     loading.value = true
     try {
       const path = m === 'US' ? '/us/quotes/batch' : m === 'HK' ? '/hk/quotes/batch' : '/quotes/batch'
       const body = await api.get<MarketQuote[] | Record<string, MarketQuote>>(
         `${apiBase}${path}?codes=${codes.join(',')}`)
+      if (seq !== quoteSeq) return
       quotes.value = Array.isArray(body) ? body : Object.values(body)
-    } catch { quotes.value = [] } finally { loading.value = false }
+    } catch {
+      if (seq === quoteSeq) quotes.value = []
+    } finally {
+      if (seq === quoteSeq) loading.value = false
+    }
   }
 
   // ── K-line ────────────────────────────────────────────
   async function fetchKLine(code: string, market?: Market) {
     const m = market || activeMarket.value
+    const seq = ++klineSeq
     try {
       const path = m === 'US' ? `/us/kline/${code}?bars=120`
         : m === 'HK' ? `/hk/kline/${code}?range=6mo`
         : `/quote/${code}/kline?bars=250`
-      kline.value = await api.get<KlineBar[]>(`${apiBase}${path}`)
-    } catch { kline.value = [] }
+      const bars = await api.get<KlineBar[]>(`${apiBase}${path}`)
+      if (seq === klineSeq) kline.value = bars
+    } catch {
+      if (seq === klineSeq) kline.value = []
+    }
   }
 
   // ── Screener ──────────────────────────────────────────
@@ -96,12 +110,15 @@ export const useMarketStore = defineStore('market', () => {
   const searchResults = ref<StockIdentity[]>([])
 
   async function searchStocks(query: string) {
+    const seq = ++searchSeq
     if (!query || query.length < 1) { searchResults.value = []; return }
     try {
       const data = await api.get<SearchResponse>(
         `/api/search` + toQuery({ q: query, limit: 8 }))
-      searchResults.value = data?.results || []
-    } catch { searchResults.value = [] }
+      if (seq === searchSeq) searchResults.value = data?.results || []
+    } catch {
+      if (seq === searchSeq) searchResults.value = []
+    }
   }
 
   // ── Market switching ──────────────────────────────────

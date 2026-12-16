@@ -50,8 +50,13 @@ function startHostServices() {
 
 onMounted(startHostServices)
 watch(() => auth.isAuthenticated, (ok) => {
-  if (ok) startHostServices()
-  else notifStore.disconnectEvents()
+  if (ok) {
+    startHostServices()
+  } else {
+    // 登出后必须允许再次登录时重新启动主服务（通知 SSE + 行情），不能永久卡在 initialized=true。
+    initialized = false
+    notifStore.disconnectEvents()
+  }
 })
 </script>
 

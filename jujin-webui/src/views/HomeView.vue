@@ -278,12 +278,16 @@ function rowCls(row: any) {
   return code === selectedCode.value ? 'row-selected' : ''
 }
 
+let indicatorSeq = 0
+
 function selectStock(code: string) {
   selectedCode.value = code
+  indicatorSeq++
   marketStore.fetchKLine(code)
   diagStore.fetchDiagHistory(code)
   if (!diagStore.diagLoading) diagStore.diagnosis = null
   indicatorData.value = []
+  indColumns.value = []
   indName.value = ''
   chartIndicators.value = null
   fetchMemory(code)
@@ -301,6 +305,7 @@ async function fetchChartOverlays(code: string, mkt: string) {
       api.get<IndicatorSeries>(`/api/${prefix}/indicator/${code}/ma`),
       api.get<IndicatorSeries>(`/api/${prefix}/indicator/${code}/boll`),
     ])
+    if (selectedCode.value !== code || marketStore.activeMarket !== mkt) return
     if (maR.data?.length || bollR.data?.length) {
       chartIndicators.value = {
         ma5: maR.data?.length ? extractOverlay('ma5', maR.data) : [],
@@ -315,10 +320,13 @@ async function fetchChartOverlays(code: string, mkt: string) {
 }
 
 async function fetchCnIndicator(name: string) {
-  if (!selectedCode.value) return
+  const code = selectedCode.value
+  if (!code) return
+  const seq = ++indicatorSeq
   indName.value = name
   try {
-    const json = await api.get<IndicatorSeries>(`/api/cn/indicator/${selectedCode.value}/${name}`)
+    const json = await api.get<IndicatorSeries>(`/api/cn/indicator/${code}/${name}`)
+    if (seq !== indicatorSeq || selectedCode.value !== code) return
     indicatorData.value = json.data || []
     if (json.data?.length) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
@@ -329,16 +337,25 @@ async function fetchCnIndicator(name: string) {
         }})),
       ]
     }
-  } catch (e) { console.error(e) }
+  } catch (e) {
+    console.error(e)
+    if (seq === indicatorSeq && selectedCode.value === code) {
+      indicatorData.value = []
+      indColumns.value = []
+    }
+  }
 }
 
 async function fetchIndicator(name: string) {
-  if (!selectedCode.value) return
+  const code = selectedCode.value
+  if (!code) return
+  const seq = ++indicatorSeq
   indName.value = name
   const m = marketStore.activeMarket
   const prefix = m === 'US' ? 'us' : 'hk'
   try {
-    const json = await api.get<IndicatorSeries>(`/api/${prefix}/indicator/${selectedCode.value}/${name}`)
+    const json = await api.get<IndicatorSeries>(`/api/${prefix}/indicator/${code}/${name}`)
+    if (seq !== indicatorSeq || selectedCode.value !== code) return
     indicatorData.value = json.data || []
     if (json.data?.length) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
@@ -349,15 +366,24 @@ async function fetchIndicator(name: string) {
         }})),
       ]
     }
-  } catch (e) { console.error(e) }
+  } catch (e) {
+    console.error(e)
+    if (seq === indicatorSeq && selectedCode.value === code) {
+      indicatorData.value = []
+      indColumns.value = []
+    }
+  }
 }
 
 async function fetchMemory(code: string) {
   try {
     const styleParam = uiStore.defaultInvestStyle ? `?investStyle=${uiStore.defaultInvestStyle}` : ''
     const entry = await api.get<MemoryDetail>(`/api/memory/${code}${styleParam}`).catch(() => null)
+    if (selectedCode.value !== code) return
     memoryEntry.value = entry ? { ...entry, _expand: false } : null
-  } catch { memoryEntry.value = null }
+  } catch {
+    if (selectedCode.value === code) memoryEntry.value = null
+  }
 }
 
 async function triggerReflect(code: string) {

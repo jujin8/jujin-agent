@@ -43,20 +43,22 @@ final class MemoryPromptRenderer {
         return sb.toString();
     }
 
-    /** 注入系统提示：长期约束常驻 + 近期事实补充。 */
+    /** 注入系统提示：长期约束常驻 + 近期事实补充。入参约定 newest-first。 */
     static String injectForPrompt(List<AgentMemoryStore.Entry> entries) {
         if (entries.isEmpty()) return "";
 
-        var core = new ArrayList<AgentMemoryStore.Entry>();
-        var recent = new ArrayList<AgentMemoryStore.Entry>();
+        var coreNewest = new ArrayList<AgentMemoryStore.Entry>();
+        var recentNewest = new ArrayList<AgentMemoryStore.Entry>();
         for (var e : entries) {
             if (AgentMemoryStore.KIND_PREFERENCE.equals(e.kind())
                     || AgentMemoryStore.KIND_DECISION.equals(e.kind())) {
-                core.add(e);
+                coreNewest.add(e);
             } else {
-                recent.add(e);
+                recentNewest.add(e);
             }
         }
+        var core = new ArrayList<>(coreNewest);
+        Collections.reverse(core);   // 选 founding / latest 使用 chronological 顺序
 
         var chosen = new ArrayList<AgentMemoryStore.Entry>();
         int hidden = 0;
@@ -86,9 +88,8 @@ final class MemoryPromptRenderer {
         }
 
         int recentUsed = 0;
-        for (int i = recent.size() - 1, n = 0;
-             i >= 0 && n < INJECT_RECENT_ENTRIES; i--, n++) {
-            String line = render(recent.get(i));
+        for (int i = 0; i < recentNewest.size() && i < INJECT_RECENT_ENTRIES; i++) {
+            String line = render(recentNewest.get(i));
             if (recentUsed + line.length() > INJECT_RECENT_CHARS) break;
             sb.append(line);
             recentUsed += line.length();
@@ -100,15 +101,17 @@ final class MemoryPromptRenderer {
     static String injectIndexForPrompt(List<AgentMemoryStore.Entry> entries) {
         if (entries.isEmpty()) return "";
 
-        var core = new ArrayList<AgentMemoryStore.Entry>();
-        var symbols = new ArrayList<AgentMemoryStore.Entry>();
-        var recent = new ArrayList<AgentMemoryStore.Entry>();
+        var coreNewest = new ArrayList<AgentMemoryStore.Entry>();
+        var symbolsNewest = new ArrayList<AgentMemoryStore.Entry>();
+        var recentNewest = new ArrayList<AgentMemoryStore.Entry>();
         for (var e : entries) {
-            if (e.scopeType() == MemoryEntryScope.SYMBOL) symbols.add(e);
+            if (e.scopeType() == MemoryEntryScope.SYMBOL) symbolsNewest.add(e);
             else if (AgentMemoryStore.KIND_PREFERENCE.equals(e.kind())
-                    || AgentMemoryStore.KIND_DECISION.equals(e.kind())) core.add(e);
-            else recent.add(e);
+                    || AgentMemoryStore.KIND_DECISION.equals(e.kind())) coreNewest.add(e);
+            else recentNewest.add(e);
         }
+        var core = new ArrayList<>(coreNewest);
+        Collections.reverse(core);
         var chosen = new ArrayList<AgentMemoryStore.Entry>();
         if (core.size() <= INJECT_CORE_ENTRIES) {
             chosen.addAll(core);
@@ -118,12 +121,12 @@ final class MemoryPromptRenderer {
             chosen.addAll(core.subList(core.size() - keep, core.size()));
         }
         int symbolBudget = Math.min(6, Math.max(0, INDEX_MAX_LINES - chosen.size()));
-        for (int i = symbols.size() - 1; i >= 0 && symbolBudget > 0; i--, symbolBudget--) {
-            chosen.add(symbols.get(i));
+        for (int i = 0; i < symbolsNewest.size() && symbolBudget > 0; i++, symbolBudget--) {
+            chosen.add(symbolsNewest.get(i));
         }
         int recentBudget = Math.min(4, Math.max(0, INDEX_MAX_LINES - chosen.size()));
-        for (int i = recent.size() - 1; i >= 0 && recentBudget > 0; i--, recentBudget--) {
-            chosen.add(recent.get(i));
+        for (int i = 0; i < recentNewest.size() && recentBudget > 0; i++, recentBudget--) {
+            chosen.add(recentNewest.get(i));
         }
 
         var sb = new StringBuilder("### 记忆索引（共 ").append(entries.size())

@@ -101,6 +101,20 @@ class PostgresKlineStoreTest {
     }
 
     @Test
+    void preFirstFactorPointUsesBaselineOne() {
+        LocalDate day = LocalDate.parse("2026-11-03");
+        LocalDate earlier = day.minusDays(10);
+        barWriter.upsert(List.of(bar(earlier, "10"), bar(day, "12")),
+            "600519", Market.CN, KlinePeriod.DAILY);
+        adjWriter.save("600519", Market.CN, List.of(new FactorPoint(day, 1.2)));
+
+        var adjusted = reader.query("600519", Market.CN, KlinePeriod.DAILY, earlier, day);
+        assertEquals(10 * (1.0 / 1.2), adjusted.getFirst().close().doubleValue(), 1e-9,
+            "首个因子点之前应按累计因子 1.0 处理");
+        assertEquals(12.0, adjusted.getLast().close().doubleValue(), 1e-9);
+    }
+
+    @Test
     void newAdjIngestDropsAllCachedFactors() {
         LocalDate day = LocalDate.parse("2026-11-03");
         LocalDate earlier = day.minusDays(10);

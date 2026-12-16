@@ -255,15 +255,20 @@ public final class PortfolioAttributionCalculator {
 
     private static double industryWindow(SectorPerfPort.History history, List<String> codes,
                                          int window, Map<String, Double> caps, boolean mcap) {
-        double sw = 0, swr = 0;
+        double sw = 0, swr = 0, sum = 0;
+        int n = 0;
         for (String code : codes) {
             Double r = history.windowReturn(window, code);
             if (r == null) continue;
             double w = weight(code, caps, mcap);
             sw += w;
             swr += w * r;
+            sum += r;
+            n++;
         }
-        return sw > 0 ? swr / sw : Double.NaN;
+        if (sw > 0) return swr / sw;
+        // 与基准主收益口径一致：整板块没有市值数据时退回等权，不能算成 NaN。
+        return n > 0 ? sum / n : Double.NaN;
     }
 
     private static double weight(String code, Map<String, Double> caps, boolean mcap) {

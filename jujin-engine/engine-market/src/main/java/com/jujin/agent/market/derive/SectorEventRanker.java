@@ -120,9 +120,10 @@ public final class SectorEventRanker {
     /** 加权汇总；权重全 0（如全缺市值）时回退等权。 */
     static Stats stats(List<WeightedOutcome> events) {
         double weightedSum = 0, weighted20 = 0, weightedExcess = 0, weightedMae = 0;
+        double weightedExcessN = 0, weightedMaeN = 0;
         int samples = 0, wins = 0;
         double fallback20 = 0, fallbackExcess = 0, fallbackMae = 0;
-        int fallbackSamples = 0;
+        int fallbackSamples = 0, fallbackExcessSamples = 0, fallbackMaeSamples = 0;
         for (var event : events) {
             var outcome = event.outcome();
             double value = event.neutral20() != null ? event.neutral20()
@@ -134,13 +135,25 @@ public final class SectorEventRanker {
             if (weight > 0) {
                 weightedSum += weight;
                 weighted20 += weight * value;
-                if (outcome.excess20() != null) weightedExcess += weight * outcome.excess20();
-                if (outcome.mae20() != null) weightedMae += weight * outcome.mae20();
+                if (outcome.excess20() != null) {
+                    weightedExcess += weight * outcome.excess20();
+                    weightedExcessN += weight;
+                }
+                if (outcome.mae20() != null) {
+                    weightedMae += weight * outcome.mae20();
+                    weightedMaeN += weight;
+                }
             } else {
                 fallbackSamples++;
                 fallback20 += value;
-                if (outcome.excess20() != null) fallbackExcess += outcome.excess20();
-                if (outcome.mae20() != null) fallbackMae += outcome.mae20();
+                if (outcome.excess20() != null) {
+                    fallbackExcess += outcome.excess20();
+                    fallbackExcessSamples++;
+                }
+                if (outcome.mae20() != null) {
+                    fallbackMae += outcome.mae20();
+                    fallbackMaeSamples++;
+                }
             }
         }
         if (samples == 0) {
@@ -149,12 +162,12 @@ public final class SectorEventRanker {
         double mean20, meanExcess, meanMae;
         if (weightedSum > 0) {
             mean20 = weighted20 / weightedSum;
-            meanExcess = weightedExcess / weightedSum;
-            meanMae = weightedMae / weightedSum;
+            meanExcess = weightedExcessN > 0 ? weightedExcess / weightedExcessN : Double.NaN;
+            meanMae = weightedMaeN > 0 ? weightedMae / weightedMaeN : Double.NaN;
         } else {
             mean20 = fallbackSamples > 0 ? fallback20 / fallbackSamples : Double.NaN;
-            meanExcess = fallbackSamples > 0 ? fallbackExcess / fallbackSamples : Double.NaN;
-            meanMae = fallbackSamples > 0 ? fallbackMae / fallbackSamples : Double.NaN;
+            meanExcess = fallbackExcessSamples > 0 ? fallbackExcess / fallbackExcessSamples : Double.NaN;
+            meanMae = fallbackMaeSamples > 0 ? fallbackMae / fallbackMaeSamples : Double.NaN;
         }
         return new Stats(samples, events.size(), mean20,
             (double) wins / samples, meanExcess, meanMae);

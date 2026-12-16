@@ -189,23 +189,15 @@ public final class DataReadinessChecker {
             }
         }
 
-        // 板块快照检查
+        // 板块快照检查：读当前 SectorPort（reference.db.sector_snapshot），不再扫已退役的 JSONL 目录。
         summary.sectorSnapshots = new HashMap<>();
-        var sectorDir = dataDir.resolve(StoragePaths.MARKET_SECTORS);
-        if (Files.exists(sectorDir)) {
-            try {
-                var files = sectorDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));
-                if (files != null) {
-                    for (var f : files) {
-                        try (var lines = Files.lines(f.toPath())) {
-                            long count = lines.count();
-                            summary.sectorSnapshots.put(f.getName(), (int) count);
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                LOG.warn("Failed to read sector dir: {}", e.getMessage());
+        try {
+            for (var pair : sectorCache.distinctSources()) {
+                int days = sectorCache.query(pair[0], pair[1], null, null).size();
+                summary.sectorSnapshots.put(pair[0] + "_" + pair[1], days);
             }
+        } catch (Exception e) {
+            LOG.warn("Failed to read sector snapshots: {}", e.getMessage());
         }
 
         // 缺口集合可能重叠（同一只股票既缺新闻又缺资金流），必须求并集后

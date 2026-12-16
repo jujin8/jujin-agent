@@ -69,6 +69,12 @@ public final class PostgresWatchlistStore implements WatchlistPort {
                             accountId, market.name(), json(next), System.currentTimeMillis());
                         return next;
                     } catch (RuntimeException conflict) {
+                        // 只有行确实已被另一个副本插入才重试；数据库故障必须原样抛出，
+                        // 不能被吞成“并发冲突”重试几轮后再报未知冲突。
+                        boolean raced = db.query("SELECT 1 AS x FROM cloud_watchlist "
+                                + "WHERE account_id = ? AND market = ?",
+                            accountId, market.name()).one(Row.class).isPresent();
+                        if (!raced) throw conflict;
                         continue;       // 另一个副本刚插入，重读后重放 mutate
                     }
                 }
@@ -97,7 +103,11 @@ public final class PostgresWatchlistStore implements WatchlistPort {
                             + "VALUES (?, ?, ?, ?, 0)",
                         accountId, market.name(), json, System.currentTimeMillis());
                 } catch (RuntimeException conflict) {
-                    // 并发首次插入：让 update/CAS 路径处理；这里重试一次 UPDATE
+                    boolean raced = db.query("SELECT 1 AS x FROM cloud_watchlist "
+                            + "WHERE account_id = ? AND market = ?",
+                        accountId, market.name()).one(Row.class).isPresent();
+                    if (!raced) throw conflict;
+                    // 并发首次插入：已有行后重试一次 UPDATE
                     db.execute("UPDATE cloud_watchlist SET stocks = ?, updated_at = ?, "
                             + "version = version + 1 WHERE account_id = ? AND market = ?",
                         json, System.currentTimeMillis(), accountId, market.name());

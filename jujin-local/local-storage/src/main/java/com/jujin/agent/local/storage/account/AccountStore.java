@@ -118,9 +118,17 @@ public final class AccountStore implements AccountDirectoryPort {
             var target = accounts.stream()
                 .filter(a -> a.accountId().equals(accountId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("账户不存在: " + accountId));
+            String previousId = currentId;
+            AccountContext previous = current;
             currentId = target.accountId();
             current = target;
-            saveLocked();
+            try {
+                saveLocked();
+            } catch (RuntimeException e) {
+                currentId = previousId;
+                current = previous;
+                throw e;
+            }
             LOG.info("已切换账户: {} ({})", target.accountName(), target.accountId());
             return target;
         }
@@ -146,7 +154,12 @@ public final class AccountStore implements AccountDirectoryPort {
                 null,
                 defaultMarket == null ? Market.CN : defaultMarket);
             accounts.add(created);
-            saveLocked();
+            try {
+                saveLocked();
+            } catch (RuntimeException e) {
+                accounts.remove(created);
+                throw e;
+            }
             LOG.info("已创建账户: {} ({})", created.accountName(), created.accountId());
             return created;
         }
@@ -184,8 +197,18 @@ public final class AccountStore implements AccountDirectoryPort {
                 }
                 if (accounts.isEmpty()) seedLocked();
             } catch (Exception e) {
-                LOG.error("accounts.json 无法解析（{}），已按单 local 账户启动；原文件保留待人工处理",
-                    e.getMessage(), e);
+                // 先在旁边留一份损坏原文件，再按单 local 账户启动/重写，
+                // 避免 seedLocked() 的 saveLocked 把唯一副本直接覆盖掉。
+                Path corruptBackup = file.resolveSibling(file.getFileName() + ".corrupt-"
+                    + System.currentTimeMillis() + ".json");
+                try {
+                    Files.copy(file, corruptBackup);
+                    LOG.error("accounts.json 无法解析（{}），已按单 local 账户启动；损坏原文件备份到 {}",
+                        e.getMessage(), corruptBackup);
+                } catch (IOException copyError) {
+                    LOG.error("accounts.json 无法解析（{}），备份失败（{}）；仍按单 local 账户启动",
+                        e.getMessage(), copyError.getMessage(), e);
+                }
                 accounts.clear();
                 seedLocked();
             }
@@ -232,6 +255,8 @@ public final class AccountStore implements AccountDirectoryPort {
             AtomicFile.writeString(file, JsonUtils.toJson(m));
         } catch (IOException e) {
             LOG.error("accounts.json 保存失败 {} —— 本次账户变更未落盘", file, e);
+            throw new com.jujin.agent.storage.DataWriteException(
+                "accounts:" + file.getFileName(), "账户目录保存失败", e);
         }
     }
 

@@ -90,7 +90,7 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
     }
 
     /**
-     * Query sector snapshots within a date range, newest first.
+     * Query sector snapshots within a date range, chronological (oldest first).
      *
      * @param source  e.g. "eastmoney"
      * @param type    e.g. "concept", "industry"
@@ -108,13 +108,13 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
             if ((from != null && d.isBefore(from)) || (to != null && d.isAfter(to))) continue;
             results.add(day);
         }
-        return results;  // all 已按日期降序，过滤保持顺序
+        return results;  // all 已按日期升序，过滤保持顺序
     }
 
     /** 文件解析缓存: path → (size, mtime, 全量行)。文件更新（size/mtime 变化）自动失效。 */
 
     /**
-     * 全量读（日期降序，与旧文件读一致）。
+     * 全量读（日期升序，遵循 {@link com.jujin.agent.storage.port.SectorPort} 契约）。
      *
      * <p>不再有"文件解析缓存"：库本身带索引，`(source,type)` 一天一行，
      * 旧实现缓解的是"重复解析 jsonl"的问题，换库后这个成本不存在。
@@ -123,7 +123,7 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
         try {
             var rows = dbs.db(StoragePaths.DB_REFERENCE)
                 .query("SELECT as_of, name, change_pct, stock_count, leader FROM sector_snapshot "
-                    + "WHERE source = :s AND type = :t ORDER BY as_of DESC")
+                    + "WHERE source = :s AND type = :t ORDER BY as_of ASC")
                 .bind("s", source).bind("t", type)
                 .list(com.jujin.freeway.db.Row.class);
             var byDay = new LinkedHashMap<LocalDate, List<SectorEntry>>();
@@ -160,13 +160,16 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
         }
     }
 
-    /** 数据签名（供因子依赖指纹）：行数 + 最新日期，库变更即刻反映。 */
+    /** 数据签名（供因子依赖指纹）：行数 + 最新日期，库变更即刻反映；无数据返回空串。 */
     public String signature() {
         try {
             var r = dbs.db(StoragePaths.DB_REFERENCE)
                 .query("SELECT COUNT(*) AS n, MAX(as_of) AS d FROM sector_snapshot")
                 .one(com.jujin.freeway.db.Row.class).orElse(null);
-            return r == null ? "" : r.asLong("n") + "@" + r.asString("d");
+            if (r == null) return "";
+            long n = r.asLong("n") == null ? 0 : r.asLong("n");
+            String d = r.asString("d");
+            return n <= 0 || d == null || d.isBlank() ? "" : n + "@" + d;
         } catch (RuntimeException e) {
             // 签名读不出来必须拒绝比较：返回 "" 等于宣称"数据没变"
             LOG.warn("SectorCache 读签名失败: {}", e.getMessage());

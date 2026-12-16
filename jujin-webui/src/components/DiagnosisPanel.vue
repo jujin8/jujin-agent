@@ -120,6 +120,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { downloadBlob } from '../utils/download'
 import { NCard, NButton, NTag, NCollapse, NCollapseItem } from 'naive-ui'
 import { useDiagnosisStore } from '../stores/diagnosis'
 import { useMarketStore } from '../stores/market'
@@ -239,11 +240,7 @@ async function downloadReport() {
       {
         const html = await api.text(`/api/analysis/${encodeURIComponent(d.ticker)}/report`)
         const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(blob)
-        a.download = `${d.tickerName || d.ticker}_诊股报告_${d.date}.html`
-        a.click()
-        URL.revokeObjectURL(a.href)
+        downloadBlob(blob, `${d.tickerName || d.ticker}_诊股报告_${d.date}.html`)
         return
       }
     } catch (_) { /* 回退 markdown */ }
@@ -272,11 +269,7 @@ function downloadMd() {
     lines.push(`- ${s} **${roleLabel(r.role)}**: ${r.summary}`)
   }
   const blob = new Blob([lines.join('\n')], { type: 'text/markdown' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = `${d.tickerName || d.ticker}_诊股报告_${d.date}.md`
-  a.click()
-  URL.revokeObjectURL(a.href)
+  downloadBlob(blob, `${d.tickerName || d.ticker}_诊股报告_${d.date}.md`)
 }
 
 function clearDiag() {

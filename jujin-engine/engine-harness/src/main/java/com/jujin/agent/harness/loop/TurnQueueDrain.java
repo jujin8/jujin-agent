@@ -47,7 +47,8 @@ final class TurnQueueDrain {
     boolean interrupt(String accountId, String sessionId) {
         if (accountId == null || sessionId == null || sessionId.isBlank()) return false;
         var key = SessionKey.of(accountId, sessionId);
-        boolean wasRunning = asyncTurns.isRunning(accountId, sessionId);
+        boolean wasRunning = asyncTurns.isRunning(accountId, sessionId)
+            || (turns != null && turns.isRunning(accountId, sessionId));
         asyncTurns.interrupt(accountId, sessionId);
         queue.pause(key);
         return wasRunning;
@@ -89,7 +90,8 @@ final class TurnQueueDrain {
 
     void writeAssistant(SessionRecorder recorder, TurnExecution.Result r, String turnId) {
         var fail = TurnExecution.failureReason(r);
-        if (fail == null && r != null && r.text() != null && !r.text().isBlank()) {
+        boolean aborted = r != null && "ABORTED".equals(r.stop());
+        if (fail == null && !aborted && r != null && r.text() != null && !r.text().isBlank()) {
             recorder.message("assistant", r.text(), r.citations(), r.stop(),
                 r.messageKind(), r.usableForContext(), turnId);
         } else {
@@ -138,6 +140,9 @@ final class TurnQueueDrain {
                     settled = true;
                     return;
                 }
+                // 拿到租约但 body 未执行（准备失败/上下文阻塞）也算消费，绝不放回队首，
+                // 否则 while 循环会立刻重新认领同一条消息形成死循环。
+                if (!consumed.get()) consumed.set(true);
                 steers.settle(account, sessionId, turn.stoppedByUser());
                 writeAssistant(recorder, ref.get(), turn.turnId());
             } finally {

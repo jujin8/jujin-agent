@@ -109,7 +109,8 @@ public final class PostgresKlineStore implements KlineReadPort, KlineMaintenance
     private List<FactorPoint> factorPoints(String code, Market market) {
         var ingest = active(ADJ);
         if (ingest.isEmpty()) return List.of();
-        return factors.get(ingest.get(), code, market,
+        long revision = versions.liveRevision(ingest.get());
+        return factors.get(ingest.get(), revision, code, market,
             () -> loadFactorPoints(code, market, ingest.get()));
     }
 
@@ -128,7 +129,7 @@ public final class PostgresKlineStore implements KlineReadPort, KlineMaintenance
             if (!points.get(mid).date().isAfter(date)) { ans = mid; lo = mid + 1; }
             else hi = mid - 1;
         }
-        return ans < 0 ? points.get(0).factor() : points.get(ans).factor();
+        return ans < 0 ? 1.0 : points.get(ans).factor();
     }
 
     @Override

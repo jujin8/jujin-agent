@@ -162,6 +162,17 @@ public final class AsyncTurns {
             pool.execute(() -> {
                 try {
                     var r = turns.run(accountId, sessionId, body, awaitingTools, failureOf);
+                    // 同步入口可能在登记之后抢到租约：此时 BUSY 拒绝没有执行 body（消息未丢副作用），
+                    // 等闸释放后重试，不能把已经 202 受理的消息静默丢掉。
+                    while (r.busy() && !Thread.currentThread().isInterrupted()) {
+                        try {
+                            Thread.sleep(50);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                        r = turns.run(accountId, sessionId, body, awaitingTools, failureOf);
+                    }
                     if (!r.ok()) LOG.warn("[async] 会话 {} 这一轮失败: {}", sessionId, r.error());
                     if (afterTurn != null) afterTurn.run();
                 } catch (RuntimeException e) {

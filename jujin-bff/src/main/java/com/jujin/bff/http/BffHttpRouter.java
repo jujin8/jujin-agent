@@ -425,9 +425,11 @@ final class BffHttpRouter {
                         "同一退款回调已由其他请求接管，请稍后重试"));
                     return;
                 }
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
                 paymentEvents.release(p, eventId, claim.token());
-                throw e;
+                if (e instanceof RuntimeException re) throw re;
+                if (e instanceof IOException io) throw io;
+                throw new IllegalStateException(e);
             }
             sendJson(exchange, 200, "{\"code\":\"SUCCESS\",\"message\":\"成功\"}");
         } catch (BffPaymentException e) {

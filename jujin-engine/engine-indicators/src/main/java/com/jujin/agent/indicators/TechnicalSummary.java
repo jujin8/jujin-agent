@@ -129,7 +129,7 @@ public record TechnicalSummary(
         // Volume
         long latestVolume = volumes.get(n - 1);
         long avgVolume20 = 0;
-        for (int i = Math.max(0, n - 21); i < n; i++)
+        for (int i = Math.max(0, n - 20); i < n; i++)
             avgVolume20 += volumes.get(i);
         avgVolume20 /= Math.min(n, 20);
         BigDecimal volRatio = avgVolume20 > 0

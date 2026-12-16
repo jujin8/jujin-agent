@@ -82,12 +82,15 @@ final class TurnInteractive {
             },
             TurnExecution::awaitingTools, TurnExecution::failureReason,
             TurnRunner.Kind.INTERACTIVE, onEvent, preCancelled, turnId);
-        // 本轮结束：邮箱里没被消费的补充转排队（不转就是"已补充但什么都没发生"）
-        owner.settleSteers(account, sessionId, turn.stoppedByUser());
         var turnRecorder = owner.recorder(account.accountId(), sessionId, turn.turnId());
         var outcome = finish(turn, ref.get(), turnRecorder);
-        // 同步/单请求流没有 AsyncTurns 的 afterTurn；队列不能因此停住。
-        owner.drainAsync(account, sessionId, hitl);
+        if (turn.reason() == null) {
+            // 只有成功抢到会话闸的本轮才结算邮箱和推进队列；被 BUSY 拒绝的请求
+            // 不能把正在跑的轮次的插话邮箱抽干。
+            owner.settleSteers(account, sessionId, turn.stoppedByUser());
+            // 同步/单请求流没有 AsyncTurns 的 afterTurn；队列不能因此停住。
+            owner.drainAsync(account, sessionId, hitl);
+        }
         return outcome;
     }
 

@@ -147,10 +147,17 @@ public final class KlineStore implements com.jujin.agent.storage.port.KlineReadP
     }
 
 
-    /** 真实价 → 前复权：adjPrice(t) = raw(t) × C(t)/C(最新)。无因子表则原样返回（向后兼容）。 */
+    /** 真实价 → 前复权：adjPrice(t) = raw(t) × C(t)/C(最新有效日)。无因子表则原样返回（向后兼容）。 */
     private List<KLineBar> adjForward(String code, List<KLineBar> raw) {
         if (!adjFactorStore.hasFactors(code, Market.CN)) return raw;
-        double latest = adjFactorStore.latestFactor(code, Market.CN);
+        // 因子序列可能含“已公告未到除权日”的未来点；基准必须取最新一根 bar 当日有效的因子，
+        // 不能直接拿序列最后一点，否则未来除权会提前折算当前历史。
+        LocalDate lastDate = raw.get(raw.size() - 1).date();
+        for (var b : raw) {
+            if (b.date().isAfter(lastDate)) lastDate = b.date();
+        }
+        double latest = adjFactorStore.factorAt(code, lastDate);
+        if (latest <= 0) latest = adjFactorStore.latestFactor(code, Market.CN);
         if (latest <= 0) return raw;
         var out = new ArrayList<KLineBar>(raw.size());
         for (var b : raw) {

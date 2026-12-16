@@ -320,6 +320,8 @@ class AgentMemoryStoreTest {
         store.remember(ACC, "fact", "第一条事实", "tool");
         store.remember(ACC, "fact", "第二条事实", "tool");
         assertEquals(2, store.search(ACC, "", 8).size());
+        assertEquals("第二条事实", store.search(ACC, "", 8).get(0).text(),
+            "空查询返回最近的记忆（与 memory_search schema 一致）");
         assertEquals(1, store.search(ACC, "", 1).size());
     }
 

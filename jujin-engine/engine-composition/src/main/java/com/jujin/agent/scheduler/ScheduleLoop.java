@@ -84,45 +84,60 @@ public final class ScheduleLoop {
 
     /** 扫一遍：先收尸，再把到期的触发掉。 */
     void tick() {
-        long now = System.currentTimeMillis();
-        for (var account : accounts.list()) {
-            String accountId = account.accountId();
-            // ① 收尸：进程被杀留下的 running 行 → interrupted，并重排该任务
-            try {
-                for (String sid : store.reclaimZombieRuns(accountId, now - STALE_MS)) {
-                    var s = store.get(accountId, sid);
-                    if (s != null && !s.paused() && s.nextFireAt() == 0) {
-                        int failures = s.failureCount() + 1;
-                        long retry = ScheduleStore.retryAt(failures, now);
-                        store.finish(accountId, sid, retry, false, "运行中断（心跳超时）");
-                        LOG.warn("[schedule] 回收中断运行：{}（连续失败 {} 次{}）", sid, failures,
-                            failures >= ScheduleStore.MAX_CONSECUTIVE_FAILURES ? "，已自动停用" : "，退避重试");
-                    } else {
-                        LOG.warn("[schedule] 回收中断运行：{}（无需重排）", sid);
-                    }
-                }
-            } catch (RuntimeException e) {
-                LOG.debug("[schedule] 收尸失败 {}: {}", accountId, e.getMessage());
-            }
-            try {
-                store.reclaimExpiredLeases(accountId, now);
-            } catch (RuntimeException e) {
-                LOG.debug("[schedule] 租约回收失败 {}: {}", accountId, e.getMessage());
-            }
-            for (var s : store.due(accountId, now)) {
-                if (!store.claimDue(accountId, s.id(), s.nextFireAt(), ownerId, LEASE_TTL_MS)) {
-                    continue;   // 别的实例已认领
-                }
+        try {
+            long now = System.currentTimeMillis();
+            for (var account : accounts.list()) {
                 try {
-                    runner.fire(account, s, ownerId);
+                    tickAccount(account, now);
                 } catch (RuntimeException e) {
-                    LOG.warn("[schedule] 触发失败 {}: {}", s.id(), e.getMessage());
-                    // 失败退避；连续失败达到阈值由 finish 自动停用。
-                    int failures = s.failureCount() + 1;
-                    store.finish(accountId, s.id(),
-                        ScheduleStore.retryAt(failures, System.currentTimeMillis()),
-                        false, String.valueOf(e.getMessage()));
+                    // 单个账户的存储抖动不能杀掉整个定时循环（周期任务抛出一次后会被
+                    // ScheduledExecutorService 永久取消，所有账户都不再触发）。
+                    LOG.warn("[schedule] 账户 {} tick 失败: {}",
+                        account == null ? "?" : account.accountId(), e.getMessage(), e);
                 }
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("[schedule] tick 失败: {}", e.getMessage(), e);
+        }
+    }
+
+    private void tickAccount(com.jujin.agent.storage.AccountContext account, long now) {
+        String accountId = account.accountId();
+        // ① 收尸：进程被杀留下的 running 行 → interrupted，并重排该任务
+        try {
+            for (String sid : store.reclaimZombieRuns(accountId, now - STALE_MS)) {
+                var s = store.get(accountId, sid);
+                if (s != null && !s.paused() && s.nextFireAt() == 0) {
+                    int failures = s.failureCount() + 1;
+                    long retry = ScheduleStore.retryAt(failures, now);
+                    store.finish(accountId, sid, retry, false, "运行中断（心跳超时）");
+                    LOG.warn("[schedule] 回收中断运行：{}（连续失败 {} 次{}）", sid, failures,
+                        failures >= ScheduleStore.MAX_CONSECUTIVE_FAILURES ? "，已自动停用" : "，退避重试");
+                } else {
+                    LOG.warn("[schedule] 回收中断运行：{}（无需重排）", sid);
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("[schedule] 收尸失败 {}: {}", accountId, e.getMessage());
+        }
+        try {
+            store.reclaimExpiredLeases(accountId, now);
+        } catch (RuntimeException e) {
+            LOG.debug("[schedule] 租约回收失败 {}: {}", accountId, e.getMessage());
+        }
+        for (var s : store.due(accountId, now)) {
+            if (!store.claimDue(accountId, s.id(), s.nextFireAt(), ownerId, LEASE_TTL_MS)) {
+                continue;   // 别的实例已认领
+            }
+            try {
+                runner.fire(account, s, ownerId);
+            } catch (RuntimeException e) {
+                LOG.warn("[schedule] 触发失败 {}: {}", s.id(), e.getMessage());
+                // 失败退避；连续失败达到阈值由 finish 自动停用。
+                int failures = s.failureCount() + 1;
+                store.finish(accountId, s.id(), ownerId,
+                    ScheduleStore.retryAt(failures, System.currentTimeMillis()),
+                    false, String.valueOf(e.getMessage()));
             }
         }
     }

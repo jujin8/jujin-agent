@@ -84,7 +84,10 @@ public final class ScheduleManager {
     /** Stop all tasks. Safe to call multiple times. */
     public void stop() {
         running = false;
-        executor.shutdown();
+        // 排期线程只放未来延迟任务；shutdown() 默认仍会等这些延迟任务到期，
+        // 导致 stop 无意义地卡满 5s。shutdownNow() 立即取消尚未到期的排期，
+        // 已派发到虚拟线程的任务不受影响（与 pauseTriggers 语义一致）。
+        executor.shutdownNow();
         try {
             if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
                 executor.shutdownNow();

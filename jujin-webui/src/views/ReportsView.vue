@@ -166,6 +166,7 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
 import { api } from '../api/client'
+import { downloadBlob } from '../utils/download'
 import type { CommandDescriptor, CommandList, CommandResult, LedgerBucket, LedgerCalibration,
   LedgerPending, LedgerPendingRow, LedgerStats } from '../api/generated'
 import { NCard, NDataTable, NButton, NSpace, NAlert, NTag, NPopconfirm, NSelect } from 'naive-ui'
@@ -314,22 +315,32 @@ const pendingColumns: DataTableColumns<LedgerPendingRow> = [
   },
 ]
 
+let loadToken = 0
+
 async function load() {
-  if (loading.value) return
+  // 切来源时不让“旧请求仍在途”吞掉新请求；只让最后一次请求写状态。
+  const token = ++loadToken
+  const src = source.value
   loading.value = true
   error.value = ''
   pendingError.value = ''
   try {
-    stats.value = await api.get<LedgerStats>(`/api/ledger/stats?source=${source.value}`)
-    account.value = stats.value?.account || ''
+    const nextStats = await api.get<LedgerStats>(`/api/ledger/stats?source=${src}`)
+    if (token !== loadToken) return
+    stats.value = nextStats
+    account.value = nextStats?.account || ''
   } catch (e: any) {
+    if (token !== loadToken) return
     stats.value = null
     error.value = '读取准确率统计失败：' + (e?.message || '网络错误')
   }
-  if (source.value === 'diagnosis') {
+  if (src === 'diagnosis') {
     try {
-      pending.value = await api.get<LedgerPending>('/api/ledger/pending')
+      const nextPending = await api.get<LedgerPending>('/api/ledger/pending')
+      if (token !== loadToken) return
+      pending.value = nextPending
     } catch (e: any) {
+      if (token !== loadToken) return
       pending.value = null
       pendingError.value = '读取待回填数据失败：' + (e?.message || '网络错误')
         + '（不影响上方统计）'
@@ -339,12 +350,14 @@ async function load() {
   }
   try {
     const data = await api.get<CommandList>('/api/commands')
+    if (token !== loadToken) return
     commands.value = Array.isArray(data.commands) ? data.commands : []
   } catch (e: any) {
+    if (token !== loadToken) return
     commands.value = []
     commandError.value = '读取命令目录失败：' + (e?.message || '网络错误')
   }
-  loading.value = false
+  if (token === loadToken) loading.value = false
 }
 
 function idempotencyKey(): string {
@@ -399,16 +412,12 @@ async function exportReport() {
     const contentType = typeof payload.contentType === 'string'
       ? payload.contentType : 'text/markdown;charset=utf-8'
     if (!content) throw new Error('报告正文为空')
-    const url = URL.createObjectURL(new Blob([content], { type: contentType }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadBlob(new Blob([content], { type: contentType }), filename)
   }, { source: source.value })
 }
 
 function onSourceChange() {
+  stats.value = null
   pending.value = null
   pendingError.value = ''
   load()

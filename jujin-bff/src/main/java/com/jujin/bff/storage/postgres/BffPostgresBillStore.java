@@ -134,7 +134,8 @@ public final class BffPostgresBillStore implements BffBillStorePort {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
                  "UPDATE bff_bill SET " +
-                     "status = CASE WHEN attempts + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END, " +
+                     "status = CASE WHEN attempts + 1 >= ? THEN 'FAILED' " +
+                     "              WHEN status = 'TIMEOUT' THEN 'TIMEOUT' ELSE 'PENDING' END, " +
                      "attempts = attempts + 1, " +
                      "next_attempt_at = CASE WHEN attempts + 1 >= ? THEN NULL " +
                      "                      ELSE CAST(? AS timestamptz) END, " +
@@ -142,7 +143,7 @@ public final class BffPostgresBillStore implements BffBillStorePort {
                      "settled_at = CASE WHEN attempts + 1 >= ? " +
                      "                  THEN COALESCE(settled_at, CAST(? AS timestamptz)) " +
                      "                  ELSE settled_at END " +
-                     "WHERE id = ? AND status = 'PENDING'")) {
+                     "WHERE id = ? AND status IN ('PENDING','TIMEOUT')")) {
             ps.setInt(1, max);
             ps.setInt(2, max);
             ps.setTimestamp(3, Timestamp.from(nextAttemptAt));
@@ -165,7 +166,7 @@ public final class BffPostgresBillStore implements BffBillStorePort {
     @Override public List<BffBill> pendingDue(Instant now, int limit) {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
-                 "SELECT * FROM bff_bill WHERE status='PENDING' " +
+                 "SELECT * FROM bff_bill WHERE status IN ('PENDING','TIMEOUT') " +
                      "AND (next_attempt_at IS NULL OR next_attempt_at<=?) " +
                      "ORDER BY created_at LIMIT ?")) {
             ps.setTimestamp(1, Timestamp.from(now));
@@ -179,7 +180,7 @@ public final class BffPostgresBillStore implements BffBillStorePort {
     @Override public List<BffBill> pendingDue(String accountId, Instant now, int limit) {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
-                 "SELECT * FROM bff_bill WHERE status='PENDING' AND account_id=? " +
+                 "SELECT * FROM bff_bill WHERE status IN ('PENDING','TIMEOUT') AND account_id=? " +
                      "AND (next_attempt_at IS NULL OR next_attempt_at<=?) " +
                      "ORDER BY created_at LIMIT ?")) {
             ps.setString(1, accountId);

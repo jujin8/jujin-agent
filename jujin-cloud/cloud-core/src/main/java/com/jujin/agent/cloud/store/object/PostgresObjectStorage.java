@@ -133,10 +133,12 @@ public final class PostgresObjectStorage implements ObjectStoragePort {
         String p = prefix == null ? "" : prefix;
         int max = limit <= 0 ? ObjectStoragePort.DEFAULT_LIST_LIMIT : limit;
         try {
+            String escaped = p.replace("\\", "\\\\")
+                .replace("%", "\\%").replace("_", "\\_");
             List<Row> rows = database.db().query("SELECT object_key, size_bytes, updated_at "
-                    + "FROM cloud_object WHERE bucket = ? AND object_key LIKE ? "
+                    + "FROM cloud_object WHERE bucket = ? AND object_key LIKE ? ESCAPE '\\' "
                     + "ORDER BY object_key LIMIT ? OFFSET ?",
-                bucket, p + "%", max, Math.max(0, offset)).list(Row.class);
+                bucket, escaped + "%", max, Math.max(0, offset)).list(Row.class);
             List<ObjectInfo> out = new ArrayList<>();
             for (Row r : rows) {
                 out.add(new ObjectInfo(r.asString("object_key"), r.asLong("size_bytes"),

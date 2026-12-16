@@ -241,6 +241,13 @@ public final class NewsClient {
                     yield em.isEmpty() ? searchYahoo(query) : em;
                 }
             };
+            if (fromDate != null || toDate != null) {
+                return results.stream()
+                    .filter(a -> a.date() != null)
+                    .filter(a -> fromDate == null || !a.date().isBefore(fromDate))
+                    .filter(a -> toDate == null || !a.date().isAfter(toDate))
+                    .toList();
+            }
             return filterFresh(results, 60);
         } catch (Exception e) {
             return List.of();

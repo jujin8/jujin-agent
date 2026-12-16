@@ -606,7 +606,7 @@ public final class StoragePaths {
      * <p>每次回测写三份：
      * <ul>
      *   <li>{@code {S}_{start}_{end}_{ts}.json} — 带时间戳的完整结果</li>
-     *   <li>{@code latest_result.json} — 覆盖式最新快照</li>
+     *   <li>{@code latest_<strategyId>_result.json} — 分策略覆盖式最新快照（兼容旧 latest_result.json）</li>
      *   <li>{@code log.jsonl} — 追加式运行摘要</li>
      * </ul>
      */

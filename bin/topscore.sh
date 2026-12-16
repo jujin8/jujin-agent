@@ -2,13 +2,17 @@
 # jujin-agent 今日批量评分 + 各策略选股 TOP10
 # Usage: bin/topscore.sh [strategy] [mode]
 #   strategy: aigu|value|momentum|garp|all(默认)
-#   mode（仅 aigu）: current(默认)|base(基座反转·实验)|nhb(新高+横盘·实验)
+#   mode（仅 aigu）: current(默认)；base/nhb 等旧门控模式已移除，仅保留现行门控
 set -e
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${PORT:-8080}"
 STRATEGY="${1:-all}"
 MODE="${2:-current}"
+if [ "$MODE" != "current" ]; then
+    echo "ERROR: 门控模式 '$MODE' 已移除（只保留现行门控 current）" >&2
+    exit 2
+fi
 
 [ "$(curl -s -m 2 -o /dev/null -w "%{http_code}" "http://localhost:$PORT/healthz" 2>/dev/null)" = "200" ] \
     || { echo "ERROR: backend not running on :$PORT (bin/jujin.sh start)"; exit 1; }

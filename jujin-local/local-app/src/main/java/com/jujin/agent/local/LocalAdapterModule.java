@@ -14,7 +14,7 @@ import com.jujin.agent.local.adapters.profile.UserProfileStore;
 import com.jujin.agent.local.adapters.quant.FileBacktestResultRepository;
 import com.jujin.agent.local.adapters.quant.FilePortfolioRepository;
 import com.jujin.agent.local.adapters.quant.FileRecommendationStore;
-import com.jujin.agent.local.adapters.quant.FileSectorHistory;
+import com.jujin.agent.local.adapters.quant.LocalSectorHistory;
 import com.jujin.agent.local.adapters.session.FileSessionRepository;
 import com.jujin.agent.local.adapters.search.FileSiteRepository;
 import com.jujin.agent.local.adapters.quant.FileBatchScoreRepository;
@@ -61,7 +61,7 @@ public final class LocalAdapterModule implements ModuleEx {
         b.bind(com.jujin.agent.quant.score.RecommendationStore.class).id("file")
             .to(FileRecommendationStore.class).primary();
         b.bind(com.jujin.agent.quant.factor.SectorHistoryPort.class).id("file")
-            .to(FileSectorHistory.class).primary();
+            .to(LocalSectorHistory.class).primary();
         b.bind(com.jujin.agent.session.SessionRepository.class).id("file")
             .to(FileSessionRepository.class).primary();
     }

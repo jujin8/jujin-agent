@@ -141,9 +141,10 @@ final class MemoryText {
         if (x.isEmpty() || y.isEmpty()) return false;
         if (x.equals(y)) return true;
         if (x.length() < 4 || y.length() < 4) return false;
-        if (x.contains(y) || y.contains(x)) return true;
+        // 先挡数字/否定，再看包含关系：否则 "不碰 ST" 会把 "碰 ST" 当展开子串并掉（含义相反）。
         if (!numbers(x).equals(numbers(y))) return false;
         if (hasNegation(x) != hasNegation(y)) return false;
+        if (x.contains(y) || y.contains(x)) return true;
         if (Math.min(x.length(), y.length()) < MERGE_MIN_CHARS) return false;
         double ratio = (double) Math.min(x.length(), y.length()) / Math.max(x.length(), y.length());
         return ratio >= MERGE_MIN_LENGTH_RATIO && overlap(x, y) >= MERGE_OVERLAP;

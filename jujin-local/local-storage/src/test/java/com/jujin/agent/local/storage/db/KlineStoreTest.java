@@ -155,6 +155,24 @@ class KlineStoreTest {
     }
 
     @Test
+    void forwardAdjustUsesLatestBarFactorAndBaselineOne() {
+        var adj = new AdjFactorStore(tempDir);
+        store.upsert(List.of(bar("2024-07-01", 10.0), bar("2024-07-10", 12.0)), CODE, Market.CN);
+        adj.save(CODE, Market.CN, List.of(
+            new com.jujin.agent.storage.port.FactorPoint(LocalDate.parse("2024-07-05"), 1.2),
+            new com.jujin.agent.storage.port.FactorPoint(LocalDate.parse("2024-07-20"), 1.5)));
+
+        var adjusted = store.query(CODE, Market.CN, KlinePeriod.DAILY,
+            LocalDate.parse("2024-07-01"), LocalDate.parse("2024-07-10"));
+
+        assertEquals(2, adjusted.size());
+        // 07-01 早于首个因子点：基准因子为 1.0；归一化到最新 bar（07-10）有效因子 1.2。
+        assertEquals(10.0 / 1.2, adjusted.get(0).close().doubleValue(), 1e-9,
+            "首个变化点之前不能直接套用首个因子，未来因子点也不能提前缩放");
+        assertEquals(12.0, adjusted.get(1).close().doubleValue(), 1e-9);
+    }
+
+    @Test
     void detectGaps_reportsMissingTradingDays() {
         // 2024-05-06(周一) 起连续 4 个交易日
         for (String d : List.of("2024-05-06", "2024-05-07", "2024-05-08", "2024-05-09")) {

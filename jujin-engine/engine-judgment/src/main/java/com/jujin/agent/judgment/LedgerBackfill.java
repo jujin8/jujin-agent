@@ -120,6 +120,8 @@ public final class LedgerBackfill {
             if (outcome == null) {
                 // 数据不足：写 null 并把 horizon 记下来（便于日后核对"为什么没算"）
                 ledger.backfillDecision(accountId, d.diagnosisId(), horizon, null, null, null);
+                // 角色行也要收口，否则它们会永久留在待判窗口里饿死后续诊断。
+                settleRolesNoData(accountId, d, horizon, today);
                 noData++;
             } else {
                 // NaN 表示"基准缺失，超额算不出来" → 存 null，而不是把 NaN 写进库
@@ -149,8 +151,9 @@ public final class LedgerBackfill {
                             int horizon, double ret, LocalDate today) {
         // 用调用方传入的 today，而不是墙上时间 —— 否则回测/重放会把"今天"当成结算基准，
         // 角色判责与决策回填落在两个不同的日期上（同一批数据两种口径）。
-        var roles = ledger.pendingRoleVerdicts(accountId, today, BATCH)
-            .stream().filter(r -> r.diagnosisId().equals(d.diagnosisId())).toList();
+        // 按 diagnosis_id 精确取该诊断的角色行：不能再从全库固定 BATCH 窗口里客户端过滤，
+        // 否则旧 pending 行占满窗口后新诊断的角色判责会被永久饿死。
+        var roles = ledger.pendingRoleVerdictsForDiagnosis(accountId, d.diagnosisId(), today);
         for (var r : roles) {
             Boolean hit = directionHit(r.stance(), ret);
             Double score = hit == null ? null
@@ -159,6 +162,16 @@ public final class LedgerBackfill {
                 ret, hit, score, hit == null ? "inconclusive" : (hit ? "hit" : "miss"),
                 contextOf(java.util.Objects.requireNonNull(
                     Market.valueOf(d.market())), d.ticker(), d.asOf()));
+        }
+    }
+
+    /** 数据不足的决策也把角色判责标记为 no_data，避免角色待判队列永久拥堵。 */
+    private void settleRolesNoData(String accountId, LedgerModels.PendingDecision d,
+                                   int horizon, LocalDate today) {
+        for (var r : ledger.pendingRoleVerdictsForDiagnosis(accountId, d.diagnosisId(), today)) {
+            ledger.backfillRoleVerdict(accountId, d.diagnosisId(), r.role(), horizon,
+                null, null, null, "no_data",
+                com.jujin.agent.ledger.model.LedgerModels.RoleContext.EMPTY);
         }
     }
 

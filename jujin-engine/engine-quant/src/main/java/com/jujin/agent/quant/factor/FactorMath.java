@@ -257,7 +257,8 @@ static final class WindowStats {
         if (lines == null || lines.isEmpty()) return null;
         var epsMap = new LinkedHashMap<LocalDate, Double>();
         for (var l : lines) {
-            if (l.fund() != null && l.fund().eps() != null && l.fund().eps() > 0)
+            // 保留负/零 EPS：亏损季度的存在正是 PE 失效的依据，过滤掉会拿旧盈利算出正 PE。
+            if (l.fund() != null && l.fund().eps() != null)
                 epsMap.put(l.reportDate(), l.fund().eps());
         }
         return ValuationScoreUtil.ttmEpsFromEpsRows(epsMap);

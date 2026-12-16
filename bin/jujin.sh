@@ -92,7 +92,9 @@ cmd_start() {
     require_data_root || return 1
     cmd_build
     ensure_frontend
-    pkill -f "freeway.*exec:java\|com.jujin.agent" 2>/dev/null || true # 只杀本项目（旧写法杀全机任何 maven exec:java） 2>/dev/null || true
+    # 只杀本项目 dev 进程。pgrep/pkill 用扩展正则，alternation 必须写 |（\| 会被当字面量，macOS 上永不匹配）；
+    # 同时限定到 AgentApp，避免误杀 TUI 客户端等命令。
+    pkill -f "com\.jujin\.agent\.local\.AgentApp" 2>/dev/null || true
     sleep 2
     mkdir -p "$APP_DIR/logs"
     echo "==> starting: mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=$MAIN_CLASS"
@@ -112,7 +114,7 @@ cmd_start() {
 
 cmd_stop() {
     # 只杀本项目进程；裸 "exec:java" 会误伤本机其它 Maven exec 任务。
-    pkill -f "freeway.*exec:java\|com.jujin.agent" 2>/dev/null && echo "backend stopped" || echo "backend not running"
+    pkill -f "com\.jujin\.agent\.local\.AgentApp" 2>/dev/null && echo "backend stopped" || echo "backend not running"
 }
 
 cmd_restart() {

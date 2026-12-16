@@ -27,7 +27,7 @@ public final class PostgresValuationStore extends ReferenceReadSupport
 
     private volatile SnapshotCache snapshotCache;
 
-    private record SnapshotCache(LocalDate requested, long ingestId,
+    private record SnapshotCache(LocalDate requested, long ingestId, long revision,
                                  ValuationSnapshotPort.Snapshot snapshot) {}
 
     @Inject
@@ -54,6 +54,8 @@ public final class PostgresValuationStore extends ReferenceReadSupport
                     code, r.date(), JsonUtils.toJson(m), ingestId);
             }
         });
+        // 跨副本版本递增：其他副本读缓存时以 revision 判断是否失效。
+        versions.bumpLiveRevision(ingestId);
         snapshotCache = null;
     }
 
@@ -62,8 +64,10 @@ public final class PostgresValuationStore extends ReferenceReadSupport
         var requested = dateOrNull != null ? dateOrNull : LocalDate.now();
         var id = active(CloudDatasets.VALUATION);
         if (id.isEmpty()) return Optional.empty();
+        long revision = versions.liveRevision(id.get());
         var hit = snapshotCache;
-        if (hit != null && hit.ingestId() == id.get() && hit.requested().equals(requested)) {
+        if (hit != null && hit.ingestId() == id.get() && hit.revision() == revision
+                && hit.requested().equals(requested)) {
             return Optional.of(hit.snapshot());
         }
         var used = db.query("SELECT MAX(as_of) AS d FROM cloud_valuation "
@@ -91,7 +95,7 @@ public final class PostgresValuationStore extends ReferenceReadSupport
         }
         if (byCode.isEmpty()) return Optional.empty();
         var snapshot = new ValuationSnapshotPort.Snapshot(used, Map.copyOf(byCode));
-        snapshotCache = new SnapshotCache(requested, id.get(), snapshot);
+        snapshotCache = new SnapshotCache(requested, id.get(), revision, snapshot);
         return Optional.of(snapshot);
     }
 

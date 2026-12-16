@@ -197,7 +197,11 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     /** 未过期条目（检索/注入只看这批；过期条目仍可由 memory_read 审计）。 */
     private List<Entry> active(String accountId) {
         Instant now = Instant.now();
-        return load(accountId).stream().filter(e -> !e.expired(now)).toList();
+        var list = new ArrayList<Entry>();
+        for (var e : load(accountId)) if (!e.expired(now)) list.add(e);
+        // 与 all() 统一：最近写入的在前，避免空查询/digest 返回最旧条目。
+        java.util.Collections.reverse(list);
+        return List.copyOf(list);
     }
 
     @Override

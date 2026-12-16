@@ -103,16 +103,17 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
         SELECT revenue, net_profit, roe, eps
         FROM fin_data
         WHERE code = :code AND
-            CASE WHEN CAST(strftime('%m', report_date) AS INTEGER) = 3  AND CAST(strftime('%d', report_date) AS INTEGER) = 31
-                 THEN date(report_date, '+30 day')
-                 WHEN CAST(strftime('%m', report_date) AS INTEGER) = 6  AND CAST(strftime('%d', report_date) AS INTEGER) = 30
-                 THEN date(report_date, '+62 day')
-                 WHEN CAST(strftime('%m', report_date) AS INTEGER) = 9  AND CAST(strftime('%d', report_date) AS INTEGER) = 30
-                 THEN date(report_date, '+31 day')
-                 WHEN CAST(strftime('%m', report_date) AS INTEGER) = 12 AND CAST(strftime('%d', report_date) AS INTEGER) = 31
-                 THEN date(report_date, '+120 day')
-                 ELSE date(report_date, '+' || :lag || ' day')
-            END <= :as_of
+            COALESCE(announce_date,
+                CASE WHEN CAST(strftime('%m', report_date) AS INTEGER) = 3  AND CAST(strftime('%d', report_date) AS INTEGER) = 31
+                     THEN date(report_date, '+30 day')
+                     WHEN CAST(strftime('%m', report_date) AS INTEGER) = 6  AND CAST(strftime('%d', report_date) AS INTEGER) = 30
+                     THEN date(report_date, '+62 day')
+                     WHEN CAST(strftime('%m', report_date) AS INTEGER) = 9  AND CAST(strftime('%d', report_date) AS INTEGER) = 30
+                     THEN date(report_date, '+31 day')
+                     WHEN CAST(strftime('%m', report_date) AS INTEGER) = 12 AND CAST(strftime('%d', report_date) AS INTEGER) = 31
+                     THEN date(report_date, '+120 day')
+                     ELSE date(report_date, '+' || :lag || ' day')
+                END) <= :as_of
         ORDER BY report_date DESC
         LIMIT 1""";
 
@@ -171,8 +172,10 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
                     .bind("total_equity", ind.totalEquity())
                     .execute();
             }
-        } catch (Exception e) {
-            LOG.warn("FinDataStore upsert failed for {}: {}", code, e.getMessage());
+        } catch (RuntimeException e) {
+            LOG.error("FinDataStore upsert failed for {}: {}", code, e.getMessage());
+            throw new com.jujin.agent.storage.DataWriteException(
+                "fin_data:" + code, "基本面数据写入失败", e);
         }
     }
 
@@ -202,7 +205,11 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
         }
         q.bind("code", code).bind("code2", code);
         try { q.execute(); }
-        catch (Exception ex) { LOG.debug("FinDataStore patchLatest skipped: {}", ex.getMessage()); }
+        catch (RuntimeException ex) {
+            LOG.error("FinDataStore patchLatest failed for {}: {}", code, ex.getMessage());
+            throw new com.jujin.agent.storage.DataWriteException(
+                "fin_data:" + code, "基本面补充字段写入失败", ex);
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -219,9 +226,10 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
                 .list(FinDataEntity.class).stream()
                 .map(FinDataStore::formatAsJsonl)
                 .toList();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("FinDataStore queryHistory failed for {}: {}", code, e.getMessage());
-            return List.of();
+            throw new com.jujin.agent.storage.DataReadException(
+                "fin_data:" + code, "读取基本面历史失败", e);
         }
     }
 
@@ -241,9 +249,10 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
                     + "亿 ROE:" + nd(r.asBigDecimal("roe"))
                     + "% EPS:" + nd(r.asBigDecimal("eps")))
                 .orElse("");
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("FinDataStore query failed for {}: {}", code, e.getMessage());
-            return "";
+            throw new com.jujin.agent.storage.DataReadException(
+                "fin_data:" + code, "读取最新基本面失败", e);
         }
     }
 
@@ -253,7 +262,10 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
                 .bind("code", code)
                 .one(Row.class)
                 .map(r -> r.asLocalDate("d"));
-        } catch (Exception e) { return Optional.empty(); }
+        } catch (RuntimeException e) {
+            throw new com.jujin.agent.storage.DataReadException(
+                "fin_data:" + code, "读取基本面最早日期失败", e);
+        }
     }
 
     /** 截至 asOf 的最新财报日期（新鲜度判定用）。 */
@@ -265,7 +277,10 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
                 .bind("as_of", asOf.toString())
                 .one(Row.class)
                 .map(r -> r.asLocalDate("d"));
-        } catch (Exception e) { return Optional.empty(); }
+        } catch (RuntimeException e) {
+            throw new com.jujin.agent.storage.DataReadException(
+                "fin_data:" + code, "读取基本面最新日期失败", e);
+        }
     }
 
     public int count(String code) {
@@ -273,7 +288,10 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
             return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")
                 .bind("code", code)
                 .one(Row.class).map(r -> r.asInt("c")).orElse(0);
-        } catch (Exception e) { return 0; }
+        } catch (RuntimeException e) {
+            throw new com.jujin.agent.storage.DataReadException(
+                "fin_data:" + code, "统计基本面记录失败", e);
+        }
     }
 
 
@@ -284,7 +302,10 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
                 WHERE (roe IS NULL OR roe = 0)
                 AND report_date = (SELECT MAX(report_date) FROM fin_data f2 WHERE f2.code = fin_data.code)
                 """).list(Row.class).stream().map(r -> r.asString("code")).toList();
-        } catch (Exception e) { return List.of(); }
+        } catch (RuntimeException e) {
+            throw new com.jujin.agent.storage.DataReadException(
+                "fin_data", "查询缺失 ROE 股票失败", e);
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════

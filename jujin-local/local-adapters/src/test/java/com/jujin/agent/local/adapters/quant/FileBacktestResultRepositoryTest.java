@@ -70,6 +70,36 @@ class FileBacktestResultRepositoryTest {
         assertTrue(log.contains("\"realtimeSupplementedStocks\":0"), log);
     }
 
+    @Test
+    void latestPrefersNewerResultOverStaleLegacyFile(@TempDir Path dir) throws Exception {
+        var out = dir.resolve("outputs").resolve("backtest");
+        Files.createDirectories(out);
+        var legacy = out.resolve("latest_result.json");
+        Files.writeString(legacy, "{\"strategyId\":\"legacy\"}");
+        assertTrue(legacy.toFile().setLastModified(1_000_000L));
+
+        var serializer = new FileBacktestResultRepository(dir);
+        serializer.persist(result(), "run-new");
+
+        assertEquals("value", serializer.latest().orElseThrow().getString("strategyId"),
+            "旧 latest_result.json 不能遮住新写入的 latest_<strategy>_result.json");
+    }
+
+    @Test
+    void recentReturnsLatestBoundedJsonLines(@TempDir Path dir) throws Exception {
+        var serializer = new FileBacktestResultRepository(dir);
+        for (int i = 1; i <= 4; i++) serializer.persist(result(), "run-" + i);
+        var out = dir.resolve("outputs").resolve("backtest");
+        Files.writeString(out.resolve("log.jsonl"), "\n",
+            java.nio.file.StandardOpenOption.APPEND);
+
+        var recent = serializer.recent(2);
+        assertEquals(2, recent.size());
+        assertEquals("run-4", recent.get(0).getString("runId"));
+        assertEquals("run-3", recent.get(1).getString("runId"));
+        assertTrue(serializer.recent(0).isEmpty());
+    }
+
     /** 兼容：不传诊断的旧调用仍然能落盘（不能因为新字段把老路径打死）。 */
     @Test
     void legacyCallStillPersists(@TempDir Path dir) {

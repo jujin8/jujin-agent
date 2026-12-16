@@ -106,14 +106,24 @@ public final class FundamentalsClient {
 
                 double singleQ;
                 switch (mmdd) {
-                    case "03-31" -> { singleQ = cumEps; prevQ1 = cumEps; }          // Q1 only
-                    case "06-30" -> { singleQ = cumEps - (prevQ1 != null ? prevQ1 : 0); prevH1Cum = cumEps; }  // H1 - Q1 = Q2
-                    case "09-30" -> { singleQ = cumEps - (prevH1Cum != null ? prevH1Cum : 0); prevQ3Cum = cumEps; } // Q1-3 - H1 = Q3
-                    case "12-31" -> { singleQ = cumEps - (prevQ3Cum != null ? prevQ3Cum : 0); } // FY - Q3cum = Q4
+                    case "03-31" -> { singleQ = cumEps; prevQ1 = cumEps; }
+                    case "06-30" -> {
+                        if (prevQ1 == null) continue;
+                        singleQ = cumEps - prevQ1;
+                        prevH1Cum = cumEps;
+                    }
+                    case "09-30" -> {
+                        if (prevH1Cum == null) continue;
+                        singleQ = cumEps - prevH1Cum;
+                        prevQ3Cum = cumEps;
+                    }
+                    case "12-31" -> {
+                        if (prevQ3Cum == null) continue;
+                        singleQ = cumEps - prevQ3Cum;
+                    }
                     default -> { continue; }
                 }
-                // Guard against negative single-quarter EPS from data errors
-                if (singleQ < 0) singleQ = 0;
+                // 保留负的单季 EPS：亏损季度不能当成 0，否则 TTM 被系统性高估。
                 quarters.add(singleQ);
             }
 

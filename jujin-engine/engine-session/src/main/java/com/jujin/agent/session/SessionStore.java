@@ -131,7 +131,7 @@ public final class SessionStore implements SessionStorePort {
         Long beat = live.get(key);
         if (beat == null) return false;
         if (System.currentTimeMillis() - beat > staleAfterMs) {
-            live.remove(key);   // 惰性清理：不靠后台任务
+            live.remove(key, beat);   // 条件删除：不能误删并发的新心跳
             return false;
         }
         return true;
@@ -537,18 +537,29 @@ public final class SessionStore implements SessionStorePort {
      * <p>否则两个线程可能先拿号后落盘（A=100、B=101、B 先写），
      * SSE 直播顺序和断线游标都会错位。append 自身也是 synchronized，可重入。
      */
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> broadcastLocks =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
     @Override
-    public synchronized EventProtocol.Envelope appendNext(String accountId, String sessionId,
+    public EventProtocol.Envelope appendNext(String accountId, String sessionId,
             java.util.function.Function<Long, EventProtocol.Envelope> build,
             java.util.function.Consumer<EventProtocol.Envelope> broadcast) {
-        var envelope = build.apply(nextSeq(accountId, sessionId));
-        if (!append(accountId, sessionId, envelope)) {
-            // 记录器会捕获并降级；这里必须让“没写成功”显式可见，不能假装广播了。
-            throw new IllegalStateException("会话事件落盘失败：session=" + sessionId
-                + " seq=" + envelope.seq() + " type=" + envelope.type());
+        Object sessionLock = broadcastLocks.computeIfAbsent(accountId + "/" + sessionId,
+            k -> new Object());
+        // 同一会话仍按 seq 顺序广播；但慢 SSE 客户端只阻塞本会话，不占全局 SessionStore 监视器。
+        synchronized (sessionLock) {
+            EventProtocol.Envelope envelope;
+            synchronized (this) {
+                envelope = build.apply(nextSeq(accountId, sessionId));
+                if (!append(accountId, sessionId, envelope)) {
+                    // 记录器会捕获并降级；这里必须让“没写成功”显式可见，不能假装广播了。
+                    throw new IllegalStateException("会话事件落盘失败：session=" + sessionId
+                        + " seq=" + envelope.seq() + " type=" + envelope.type());
+                }
+            }
+            if (broadcast != null) broadcast.accept(envelope);
+            return envelope;
         }
-        if (broadcast != null) broadcast.accept(envelope);
-        return envelope;
     }
 
     private java.util.concurrent.atomic.AtomicLong seqCounter(String accountId, String sessionId) {

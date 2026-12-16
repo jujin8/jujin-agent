@@ -166,6 +166,7 @@ const backfillError = ref('')
 const saved = ref(false)
 let timer: ReturnType<typeof setInterval> | null = null
 let prefilled = false
+let testSeq = 0
 
 const keyPlaceholder = computed(() => {
   if (status.value?.llm.keySource === 'account') return '已配置，留空保留当前 key'
@@ -221,8 +222,10 @@ function prefillFromStatus(s: SetupStatus) {
   preset.value = s.llm.baseUrl.includes('api.deepseek.com') ? 'deepseek' : 'custom'
 }
 watch(status, (s) => { if (s) prefillFromStatus(s) }, { immediate: true })
-// 改过任一字段，旧测试结果不再代表当前配置。
+// 改过任一字段，旧测试结果不再代表当前配置；在途测试响应也一并作废。
 watch([baseUrl, fastModel, deepModel, apiKey], () => {
+  testSeq++
+  testing.value = false
   testResult.value = null
   saveError.value = ''
 })
@@ -234,17 +237,21 @@ async function refreshStatus() {
 }
 
 async function test() {
+  const seq = ++testSeq
   testing.value = true
   saveError.value = ''
   testResult.value = null
   try {
-    testResult.value = await api.post<SetupLlmTestResult>('/api/setup/llm/test', {
+    const result = await api.post<SetupLlmTestResult>('/api/setup/llm/test', {
       baseUrl: baseUrl.value.trim(),
       fastModel: fastModel.value.trim(),
       deepModel: deepModel.value.trim(),
       apiKey: apiKey.value.trim() || undefined,
     })
+    if (seq !== testSeq) return
+    testResult.value = result
   } catch (e: any) {
+    if (seq !== testSeq) return
     testResult.value = {
       ok: false,
       message: e instanceof ApiError
@@ -253,7 +260,7 @@ async function test() {
       checks: [],
     }
   } finally {
-    testing.value = false
+    if (seq === testSeq) testing.value = false
   }
 }
 

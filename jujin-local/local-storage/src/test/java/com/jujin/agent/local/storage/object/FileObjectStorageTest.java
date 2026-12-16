@@ -114,6 +114,32 @@ class FileObjectStorageTest {
     }
 
     @Test
+    void readsQuotaConfigFromSymbolSource() throws Exception {
+        var symbols = com.jujin.freeway.ioc.symbol.SymbolSource.of(
+            new com.jujin.freeway.commons.coercion.CoercerDefault(),
+            com.jujin.freeway.ioc.symbol.SymbolProvider.of(() -> Map.of(
+                "agent.object.max-bytes", "3",
+                "agent.object.max-bucket-bytes.runs", "2"), 0));
+        var store = new FileObjectStorage(root, symbols);
+        assertThrows(IOException.class, () -> store.put("accounts", "big", new byte[4], ""));
+        store.put("accounts", "ok", new byte[3], "");
+        assertThrows(IOException.class, () -> store.put("runs", "r", new byte[3], ""));
+        store.put("runs", "r", new byte[2], "");
+    }
+
+    @Test
+    void failedMetaInstallRollsBackOldObject() throws Exception {
+        var store = FileObjectStorage.at(root);
+        store.put("reports", "a.json", "old".getBytes(), "text/plain");
+        Path meta = root.resolve(".meta/reports/a.json.meta");
+        Files.delete(meta);
+        Files.createDirectories(meta);
+        Files.writeString(meta.resolve("block"), "x");
+        assertThrows(IOException.class, () -> store.put("reports", "a.json", "new".getBytes(), "text/plain"));
+        assertEquals("old", new String(store.get("reports", "a.json").orElseThrow()));
+    }
+
+    @Test
     void rejectsPathTraversal() {
         var store = FileObjectStorage.at(root);
         assertThrows(IOException.class, () -> store.put("reports", "../escape", new byte[]{1}, ""));

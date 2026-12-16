@@ -56,6 +56,22 @@ class AdjFactorPointCacheTest {
         assertEquals(1, cache.size(), "旧代缓存整体清空");
     }
 
+    @Test
+    void liveRevisionInvalidatesAcrossReplicas() {
+        var cache = new AdjFactorPointCache();
+        var loads = new AtomicInteger();
+        cache.get(1, 0, "600519", Market.CN, loader(loads, 1.0));
+        cache.get(1, 0, "600519", Market.CN, loader(loads, 1.0));
+        assertEquals(1, loads.get(), "同 ingest + revision 应命中");
+
+        // 另一副本原地更新 live ingest 后 bump revision：本副本缓存必须重载。
+        cache.get(1, 1, "600519", Market.CN, loader(loads, 2.0));
+        assertEquals(2, loads.get());
+        assertEquals(2.0, cache.get(1, 1, "600519", Market.CN, loader(loads, 9.0)).get(0).factor());
+        assertEquals(2, loads.get());
+        assertEquals(1, cache.size(), "旧 revision 缓存整体清空");
+    }
+
     private static java.util.function.Supplier<List<FactorPoint>> loader(
             AtomicInteger calls, double factor) {
         return () -> {

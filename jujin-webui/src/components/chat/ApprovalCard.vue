@@ -42,7 +42,8 @@ const emit = defineEmits<{
 
 /** 只展示仍待决策（ASK）的调用：已决策的留在 calls 里，再点一次会重复提交。 */
 const askCalls = computed(() =>
-  (props.approval?.calls || []).filter(c => c.decision === 'ASK'))
+  (props.approval?.calls || []).filter(c =>
+    c.decision === 'ASK' && !(c.callId in (props.approval?.decisions || {}))))
 </script>
 
 <style scoped>

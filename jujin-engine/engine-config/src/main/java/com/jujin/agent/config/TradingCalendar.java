@@ -346,7 +346,7 @@ public final class TradingCalendar {
             daysBack++;
         }
 
-        if (daysBack >= MAX_BACKTRACK) {
+        if (!isTradingDay(adjusted, market)) {
             LOG.warn("Could not find trading day within {} days before {}, using original date",
                 MAX_BACKTRACK, date);
             return date;
@@ -376,7 +376,7 @@ public final class TradingCalendar {
             daysForward++;
         }
 
-        if (daysForward >= MAX_FORWARD) {
+        if (!isTradingDay(adjusted, market)) {
             LOG.warn("Could not find trading day within {} days after {}, using original date",
                 MAX_FORWARD, date);
             return date;

@@ -331,7 +331,7 @@ public final class AnalysisBacktestRunHandlers {
      * <p>读 {@code outputs/backtest/log.jsonl}（JSONL 格式，每行一条摘要，含 runId），
      * 取最后 N 条并倒序返回（最新在前）。
      *
-     * <p>用 RandomAccessFile 反向 seek，只读文件末尾部分，避免全量加载。
+     * <p>顺序流式读取，只保留末尾 N 条非空行，避免把整份运行日志载入内存。
      */
     public static final class BacktestResultsList implements RouteHandler {
         private final com.jujin.agent.quant.backtest.BacktestResultRepository results;
@@ -350,7 +350,7 @@ public final class AnalysisBacktestRunHandlers {
      * <p>在 {@code outputs/backtest/} 目录中按 {@code .{runId}.json} 后缀精确匹配
      * 版本快照文件（格式 {@code {strategyId}_{start}_{end}_{timestamp}.{runId}.json}，
      * 由 {@code BacktestSerializer#persist} 生成）。
-     * 未命中时回退到 {@code latest_result.json}。
+     * 未命中返回 404，不回退到 latest（latest 可能被并发回测覆盖，核验必须按 runId）。
      */
     public static final class BacktestResultGet implements RouteHandler {
         private final com.jujin.agent.quant.backtest.BacktestResultRepository results;

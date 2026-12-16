@@ -103,7 +103,9 @@ final class TurnTranscript {
     /** 恢复 transcript = 当前历史 + 暂停时的 assistant(tool_calls)。 */
     static List<AgentMessage> resumeTranscript(TurnRunner.Context ctx, PendingApprovals.Snapshot pending) {
         var history = new java.util.ArrayList<AgentMessage>();
-        if (ctx != null) history.addAll(historyFor(ctx, null));
+        // ctx.history() 已由 conversationHistory 过滤过可用轮次；这里不能再经 usableRounds，
+        // 否则审批暂停轮保留下来、等待配对的原始 user 提示会被当作“孤立 user”丢掉。
+        if (ctx != null && ctx.history() != null) history.addAll(ctx.history());
         var calls = pending.calls().stream().map(c -> new com.jujin.agent.runtime.core.AgentToolCall(
             c.callId(), c.toolName(), c.args() == null ? java.util.Map.of() : c.args())).toList();
         history.add(AgentMessage.assistant(pending.assistantText(), calls));

@@ -28,6 +28,15 @@ class PlaybookGateTest {
         assertEquals("sentiment", PlaybookGenerator.baseRole("sentiment"));
     }
 
+    @Test
+    void candidateIdIncludesSliceDimension() {
+        String pos = PlaybookGenerator.idOf("pos", "sentiment@high", "BULLISH");
+        String vol = PlaybookGenerator.idOf("vol", "sentiment@high", "BULLISH");
+        assertNotEquals(pos, vol, "pos=high 与 vol=high 是两个独立切片");
+        assertTrue(pos.contains(":pos:"));
+        assertTrue(vol.contains(":vol:"));
+    }
+
     /** 门槛常量必须收敛：低于 8 例不生成、命中率高于 35% 不算系统性偏错。 */
     @Test
     void thresholdsAreConservative() {

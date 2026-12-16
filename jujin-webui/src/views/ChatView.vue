@@ -142,6 +142,11 @@ import {
 } from '../utils/chatState'
 
 const messages = ref<ChatMsg[]>([])
+/** push 后从数组取回响应式代理；直接把裸对象赋给 activeAssistant 会让流式更新不渲染。 */
+function pushMessage(msg: ChatMsg): ChatMsg {
+  messages.value.push(msg)
+  return messages.value[messages.value.length - 1]
+}
 const pendingQuestions = ref<PendingQuestion[]>([])
 const pendingApproval = ref<PendingApproval | null>(null)
 const approvalBusy = reactive<Record<string, boolean>>({})
@@ -254,8 +259,7 @@ const stream = useSessionStream({
       if (last?.role === 'assistant' && !last.content.trim()) {
         msg = last
       } else {
-        msg = { role: 'assistant', content: '', timestamp: Date.now() }
-        messages.value.push(msg)
+        msg = pushMessage({ role: 'assistant', content: '', timestamp: Date.now() })
       }
       activeAssistant = msg
     }
@@ -316,8 +320,7 @@ async function loadHistory() {
       hiddenMessageCount: Number(chosen.hiddenMessageCount || 0),
       at: chosen.rewoundAt,
     } : null
-    const loaded = normalizeHistoryMessages(chosen.messages)
-    if (loaded.length) messages.value = loaded
+    messages.value = normalizeHistoryMessages(chosen.messages)
   } catch (e) {
     console.warn('读取对话历史失败', e)
   }
@@ -342,10 +345,9 @@ async function loadPendingApproval() {
   try {
     const data = await api.get<ApprovalPending>(
       `/api/sessions/${encodeURIComponent(sid)}/approvals/pending`)
-    if (data.pending && data.approval) {
-      const approval = normalizeApproval(data.approval)
-      if (approval) pendingApproval.value = approval
-    }
+    // 服务端说没有待审批时必须清掉旧卡片；否则切会话后点旧 approvalId 会 404。
+    pendingApproval.value = data.pending && data.approval
+      ? normalizeApproval(data.approval) : null
   } catch (e) {
     console.warn('读取待审批失败', e)
   }
@@ -374,8 +376,8 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
             role: 'assistant', content: text, timestamp: Date.now(),
             stop: data.stop, turnId: data.turnId ? String(data.turnId) : undefined,
           }
-          messages.value.push(created)
-          activeAssistant = created
+          const reactiveCreated = pushMessage(created)
+          activeAssistant = reactiveCreated
         } else if (!finalMessageReceived && !msg.content.trim()) {
           msg.content = text
           if (data.stop) msg.stop = data.stop
@@ -387,11 +389,25 @@ async function decideApproval(call: PendingApprovalCall, granted: boolean) {
     } else if (data.approval) {
       const next = normalizeApproval(data.approval)
       if (next) pendingApproval.value = next
+      // 尚未整批完成，本轮不会执行：把提前 arm 的进度状态收回等待态。
+      clearSettleTimer()
+      thinking.value = false
+      diagProgress.active = false
+      diagProgress.status = '等待其余工具决策…'
       messageApi.success('决策已记录，等待其余工具决策')
     }
   } catch (e: any) {
-    failSend('审批失败：' + (e.message || '网络错误'))
-    messageApi.error('审批失败：' + (e.message || '网络错误'))
+    const code = e instanceof ApiError ? e.code : ''
+    if (code === 'APPROVAL_EXPIRED' || code === 'APPROVAL_NOT_FOUND') {
+      pendingApproval.value = null
+      thinking.value = false
+      diagProgress.active = false
+      messageApi.error('审批已失效：' + (e.message || '请重新发起'))
+    } else {
+      failSend('审批失败：' + (e.message || '网络错误'))
+      messageApi.error('审批失败：' + (e.message || '网络错误'))
+      await loadPendingApproval()
+    }
   } finally {
     approvalBusy[call.callId] = false
   }
@@ -572,8 +588,7 @@ async function steerMessage() {
     // 只有送达（steered/queued/turn）才清输入并插入本地 user 气泡；
     // 失败时保留输入，方便用户修改后重试。
     inputText.value = ''
-    const userMsg: ChatMsg = { role: 'user', content: text, timestamp: Date.now() }
-    messages.value.push(userMsg)
+    const userMsg = pushMessage({ role: 'user', content: text, timestamp: Date.now() })
     scrollDown(false)
 
     if (data.mode === 'steered') {
@@ -599,10 +614,9 @@ async function steerMessage() {
 async function beginSteerTurnMode(userMsg: ChatMsg) {
   const wasActive = diagProgress.active
   resetTurnLocal()
-  const assistantMsg: ChatMsg = {
+  const assistantMsg = pushMessage({
     role: 'assistant', content: '', timestamp: Date.now(), streaming: false,
-  }
-  messages.value.push(assistantMsg)
+  })
   activeUser = userMsg
   activeAssistant = assistantMsg
   thinking.value = true
@@ -666,12 +680,10 @@ async function sendMessage() {
   inputText.value = ''
   showExamples.value = false
 
-  const userMsg: ChatMsg = { role: 'user', content: text, timestamp: Date.now() }
-  messages.value.push(userMsg)
-  const assistantMsg: ChatMsg = {
+  const userMsg = pushMessage({ role: 'user', content: text, timestamp: Date.now() })
+  const assistantMsg = pushMessage({
     role: 'assistant', content: '', timestamp: Date.now(), streaming: false,
-  }
-  messages.value.push(assistantMsg)
+  })
 
   resetTurnLocal()
   activeUser = userMsg
@@ -862,8 +874,7 @@ function armContinuationBubble() {
   armContinuation()
   const last = messages.value[messages.value.length - 1]
   if (!last || last.role !== 'assistant' || last.content.trim() || last.streaming) {
-    const msg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now(), streaming: false }
-    messages.value.push(msg)
+    const msg = pushMessage({ role: 'assistant', content: '', timestamp: Date.now(), streaming: false })
     activeAssistant = msg
   } else {
     activeAssistant = last
@@ -939,8 +950,13 @@ async function restoreArchived(a: ArchivedSession) {
     queuePaused.value = false
     sessionId.value = a.sessionId
     localStorage.setItem('chat_session', a.sessionId)
+    pendingApproval.value = null
+    pendingQuestions.value = []
+    diagProgress.active = false
     await loadHistory()
     await loadPendingQuestions()
+    await loadPendingApproval()
+    await refreshQueueState()
     showArchives.value = false
     messageApi.success('会话已恢复')
   } catch (e: any) {

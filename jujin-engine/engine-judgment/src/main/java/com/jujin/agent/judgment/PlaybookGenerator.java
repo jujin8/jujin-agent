@@ -66,11 +66,14 @@ public final class PlaybookGenerator {
                 if (s.samples() < MIN_SAMPLES) continue;
                 if (s.hitRate() > MAX_HIT_RATE) continue;
                 scanned++;
-                String id = idOf(s.role(), s.stance());
+                String bucket = sliceKeyOf(s.role());
+                String sliceKey = slice + "=" + bucket;
+                String role = baseRole(s.role());
+                String id = idOf(slice, s.role(), s.stance());
                 var entry = new PlaybookEntry(
-                    id, baseRole(s.role()), sliceKeyOf(s.role()), s.stance(),
-                    finding(s), rule(s), s.samples(), s.hits(), s.avgRet(),
-                    caseIds(accountId, baseRole(s.role()), s.stance()),
+                    id, role, sliceKey, s.stance(),
+                    finding(s, sliceKey), rule(s, sliceKey), s.samples(), s.hits(), s.avgRet(),
+                    caseIds(accountId, role, s.stance(), slice, bucket),
                     "candidate", 1, null, null, null, null, null, null);
                 if (playbook.createCandidate(accountId, entry)) {
                     created++;
@@ -93,7 +96,17 @@ public final class PlaybookGenerator {
     public Verified verify(String accountId, PlaybookEntry e) {
         String role = e.role();
         String stance = e.stance();
-        var rows = ledger.roleSamples(accountId, role, stance);
+        String slice = null, bucket = null;
+        String sk = e.sliceKey();
+        if (sk != null) {
+            int eq = sk.indexOf('=');
+            if (eq > 0 && eq < sk.length() - 1) {
+                slice = sk.substring(0, eq).strip();
+                bucket = sk.substring(eq + 1).strip();
+            }
+        }
+        var rows = slice == null ? ledger.roleSamples(accountId, role, stance)
+            : ledger.roleSamples(accountId, role, stance, slice, bucket);
         if (rows.size() < MIN_SAMPLES) {
             return new Verified(false, "样本不足：" + rows.size() + " < " + MIN_SAMPLES, null, null);
         }
@@ -114,16 +127,16 @@ public final class PlaybookGenerator {
 
     // ── 文案（人读的，必须带数字与条件）──────────────────────
 
-    private static String finding(LedgerModels.RoleStats s) {
+    private static String finding(LedgerModels.RoleStats s, String sliceKey) {
         return String.format(Locale.ROOT,
             "%s 在「%s」情境下持 %s：%d 例命中 %d（%.0f%%），该组平均收益 %.2f%%",
-            baseRole(s.role()), sliceKeyOf(s.role()), s.stance(),
+            baseRole(s.role()), sliceKey, s.stance(),
             s.samples(), s.hits(), s.hitRate() * 100, s.avgRet() * 100);
     }
 
-    private static String rule(LedgerModels.RoleStats s) {
+    private static String rule(LedgerModels.RoleStats s, String sliceKey) {
         String role = baseRole(s.role());
-        String ctx = sliceKeyOf(s.role());
+        String ctx = sliceKey;
         String stance = s.stance();
         if ("BULLISH".equals(stance)) {
             return "「" + ctx + "」情境下的看多信号降权：要求价格止跌（如收盘站回 5 日线）"
@@ -136,8 +149,10 @@ public final class PlaybookGenerator {
         return "「" + ctx + "」情境下的「" + role + "」判断与结果不符，需重新校准阈值。";
     }
 
-    private static String idOf(String roleAtCtx, String stance) {
-        return ("pb:" + roleAtCtx + ":" + stance).replaceAll("[^A-Za-z0-9:_.-]", "_");
+    static String idOf(String slice, String roleAtCtx, String stance) {
+        // 必须带 slice 维度：同一角色/立场在 pos=high 与 vol=high 是两个不同的切片。
+        return ("pb:" + roleAtCtx + ":" + slice + ":" + stance)
+            .replaceAll("[^A-Za-z0-9:_.-]", "_");
     }
 
     /** `sentiment@down` → `sentiment`。 */
@@ -154,9 +169,11 @@ public final class PlaybookGenerator {
     }
 
     /** 证据：该角色该立场下**命中的反例**（判错的那些 diagnosis_id）。 */
-    private String caseIds(String accountId, String role, String stance) {
+    private String caseIds(String accountId, String role, String stance,
+                           String slice, String bucket) {
         var ids = new ArrayList<String>();
-        for (var r : ledger.roleSamples(accountId, role, stance)) {
+        var rows = ledger.roleSamples(accountId, role, stance, slice, bucket);
+        for (var r : rows) {
             if (!r.hit() && ids.size() < 20) ids.add(r.diagnosisId());
         }
         return String.join(",", ids);

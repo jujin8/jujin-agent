@@ -56,6 +56,27 @@ class FactorMathTest {
             "夹取后的动量分必须落在 0..100");
     }
 
+    @Test
+    void ttmEpsRollsForwardForAllQuarterPeriodsAndKeepsLosses() {
+        java.time.LocalDate y24 = java.time.LocalDate.of(2024, 1, 1);
+        var rows = new java.util.HashMap<java.time.LocalDate, Double>();
+        rows.put(java.time.LocalDate.of(2023, 12, 31), 0.8);
+        rows.put(java.time.LocalDate.of(2024, 3, 31), 0.4);
+        rows.put(java.time.LocalDate.of(2024, 6, 30), 0.8);
+        rows.put(java.time.LocalDate.of(2024, 9, 30), 1.1);
+        rows.put(java.time.LocalDate.of(2024, 12, 31), 1.0);
+        rows.put(java.time.LocalDate.of(2025, 3, 31), 0.5);
+        rows.put(java.time.LocalDate.of(2025, 6, 30), 1.2);
+        rows.put(java.time.LocalDate.of(2025, 9, 30), 1.8);
+        // Q3 TTM = 上一年年报 - 上一年同期累计 + 本期累计
+        assertEquals(1.7, ValuationScoreUtil.ttmEpsFromEpsRows(rows), 1e-9);
+
+        var loss = new java.util.HashMap<java.time.LocalDate, Double>();
+        loss.put(java.time.LocalDate.of(2024, 12, 31), -0.5);
+        assertEquals(-0.5, ValuationScoreUtil.ttmEpsFromEpsRows(loss), 1e-9,
+            "亏损 EPS 不能被过滤成正数或回退成旧盈利");
+    }
+
     /** 纯函数：同一输入两次必须同值（否则缓存与回测都不可复现）。 */
     @Test
     void isDeterministic() {

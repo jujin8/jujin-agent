@@ -40,7 +40,7 @@ public final class MaintenanceHandlers {
             String accountId = requestAccounts.id();
             // 走常量，不要写字面量：路径漂移后写死旧路径会"永远扫到 0 个文件"却返回 200 —— 静默失败。
             var dir = com.jujin.agent.config.StoragePaths.home()
-                .resolve(com.jujin.agent.config.StoragePaths.STORE_DIAGNOSIS_MEMORY);
+                .resolve(com.jujin.agent.config.StoragePaths.accountDiagnosisMemory(accountId));
             var s = importer.importFromMemory(accountId, dir);
             ctx.sendJson(200, new MaintenanceViews.LedgerImport(accountId, dir.toString(),
                 s.scanned(), s.imported(), s.skipped()));

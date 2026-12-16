@@ -256,14 +256,19 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     }
   }
 
+  let historySeq = 0
   async function fetchDiagHistory(code: string) {
+    const seq = ++historySeq
     try {
       const style = lastStyle.value ? `&style=${lastStyle.value}` : ''
       const body = await api.get<DiagnosisHistory | DiagnosisHistoryRow[]>(
         `/api/analysis/${code}/history?limit=15${style}`)
+      if (seq !== historySeq) return
       // 后端返回 {code, style, total, history: [...]} — 取 history 数组（旧契约错位修复）
       diagHistory.value = Array.isArray(body) ? body : (body?.history ?? [])
-    } catch { diagHistory.value = [] }
+    } catch {
+      if (seq === historySeq) diagHistory.value = []
+    }
   }
 
   return {

@@ -416,10 +416,13 @@ public final class PortfolioManagerImpl implements PortfolioManager {
         if (price <= 0 || !hasVolume(a.code(), snapshot)) return;
 
         if (a.type() == AdjustType.ADD) {
-            double additionalInvest = pos.marketValue() * a.deltaRatio();
-            double fee = feeModel.calc(additionalInvest, true);
-            additionalInvest -= fee;
-            if (additionalInvest > availableCash()) additionalInvest = availableCash();
+            // 先确定“本次最多花多少现金”（含费用），再按该金额计费，最后用扣除费用后的
+            // 净额买股；不能先按未钳制金额计费再把净额截到现金，否则 cash 会被扣成负数。
+            double cashBefore = availableCash();
+            if (cashBefore <= 0) return;
+            double spend = pos.marketValue() * a.deltaRatio();
+            if (spend <= 0) return;
+            spend = Math.min(spend, cashBefore);
             // 单票上限钳制（与新仓一致）：三档越跌越买按底仓倍数滚加时，
             // 加仓后市值不得超过 2×singleMaxPct × NAV，否则单票滚成巨仓集中度失控。
             // 系数取 2× 而非 1× 的理由：A/B 实测 1×（+25.35%/夏普0.31）相对无约束
@@ -428,8 +431,19 @@ public final class PortfolioManagerImpl implements PortfolioManager {
             if (singleMaxPct < 1.0) {
                 double room = 2 * singleMaxPct * nav() - pos.marketValue();
                 if (room <= 0) return;
-                if (additionalInvest > room) additionalInvest = room;
+                double net = spend - feeModel.calc(spend, true);
+                if (net > room) {
+                    double lo = 0, hi = spend;
+                    for (int i = 0; i < 40; i++) {
+                        double mid = (lo + hi) / 2;
+                        double midNet = mid - feeModel.calc(mid, true);
+                        if (midNet <= room) lo = mid; else hi = mid;
+                    }
+                    spend = lo;
+                }
             }
+            double fee = feeModel.calc(spend, true);
+            double additionalInvest = spend - fee;
             if (additionalInvest <= 0) return;
             double newShares = additionalInvest / price;
             double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares) / (pos.shares() + newShares);
@@ -439,7 +453,7 @@ public final class PortfolioManagerImpl implements PortfolioManager {
                 pos.initialShares(), pos.monitoringCost());
             updated.setAddCount(pos.addCount() + 1);  // 保留档位状态（历史缺陷：重建后恒为 1）
             holdings.put(pos.code(), updated);
-            cash -= (additionalInvest + fee);
+            cash -= spend;
             todayFees += fee;
             todayOrders.add(a);
             exitFills.put(a.code(), new PortfolioManager.ExitFill(a.code(), pos.name(), newShares, price));

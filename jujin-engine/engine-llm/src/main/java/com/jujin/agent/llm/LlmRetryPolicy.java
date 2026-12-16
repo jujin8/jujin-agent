@@ -75,6 +75,15 @@ final class LlmRetryPolicy {
             } catch (IOException e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "";
                 if (e instanceof LlmApiException api && !api.retryable()) {
+                    // 抬预算后的请求被网关以 400 拒绝：退回原预算再试，别直接硬失败。
+                    if (escalated && current != body && round < 3) {
+                        LOG.warn("escalated request rejected ({}), falling back to max_tokens={}",
+                            msg, maxTokens);
+                        current = body;
+                        escalated = false;
+                        budget = maxTokens;
+                        continue;
+                    }
                     throw e;
                 }
                 if (e instanceof LlmApiException api && api.retryable() && round < 3) {

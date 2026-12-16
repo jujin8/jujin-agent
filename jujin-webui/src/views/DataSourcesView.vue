@@ -111,15 +111,18 @@ const summary = computed(() => summarizeSources(sources.value))
 const topicOptions = computed(() => collectTopics(sources.value).map((v) => ({ label: v, value: v })))
 const marketOptions = computed(() => collectMarkets(sources.value).map((v) => ({ label: v, value: v })))
 
+let loadSeq = 0
 async function load(silent = false) {
+  const seq = ++loadSeq
   if (!silent) loading.value = true
   error.value = ''
   try {
-    ledger.value = await api.get<DataSourceLedger>('/api/data/sources')
+    const data = await api.get<DataSourceLedger>('/api/data/sources')
+    if (seq === loadSeq) ledger.value = data
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : String(e)
+    if (seq === loadSeq) error.value = e instanceof ApiError ? e.message : String(e)
   } finally {
-    if (!silent) loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

@@ -52,7 +52,20 @@ public final class MarketHandlers {
             if (code == null || target == null) {
                 throw badRequest("缺少 code/target 参数");
             }
-            alerts.add(requestAccounts.id(), code, code, new BigDecimal(target), dir != null ? dir : "above");
+            BigDecimal targetPrice;
+            try {
+                targetPrice = new BigDecimal(target);
+            } catch (NumberFormatException e) {
+                throw badRequest("target 不是合法数字: " + target);
+            }
+            if (targetPrice.signum() <= 0) {
+                throw badRequest("target 必须大于 0");
+            }
+            String direction = dir == null ? "above" : dir.strip();
+            if (!"above".equals(direction) && !"below".equals(direction)) {
+                throw badRequest("direction 必须是 above 或 below");
+            }
+            alerts.add(requestAccounts.id(), code, code, targetPrice, direction);
             ctx.sendJson(200, new com.jujin.agent.http.dto.MarketViews.AlertAdded(code, target));
         }
     }

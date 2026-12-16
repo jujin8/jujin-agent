@@ -25,7 +25,7 @@
             <section v-if="detail.cards?.length" class="sources">
               <h4>来源</h4>
               <article v-for="(c, i) in detail.cards" :key="i" class="source-card">
-                <a v-if="c.url" :href="c.url" target="_blank" rel="noreferrer" class="source-title">{{ c.title || c.url }}</a>
+                <a v-if="safeHttpUrl(c.url)" :href="safeHttpUrl(c.url) || undefined" target="_blank" rel="noreferrer" class="source-title">{{ c.title || c.url }}</a>
                 <div v-else class="source-title">{{ c.title || c.id }}</div>
                 <div v-if="c.siteName || c.publishedAt" class="source-meta">
                   {{ [c.siteName, c.publishedAt].filter(Boolean).join(' · ') }}
@@ -43,6 +43,7 @@
 
 <script setup lang="ts">
 import { renderMarkdown } from '../utils/markdown'
+import { safeHttpUrl } from '../utils/url'
 import { api } from '../api/client'
 import type { ReportDetail, ReportList, ReportSummary } from '../api/generated'
 import { onMounted, ref } from 'vue'
@@ -55,23 +56,34 @@ const account = ref('')
 const loading = ref(false)
 const error = ref('')
 
+let listSeq = 0
+let detailSeq = 0
+
 async function load() {
+  const seq = ++listSeq
   loading.value = true; error.value = ''
   try {
     const data = await api.get<ReportList>('/api/reports')
+    if (seq !== listSeq) return
     account.value = data.account || ''
     reports.value = Array.isArray(data.reports) ? data.reports : []
     if (!selectedId.value && reports.value.length) await open(reports.value[0]!.reportId)
   } catch (e: any) {
-    error.value = '读取报告列表失败：' + (e?.message || e)
-  } finally { loading.value = false }
+    if (seq === listSeq) error.value = '读取报告列表失败：' + (e?.message || e)
+  } finally {
+    if (seq === listSeq) loading.value = false
+  }
 }
 
 async function open(id: string) {
+  const seq = ++detailSeq
   selectedId.value = id; error.value = ''
   try {
-    detail.value = await api.get<ReportDetail>('/api/reports/' + encodeURIComponent(id))
+    const data = await api.get<ReportDetail>('/api/reports/' + encodeURIComponent(id))
+    if (seq !== detailSeq) return
+    detail.value = data
   } catch (e: any) {
+    if (seq !== detailSeq) return
     error.value = '读取报告详情失败：' + (e?.message || e)
     detail.value = null
   }

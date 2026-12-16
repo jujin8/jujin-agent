@@ -65,7 +65,7 @@ const routes: RouteRecordRaw[] = [
     path: '/data',
     name: 'Data',
     component: () => import('../views/DataView.vue'),
-    meta: { title: '数据准备', capability: 'data' },
+    meta: { title: '数据准备', capability: 'data_backfill' },
   },
   {
     path: '/data/sources',

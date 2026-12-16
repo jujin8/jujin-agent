@@ -167,8 +167,14 @@ public final class S3ObjectStorage implements ObjectStoragePort {
     }
 
     private String listPrefix(String bucket, String prefix) {
-        String fullPrefix = objectKey(bucket, prefix == null ? "" : prefix);
-        return fullPrefix.endsWith("/") ? fullPrefix : fullPrefix + "/";
+        String p = prefix == null ? "" : prefix;
+        String fullPrefix = objectKey(bucket, p);
+        // objectKey 会 strip 掉末尾斜杠：空串/目录前缀（以 / 结尾）要补回分隔符；
+        // 非目录前缀（如 "latest-"）保持精确前缀，不能再擅自加 "/"。
+        if (p.isEmpty() || p.endsWith("/")) {
+            return fullPrefix.endsWith("/") ? fullPrefix : fullPrefix + "/";
+        }
+        return fullPrefix;
     }
 
     private record ListPage(List<ObjectInfo> items, String nextToken) {}

@@ -34,6 +34,8 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
     private Set<String> confirmByName = Set.of();
     /** 逐工具硬拒绝（用于"只读复核"等场景，连询问都不给）。 */
     private Set<String> denyByName = Set.of();
+    /** 无人值守场景下允许的写工具白名单。 */
+    private Set<String> allowedWriteTools = Set.of();
 
     private ApprovalPolicy(Set<Sensitivity> denied, Set<Sensitivity> ask, Set<Sensitivity> allowed) {
         this.denied = denied;
@@ -76,15 +78,10 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
      *                          放进来 —— 那是"定时任务自建定时任务"的自我放大回路。
      */
     public static ApprovalPolicy unattended(Set<String> allowedWriteTools) {
-        var allowed = allowedWriteTools == null ? Set.<String>of() : Set.copyOf(allowedWriteTools);
-        return new ApprovalPolicy(Set.of(Sensitivity.WRITE), Set.of(),
-            Set.of(Sensitivity.READ, Sensitivity.NETWORK)) {
-            @Override public Decision decide(ToolSpec spec) {
-                if (spec == null) return ToolGate.Decision.DENY;
-                if (allowed.contains(spec.name())) return ToolGate.Decision.ALLOW;
-                return super.decide(spec);
-            }
-        };
+        var p = new ApprovalPolicy(Set.of(Sensitivity.WRITE), Set.of(),
+            Set.of(Sensitivity.READ, Sensitivity.NETWORK));
+        p.allowedWriteTools = allowedWriteTools == null ? Set.of() : Set.copyOf(allowedWriteTools);
+        return p;
     }
 
     /**
@@ -100,6 +97,7 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
         p.allowedByName = allowedByName;
         p.confirmByName = Set.copyOf(next);
         p.denyByName = denyByName;
+        p.allowedWriteTools = allowedWriteTools;
         return p;
     }
 
@@ -118,6 +116,7 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
         p.allowedByName = allowedByName;
         p.confirmByName = confirmByName;
         p.denyByName = Set.copyOf(next);
+        p.allowedWriteTools = allowedWriteTools;
         return p;
     }
 
@@ -137,8 +136,13 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
         return new ApprovalPolicy(Set.of(), Set.of(), Set.of()) {
             @Override public Decision decide(ToolSpec spec) {
                 if (spec == null) return ToolGate.Decision.DENY;
-                if (grantCheck != null && grantCheck.test(spec.name())) return ToolGate.Decision.ALLOW;
-                return b.decide(spec);
+                var baseDecision = b.decide(spec);
+                // 会话授权只放宽 ASK → ALLOW，不能绕过 DENY（只读复核/硬拒绝/敏感级别拒绝）。
+                if (baseDecision == ToolGate.Decision.ASK
+                        && grantCheck != null && grantCheck.test(spec.name())) {
+                    return ToolGate.Decision.ALLOW;
+                }
+                return baseDecision;
             }
         };
     }
@@ -152,6 +156,7 @@ public class ApprovalPolicy implements com.jujin.agent.runtime.tool.ToolGate {
         if (spec == null) return ToolGate.Decision.DENY;
         if (denyByName.contains(spec.name())) return ToolGate.Decision.DENY;
         if (confirmByName.contains(spec.name())) return ToolGate.Decision.ASK;
+        if (allowedWriteTools.contains(spec.name())) return ToolGate.Decision.ALLOW;
         var level = spec.sensitivity();
         if (denied.contains(level)) return ToolGate.Decision.DENY;
         if (allowedByName.contains(level.name())) return ToolGate.Decision.ALLOW;

@@ -75,19 +75,16 @@ public final class PostgresSteerMailboxBackend implements SteerMailboxBackend {
     @Override
     public List<SteerNote> drain(SessionKey key) {
         if (key == null) return List.of();
-        synchronized (this) {
-            var out = new ArrayList<SteerNote>();
-            for (Row row : db.query("SELECT id, text FROM cloud_steer_note "
-                    + "WHERE account_id = ? AND session_id = ? ORDER BY pos",
-                key.accountId(), key.sessionId()).list(Row.class)) {
-                out.add(new SteerNote(row.asString("id"), row.asString("text")));
-            }
-            if (!out.isEmpty()) {
-                db.execute("DELETE FROM cloud_steer_note WHERE account_id = ? AND session_id = ?",
-                    key.accountId(), key.sessionId());
-            }
-            return List.copyOf(out);
+        // 单条 DELETE ... RETURNING：不能先 SELECT 再 DELETE，否则并发 offer 的新行会被删掉却没返回。
+        var rows = db.query("DELETE FROM cloud_steer_note "
+                + "WHERE account_id = ? AND session_id = ? RETURNING id, text, pos",
+            key.accountId(), key.sessionId()).list(Row.class);
+        rows.sort(java.util.Comparator.comparingLong(r -> r.asLong("pos") == null ? 0L : r.asLong("pos")));
+        var out = new ArrayList<SteerNote>(rows.size());
+        for (Row row : rows) {
+            out.add(new SteerNote(row.asString("id"), row.asString("text")));
         }
+        return List.copyOf(out);
     }
 
     @Override

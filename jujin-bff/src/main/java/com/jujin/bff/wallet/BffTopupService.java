@@ -7,6 +7,7 @@ import com.jujin.bff.billing.payment.BffPaymentProvider;
 import com.jujin.bff.model.BffTopup;
 import com.jujin.bff.model.BffInsufficientFundsException;
 import com.jujin.bff.port.BffAtomicRefundStore;
+import com.jujin.bff.port.BffAtomicTopupStore;
 import com.jujin.bff.port.BffTopupStorePort;
 import com.jujin.bff.port.BffWalletStorePort;
 
@@ -49,6 +50,13 @@ public final class BffTopupService {
                            String provider, String channel) throws IOException {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("充值金额必须大于 0");
+        }
+        try {
+            amount = amount.setScale(2, java.math.RoundingMode.UNNECESSARY);
+        } catch (ArithmeticException e) {
+            // 渠道金额只到分：入库前就拒绝超额小数，不能在渠道适配器里静默四舍五入
+            // （否则回调金额与订单金额永远不一致，订单卡死在 PENDING）。
+            throw new IllegalArgumentException("充值金额最多精确到分");
         }
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("缺少 idempotencyKey");
@@ -114,6 +122,11 @@ public final class BffTopupService {
             throw new BffPaymentException(400, "PAYMENT_AMOUNT_MISMATCH",
                 "回调金额与订单金额不一致：订单 " + topup.amount().toPlainString()
                     + "，通知 " + notifiedAmount.toPlainString());
+        }
+        if (topups instanceof BffAtomicTopupStore atomic) {
+            // 状态 CAS 与钱包入账在同一事务，防并发 FAILED 覆盖/重复入账。
+            return atomic.markPaidAndCredit(topup.id(),
+                providerRef == null ? "" : providerRef, topup.amount());
         }
         wallets.credit(topup.accountId(), topup.amount(), "topup:" + topup.id());
         return topups.markPaid(topup.id(), providerRef == null ? "" : providerRef);

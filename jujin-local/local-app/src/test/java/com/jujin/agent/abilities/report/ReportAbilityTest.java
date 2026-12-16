@@ -126,6 +126,22 @@ class ReportAbilityTest {
         assertTrue(out.contains("WEB:https://real.example/x"), "要指出是哪一条: " + out);
     }
 
+    /** 同一天同名报告必须各自落独立对象键，不能互相覆盖正文。 */
+    @Test
+    void sameTitleReportsDoNotOverwriteEachOther(@TempDir Path homeDir) throws Exception {
+        var store = store(homeDir);
+        var d1 = store.draft("local", "同名报告", "正文一", List.of());
+        var d2 = store.draft("local", "同名报告", "正文二", List.of());
+        var s1 = store.save("local", d1.reportId(), false);
+        var s2 = store.save("local", d2.reportId(), false);
+
+        assertNotEquals(s1.mdKey(), s2.mdKey(), "不同 reportId 不能复用同一对象键");
+        assertTrue(new String(store.bodyOf("local", s1.mdKey()).orElseThrow(),
+            java.nio.charset.StandardCharsets.UTF_8).contains("正文一"));
+        assertTrue(new String(store.bodyOf("local", s2.mdKey()).orElseThrow(),
+            java.nio.charset.StandardCharsets.UTF_8).contains("正文二"));
+    }
+
     /** 草稿只在内存且上限 20：超了挤掉最旧的（不会无限增长）。 */
     @Test
     void draftsAreBounded(@TempDir Path homeDir) {

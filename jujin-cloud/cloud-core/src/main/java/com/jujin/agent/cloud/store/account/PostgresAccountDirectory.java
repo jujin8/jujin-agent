@@ -35,16 +35,17 @@ public final class PostgresAccountDirectory implements AccountDirectoryPort {
         }
         String userId = request.userId() == null || request.userId().isBlank()
             ? "local" : request.userId();
-        String name = userId;
-        int rows = db.execute("UPDATE cloud_account SET user_id = ?, account_name = ?, "
-                + "default_market = ?, updated_at = ? WHERE account_id = ?",
-            userId, name, defaultMarket.name(), System.currentTimeMillis(), accountId).rows();
-        if (rows == 0) {
-            db.execute("INSERT INTO cloud_account(account_id, user_id, account_name, "
-                    + "default_market, updated_at) VALUES (?, ?, ?, ?, ?)",
-                accountId, userId, name, defaultMarket.name(), System.currentTimeMillis());
-        }
-        return Optional.of(new AccountContext(accountId, name, userId, defaultMarket));
+        // 并发首访不能先 UPDATE 再 INSERT（主键冲突 500）；已存在也不能被请求反复覆盖账户名。
+        db.execute("INSERT INTO cloud_account(account_id, user_id, account_name, "
+                + "default_market, updated_at) VALUES (?, ?, ?, ?, ?) "
+                + "ON CONFLICT (account_id) DO NOTHING",
+            accountId, userId, userId, defaultMarket.name(), System.currentTimeMillis());
+        var row = db.query("SELECT account_id, user_id, account_name, default_market "
+                + "FROM cloud_account WHERE account_id = ?", accountId).one(Row.class);
+        if (row.isEmpty()) return Optional.empty();
+        return Optional.of(new AccountContext(accountId,
+            row.get().asString("account_name") == null ? accountId : row.get().asString("account_name"),
+            row.get().asString("user_id"), marketOf(row.get().asString("default_market"))));
     }
 
     @Override

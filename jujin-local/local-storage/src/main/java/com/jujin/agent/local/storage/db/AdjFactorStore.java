@@ -87,7 +87,10 @@ public final class AdjFactorStore implements com.jujin.agent.storage.port.AdjFac
         return !load(code).isEmpty();
     }
 
-    /** 截至 date 的累计复权因子（找 date ≤ t 的最后变化点）。无记录返回 1.0（不调整）。 */
+    /**
+     * 截至 date 的累计复权因子（找 date ≤ t 的最后变化点）。
+     * 无记录或早于首个变化点返回 1.0（未发生除权，不调整）。
+     */
     public double factorAt(String code, String /*Market unused*/ market, LocalDate date) {
         return factorAt(code, date);
     }
@@ -101,7 +104,7 @@ public final class AdjFactorStore implements com.jujin.agent.storage.port.AdjFac
             if (!pts.get(mid).date().isAfter(date)) { ans = mid; lo = mid + 1; }
             else hi = mid - 1;
         }
-        return ans < 0 ? pts.get(0).factor() : pts.get(ans).factor();
+        return ans < 0 ? 1.0 : pts.get(ans).factor();
     }
 
     /** 最新复权因子（除权基准）。无记录返回 1.0。 */

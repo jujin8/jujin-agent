@@ -66,35 +66,44 @@ public final class FileRunStore implements RunStore {
 
     // ── 写路径 ──────────────────────────────────────────────
 
+    /** 进程内状态变更串行锁：同一 run 的 progress/cancel/finish 是读-改-写，必须原子。 */
+    private final Object writeLock = new Object();
+
     @Override
     public RunHandle create(String kind, String accountId, String title) {
-        var id = RunId.generate(clock);
-        var now = Instant.now(clock);
-        var handle = new RunHandle(id, kind, accountId, title, RunStatus.QUEUED,
-            now, null, null, null, 0, null, null);
-        write(handle);
-        return handle;
+        synchronized (writeLock) {
+            var id = RunId.generate(clock);
+            var now = Instant.now(clock);
+            var handle = new RunHandle(id, kind, accountId, title, RunStatus.QUEUED,
+                now, null, null, null, 0, null, null);
+            write(handle);
+            return handle;
+        }
     }
 
     @Override
     public void markRunning(RunId id) {
-        var h = require(id);
-        if (h.status() == RunStatus.RUNNING) return;          // 幂等
-        if (!h.status().canMoveTo(RunStatus.RUNNING)) {
-            throw new IllegalStateException("run " + id + " 处于 " + h.status() + "，不能再进入 RUNNING");
+        synchronized (writeLock) {
+            var h = require(id);
+            if (h.status() == RunStatus.RUNNING) return;          // 幂等
+            if (!h.status().canMoveTo(RunStatus.RUNNING)) {
+                throw new IllegalStateException("run " + id + " 处于 " + h.status() + "，不能再进入 RUNNING");
+            }
+            write(new RunHandle(h.id(), h.kind(), h.accountId(), h.title(), RunStatus.RUNNING,
+                h.createdAt(), Instant.now(clock), null, h.currentStep(), h.stepsDone(),
+                h.summary(), h.error()));
         }
-        write(new RunHandle(h.id(), h.kind(), h.accountId(), h.title(), RunStatus.RUNNING,
-            h.createdAt(), Instant.now(clock), null, h.currentStep(), h.stepsDone(),
-            h.summary(), h.error()));
     }
 
     @Override
     public void progress(RunId id, String step, int stepsDone) {
-        var h = require(id);
-        if (h.terminal()) return;                              // 终态上写进度是迟到的噪声，忽略而非报错
-        write(new RunHandle(h.id(), h.kind(), h.accountId(), h.title(), h.status(),
-            h.createdAt(), h.startedAt(), null, step, Math.max(stepsDone, h.stepsDone()),
-            h.summary(), h.error()));
+        synchronized (writeLock) {
+            var h = require(id);
+            if (h.terminal()) return;                              // 终态上写进度是迟到的噪声，忽略而非报错
+            write(new RunHandle(h.id(), h.kind(), h.accountId(), h.title(), h.status(),
+                h.createdAt(), h.startedAt(), null, step, Math.max(stepsDone, h.stepsDone()),
+                h.summary(), h.error()));
+        }
     }
 
     @Override
@@ -102,28 +111,32 @@ public final class FileRunStore implements RunStore {
         if (status == null || !status.terminal()) {
             throw new IllegalArgumentException("finish 只接受终态，收到 " + status);
         }
-        var h = require(id);
-        if (!h.status().canMoveTo(status)) {
-            throw new IllegalStateException("run " + id + " 已经是 " + h.status() + "，不能再改成 " + status);
+        synchronized (writeLock) {
+            var h = require(id);
+            if (!h.status().canMoveTo(status)) {
+                throw new IllegalStateException("run " + id + " 已经是 " + h.status() + "，不能再改成 " + status);
+            }
+            // 构造 RunHandle 时还会校验 FAILED 必须带 error
+            write(new RunHandle(h.id(), h.kind(), h.accountId(), h.title(), status,
+                h.createdAt(), h.startedAt() == null ? Instant.now(clock) : h.startedAt(),
+                Instant.now(clock), h.currentStep(), h.stepsDone(), summary, error));
         }
-        // 构造 RunHandle 时还会校验 FAILED 必须带 error
-        write(new RunHandle(h.id(), h.kind(), h.accountId(), h.title(), status,
-            h.createdAt(), h.startedAt() == null ? Instant.now(clock) : h.startedAt(),
-            Instant.now(clock), h.currentStep(), h.stepsDone(), summary, error));
     }
 
     @Override
     public boolean cancel(RunId id, String reason) {
-        var h = get(id).orElse(null);
-        if (h == null || h.terminal()) return false;      // 不存在 / 已终态：不重复报错
-        try {
-            finish(id, RunStatus.CANCELLED, h.summary(),
-                reason == null || reason.isBlank() ? "已取消：用户或策略主动停止" : reason);
-            return true;
-        } catch (RuntimeException e) {
-            // 竞态：读到非终态之后、写之前，执行方刚好落了终态 → 按"没取消成功"返回，不抛
-            LOG.info("[run] 取消 {} 时状态已变化：{}", id, e.getMessage());
-            return false;
+        synchronized (writeLock) {
+            var h = get(id).orElse(null);
+            if (h == null || h.terminal()) return false;      // 不存在 / 已终态：不重复报错
+            try {
+                finish(id, RunStatus.CANCELLED, h.summary(),
+                    reason == null || reason.isBlank() ? "已取消：用户或策略主动停止" : reason);
+                return true;
+            } catch (RuntimeException e) {
+                // 竞态：读到非终态之后、写之前，执行方刚好落了终态 → 按"没取消成功"返回，不抛
+                LOG.info("[run] 取消 {} 时状态已变化：{}", id, e.getMessage());
+                return false;
+            }
         }
     }
 

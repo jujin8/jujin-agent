@@ -133,6 +133,12 @@ public final class AttributionStore implements AttributionStorePort {
         return roleVerdict.pending(accountId, before, limit);
     }
 
+    @Override
+    public List<PendingRole> pendingRoleVerdictsForDiagnosis(String accountId, String diagnosisId,
+                                                             LocalDate before) {
+        return roleVerdict.pendingForDiagnosis(accountId, diagnosisId, before);
+    }
+
     /** 回填一条角色判责（方向是否站对；null = 数据不足）。 */
     @Override
     public void backfillRoleVerdict(String accountId, String diagnosisId, String role,
@@ -146,6 +152,12 @@ public final class AttributionStore implements AttributionStorePort {
     @Override
     public List<RoleSample> roleSamples(String accountId, String role, String stance) {
         return roleVerdict.samples(accountId, role, stance);
+    }
+
+    @Override
+    public List<RoleSample> roleSamples(String accountId, String role, String stance,
+                                        String slice, String bucket) {
+        return roleVerdict.samples(accountId, role, stance, slice, bucket);
     }
 
     @Override

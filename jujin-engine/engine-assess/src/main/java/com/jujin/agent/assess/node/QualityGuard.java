@@ -71,7 +71,7 @@ public final class QualityGuard {
             String grade;
             if (len == 0) { grade = "F"; failCount++; }
             else if (hasFailures) { grade = "D"; failCount++; }
-            else if (tooShort) { grade = "C"; }
+            else if (tooShort) { grade = "C"; failCount++; }
             else if (markers > 0) { grade = "B"; }
             else { grade = "A"; }
 

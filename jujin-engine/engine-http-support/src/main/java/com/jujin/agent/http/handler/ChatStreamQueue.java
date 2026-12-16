@@ -128,10 +128,13 @@ final class ChatStreamQueue implements Flow.Publisher<SseEvent> {
         boolean notify;
         synchronized (lock) {
             if (cancelled) return;
+            // SseEmitter.pipe 在正常完成（onComplete）之后也会调用 subscription.cancel()；
+            // 那不是客户端断开，不能去 cancel 当前轮次（否则下一次 turn 可能被误杀）。
+            boolean normalCompletion = terminated && failure == null;
             cancelled = true;
             queue.clear();
             subscribed.countDown();   // 唤醒等待订阅的执行线程
-            notify = cancelNotified.compareAndSet(false, true);
+            notify = !normalCompletion && cancelNotified.compareAndSet(false, true);
         }
         if (notify) onCancel.run();
     }

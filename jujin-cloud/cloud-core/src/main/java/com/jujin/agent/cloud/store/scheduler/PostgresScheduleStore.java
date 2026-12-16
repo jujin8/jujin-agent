@@ -104,6 +104,23 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
     @Override
     public void finish(String accountId, String id, String owner, long nextFireAt,
                        boolean ok, String error) {
+        String ownerPredicate = owner == null
+            ? " AND (lease_owner IS NULL OR lease_owner = 'local')"
+            : " AND lease_owner = ?";
+        var args = new ArrayList<Object>();
+        args.add(ok ? 1 : 0);
+        args.add(ok ? 1 : 0);
+        args.add(SchedulerRules.MAX_CONSECUTIVE_FAILURES);
+        args.add(ok ? 1 : 0);
+        args.add(nextFireAt);
+        args.add(SchedulerRules.MAX_CONSECUTIVE_FAILURES);
+        args.add(nextFireAt);
+        args.add(System.currentTimeMillis());
+        args.add(ok ? "ok" : "failed");
+        args.add(error);
+        args.add(accountId);
+        args.add(id);
+        if (owner != null) args.add(owner);
         db.execute("UPDATE cloud_schedule SET "
                 + "failure_count = CASE WHEN ? = 1 THEN 0 ELSE failure_count + 1 END, "
                 + "paused = CASE WHEN ? = 1 THEN paused "
@@ -112,10 +129,8 @@ public final class PostgresScheduleStore implements ScheduleStorePort {
                 + "                    WHEN failure_count + 1 >= ? THEN 0 ELSE ? END, "
                 + "last_fired_at = ?, last_status = ?, last_error = ?, "
                 + "lease_owner = NULL, lease_expires_at = 0 "
-                + "WHERE account_id = ? AND id = ? AND COALESCE(lease_owner, '') = COALESCE(?, COALESCE(lease_owner, ''))",
-            ok ? 1 : 0, ok ? 1 : 0, SchedulerRules.MAX_CONSECUTIVE_FAILURES,
-            ok ? 1 : 0, nextFireAt, SchedulerRules.MAX_CONSECUTIVE_FAILURES, nextFireAt,
-            System.currentTimeMillis(), ok ? "ok" : "failed", error, accountId, id, owner);
+                + "WHERE account_id = ? AND id = ?" + ownerPredicate,
+            args.toArray());
     }
 
     @Override

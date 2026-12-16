@@ -39,7 +39,7 @@ function yearAgo(): string {
   return d.toISOString().slice(0, 10)
 }
 
-import { computed, ref } from 'vue'
+import { computed, h, ref } from 'vue'
 import { api } from '../api/client'
 import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
@@ -51,6 +51,7 @@ const btStrategyOptions = [
   { label: '价值型', value: 'value' },
   { label: '动量型', value: 'momentum' },
   { label: 'GARP', value: 'garp' },
+  { label: 'AIGU', value: 'aigu' },
 ]
 interface BtMetrics {
   totalReturn?: number
@@ -118,14 +119,16 @@ const btTradeColumns: DataTableColumns = [
     title: '盈亏', key: 'pnl', width: 88,
     render: (r: any) => {
       const v = r.pnl ?? 0
-      return `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${v.toFixed(2)}</span>`
+      return h('span', { style: { color: v >= 0 ? '#d03050' : '#18a058', fontWeight: 600 } },
+        `${v >= 0 ? '+' : ''}${v.toFixed(2)}`)
     },
   },
   {
     title: '盈亏%', key: 'pnlPct', width: 72,
     render: (r: any) => {
       const v = r.pnlPct ?? 0
-      return `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${v.toFixed(2)}%</span>`
+      return h('span', { style: { color: v >= 0 ? '#d03050' : '#18a058', fontWeight: 600 } },
+        `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
     },
   },
   { title: '持仓天数', key: 'holdingDays', width: 72 },

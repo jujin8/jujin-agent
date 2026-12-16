@@ -44,8 +44,16 @@ public final class AlertService {
      */
     public void add(String accountId, String code, String name,
                     BigDecimal targetPrice, String direction) {
+        if (code == null || code.isBlank()) throw new IllegalArgumentException("预警缺少股票代码");
+        if (targetPrice == null || targetPrice.signum() <= 0) {
+            throw new IllegalArgumentException("预警目标价必须大于 0");
+        }
+        if (!"above".equals(direction) && !"below".equals(direction)) {
+            throw new IllegalArgumentException("预警方向必须是 above 或 below");
+        }
         var alerts = alertsOf(accountId);
-        alerts.add(new Alert(code, name, targetPrice, direction, false));
+        alerts.add(new Alert(code, name == null || name.isBlank() ? code : name,
+            targetPrice, direction, false));
         store.save(accountId, alerts);
     }
 

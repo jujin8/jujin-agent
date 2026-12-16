@@ -38,8 +38,9 @@ public final class PostgresAdjFactorWriter implements AdjFactorWritePort {
                     code, market.name(), p.date(), p.factor(), ingestId);
             }
         });
-        // live ingest 原地替换：读缓存必须同步失效，否则回测会继续用旧复权因子。
-        factors.invalidate(ingestId, code, market);
+        // live ingest 原地替换：递增跨副本 revision，并失效本副本对应缓存键。
+        long revision = versions.bumpLiveRevision(ingestId);
+        factors.invalidate(ingestId, revision, code, market);
     }
 
     private long ensureLiveIngest() {

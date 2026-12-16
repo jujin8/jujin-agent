@@ -38,8 +38,9 @@ public final class LedgerStats {
     /** 少于此样本数不给结论（只给数字 + insufficient 标记）。 */
     public static final int MIN_SAMPLES = 10;
 
-    /** 单次最多统计多少条。 */
-    public static final int MAX_ROWS = 5000;
+    /** 单次最多统计多少条（与 DecisionHistoryPort.MAX_ROWS 同量级，避免静默截断）。 */
+    public static final int MAX_ROWS =
+        com.jujin.agent.storage.port.DecisionHistoryPort.MAX_ROWS;
 
     /** 一组样本的统计。 */
     public record Bucket(String key, int samples, int directional, double directionHitRate,
@@ -94,7 +95,14 @@ public final class LedgerStats {
      */
     public Summary compute(String accountId, String source) {
         String normalized = normalizeSource(source);
-        return computeOf(ledger.backfilledDecisions(accountId, normalized, MAX_ROWS));
+        var rows = ledger.backfilledDecisions(accountId, normalized, MAX_ROWS);
+        var summary = computeOf(rows);
+        if (rows.size() < MAX_ROWS) return summary;
+        var notes = new ArrayList<>(summary.notes());
+        notes.add("已回填决策达到单次统计上限 " + MAX_ROWS + " 条，统计窗口可能被截断。");
+        return new Summary(summary.totalRows(), summary.excludedRows(), summary.directionalTotal(),
+            summary.byStrategy(), summary.byHorizon(), summary.calibration(), List.copyOf(notes),
+            summary.qualityCounts(), summary.unknownConfidenceRows());
     }
 
     /** 来源归一：空 = 全部；非法值直接失败，避免拼错词静默得到“没有数据”。 */

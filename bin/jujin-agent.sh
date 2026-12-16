@@ -163,7 +163,9 @@ cmd_build() {
     fi
     if [ ! -f "$JAR" ] || [ "$SRC_JAR" -nt "$JAR" ]; then
         echo "构建 jujin-agent + TUI ..."
-        (cd "$APP_DIR" && mvn -pl jujin-local/local-app,jujin-local/local-cli package -DskipTests -q)
+        # -am 保证 fresh clone / 本地仓库缺内部模块时也能从 reactor 构建依赖；
+        # 与 bin/jujin.sh 的构建口径保持一致。
+        (cd "$APP_DIR" && mvn -pl jujin-local/local-app,jujin-local/local-cli -am package -DskipTests -q)
         deploy_jar
     else
         echo "jar 已是最新，无需构建"

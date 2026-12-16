@@ -3,6 +3,9 @@ package com.jujin.agent.local.storage.object;
 import com.jujin.agent.storage.object.ObjectStoragePort;
 
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.symbol.SymbolSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,18 +38,52 @@ import java.util.Optional;
  */
 public final class FileObjectStorage implements ObjectStoragePort {
 
+    private static final Logger LOG = LoggerFactory.getLogger(FileObjectStorage.class);
     private static final String META_DIR = ".meta";
     private static final String TRASH_DIR = ".trash";
     private static final String META_SUFFIX = ".meta";
+    /** 与项目内对象存储调用方使用的 bucket 集合对齐（SymbolSource 无前缀枚举能力，显式列已知项）。 */
+    private static final List<String> KNOWN_BUCKETS = List.of(
+        "accounts", "runs", "recommendations", "batch-scores", "backtest-results", "event-backfill");
+    /** 进程内把配额检查 + 对象/元数据替换串行化；跨进程仍为 best-effort（文档已声明）。 */
+    private final Object writeLock = new Object();
 
     private final Path root;
     private final long maxObjectBytes;
     private final long maxBucketBytes;
     private final Map<String, Long> bucketLimits;
 
+    /** 生产注入：读取 agent.object.* 配额配置，避免文档配置了却从不生效。 */
     @Inject
-    public FileObjectStorage(@Inject("homeDir") Path home) {
+    public FileObjectStorage(@Inject("homeDir") Path home, SymbolSource symbols) {
+        this(home, true,
+            symbols == null ? 0 : parseLimit(symbols.resolve("agent.object.max-bytes", "")),
+            symbols == null ? 0 : parseLimit(symbols.resolve("agent.object.max-bucket-bytes", "")),
+            symbols == null ? Map.of() : parseBucketLimits(symbols));
+    }
+
+    /** 测试/无配置构造：不限额。 */
+    public FileObjectStorage(Path home) {
         this(home, true, Long.MAX_VALUE, 0);
+    }
+
+    private static long parseLimit(String raw) {
+        if (raw == null || raw.isBlank()) return 0;
+        try {
+            return Math.max(0, Long.parseLong(raw.strip()));
+        } catch (NumberFormatException e) {
+            LOG.warn("忽略非法对象存储配额值: {}", raw);
+            return 0;
+        }
+    }
+
+    private static Map<String, Long> parseBucketLimits(SymbolSource symbols) {
+        var out = new java.util.LinkedHashMap<String, Long>();
+        for (String bucket : KNOWN_BUCKETS) {
+            long limit = parseLimit(symbols.resolve("agent.object.max-bucket-bytes." + bucket, ""));
+            if (limit > 0) out.put(bucket, limit);
+        }
+        return out;
     }
 
     /** 显式根目录：cloud 共享持久卷 / 测试。 */
@@ -133,31 +170,30 @@ public final class FileObjectStorage implements ObjectStoragePort {
         if (data.length > maxObjectBytes) {
             throw new IOException("对象过大：" + data.length + " 字节（上限 " + maxObjectBytes + "）");
         }
-        Path file = resolve(bucket, key);
-        long bucketLimit = bucketLimitBytes(bucket);
-        long current = bucketBytesExcluding(bucket, file);
-        if (bucketLimit > 0 && current + data.length > bucketLimit) {
-            throw new IOException("bucket 容量超限：" + (current + data.length)
-                + " 字节（上限 " + bucketLimit + "）");
-        }
-        Files.createDirectories(file.getParent());
-        Path tmp = Files.createTempFile(file.getParent(), ".object-", ".tmp");
-        try {
-            try (FileChannel ch = FileChannel.open(tmp, StandardOpenOption.WRITE,
-                    StandardOpenOption.TRUNCATE_EXISTING)) {
-                ByteBuffer buffer = ByteBuffer.wrap(data);
-                while (buffer.hasRemaining()) ch.write(buffer);
-                ch.force(true);
+        synchronized (writeLock) {
+            Path file = resolve(bucket, key);
+            long bucketLimit = bucketLimitBytes(bucket);
+            long current = bucketBytesExcluding(bucket, file);
+            if (bucketLimit > 0 && current + data.length > bucketLimit) {
+                throw new IOException("bucket 容量超限：" + (current + data.length)
+                    + " 字节（上限 " + bucketLimit + "）");
             }
+            Files.createDirectories(file.getParent());
+            Path tmp = Files.createTempFile(file.getParent(), ".object-", ".tmp");
+            Path tmpMeta = null;
             try {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+                try (FileChannel ch = FileChannel.open(tmp, StandardOpenOption.WRITE,
+                        StandardOpenOption.TRUNCATE_EXISTING)) {
+                    ByteBuffer buffer = ByteBuffer.wrap(data);
+                    while (buffer.hasRemaining()) ch.write(buffer);
+                    ch.force(true);
+                }
+                tmpMeta = writeMetaTemp(bucket, key, sha256(data), data.length, contentType);
+                installWithMeta(tmp, tmpMeta, file, metaPath(bucket, key));
+            } finally {
+                Files.deleteIfExists(tmp);
+                if (tmpMeta != null) Files.deleteIfExists(tmpMeta);
             }
-            writeMeta(bucket, key, data, contentType);
-        } finally {
-            Files.deleteIfExists(tmp);
         }
     }
 
@@ -168,58 +204,69 @@ public final class FileObjectStorage implements ObjectStoragePort {
         if (sizeHint > maxObjectBytes) {
             throw new IOException("对象过大：" + sizeHint + " 字节（上限 " + maxObjectBytes + "）");
         }
-        Path file = resolve(bucket, key);
-        long bucketLimit = bucketLimitBytes(bucket);
-        long current = bucketBytesExcluding(bucket, file);
-        if (bucketLimit > 0 && sizeHint > 0 && current + sizeHint > bucketLimit) {
-            throw new IOException("bucket 容量超限：" + (current + sizeHint)
-                + " 字节（上限 " + bucketLimit + "）");
-        }
-        Files.createDirectories(file.getParent());
-        Path tmp = Files.createTempFile(file.getParent(), ".object-", ".tmp");
-        long total = 0;
-        try {
-            MessageDigest digest;
-            try { digest = MessageDigest.getInstance("SHA-256"); }
-            catch (java.security.NoSuchAlgorithmException e) {
-                throw new IOException("当前 JVM 不支持 SHA-256", e);
+        synchronized (writeLock) {
+            Path file = resolve(bucket, key);
+            long bucketLimit = bucketLimitBytes(bucket);
+            long current = bucketBytesExcluding(bucket, file);
+            if (bucketLimit > 0 && sizeHint > 0 && current + sizeHint > bucketLimit) {
+                throw new IOException("bucket 容量超限：" + (current + sizeHint)
+                    + " 字节（上限 " + bucketLimit + "）");
             }
-            try (OutputStream raw = Files.newOutputStream(tmp, StandardOpenOption.TRUNCATE_EXISTING);
-                 var out = new DigestOutputStream(raw, digest)) {
-                byte[] buffer = new byte[8192];
-                int n;
-                while ((n = data.read(buffer)) >= 0) {
-                    total += n;
-                    if (total > maxObjectBytes) {
-                        throw new IOException("对象过大：超过上限 " + maxObjectBytes);
-                    }
-                    if (bucketLimit > 0 && current + total > bucketLimit) {
-                        throw new IOException("bucket 容量超限：超过上限 " + bucketLimit);
-                    }
-                    out.write(buffer, 0, n);
+            Files.createDirectories(file.getParent());
+            Path tmp = Files.createTempFile(file.getParent(), ".object-", ".tmp");
+            Path tmpMeta = null;
+            long total = 0;
+            try {
+                MessageDigest digest;
+                try { digest = MessageDigest.getInstance("SHA-256"); }
+                catch (java.security.NoSuchAlgorithmException e) {
+                    throw new IOException("当前 JVM 不支持 SHA-256", e);
                 }
-                out.flush();
+                try (OutputStream raw = Files.newOutputStream(tmp, StandardOpenOption.TRUNCATE_EXISTING);
+                     var out = new DigestOutputStream(raw, digest)) {
+                    byte[] buffer = new byte[8192];
+                    int n;
+                    while ((n = data.read(buffer)) >= 0) {
+                        total += n;
+                        if (total > maxObjectBytes) {
+                            throw new IOException("对象过大：超过上限 " + maxObjectBytes);
+                        }
+                        if (bucketLimit > 0 && current + total > bucketLimit) {
+                            throw new IOException("bucket 容量超限：超过上限 " + bucketLimit);
+                        }
+                        out.write(buffer, 0, n);
+                    }
+                    out.flush();
+                }
+                tmpMeta = writeMetaTemp(bucket, key, HexFormat.of().formatHex(digest.digest()),
+                    total, contentType);
+                installWithMeta(tmp, tmpMeta, file, metaPath(bucket, key));
+            } finally {
+                Files.deleteIfExists(tmp);
+                if (tmpMeta != null) Files.deleteIfExists(tmpMeta);
             }
-            move(tmp, file);
-            writeMetaFromDigest(bucket, key, HexFormat.of().formatHex(digest.digest()),
-                total, contentType);
-        } finally {
-            Files.deleteIfExists(tmp);
         }
     }
 
     @Override
     public void delete(String bucket, String key) throws IOException {
-        Path object = resolve(bucket, key);
-        if (!Files.isRegularFile(object)) return;
-        String stamp = System.currentTimeMillis() + "-" + java.util.UUID.randomUUID();
-        Path trash = root.resolve(TRASH_DIR).resolve(bucket).resolve(key)
-            .resolve(stamp + ".obj");
-        Files.createDirectories(trash.getParent());
-        move(object, trash);
-        Path meta = metaPath(bucket, key);
-        if (Files.isRegularFile(meta)) {
-            move(meta, trash.resolveSibling(trash.getFileName() + ".meta"));
+        synchronized (writeLock) {
+            Path object = resolve(bucket, key);
+            if (!Files.isRegularFile(object)) return;
+            String stamp = System.currentTimeMillis() + "-" + java.util.UUID.randomUUID();
+            Path trash = root.resolve(TRASH_DIR).resolve(bucket).resolve(key)
+                .resolve(stamp + ".obj");
+            Files.createDirectories(trash.getParent());
+            move(object, trash);
+            Path meta = metaPath(bucket, key);
+            if (Files.isRegularFile(meta)) {
+                try {
+                    move(meta, trash.resolveSibling(trash.getFileName() + ".meta"));
+                } catch (IOException | RuntimeException e) {
+                    try { move(trash, object); } catch (IOException ignored) { }
+                    throw e;
+                }
+            }
         }
     }
 
@@ -465,12 +512,8 @@ public final class FileObjectStorage implements ObjectStoragePort {
         }
     }
 
-    private void writeMeta(String bucket, String key, byte[] data, String contentType) throws IOException {
-        writeMetaFromDigest(bucket, key, sha256(data), data.length, contentType);
-    }
-
-    private void writeMetaFromDigest(String bucket, String key, String digest, long size,
-                                     String contentType) throws IOException {
+    private Path writeMetaTemp(String bucket, String key, String digest, long size,
+                               String contentType) throws IOException {
         Path meta = metaPath(bucket, key);
         Files.createDirectories(meta.getParent());
         String line = digest + "\t" + size + "\t"
@@ -478,14 +521,41 @@ public final class FileObjectStorage implements ObjectStoragePort {
         Path tmp = Files.createTempFile(meta.getParent(), ".meta-", ".tmp");
         try {
             Files.writeString(tmp, line);
-            try {
-                Files.move(tmp, meta, StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, meta, StandardCopyOption.REPLACE_EXISTING);
+            try (FileChannel ch = FileChannel.open(tmp, StandardOpenOption.WRITE)) {
+                ch.force(true);
             }
-        } finally {
+            return tmp;
+        } catch (IOException | RuntimeException e) {
             Files.deleteIfExists(tmp);
+            throw e;
+        }
+    }
+
+    /** 同时替换对象与 .meta；任一失败回滚旧对象/旧元数据，避免新对象配旧校验和。 */
+    private static void installWithMeta(Path tmpObject, Path tmpMeta, Path file, Path meta)
+            throws IOException {
+        Path objBackup = null;
+        Path metaBackup = null;
+        try {
+            if (Files.isRegularFile(file)) {
+                objBackup = Files.createTempFile(file.getParent(), ".obj-bak-", ".tmp");
+                Files.move(file, objBackup, StandardCopyOption.REPLACE_EXISTING);
+            }
+            if (Files.isRegularFile(meta)) {
+                metaBackup = Files.createTempFile(meta.getParent(), ".meta-bak-", ".tmp");
+                Files.move(meta, metaBackup, StandardCopyOption.REPLACE_EXISTING);
+            }
+            move(tmpObject, file);
+            move(tmpMeta, meta);
+        } catch (IOException | RuntimeException e) {
+            try { Files.deleteIfExists(file); } catch (IOException ignored) { }
+            try { Files.deleteIfExists(meta); } catch (IOException ignored) { }
+            try { if (objBackup != null) move(objBackup, file); } catch (IOException ignored) { }
+            try { if (metaBackup != null) move(metaBackup, meta); } catch (IOException ignored) { }
+            throw e;
+        } finally {
+            if (objBackup != null) Files.deleteIfExists(objBackup);
+            if (metaBackup != null) Files.deleteIfExists(metaBackup);
         }
     }
 

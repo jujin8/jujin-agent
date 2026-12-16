@@ -3,6 +3,42 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 全面审计二轮：跨项目正确性、一致性与竞态收敛（2026-12-16）
+
+- 会话/调度：`TurnQueueDrain` 不再对“已抢闸但 body 未执行”的条目录死循环回队，被 BUSY 拒绝的同步请求不再抽干
+  活动轮插话邮箱；`TurnRunner`/Rewind 租约 generation 改为跨进程随机种子防副本撞号；`AsyncTurns` 对 BUSY 重试避免
+  受理消息静默丢失；HITL 暂停保留原始 user prompt；SSE 正常完成不再误触发 cancel；`SessionStore` 广播按会话加锁，
+  慢客户端不再阻塞全库；`SessionStore.live` 条件删除防误删新心跳；`ScheduleLoop` 单账户异常不再杀死周期循环；
+  `ScheduleRunner` 失败不写指纹；租约 owner 不再被 NULL 通配。
+- 量化/行情/诊断：回测 ADD 先钳制含费支出再计费，杜绝负现金；TTM EPS 支持 Q1/H1/Q3 同比滚动并保留亏损 EPS；
+  LLM 截断抬预算被 400 拒绝时回退原预算；新闻显式日期范围不再按 60 天截断；板块事件收益/超额/MAE 使用独立权重
+  分母；PM 调用失败标记 DEGRADED；QualityGuard 短报告计入失败；指标 avgVolume20 修正多算一根；交易日回退边界修正。
+  心法候选 id 纳入 slice 维度、`slice_key` 改为 `pos=high` 等自解释格式，时间外检验/反例只取同切片同桶样本；
+  账本角色回填按 diagnosis_id 精确查询待判行，数据不足的决策同步把角色标记 no_data，避免旧行占满 BATCH 窗口饿死新诊断。
+- 本地存储：K 线前复权基准取最新 bar 当日因子、首个因子点前按 1.0，未来除权不再提前缩放历史；本地板块历史改为
+  读取 `sector_snapshot` 并按日期升序/取最新；`SectorCache.signature` 空表返回空串；`FileRunStore` 状态改写串行化；
+  `AccountStore` 损坏文件先备份、保存失败回滚并抛出；`FinDataStore` 读写失败抛异常且最新查询读取 announce_date；
+  `/api/maintenance/ledger-import` 改读账户目录；本地启动脚本修复 pkill 正则与构建 `-am`。
+  `FileObjectStorage` 生产注入经 `SymbolSource` 读取 `agent.object.max-bytes`/`max-bucket-bytes`/按 bucket 覆盖并修复
+  配额从未接线；对象与 `.meta` 暂存后同时安装、失败回滚旧版本，写入/删除进程内串行，删除元数据失败回滚对象。
+- 云/BFF：steer 邮箱 `DELETE RETURNING` 原子 drain；账户目录 upsert 并发安全不覆盖名称；对象列表 LIKE 转义通配符；
+  S3 非目录前缀不再硬加 `/`；BFF 充值金额精度校验、微信订单号 ≤32 字符、退款回调释放 claim、TIMEOUT 账单继续对账；
+  `SectorPort` 查询统一升序、`PostgresSectorHistory` 取 as-of 最新一天。
+  `cloud_data_ingest.live_revision`（V40）在 live ingest 原地写入时递增，估值快照缓存与复权因子缓存键纳入
+  revision，修复跨副本缓存永久滞留旧数据；BFF 新增 `BffAtomicTopupStore.markPaidAndCredit`，行锁订单 + 钱包
+  `topup:<id>` 幂等入账与 PENDING→PAID 同事务，迟到回调不会在 FAILED 订单上加钱或重复入账。
+- 记忆/文档/审批：统一记忆 active 顺序为最新在前，修复空查询/digest/decisionSelection 取旧条目；近义合并先判
+  数字/否定再判包含；报告对象键附 reportId 哈希防同日同名覆盖；repair 读取失败不再误删索引；bodyOf 校验账户前缀；
+  Alert 解析单条坏数据不截断其余；ApprovalPolicy 保留 unattended 白名单且会话授权不绕过 DENY。
+- 前端：ChatView 流式消息使用响应式代理修复逐字不渲染；审批卡随会话/服务端状态清理，部分决策收回 loading；
+  App 登出后允许重新启动通知/行情服务；ReportsView 请求令牌避免旧响应覆盖；BacktestView 用 VNode 渲染盈亏；
+  下载统一 `downloadBlob`；云端隐藏不可用数据/美股港股入口，索引导出走统一 API client；`check-docs.py` 与 cwd 解耦；
+  cloud-e2e 启动类与诊断路由修正。补齐 market store/HomeView/SetupView/SavedReportsView 与轮询视图请求令牌，
+  切换市场、选股、编辑配置或快速点选时旧响应不再覆盖新状态；已存报告外链经 `safeHttpUrl`；auth 刷新在途遇登出
+  不再写回 token，登录后 `/me` 偶发失败不把已登录用户留在登录页。
+- 测试：补充 TTM、K 线前复权边界、同标题报告不覆盖、损坏账户备份、板块写失败、记忆空查询顺序、FinData 读失败、
+  S3 非目录前缀等回归。
+
 ## 全面审计：并发围栏、失败语义与状态机修复（2026-12-16）
 
 - 回测：待执行订单随单保存决策日分数，次日成交事件不再被当天新决策分数覆盖；

@@ -79,6 +79,9 @@ public final class PmOutput {
 
     /** LLM 调用失败时的回退写入。 */
     public static void commitError(FlowContext ctx, String errorMsg) {
+        // 失败回退不是“看空/看不清”的真实判断：标记降级，禁止进入胜率/校准。
+        ctx.put(KEY.DEGRADED, "true");
+        ctx.put(KEY.DEGRADED_REASON, "PM 调用失败: " + errorMsg);
         ctx.put(KEY.PM_INVALIDATION, "[]");
         ctx.put(KEY.PM_DECISION, "HOLD");
         ctx.put(KEY.PM_CONFIDENCE, "50");
@@ -92,6 +95,8 @@ public final class PmOutput {
     /** LLM 调用返回 null 时的回退写入。 */
     public static void commitNull(FlowContext ctx) {
         if (ctx.containsKey(KEY.PM_DECISION)) return; // commitError 已处理
+        ctx.put(KEY.DEGRADED, "true");
+        ctx.put(KEY.DEGRADED_REASON, "PM 返回 null");
         ctx.put(KEY.PM_INVALIDATION, "[]");
         ctx.put(KEY.PM_DECISION, "HOLD");
         ctx.put(KEY.PM_CONFIDENCE, "50");

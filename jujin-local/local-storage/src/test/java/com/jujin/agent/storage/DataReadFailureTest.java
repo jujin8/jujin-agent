@@ -56,6 +56,22 @@ class DataReadFailureTest {
         assertThrows(DataReadException.class, () -> store.getFactors("600519", day));
     }
 
+    @Test
+    void finDataReadFailureIsNotEmptiness() {
+        var db = emptyDb();
+        PublicDatabases.migrate(db, StoragePaths.DB_REFERENCE);
+        var store = new com.jujin.agent.local.storage.db.FinDataStore(db);
+        db.execute("DROP TABLE fin_data");
+        var day = LocalDate.of(2026, 11, 6);
+
+        assertThrows(DataReadException.class,
+            () -> store.queryHistory("600519", day, 90, 4));
+        assertThrows(DataReadException.class, () -> store.query("600519", day));
+        assertThrows(DataReadException.class, () -> store.earliestDate("600519"));
+        assertThrows(DataReadException.class, () -> store.latestDate("600519", day));
+        assertThrows(DataReadException.class, () -> store.count("600519"));
+    }
+
     /** 反例：表在、但没有这一天 —— 这才是真正的"没有数据"，必须返回空。 */
     @Test
     void missingRowStillReturnsEmpty() {

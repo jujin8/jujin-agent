@@ -88,56 +88,35 @@ public final class ValuationScoreUtil {
 
         var rows = new ArrayList<>(unique.entrySet());
         rows.sort(Map.Entry.comparingByKey());
+        var latest = rows.get(rows.size() - 1);
+        LocalDate latestDate = latest.getKey();
+        double latestEps = latest.getValue();
+        int month = latestDate.getMonthValue();
+        int day = latestDate.getDayOfMonth();
 
-        // Find latest annual (12-31) report
-        Double annualEps = null;
-        LocalDate annualDate = null;
+        // 年报即全年累计，直接是 TTM。
+        if (month == 12 && day == 31) return round2(latestEps);
+
+        // 季度累计口径：TTM = 上一年年报 - 上一年同期累计 + 本期累计。
+        Map.Entry<LocalDate, Double> latestAnnual = null;
         for (int i = rows.size() - 1; i >= 0; i--) {
             var r = rows.get(i);
-            String mmdd = r.getKey().toString().substring(5, 10);
-            if ("12-31".equals(mmdd)) {
-                annualEps = r.getValue();
-                annualDate = r.getKey();
+            if (r.getKey().getMonthValue() == 12 && r.getKey().getDayOfMonth() == 31
+                    && !r.getKey().isAfter(latestDate)) {
+                latestAnnual = r;
                 break;
             }
         }
-
-        if (annualEps == null) {
-            // No annual report — fallback to latest available EPS
-            return round2(rows.get(rows.size() - 1).getValue());
-        }
-
-        String annualYear = annualDate.toString().substring(0, 4);
-
-        // Check for a Q1 newer than the annual
-        Double newQ1 = null;
-        for (int i = rows.size() - 1; i >= 0; i--) {
-            var r = rows.get(i);
-            if (r.getKey().isAfter(annualDate) && "03-31".equals(r.getKey().toString().substring(5, 10))) {
-                newQ1 = r.getValue();
-                break;
+        if (latestAnnual != null && (month == 3 || month == 6 || month == 9)) {
+            LocalDate prevSame = LocalDate.of(latestDate.getYear() - 1, month, day);
+            Double prevYearSame = unique.get(prevSame);
+            if (prevYearSame != null) {
+                return round2(latestAnnual.getValue() - prevYearSame + latestEps);
             }
         }
-
-        if (newQ1 != null) {
-            // Look for Q1 from the same year as the annual
-            Double oldQ1 = null;
-            for (var r : rows) {
-                String y = r.getKey().toString().substring(0, 4);
-                String mmdd = r.getKey().toString().substring(5, 10);
-                if (y.equals(annualYear) && "03-31".equals(mmdd)) {
-                    oldQ1 = r.getValue();
-                    break;
-                }
-            }
-            if (oldQ1 != null && oldQ1 > 0) {
-                // TTM = annual - oldQ1 + newQ1 (roll forward by one quarter)
-                double ttm = annualEps - oldQ1 + newQ1;
-                return round2(Math.max(ttm, newQ1)); // floor at new Q1
-            }
-        }
-
-        return round2(annualEps);
+        // 缺少可比同期数据时退回最新年报（若有），否则用最新累计值，绝不用旧 Q1 硬推。
+        if (latestAnnual != null) return round2(latestAnnual.getValue());
+        return round2(latestEps);
     }
 
     private static double clamp01(double v) {

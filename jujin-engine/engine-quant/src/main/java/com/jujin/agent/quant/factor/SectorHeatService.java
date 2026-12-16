@@ -86,8 +86,8 @@ public final class SectorHeatService {
     /**
      * 获取某只股票在指定日期的板块热度因子 [0.0~1.0] — 历史快照，asOf 前视防护。
      *
-     * <p>从各板块 JSONL 中取 date ≤ asOf 的最后一条快照（文件按交易日追加）。
-     * 无历史快照时回退最新快照（与 {@link #getStockSectorHeat(String)} 一致）。
+     * <p>从板块快照库中取 date ≤ asOf 的最新一条快照。
+     * 无历史快照时返回 0，不回退最新快照（避免把未来板块热度灌进历史因子）。
      *
      * <p>修复：此前 SECTOR_HEAT/MOMENTUM_LEADERSHIP 恒用"最新"快照计算历史日期因子
      * —— 未来数据进入历史因子，且"预计算当天"不同则同日期因子值不同（破坏复现性）。
@@ -95,7 +95,7 @@ public final class SectorHeatService {
     public double getStockSectorHeat(String code, LocalDate asOf) {
         if (asOf == null) return getStockSectorHeat(code);
         Map<String, SectorEntry> heat = heatAsOfCache.computeIfAbsent(asOf, history::loadAsOf);
-        if (heat.isEmpty()) return getStockSectorHeat(code);  // 无历史快照 → 回退最新
+        if (heat.isEmpty()) return 0;  // 无历史快照不能拿最新快照回流到历史日期
         String key = asOf + "|" + code;
         Double cached = heatFactorCacheAsOf.get(key);
         if (cached != null) return cached;
@@ -221,9 +221,9 @@ public final class SectorHeatService {
         Map<String, SectorEntry> best = Map.of();
         LocalDate bestDate = null;
         for (var pair : sectorCache.distinctSources()) {
-            var days = sectorCache.query(pair[0], pair[1], null, null);   // 日期降序
+            var days = sectorCache.query(pair[0], pair[1], null, null);   // 日期升序
             if (days.isEmpty()) continue;
-            var day = days.get(0);                                        // 最新一天
+            var day = days.get(days.size() - 1);                          // 最新一天
             if (day.sectors().isEmpty()) continue;
             var parsed = toEntries(day.sectors());
             if (bestDate == null || day.date().isAfter(bestDate)

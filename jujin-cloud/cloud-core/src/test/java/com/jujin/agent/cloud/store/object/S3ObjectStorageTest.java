@@ -111,6 +111,15 @@ class S3ObjectStorageTest {
     }
 
     @Test
+    void nonDirectoryPrefixIsNotTurnedIntoDirectoryPrefix() throws Exception {
+        requests.clear();
+        storage.list("accounts", "latest-");
+        assertTrue(requests.stream().anyMatch(r -> r.contains("list-type=2")), requests.toString());
+        assertFalse(requests.stream().anyMatch(r -> r.contains("latest-%2F") || r.contains("latest-/")),
+            "非目录前缀不能用目录式补斜杠，否则 latest-*.json 永远列不到: " + requests);
+    }
+
+    @Test
     void pagedListFollowsContinuationTokensAndStopsWhenPageIsFull() throws Exception {
         requests.clear();
         var fullPage = storage.list("accounts", "paged/", 2, 1);

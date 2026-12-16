@@ -165,24 +165,28 @@ public final class ScheduleStore implements ScheduleStorePort {
                        boolean ok, String error) {
         // Lease owner is part of the write predicate: a worker whose lease expired must
         // never clear or overwrite a newer worker's schedule state.
-        db(accountId).query("UPDATE schedule SET "
+        // owner==null 只用于旧调用/手动触发：只能匹配当前没有主租约（或本地 legacy owner）
+        // 的行，绝不能当通配符覆盖另一个副本正在持有的租约。
+        String ownerPredicate = owner == null
+            ? " AND (lease_owner IS NULL OR lease_owner = 'local')"
+            : " AND lease_owner = :owner";
+        var q = db(accountId).query("UPDATE schedule SET "
                 + "failure_count = CASE WHEN :ok = 1 THEN 0 ELSE failure_count + 1 END, "
                 + "paused = CASE WHEN :ok = 1 THEN paused "
                 + "              WHEN failure_count + 1 >= :max THEN 1 ELSE paused END, "
                 + "next_fire_at = CASE WHEN :ok = 1 THEN :next "
                 + "                    WHEN failure_count + 1 >= :max THEN 0 ELSE :next END, "
                 + "last_fired_at = :now, last_status = :status, last_error = :err, "
-                + "lease_owner = NULL, lease_expires_at = 0 WHERE id = :id "
-                + "AND COALESCE(lease_owner, '') = COALESCE(:owner, COALESCE(lease_owner, ''))")
+                + "lease_owner = NULL, lease_expires_at = 0 WHERE id = :id" + ownerPredicate)
             .bind("ok", ok ? 1 : 0)
             .bind("max", MAX_CONSECUTIVE_FAILURES)
             .bind("next", nextFireAt)
             .bind("now", System.currentTimeMillis())
             .bind("status", ok ? "ok" : "failed")
             .bind("err", error)
-            .bind("id", id)
-            .bind("owner", owner)
-            .execute();
+            .bind("id", id);
+        if (owner != null) q.bind("owner", owner);
+        q.execute();
     }
 
     /** 兼容旧调用：真正的策略在 engine SchedulerRules。 */

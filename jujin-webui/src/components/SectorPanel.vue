@@ -52,13 +52,16 @@ const dayOptions = [
 
 onMounted(() => fetchData())
 
+let fetchSeq = 0
 async function fetchData() {
+  const seq = ++fetchSeq
+  const requestedDays = days.value
   loading.value = true
   try {
-    const j = await api.get<SectorAcceleration>(`/api/sectors/acceleration?days=${days.value}&topN=30`)
-    entries.value = j?.entries || []
+    const j = await api.get<SectorAcceleration>(`/api/sectors/acceleration?days=${requestedDays}&topN=30`)
+    if (seq === fetchSeq) entries.value = j?.entries || []
   } catch (e) { /* noop */ }
-  finally { loading.value = false }
+  finally { if (seq === fetchSeq) loading.value = false }
 }
 
 function rowClass(e: AccelEntry) {

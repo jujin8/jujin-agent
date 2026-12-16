@@ -189,16 +189,18 @@ const phaseColumns: DataTableColumns<{ name: string; status: string; completed: 
   { title: '总数', key: 'total', width: 80 },
 ]
 
+let loadSeq = 0
 async function load() {
-  if (loading.value) return
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
-    data.value = await api.get<BackfillProgress>('/api/data/backfill/progress')
+    const next = await api.get<BackfillProgress>('/api/data/backfill/progress')
+    if (seq === loadSeq) data.value = next
   } catch (e: any) {
-    error.value = '读取回填进度失败：' + (e?.message || '网络错误')
+    if (seq === loadSeq) error.value = '读取回填进度失败：' + (e?.message || '网络错误')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

@@ -20,35 +20,56 @@ public final class AdjFactorPointCache {
 
     private final ConcurrentHashMap<String, List<FactorPoint>> points = new ConcurrentHashMap<>();
 
-    /** 当前缓存所属的 active ingest；变化即整体失效。 */
-    private volatile long ingestId = Long.MIN_VALUE;
+    /** 当前缓存所属代数（ingest + live revision）；变化即整体失效。 */
+    private volatile String generation = "";
 
     /** 命中返回缓存；未命中用 loader 加载并写入。loader 不得返回 null。 */
     public List<FactorPoint> get(long ingestId, String code, Market market,
                                  Supplier<List<FactorPoint>> loader) {
-        if (ingestId != this.ingestId) {
-            synchronized (this) {
-                if (ingestId != this.ingestId) {
-                    points.clear();
-                    this.ingestId = ingestId;
-                }
-            }
-        }
-        return points.computeIfAbsent(key(ingestId, code, market),
-            k -> List.copyOf(loader.get()));
+        return getGeneration(String.valueOf(ingestId), code, market, loader);
     }
 
-    /** live ingest 原地替换某股因子后调用。 */
-    public void invalidate(long ingestId, String code, Market market) {
-        points.remove(key(ingestId, code, market));
+    /**
+     * 带 live revision 的读取：其他副本原地更新 live ingest 后 revision 递增，
+     * 本副本下次读取自动切代重加载，不会永久停在旧因子。
+     */
+    public List<FactorPoint> get(long ingestId, long revision, String code, Market market,
+                                 Supplier<List<FactorPoint>> loader) {
+        return getGeneration(ingestId + ":" + revision, code, market, loader);
+    }
+
+    private synchronized List<FactorPoint> getGeneration(String generation, String code,
+                                                         Market market,
+                                                         Supplier<List<FactorPoint>> loader) {
+        if (!generation.equals(this.generation)) {
+            points.clear();
+            this.generation = generation;
+        }
+        String key = key(generation, code, market);
+        var cached = points.get(key);
+        if (cached != null) return cached;
+        // 加载与失效/切代串行：否则 in-flight loader 可能把旧结果写回已清空的缓存。
+        var loaded = List.copyOf(loader.get());
+        if (generation.equals(this.generation)) points.put(key, loaded);
+        return loaded;
+    }
+
+    /** live ingest 原地替换某股因子后调用（旧调用兼容）。 */
+    public synchronized void invalidate(long ingestId, String code, Market market) {
+        points.remove(key(String.valueOf(ingestId), code, market));
+    }
+
+    /** 带 revision 的定向失效。 */
+    public synchronized void invalidate(long ingestId, long revision, String code, Market market) {
+        points.remove(key(ingestId + ":" + revision, code, market));
     }
 
     /** 当前缓存条目数（测试/诊断用）。 */
-    public int size() {
+    public synchronized int size() {
         return points.size();
     }
 
-    private static String key(long ingestId, String code, Market market) {
-        return ingestId + "|" + market.name() + "|" + code;
+    private static String key(String generation, String code, Market market) {
+        return generation + "|" + market.name() + "|" + code;
     }
 }

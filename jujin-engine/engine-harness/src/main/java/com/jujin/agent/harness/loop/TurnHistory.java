@@ -99,7 +99,9 @@ final class TurnHistory {
             if (data == null) continue;
             // 失败/停止轮次没有 assistant 正文时，用状态事件把待配对 user 一起丢掉。
             if ("assistant_status".equals(e.type())) {
-                if (!messageUsable(data) && pendingUser) {
+                boolean paused = "AWAITING_APPROVAL".equals(
+                    String.valueOf(data.getOrDefault("kind", "")));
+                if (!messageUsable(data) && pendingUser && !paused) {
                     while (msgs.size() > pendingStart) {
                         msgs.remove(msgs.size() - 1);
                         seqOf.remove(seqOf.size() - 1);
@@ -129,7 +131,9 @@ final class TurnHistory {
             }
             if ("assistant".equals(role)) {
                 if (!usable) {
-                    if (pendingUser) {
+                    boolean paused = "AWAITING_APPROVAL".equals(
+                        String.valueOf(data.getOrDefault("kind", "")));
+                    if (pendingUser && !paused) {
                         while (msgs.size() > pendingStart) {
                             msgs.remove(msgs.size() - 1);
                             seqOf.remove(seqOf.size() - 1);

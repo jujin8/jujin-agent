@@ -6,8 +6,8 @@
         <NTabs type="bar" :value="marketStore.activeMarket" @update:value="(v: any) => marketStore.switchMarket(v)"
           size="small" class="hdr-tabs">
           <NTab name="CN" :disabled="diagStore.diagLoading">A股</NTab>
-          <NTab name="US" :disabled="diagStore.diagLoading">美股</NTab>
-          <NTab name="HK" :disabled="diagStore.diagLoading">港股</NTab>
+          <NTab v-if="!auth.isCloud" name="US" :disabled="diagStore.diagLoading">美股</NTab>
+          <NTab v-if="!auth.isCloud" name="HK" :disabled="diagStore.diagLoading">港股</NTab>
         </NTabs>
         <span class="hdr-health" v-if="healthTopics.length">
           <span v-for="t in healthTopics" :key="t.topic" class="health-dot"
@@ -48,7 +48,7 @@
         <router-link to="/agents">
           <NButton size="small" secondary>角色</NButton>
         </router-link>
-        <router-link to="/data" v-if="auth.can('data')">
+        <router-link to="/data" v-if="auth.can('data_backfill')">
           <NButton size="small" secondary>数据</NButton>
         </router-link>
         <router-link to="/monitor" v-if="auth.can('metrics')">

@@ -60,7 +60,7 @@ rem ── 工具 ────────────────────�
 if not exist "%LAUNCHER_PID_FILE%" exit /b 1
 set /p RUNRAW=<"%LAUNCHER_PID_FILE%"
 for /f "tokens=1 delims=:" %%p in ("%RUNRAW%") do set RUNPID=%%p
-tasklist /FI "PID eq %RUNPID%" 2>nul | findstr /B "%RUNPID%" >nul 2>&1
+tasklist /FI "PID eq %RUNPID%" /NH 2>nul | findstr /I "java.exe" >nul 2>&1
 exit /b %errorlevel%
 
 :agent_port
@@ -103,7 +103,7 @@ if "%SRC_TIME%"=="%JAR_TIME%" (
 :build_run
 echo 构建 jujin-agent + TUI ...
 pushd "%APP_DIR%"
-call mvn -pl jujin-local/local-app,jujin-local/local-cli package -DskipTests -q
+call mvn -pl jujin-local/local-app,jujin-local/local-cli -am package -DskipTests -q
 set RC=%errorlevel%
 popd
 if not "%RC%"=="0" (
@@ -155,8 +155,7 @@ if not exist "%LOG_DIR%" md "%LOG_DIR%"
 if not exist "%DATA_DIR%\runtime" md "%DATA_DIR%\runtime"
 
 echo 启动 jujin-agent ^(端口 %PORT%^) ...
-start "" /b java -Dfreeway.http.server.port=%PORT% -jar "%JAR%" > "%STDOUT%" 2>&1
-set PID=%errorlevel%
+start "" /b java --enable-native-access=ALL-UNNAMED -Dfreeway.http.server.port=%PORT% -jar "%JAR%" > "%STDOUT%" 2>&1
 
 if "%PORT%"=="0" (
     for /L %%i in (1,1,30) do (
@@ -175,9 +174,14 @@ if "%PORT%"=="0" (
 )
 :port_found
 
-rem 取 Java 进程 PID（启动批处理 PID 不可靠，用 java 命令行匹配）
-for /f "tokens=2 delims=," %%p in ('tasklist /FI "IMAGENAME eq java.exe" /FO CSV /NH ^| findstr /I "java.exe"') do set JPID=%%p
-echo %JPID%:%PORT%> "%LAUNCHER_PID_FILE%"
+rem 取本次启动的 Java 进程 PID：按命令行里的 jar 路径匹配，不能拿任意 java.exe 的 PID。
+set "JPID="
+for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "Get-CimInstance -ClassName Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and $_.CommandLine -like '*%JAR%*' } | Select-Object -First 1 -ExpandProperty ProcessId"`) do set "JPID=%%p"
+if not defined JPID (
+    echo 失败：未找到启动的 java 进程
+    exit /b 1
+)
+echo !JPID!:%PORT%> "%LAUNCHER_PID_FILE%"
 
 for /L %%i in (1,1,30) do (
     call :health

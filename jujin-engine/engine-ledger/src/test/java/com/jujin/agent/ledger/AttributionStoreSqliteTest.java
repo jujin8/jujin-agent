@@ -111,6 +111,28 @@ class AttributionStoreSqliteTest {
     }
 
     @Test
+    void roleSamplesFilterBySliceAndPendingLookupByDiagnosis() {
+        var d = LocalDate.of(2026, 11, 1);
+        store.recordRoleOpinions("local", "diag-1", new RoleOpinion(d, "CN", "600519",
+            "fundamental", "BULLISH", "看好"));
+        store.recordRoleOpinions("local", "diag-2", new RoleOpinion(d.plusDays(1), "CN", "600519",
+            "fundamental", "BULLISH", "看好"));
+        assertEquals(1, store.pendingRoleVerdictsForDiagnosis("local", "diag-1", d.plusDays(5)).size());
+        store.backfillRoleVerdict("local", "diag-1", "fundamental", 10, 0.08, true,
+            0.8, "HIT", new RoleContext(80.0, 0.02, 0.01, 0.04));
+        store.backfillRoleVerdict("local", "diag-2", "fundamental", 10, -0.04, false,
+            0.6, "MISS", new RoleContext(20.0, -0.06, -0.02, 0.01));
+        assertEquals(1, store.roleSamples("local", "fundamental", "BULLISH", "pos", "high").size());
+        assertEquals("diag-1",
+            store.roleSamples("local", "fundamental", "BULLISH", "pos", "high").getFirst().diagnosisId());
+        assertEquals("diag-2",
+            store.roleSamples("local", "fundamental", "BULLISH", "pos", "low").getFirst().diagnosisId());
+        assertEquals("diag-1",
+            store.roleSamples("local", "fundamental", "BULLISH", "vol", "high").getFirst().diagnosisId());
+        assertTrue(store.roleSamples("local", "fundamental", "BULLISH", "vol", "low").size() == 1);
+    }
+
+    @Test
     void invalidationKindsCountAndMergeAccounts() {
         store.recordInvalidationKinds("local", "[{\"kind\":\"price_below\"},{\"kind\":\"event\"}]");
         store.recordInvalidationKinds("local", "[{\"kind\":\"price_below\"}]");

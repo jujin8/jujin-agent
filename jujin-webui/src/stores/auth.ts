@@ -60,7 +60,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  let generation = 0
+
   function clear() {
+    generation++
     accessToken.value = null
     refreshToken.value = null
     user.value = null
@@ -73,16 +76,24 @@ export const useAuthStore = defineStore('auth', () => {
     if (!loginPath) throw new Error('当前宿主未提供登录端点')
     const tokens = await api.post<TokenPair>(loginPath, { username, password }, { auth: false })
     persist(tokens)
-    await fetchMe()
+    try {
+      await fetchMe()
+    } catch (e) {
+      // 登录本身已成功且 token 已保存；/me 偶发失败不能把用户留在登录页。
+      console.warn('[auth] 读取账户信息失败', e)
+    }
   }
 
   async function refresh() {
     if (refreshing) return refreshing
+    const gen = generation
     refreshing = (async () => {
       const refreshPath = profile.value?.auth.refresh
       if (!refreshPath || !refreshToken.value) throw new Error('登录已过期')
       const tokens = await api.post<TokenPair>(refreshPath,
         { refreshToken: refreshToken.value }, { auth: false })
+      // 刷新在途时用户已登出：不能再把新 token 写回存储。
+      if (gen !== generation) throw new Error('登录已取消')
       persist(tokens)
     })().finally(() => { refreshing = null })
     return refreshing
