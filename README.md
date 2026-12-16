@@ -24,6 +24,59 @@ jujin-cloud ─┘
 jujin-bff ── contracts/HTTP ──→ cloud-http
 ```
 
+## 架构
+
+jujin-agent 是由 4 个顶层工程、37 个 Maven reactor 项目组成的 A 股分析 Agent 平台，同时支持 **cloud 版**（BFF + Agent + PostgreSQL）与 **local 版**（Agent + SQLite）。
+
+### 整体结构图（SVG）
+
+![jujin-agent 整体结构](docs/architecture-overview.svg)
+
+### 工程与依赖关系（Mermaid）
+
+```mermaid
+flowchart TB
+  N["Nginx<br/>唯一公网入口"] --> B["jujin-bff<br/>认证 · 钱包/账单 · 限流 · SSE 代理"]
+  B -->|"BFF_AGENT_URL（私网）"| A["jujin-agent<br/>业务运行时"]
+  W["jujin-webui<br/>Vue 3 + TS + Vite"] -.->|"本地 Web 客户端"| A
+
+  subgraph CLOUD["cloud 版 · jujin-cloud"]
+    CH["cloud-http<br/>/internal/v1/*"]
+    CR["cloud-runner<br/>durable jobs"]
+    CC["cloud-core / cloud-ops"]
+    CH --> CC
+    CR --> CC
+  end
+
+  subgraph LOCAL["local 版 · jujin-local"]
+    LH["local-http / local-app / local-cli"]
+    LA["local-adapters / local-market"]
+    LS["local-storage"]
+    LH --> LA --> LS
+  end
+
+  subgraph ENGINE["jujin-engine · 共享业务核心 / ports / 装配"]
+    E1["model / config / runtime / ports"]
+    E2["session / content / ledger / account"]
+    E3["market / llm"]
+    E4["quant / judgment / assess / harness"]
+    E5["memory / abilities"]
+    E6["http-support → composition → http-handlers"]
+    E1 --> E2 --> E3 --> E4 --> E5 --> E6
+  end
+
+  A --> CH
+  A --> CR
+  A --> LH
+  CC --> E6
+  LH --> E6
+  CC --> PG[("PostgreSQL + 对象存储")]
+  LS --> SQ[("SQLite + 本地公开数据根")]
+  A --> P["LLM Provider<br/>密钥只在 Agent"]
+```
+
+**要点**：`jujin-bff` 管外部身份/钱包/账单并把请求代理给 Agent；`jujin-engine` 是两版共用的业务核心与端口层；cloud 版由 `jujin-cloud` 接 PostgreSQL/对象存储，local 版由 `jujin-local` 接 SQLite/本地公开数据根；`jujin-webui` 是 local 版 Web 客户端。部署拓扑固定为 **Nginx → BFF → Agent → Provider**。
+
 ## 存储
 
 **三个根，按「丢了会不会疼」切分**。完整布局（含每个子目录装什么）见 [`STORAGE.md`](STORAGE.md)，常量以 `StoragePaths` 为准。
