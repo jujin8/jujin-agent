@@ -26,10 +26,22 @@ public final class FileAlertStore implements AlertStorePort {
     private static final Logger LOG = LoggerFactory.getLogger(FileAlertStore.class);
 
     private final Path home;
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> locks =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     @Inject
     public FileAlertStore(@Inject("homeDir") Path home) {
         this.home = home;
+    }
+
+    @Override
+    public List<Alert> update(String accountId, java.util.function.UnaryOperator<List<Alert>> mutate) {
+        Object lock = locks.computeIfAbsent(accountId == null ? "" : accountId, k -> new Object());
+        synchronized (lock) {
+            List<Alert> next = mutate.apply(new ArrayList<>(load(accountId)));
+            save(accountId, next);
+            return next;
+        }
     }
 
     @Override

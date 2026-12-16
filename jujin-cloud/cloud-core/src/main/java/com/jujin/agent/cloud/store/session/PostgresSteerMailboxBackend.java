@@ -45,25 +45,39 @@ public final class PostgresSteerMailboxBackend implements SteerMailboxBackend {
         if (key == null || text == null || text.isBlank()) return null;
         String clipped = text.length() > SteerMailbox.MAX_TEXT_CHARS
             ? text.substring(0, SteerMailbox.MAX_TEXT_CHARS) : text;
+        if ("postgresql".equals(db.dialect().dialectId())) {
+            ensureState(key);
+            final SteerNote[] out = {null};
+            db.transaction(() -> {
+                db.query("SELECT pg_advisory_xact_lock(hashtext(?))",
+                    "steer:" + key.accountId() + "/" + key.sessionId()).list(Row.class);
+                int size = db.query("SELECT COUNT(*) AS n FROM cloud_steer_note "
+                        + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
+                    .one(Long.class).orElse(0L).intValue();
+                if (size >= SteerMailbox.MAX_PER_SESSION) return;
+                long pos = db.query("UPDATE cloud_steer_state SET next_pos = next_pos + 1 "
+                        + "WHERE account_id = ? AND session_id = ? RETURNING next_pos - 1",
+                    key.accountId(), key.sessionId()).one(Long.class).orElse(1L);
+                String id = "st-" + UUID.randomUUID();
+                db.execute("INSERT INTO cloud_steer_note(account_id, session_id, id, pos, text) "
+                        + "VALUES (?, ?, ?, ?, ?)",
+                    key.accountId(), key.sessionId(), id, pos, clipped);
+                out[0] = new SteerNote(id, clipped);
+            });
+            return out[0];
+        }
         synchronized (this) {
             ensureState(key);
             int size = db.query("SELECT COUNT(*) AS n FROM cloud_steer_note "
                     + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
                 .one(Long.class).orElse(0L).intValue();
             if (size >= SteerMailbox.MAX_PER_SESSION) return null;
-            long pos;
-            if ("postgresql".equals(db.dialect().dialectId())) {
-                pos = db.query("UPDATE cloud_steer_state SET next_pos = next_pos + 1 "
-                        + "WHERE account_id = ? AND session_id = ? RETURNING next_pos - 1",
-                    key.accountId(), key.sessionId()).one(Long.class).orElse(1L);
-            } else {
-                pos = db.query("SELECT next_pos FROM cloud_steer_state "
-                        + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
-                    .one(Long.class).orElse(1L);
-                db.execute("UPDATE cloud_steer_state SET next_pos = ? "
-                        + "WHERE account_id = ? AND session_id = ?",
-                    pos + 1, key.accountId(), key.sessionId());
-            }
+            long pos = db.query("SELECT next_pos FROM cloud_steer_state "
+                    + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId())
+                .one(Long.class).orElse(1L);
+            db.execute("UPDATE cloud_steer_state SET next_pos = ? "
+                    + "WHERE account_id = ? AND session_id = ?",
+                pos + 1, key.accountId(), key.sessionId());
             String id = "st-" + UUID.randomUUID();
             db.execute("INSERT INTO cloud_steer_note(account_id, session_id, id, pos, text) "
                     + "VALUES (?, ?, ?, ?, ?)",

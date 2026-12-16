@@ -68,18 +68,20 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
         if (sectors == null || sectors.isEmpty()) return;
         try {
             var db = dbs.db(StoragePaths.DB_REFERENCE);
-            for (var e : sectors) {
-                db.query("INSERT INTO sector_snapshot "
-                        + "(source, type, as_of, name, change_pct, stock_count, leader) "
-                        + "VALUES (:s, :t, :d, :n, :c, :k, :l) "
-                        + "ON CONFLICT (source, type, as_of, name) DO UPDATE SET "
-                        + "change_pct = excluded.change_pct, stock_count = excluded.stock_count, "
-                        + "leader = excluded.leader")
-                    .bind("s", source).bind("t", type).bind("d", date.toString())
-                    .bind("n", e.name()).bind("c", e.changePct())
-                    .bind("k", e.stockCount()).bind("l", e.leader())
-                    .execute();
-            }
+            com.jujin.agent.storage.port.WriteGate.shared().write(() -> db.transaction(() -> {
+                for (var e : sectors) {
+                    db.query("INSERT INTO sector_snapshot "
+                            + "(source, type, as_of, name, change_pct, stock_count, leader) "
+                            + "VALUES (:s, :t, :d, :n, :c, :k, :l) "
+                            + "ON CONFLICT (source, type, as_of, name) DO UPDATE SET "
+                            + "change_pct = excluded.change_pct, stock_count = excluded.stock_count, "
+                            + "leader = excluded.leader")
+                        .bind("s", source).bind("t", type).bind("d", date.toString())
+                        .bind("n", e.name()).bind("c", e.changePct())
+                        .bind("k", e.stockCount()).bind("l", e.leader())
+                        .execute();
+                }
+            }));
             return;                       // 已入库，不再走文件追加
         } catch (RuntimeException ex) {
             LOG.warn("SectorCache 写库失败 {}/{}@{}: {}", source, type, date, ex.getMessage());

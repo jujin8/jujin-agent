@@ -51,10 +51,13 @@ public final class AlertService {
         if (!"above".equals(direction) && !"below".equals(direction)) {
             throw new IllegalArgumentException("预警方向必须是 above 或 below");
         }
-        var alerts = alertsOf(accountId);
-        alerts.add(new Alert(code, name == null || name.isBlank() ? code : name,
-            targetPrice, direction, false));
-        store.save(accountId, alerts);
+        requireAccount(accountId);
+        store.update(accountId, alerts -> {
+            var next = new ArrayList<>(alerts);
+            next.add(new Alert(code, name == null || name.isBlank() ? code : name,
+                targetPrice, direction, false));
+            return next;
+        });
     }
 
     public List<Alert> list(String accountId) {
@@ -62,9 +65,12 @@ public final class AlertService {
     }
 
     public void remove(String accountId, String code) {
-        var alerts = alertsOf(accountId);
-        alerts.removeIf(a -> a.code().equals(code));
-        store.save(accountId, alerts);
+        requireAccount(accountId);
+        store.update(accountId, alerts -> {
+            var next = new ArrayList<>(alerts);
+            next.removeIf(a -> a.code().equals(code));
+            return next;
+        });
     }
 
     /** Check alerts against current quotes. Returns triggered alerts. */
@@ -82,38 +88,43 @@ public final class AlertService {
     }
 
     private List<Fired> checkAccount(String accountId, QuoteLookup quotes) {
-        var alerts = alertsOf(accountId);
+        if (accountId == null || accountId.isBlank()) return List.of();
         List<Fired> triggered = new ArrayList<>();
-        // 用下标替换而不是 for-each + remove/add：后者改变 modCount，
-        // 同一账户有多条同时命中时会抛 ConcurrentModificationException。
-        for (int i = 0; i < alerts.size(); i++) {
-            Alert a = alerts.get(i);
-            if (a.triggered()) continue;
-            try {
-                BigDecimal price = quotes.latestPrice(a.code());
-                if (price == null) continue;
-                boolean hit = "above".equals(a.direction())
-                    ? price.compareTo(a.targetPrice()) >= 0
-                    : price.compareTo(a.targetPrice()) <= 0;
-                if (hit) {
-                    var triggeredAlert = new Alert(a.code(), a.name(), a.targetPrice(),
-                        a.direction(), true);
-                    alerts.set(i, triggeredAlert);
-                    triggered.add(new Fired(accountId, triggeredAlert, price));
+        store.update(accountId, alerts -> {
+            var next = new ArrayList<>(alerts);
+            for (int i = 0; i < next.size(); i++) {
+                Alert a = next.get(i);
+                if (a.triggered()) continue;
+                try {
+                    BigDecimal price = quotes.latestPrice(a.code());
+                    if (price == null) continue;
+                    boolean hit = "above".equals(a.direction())
+                        ? price.compareTo(a.targetPrice()) >= 0
+                        : price.compareTo(a.targetPrice()) <= 0;
+                    if (hit) {
+                        var triggeredAlert = new Alert(a.code(), a.name(), a.targetPrice(),
+                            a.direction(), true);
+                        next.set(i, triggeredAlert);
+                        triggered.add(new Fired(accountId, triggeredAlert, price));
+                    }
+                } catch (Exception e) {
+                    LOG.warn("Failed to check alert for {}: {}", a.code(), e.getMessage());
                 }
-            } catch (Exception e) {
-                LOG.warn("Failed to check alert for {}: {}", a.code(), e.getMessage());
             }
-        }
-        if (!triggered.isEmpty()) store.save(accountId, alerts);
+            return next;
+        });
         return triggered;
+    }
+
+    private static void requireAccount(String accountId) {
+        if (accountId == null || accountId.isBlank()) {
+            throw new IllegalArgumentException("预警必须指定账户（否则 A 的预警会推给 B）");
+        }
     }
 
     /** 某账户的预警列表；存储端口负责账户校验与旧格式兼容。 */
     private List<Alert> alertsOf(String accountId) {
-        if (accountId == null || accountId.isBlank()) {
-            throw new IllegalArgumentException("预警必须指定账户（否则 A 的预警会推给 B）");
-        }
+        requireAccount(accountId);
         return new ArrayList<>(store.load(accountId));
     }
 }

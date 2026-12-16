@@ -62,6 +62,7 @@ public final class SimpleCommandBus implements CommandBus {
 
         // 幂等键只对声明 idempotent 的命令生效；同账户+命令+键返回首次结果。
         String claimId = null;
+        String claimToken = null;
         if (audit != null && entry.descriptor().idempotent()
             && invocation.idempotencyKey() != null) {
             try {
@@ -74,11 +75,15 @@ public final class SimpleCommandBus implements CommandBus {
                 if (claim instanceof CommandAuditStore.Busy) {
                     return CommandResult.failed("同一幂等键的命令正在执行，请稍后用同一键重试");
                 }
-                claimId = ((CommandAuditStore.Acquired) claim).id();
+                var acquired = (CommandAuditStore.Acquired) claim;
+                claimId = acquired.id();
+                claimToken = acquired.token();
             } catch (RuntimeException e) {
-                // 审计存储不可用时不能把命令整体打死；降级为无幂等执行。
-                LOG.warn("命令幂等占位失败，降级为无幂等执行 {}: {}",
+                // 幂等占位失败必须 fail-closed：若实际已占位/执行，继续无占位执行会重复副作用。
+                LOG.warn("命令幂等占位失败，拒绝执行 {}: {}",
                     invocation.commandId(), e.getMessage());
+                return CommandResult.failed("命令幂等状态不可用，本次未执行：" + e.getMessage(),
+                    "IDEMPOTENCY_UNAVAILABLE");
             }
         }
 
@@ -94,7 +99,7 @@ public final class SimpleCommandBus implements CommandBus {
                         var failed = CommandResult.failed("命令执行异常：" + err,
                             err.getClass().getSimpleName());
                         if (claimId != null) {
-                            audit.complete(invocation.context().accountId(), claimId, failed);
+                            audit.complete(invocation.context().accountId(), claimId, claimToken, failed);
                         } else {
                             audit.record(invocation.context().accountId(), invocation, failed);
                         }
@@ -114,7 +119,7 @@ public final class SimpleCommandBus implements CommandBus {
         if (audit != null) {
             try {
                 if (claimId != null) {
-                    audit.complete(invocation.context().accountId(), claimId, result);
+                    audit.complete(invocation.context().accountId(), claimId, claimToken, result);
                 } else {
                     audit.record(invocation.context().accountId(), invocation, result);
                 }

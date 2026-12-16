@@ -123,7 +123,8 @@ public final class CloudDatabase implements AutoCloseable {
         @Override public void transaction(Transactional work) {
             var existing = current.get();
             if (existing != null) {
-                existing.transaction(work);
+                // 已在事务中：直接加入外层事务，不能再次调用 Freeway transaction（会抛 Nested）。
+                runJoined(work);
                 return;
             }
             Database tx = Database.create(txConfig);
@@ -143,7 +144,7 @@ public final class CloudDatabase implements AutoCloseable {
         @Override public void transaction(IsolationLevel isolation, Transactional work) {
             var existing = current.get();
             if (existing != null) {
-                existing.transaction(isolation, work);
+                runJoined(work);
                 return;
             }
             Database tx = Database.create(txConfig);
@@ -157,6 +158,16 @@ public final class CloudDatabase implements AutoCloseable {
                 } catch (Exception e) {
                     LOG.warn("[cloud] 关闭事务连接失败: {}", e.getMessage());
                 }
+            }
+        }
+
+        private static void runJoined(Transactional work) {
+            try {
+                work.run();
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new RuntimeException(e);
             }
         }
 

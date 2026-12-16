@@ -41,6 +41,24 @@ public final class PostgresAlertStore implements AlertStorePort {
     }
 
     @Override
+    public List<Alert> update(String accountId, java.util.function.UnaryOperator<List<Alert>> mutate) {
+        requireAccount(accountId);
+        final List<Alert>[] out = new List[1];
+        database.db().transaction(() -> {
+            var db = database.db();
+            db.execute("INSERT INTO cloud_alert(account_id, alerts) VALUES (?, '[]') "
+                + "ON CONFLICT (account_id) DO NOTHING", accountId);
+            String current = db.query("SELECT alerts FROM cloud_alert WHERE account_id = ? FOR UPDATE",
+                accountId).one(String.class).orElse("[]");
+            List<Alert> next = mutate.apply(AlertJson.fromJson(current));
+            db.execute("UPDATE cloud_alert SET alerts = ?, updated_at = CURRENT_TIMESTAMP "
+                + "WHERE account_id = ?", AlertJson.toJson(next), accountId);
+            out[0] = next;
+        });
+        return out[0];
+    }
+
+    @Override
     public List<String> accounts() {
         return database.db().query("SELECT account_id FROM cloud_alert ORDER BY account_id")
             .list(String.class);

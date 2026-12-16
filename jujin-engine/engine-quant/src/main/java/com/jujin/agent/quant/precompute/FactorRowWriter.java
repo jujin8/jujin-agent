@@ -140,10 +140,14 @@ final class FactorRowWriter {
         // 快照行按日期聚合，全量驻留内存（7.5M 行 ≈ 1GB），
         // 全部股票算完后一次性写 chunk —— 分批 MERGE 覆盖同一日期会丢掉前批行。
         var chunkAccum = new HashMap<LocalDate, ArrayList<SnapshotRow>>();
+        boolean completed = false;
         try {
             while (true) {
                 var r = queue.take();
-                if (r == POISON) break;
+                if (r == POISON) {
+                    completed = true;
+                    break;
+                }
                 factorBatch.addAll(r.factors());
                 if (factorBatch.size() >= WRITE_BATCH_SIZE) {
                     session.runScoped(() -> store.upsertFactorsBatch(factorBatch));
@@ -160,14 +164,21 @@ final class FactorRowWriter {
             // 写入失败必须 fail-fast：否则生产者永久阻塞在队列上，主线程 join 永不返回
             fail(t, "预计算 writer 线程失败");
         } finally {
-            // 尾部残余批次（upsert*Batch 内部有 SQLException 逐条回退，不会抛出）
-            try {
-                if (!factorBatch.isEmpty()) {
-                    session.runScoped(() -> store.upsertFactorsBatch(factorBatch));
+            // 只有收到哨兵且没有失败才写尾部批次/市场快照。失败/中止时 chunkAccum 只有
+            // 处理到一半的股票，一旦写下去会把完整日快照覆盖成残缺快照（且会话不会回滚 market 库）。
+            if (completed && failure.get() == null) {
+                try {
+                    if (!factorBatch.isEmpty()) {
+                        session.runScoped(() -> store.upsertFactorsBatch(factorBatch));
+                    }
+                    writeChunks(chunkAccum);
+                } catch (Throwable t) {
+                    fail(t, "预计算 writer 收尾失败");
                 }
-                writeChunks(chunkAccum);
-            } catch (Throwable t) {
-                fail(t, "预计算 writer 收尾失败");
+            } else {
+                LOG.warn("precompute writer 未正常完成，丢弃残余批次与 {} 个日期的部分快照",
+                    chunkAccum.size());
+                chunkAccum.clear();
             }
         }
     }

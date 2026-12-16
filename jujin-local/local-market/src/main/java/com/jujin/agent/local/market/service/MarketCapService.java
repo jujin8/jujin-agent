@@ -26,7 +26,7 @@ public final class MarketCapService implements MarketCapPort {
 
     private volatile Cached cached;
 
-    private record Cached(LocalDate requested, Caps caps) {}
+    private record Cached(LocalDate requested, long version, Caps caps) {}
 
     @Inject
     public MarketCapService(PayloadStore store) {
@@ -36,8 +36,11 @@ public final class MarketCapService implements MarketCapPort {
     @Override
     public Optional<Caps> marketCaps(LocalDate dateOrNull) {
         LocalDate requested = dateOrNull != null ? dateOrNull : LocalDate.now();
+        long version = store.writeVersion();
         var hit = cached;
-        if (hit != null && hit.requested().equals(requested)) return Optional.of(hit.caps());
+        if (hit != null && hit.requested().equals(requested) && hit.version() == version) {
+            return Optional.of(hit.caps());
+        }
 
         Map<String, String> rows = store.payloadsAt("valuation", requested);
         LocalDate used = requested;
@@ -64,7 +67,7 @@ public final class MarketCapService implements MarketCapPort {
         }
         if (byCode.isEmpty()) return Optional.empty();
         var caps = new Caps(used, Map.copyOf(byCode));
-        cached = new Cached(requested, caps);
+        cached = new Cached(requested, store.writeVersion(), caps);
         return Optional.of(caps);
     }
 }

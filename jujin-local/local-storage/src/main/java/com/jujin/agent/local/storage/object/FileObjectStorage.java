@@ -45,8 +45,11 @@ public final class FileObjectStorage implements ObjectStoragePort {
     /** 与项目内对象存储调用方使用的 bucket 集合对齐（SymbolSource 无前缀枚举能力，显式列已知项）。 */
     private static final List<String> KNOWN_BUCKETS = List.of(
         "accounts", "runs", "recommendations", "batch-scores", "backtest-results", "event-backfill");
-    /** 进程内把配额检查 + 对象/元数据替换串行化；跨进程仍为 best-effort（文档已声明）。 */
-    private final Object writeLock = new Object();
+    /** 进程内读写隔离：写方原子替换对象+.meta 时读方不能看到中间态；跨进程仍为 best-effort。 */
+    private final java.util.concurrent.locks.ReentrantReadWriteLock ioLock =
+        new java.util.concurrent.locks.ReentrantReadWriteLock();
+    private final java.util.concurrent.locks.Lock writeLock = ioLock.writeLock();
+    private final java.util.concurrent.locks.Lock readLock = ioLock.readLock();
 
     private final Path root;
     private final long maxObjectBytes;
@@ -149,19 +152,29 @@ public final class FileObjectStorage implements ObjectStoragePort {
 
     @Override
     public Optional<byte[]> get(String bucket, String key) throws IOException {
-        Path file = resolve(bucket, key);
-        if (!Files.isRegularFile(file)) return Optional.empty();
-        byte[] data = Files.readAllBytes(file);
-        verifyChecksum(bucket, key, data);
-        return Optional.of(data);
+        readLock.lock();
+        try {
+            Path file = resolve(bucket, key);
+            if (!Files.isRegularFile(file)) return Optional.empty();
+            byte[] data = Files.readAllBytes(file);
+            verifyChecksum(bucket, key, data);
+            return Optional.of(data);
+        } finally {
+            readLock.unlock();
+        }
     }
 
     @Override
     public Optional<InputStream> getStream(String bucket, String key) throws IOException {
-        Path file = resolve(bucket, key);
-        if (!Files.isRegularFile(file)) return Optional.empty();
-        // 流式读取不在打开时做全文件 digest；完整性审计仍由 audit()/checksum() 负责。
-        return Optional.of(Files.newInputStream(file));
+        readLock.lock();
+        try {
+            Path file = resolve(bucket, key);
+            if (!Files.isRegularFile(file)) return Optional.empty();
+            // 流式读取不在打开时做全文件 digest；完整性审计仍由 audit()/checksum() 负责。
+            return Optional.of(Files.newInputStream(file));
+        } finally {
+            readLock.unlock();
+        }
     }
 
     @Override
@@ -170,7 +183,8 @@ public final class FileObjectStorage implements ObjectStoragePort {
         if (data.length > maxObjectBytes) {
             throw new IOException("对象过大：" + data.length + " 字节（上限 " + maxObjectBytes + "）");
         }
-        synchronized (writeLock) {
+        writeLock.lock();
+        try {
             Path file = resolve(bucket, key);
             long bucketLimit = bucketLimitBytes(bucket);
             long current = bucketBytesExcluding(bucket, file);
@@ -194,6 +208,8 @@ public final class FileObjectStorage implements ObjectStoragePort {
                 Files.deleteIfExists(tmp);
                 if (tmpMeta != null) Files.deleteIfExists(tmpMeta);
             }
+        } finally {
+            writeLock.unlock();
         }
     }
 
@@ -204,7 +220,8 @@ public final class FileObjectStorage implements ObjectStoragePort {
         if (sizeHint > maxObjectBytes) {
             throw new IOException("对象过大：" + sizeHint + " 字节（上限 " + maxObjectBytes + "）");
         }
-        synchronized (writeLock) {
+        writeLock.lock();
+        try {
             Path file = resolve(bucket, key);
             long bucketLimit = bucketLimitBytes(bucket);
             long current = bucketBytesExcluding(bucket, file);
@@ -245,12 +262,15 @@ public final class FileObjectStorage implements ObjectStoragePort {
                 Files.deleteIfExists(tmp);
                 if (tmpMeta != null) Files.deleteIfExists(tmpMeta);
             }
+        } finally {
+            writeLock.unlock();
         }
     }
 
     @Override
     public void delete(String bucket, String key) throws IOException {
-        synchronized (writeLock) {
+        writeLock.lock();
+        try {
             Path object = resolve(bucket, key);
             if (!Files.isRegularFile(object)) return;
             String stamp = System.currentTimeMillis() + "-" + java.util.UUID.randomUUID();
@@ -267,6 +287,8 @@ public final class FileObjectStorage implements ObjectStoragePort {
                     throw e;
                 }
             }
+        } finally {
+            writeLock.unlock();
         }
     }
 
@@ -304,18 +326,23 @@ public final class FileObjectStorage implements ObjectStoragePort {
         if (id == null || !id.matches("[A-Za-z0-9._-]+")) {
             throw new IOException("非法回收站 id");
         }
-        Path trash = root.resolve(TRASH_DIR).resolve(bucket).resolve(key)
-            .resolve(id + ".obj");
-        if (!Files.isRegularFile(trash)) return false;
-        Path target = resolve(bucket, key);
-        if (Files.exists(target)) throw new IOException("目标对象已存在，拒绝覆盖: " + key);
-        Files.createDirectories(target.getParent());
-        move(trash, target);
-        Path trashMeta = trash.resolveSibling(id + ".obj.meta");
-        if (Files.isRegularFile(trashMeta)) {
-            move(trashMeta, metaPath(bucket, key));
+        writeLock.lock();
+        try {
+            Path trash = root.resolve(TRASH_DIR).resolve(bucket).resolve(key)
+                .resolve(id + ".obj");
+            if (!Files.isRegularFile(trash)) return false;
+            Path target = resolve(bucket, key);
+            if (Files.exists(target)) throw new IOException("目标对象已存在，拒绝覆盖: " + key);
+            Files.createDirectories(target.getParent());
+            move(trash, target);
+            Path trashMeta = trash.resolveSibling(id + ".obj.meta");
+            if (Files.isRegularFile(trashMeta)) {
+                move(trashMeta, metaPath(bucket, key));
+            }
+            return true;
+        } finally {
+            writeLock.unlock();
         }
-        return true;
     }
 
     /** 清理早于 cutoff 的回收站对象，返回删除文件数。 */

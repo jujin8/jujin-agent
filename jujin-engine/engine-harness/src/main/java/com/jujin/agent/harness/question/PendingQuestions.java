@@ -106,7 +106,13 @@ public final class PendingQuestions {
         if (found.isEmpty()) return new Change(Outcome.NOT_FOUND, null);
         Question q = found.get();
         if (q.status() == Status.ANSWERED) {
-            return new Change(q.answer().equals(a) ? Outcome.OK : Outcome.CONFLICT, q);
+            if (!q.answer().equals(a)) return new Change(Outcome.CONFLICT, q);
+            // 上次可能在写 question_answered 后、写 user 消息前失败；重试补齐缺失消息。
+            if (!hasAnswerMessage(accountId, sessionId, q.turnId(), a)) {
+                recorder(accountId, sessionId).messageStrict("user", "[用户回答] " + a,
+                    java.util.List.of(), "", "", true, q.turnId());
+            }
+            return new Change(Outcome.OK, q);
         }
         if (q.status() == Status.WITHDRAWN) return new Change(Outcome.NOT_PENDING, q);
 
@@ -170,6 +176,24 @@ public final class PendingQuestions {
             }
         }
         return out;
+    }
+
+    private boolean hasAnswerMessage(String accountId, String sessionId, String turnId,
+                                     String answer) {
+        String expected = "[用户回答] " + answer;
+        for (var e : store.visibleEvents(accountId, sessionId)) {
+            if (e == null || e.data() == null) continue;
+            if (!"message".equals(e.type())) continue;
+            var d = e.data();
+            if (!"user".equals(str(d.get("role")))) continue;
+            if (!expected.equals(str(d.get("text")))) continue;
+            if (turnId != null && !turnId.isBlank()) {
+                String eventTurn = str(d.get("turnId"));
+                if (!turnId.equals(eventTurn)) continue;
+            }
+            return true;
+        }
+        return false;
     }
 
     private void append(String accountId, String sessionId, SessionEventType type,

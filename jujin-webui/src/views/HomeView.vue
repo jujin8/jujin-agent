@@ -286,6 +286,8 @@ let indicatorSeq = 0
 function selectStock(code: string) {
   selectedCode.value = code
   indicatorSeq++
+  reflectSeq++
+  reflectLoading.value = false
   marketStore.fetchKLine(code)
   diagStore.fetchDiagHistory(code)
   if (!diagStore.diagLoading) diagStore.diagnosis = null
@@ -389,16 +391,19 @@ async function fetchMemory(code: string) {
   }
 }
 
+let reflectSeq = 0
 async function triggerReflect(code: string) {
+  const seq = ++reflectSeq
   reflectLoading.value = true
   try {
     const styleParam = uiStore.defaultInvestStyle ? `?investStyle=${uiStore.defaultInvestStyle}` : ''
     // 复盘结果外壳里带的是**复盘后的当前条目**，不是另一份记忆
     const res = await api.post<MemoryReflect>(`/api/memory/${code}/reflect${styleParam}`)
       .catch(() => null)
+    if (seq !== reflectSeq || selectedCode.value !== code) return
     if (res?.entry) memoryEntry.value = { ...res.entry, _expand: true }
   } catch (e) { console.error(e) }
-  reflectLoading.value = false
+  finally { if (seq === reflectSeq) reflectLoading.value = false }
 }
 
 function decisionLabel(d: string) {

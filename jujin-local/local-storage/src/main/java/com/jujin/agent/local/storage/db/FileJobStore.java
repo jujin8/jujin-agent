@@ -26,7 +26,6 @@ public final class FileJobStore implements JobStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(FileJobStore.class);
     private final Path dir;
-    private final Object lock = new Object();
 
     @Inject
     public FileJobStore(@Inject("homeDir") Path homeDir) {
@@ -35,7 +34,7 @@ public final class FileJobStore implements JobStore {
 
     @Override
     public Job save(Job job) {
-        synchronized (lock) {
+        synchronized (this) {
             var existing = get(job.id()).orElse(null);
             if (existing != null && CANCELLED.equals(existing.state())
                     && !CANCELLED.equals(job.state())) {

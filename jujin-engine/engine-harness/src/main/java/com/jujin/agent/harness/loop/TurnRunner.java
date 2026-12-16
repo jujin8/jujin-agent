@@ -370,9 +370,8 @@ public final class TurnRunner implements AutoCloseable {
         java.util.List<String> asked = java.util.List.of();
         String prepError = "本轮准备失败";
         try {
-        // 抢到闸后立刻清掉上一轮残留的 Stop 标记；不能在历史/摘要准备之后才清，
-        // 否则准备期间（摘要可能调模型）用户发的停止会被静默丢掉。
-        leases.clearCancel(key, generation);
+        // tryStart 已在本 generation 开始时清掉上一轮残留 Stop；这里不能再 clearCancel：
+        // 否则用户在 tryStart 之后立即按 Stop 会被抹掉，这一轮就会无视停止跑完。
         turnId = com.jujin.agent.runtime.event.TurnIds.orNew(requestedTurnId);
         activeTurns.put(key, turnId);
         long t0 = System.currentTimeMillis();
@@ -423,7 +422,7 @@ public final class TurnRunner implements AutoCloseable {
             } else {
                 var ctx = new TurnContext(accountId, sessionId, turnId, recorder, historySnapshot,
                     toolLedger, rebuildStatus, rebuildingTurn, handoffChars,
-                    () -> isCancelled(accountId, sessionId));
+                    () -> isCancelled(accountId, sessionId) || !leaseOwned(key, generation));
                 T value = body.run(ctx);
                 String businessError = failureOf == null ? null : failureOf.apply(value);
                 if (businessError != null) {
@@ -469,14 +468,22 @@ public final class TurnRunner implements AutoCloseable {
                     LOG.warn("turn 重建状态收尾失败 session={}: {}", sessionId, e.getMessage());
                 }
             }
+            boolean ownedAtEnd = leaseOwned(key, generation);
             // 停止标记要在这里读：下面会清掉它，而"这一轮是被停的"是结果的一部分
             try {
-                aborted = isCancelled(accountId, sessionId);
+                aborted = !ownedAtEnd || isCancelled(accountId, sessionId);
             } catch (RuntimeException e) {
                 LOG.warn("turn 读取取消标记失败 session={}: {}", sessionId, e.getMessage());
             }
-            // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
-            stateFinalized = finalizeState(recorder, error, awaiting, asked, sessionId);
+            if (!ownedAtEnd) {
+                // 租约已被新 worker 接管：旧 worker 不能写 IDLE/终态覆盖新轮状态。
+                if (error == null) error = "会话租约已丢失（可能已由其他副本接管）";
+                stateFinalized = true;
+                LOG.warn("turn 租约丢失，跳过终态写回 session={} turnId={}", sessionId, turnId);
+            } else {
+                // **收尾必须无条件执行** —— 停在 RUNNING 就是"前端永远转圈"
+                stateFinalized = finalizeState(recorder, error, awaiting, asked, sessionId);
+            }
             // 一轮结束后顺手收拾事件流（只在超过阈值时才真的重写；失败不影响这一轮）
             try {
                 store.compactIfNeeded(accountId, sessionId);
@@ -564,6 +571,28 @@ public final class TurnRunner implements AutoCloseable {
     public void cancel(String accountId, String sessionId) {
         if (accountId != null && sessionId != null) {
             leases.cancel(SessionKey.of(accountId, sessionId));
+        }
+    }
+
+    /**
+     * 只取消属于指定 turnId 的当前轮：旧 SSE 流迟到的断开不能误杀下一轮。
+     * activeTurns 尚为空（轮次还没启动）时仍允许置取消标记，启动后会读到它。
+     */
+    public void cancelIfTurn(String accountId, String sessionId, String expectedTurnId) {
+        if (accountId == null || sessionId == null) return;
+        if (expectedTurnId != null && !expectedTurnId.isBlank()) {
+            String active = activeTurns.get(SessionKey.of(accountId, sessionId));
+            if (active != null && !active.equals(expectedTurnId)) return;
+        }
+        leases.cancel(SessionKey.of(accountId, sessionId));
+    }
+
+    private boolean leaseOwned(SessionKey key, long generation) {
+        try {
+            return leases.isOwner(key, generation);
+        } catch (RuntimeException e) {
+            LOG.warn("turn 检查租约归属失败 session={}: {}", key.sessionId(), e.getMessage());
+            return true;   // 本地/测试替身无 isOwner 实现时不让 DB 抖动误杀正常轮次
         }
     }
 

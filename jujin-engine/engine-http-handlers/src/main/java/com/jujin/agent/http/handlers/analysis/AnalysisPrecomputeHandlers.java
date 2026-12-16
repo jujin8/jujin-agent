@@ -72,6 +72,9 @@ public final class AnalysisPrecomputeHandlers {
         private final com.jujin.agent.storage.port.FactorMaintenancePort store;
         public PrecomputeReset(@Inject com.jujin.agent.storage.port.FactorMaintenancePort store) { this.store = store; }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (FactorPrecomputeService.isRunning() || PrecomputeGlobals.step("tech").running) {
+                throw new ApiException(409, "预计算正在运行中，不能清空预计算数据");
+            }
             store.truncateAll();
             ctx.sendJson(200, Map.of("status", "truncated"));
         }
@@ -163,6 +166,9 @@ public final class AnalysisPrecomputeHandlers {
         private final com.jujin.agent.storage.port.FactorMaintenancePort store;
         public PrecomputeResetTech(@Inject com.jujin.agent.storage.port.FactorMaintenancePort store) { this.store = store; }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (FactorPrecomputeService.isRunning() || PrecomputeGlobals.step("tech").running) {
+                throw new ApiException(409, "预计算正在运行中，不能清空技术指标数据");
+            }
             store.truncateTech();
             ctx.sendJson(200, Map.of("status", "tech_truncated"));
         }

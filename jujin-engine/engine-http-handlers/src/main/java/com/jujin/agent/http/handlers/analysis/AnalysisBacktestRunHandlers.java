@@ -227,8 +227,9 @@ public final class AnalysisBacktestRunHandlers {
                         // 写完就回填：此刻成交行已在库里（同步写），回测本身也有全部历史 K 线
                         try {
                             int wrote = ledgerWriter.finish(runId);
-                            var filled = ledgerBackfill.run(accountId,
-                                java.time.LocalDate.now().plusDays(400));
+                            // 必须用真实今天：+400 天会把尚未到期的真实诊断/其他回测行
+                            // 以"无数据"永久关闭，再也无法回填。
+                            var filled = ledgerBackfill.run(accountId, java.time.LocalDate.now());
                             LOG.info("回测决策落库 {} 条，回填 {} 条", wrote, filled.filled());
                         } catch (RuntimeException ex) {
                             LOG.warn("回测决策回填失败: {}", ex.getMessage());

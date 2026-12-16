@@ -59,6 +59,9 @@ import java.util.Set;
  */
 public final class AgentConfigLoader implements AppConfig {
 
+    /** 进程内 config.json 读改写共享锁（ApiKeyStore 与站点配方等写入方共用，防丢更新）。 */
+    public static final Object CONFIG_WRITE_LOCK = new Object();
+
     private static final Logger LOG = LoggerFactory.getLogger(AgentConfigLoader.class);
 
     /** App floor tiers. */

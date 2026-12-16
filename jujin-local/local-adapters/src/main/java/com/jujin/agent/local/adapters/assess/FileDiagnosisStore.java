@@ -157,8 +157,9 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
                 "diagnosis", quality.quality(), quality.coverage(), quality.reason());
             recordRoleOpinions(accountId, id, result, market, date);
         } catch (RuntimeException e) {
-            // 账本写入失败不得影响诊断落库
-            LOG.debug("decision_ledger 记录失败: {}", e.getMessage());
+            LOG.warn("decision_ledger 记录失败: {}", e.getMessage());
+            throw new com.jujin.agent.storage.DataWriteException(
+                "diagnosis_ledger:" + result.ticker(), "决策账本写入失败", e);
         }
     }
 
@@ -199,20 +200,29 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
         String code = result.ticker();
 
         synchronized (saveLock) {
-            // Skip if last history entry for this stock has the same date+style+fingerprint
+            // 幂等闸必须同时核对历史与索引：只写成功一半后重试仍要补齐缺失一侧。
             Path histFile = historyFile(accountId, market, code);
-            if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
+            Path idxFile = indexFile(accountId, market, style);
+            boolean histMatch = lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint);
+            boolean idxMatch = lastHistoryEntryMatches(idxFile, code, result.date(), style, fingerprint);
+            if (histMatch && idxMatch) {
+                // 账本写入可能上次失败（旁路异常）：幂等 upsert 补记一次。
+                recordDecisionLedger(accountId, result, market, style);
                 return;
             }
             // 1. Per-stock history entry (full)
-            var full = DiagnosisCodec.serializeFull(result, style, fingerprint);
-            appendLine(histFile, HISTORY_KIND, HISTORY_FORMAT_VERSION, JsonUtils.toJson(full));
+            if (!histMatch) {
+                var full = DiagnosisCodec.serializeFull(result, style, fingerprint);
+                appendLine(histFile, HISTORY_KIND, HISTORY_FORMAT_VERSION, JsonUtils.toJson(full));
+            }
 
             // 2. Style index entry (minimal)
-            var idx = DiagnosisCodec.serializeIndex(result, style, fingerprint);
-            appendLine(indexFile(accountId, market, style), INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.toJson(idx));
+            if (!idxMatch) {
+                var idx = DiagnosisCodec.serializeIndex(result, style, fingerprint);
+                appendLine(idxFile, INDEX_KIND, INDEX_FORMAT_VERSION, JsonUtils.toJson(idx));
+            }
 
-            // 历史与索引都写成功后才记账本/失效统计：避免写盘失败却留下"已决策"账本。
+            // 历史与索引都写成功后才记账本/失效统计；任一缺失都会在重试时补齐。
             recordDecisionLedger(accountId, result, market, style);
             recordInvalidationKinds(accountId, result);
         }

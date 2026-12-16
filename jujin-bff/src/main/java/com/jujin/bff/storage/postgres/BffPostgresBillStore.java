@@ -252,6 +252,18 @@ public final class BffPostgresBillStore implements BffBillStorePort {
         }
     }
 
+    @Override public boolean claimAlert(String id) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_bill SET alert_status='SENDING', alert_attempts=alert_attempts+1 " +
+                     "WHERE id=? AND status='TIMEOUT' AND alert_status IN ('PENDING','FAILED')")) {
+            ps.setString(1, id);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("认领账单告警失败", e);
+        }
+    }
+
     @Override public void markAlertSent(String id) {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(

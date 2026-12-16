@@ -39,6 +39,11 @@ public interface BffAtomicRefundStore {
      */
     BffTopup revertRefundAndCredit(String id) throws IOException;
 
+    /** 带 refundRef 围栏的回滚：旧退款回调不得回滚新退款。 */
+    default BffTopup revertRefundAndCredit(String id, String refundRef) throws IOException {
+        return revertRefundAndCredit(id);
+    }
+
     /**
      * generic（无外部渠道）退款的崩溃收尾（同一事务）。
      *
@@ -47,4 +52,8 @@ public interface BffAtomicRefundStore {
      * 绝不能标成已退款。
      */
     BffTopup reconcileGenericRefund(String id) throws IOException;
+
+    default BffTopup reconcileGenericRefund(String id, String refundRef) throws IOException {
+        return reconcileGenericRefund(id);
+    }
 }

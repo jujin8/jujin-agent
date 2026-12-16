@@ -100,6 +100,12 @@ final class TurnSteerInbox {
         }
         noteHitl.put(note.id(), hitl);
         turns.recorderFor(accountId, sessionId, null, activeTurn).message("user", text);
+        if (!turns.isRunning(accountId, sessionId)
+                || (activeTurn != null && !activeTurn.equals(turns.currentTurnId(accountId, sessionId)))) {
+            // 判定后本轮恰好结束、settle 已跑过：立即补结算，不能把 note 留在无人消费的邮箱。
+            settle(account, sessionId, false);
+            return new TurnFactory.SteerReceipt(TurnFactory.Mode.QUEUED, note.id(), 0, "RUN_ENDED");
+        }
         return new TurnFactory.SteerReceipt(TurnFactory.Mode.STEERED, note.id(), 0, null);
     }
 

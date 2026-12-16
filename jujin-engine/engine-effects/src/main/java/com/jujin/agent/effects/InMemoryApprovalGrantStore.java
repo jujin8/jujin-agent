@@ -22,42 +22,52 @@ public final class InMemoryApprovalGrantStore implements ApprovalGrantStore {
         if (key == null || toolName == null || toolName.isBlank()) return;
         long expires = ttlMs <= 0 || ttlMs == Long.MAX_VALUE
             ? Long.MAX_VALUE : System.currentTimeMillis() + ttlMs;
-        grants.computeIfAbsent(key, k -> new ConcurrentHashMap<>()).put(toolName, expires);
+        grants.compute(key, (k, set) -> {
+            var target = set == null ? new ConcurrentHashMap<String, Long>() : set;
+            target.put(toolName, expires);
+            return target;
+        });
     }
 
     @Override
     public void revoke(SessionKey key, String toolName) {
-        var set = grants.get(key);
-        if (set == null || toolName == null) return;
-        set.remove(toolName);
-        if (set.isEmpty()) grants.remove(key);
+        if (key == null || toolName == null) return;
+        grants.computeIfPresent(key, (k, set) -> {
+            set.remove(toolName);
+            return set.isEmpty() ? null : set;
+        });
     }
 
     @Override
     public boolean isGranted(SessionKey key, String toolName) {
-        var set = grants.get(key);
-        if (set == null || toolName == null) return false;
-        Long expires = set.get(toolName);
-        if (expires == null) return false;
-        if (expires <= System.currentTimeMillis()) {
+        if (key == null || toolName == null) return false;
+        long now = System.currentTimeMillis();
+        boolean[] allowed = {false};
+        grants.computeIfPresent(key, (k, set) -> {
+            Long expires = set.get(toolName);
+            if (expires == null) return set;
+            if (expires > now) {
+                allowed[0] = true;
+                return set;
+            }
             set.remove(toolName);
-            if (set.isEmpty()) grants.remove(key);
-            return false;
-        }
-        return true;
+            return set.isEmpty() ? null : set;
+        });
+        return allowed[0];
     }
 
     @Override
     public List<String> granted(SessionKey key) {
-        var set = grants.get(key);
-        if (set == null) return List.of();
+        if (key == null) return List.of();
         long now = System.currentTimeMillis();
-        set.entrySet().removeIf(e -> e.getValue() <= now);
-        if (set.isEmpty()) {
-            grants.remove(key);
-            return List.of();
-        }
-        return set.keySet().stream().sorted().toList();
+        List<String>[] out = new List[]{List.of()};
+        grants.computeIfPresent(key, (k, set) -> {
+            set.entrySet().removeIf(e -> e.getValue() <= now);
+            if (set.isEmpty()) return null;
+            out[0] = set.keySet().stream().sorted().toList();
+            return set;
+        });
+        return out[0];
     }
 
     @Override
@@ -67,19 +77,17 @@ public final class InMemoryApprovalGrantStore implements ApprovalGrantStore {
 
     @Override
     public int sessionCount() {
-        long now = System.currentTimeMillis();
-        grants.entrySet().removeIf(e -> {
-            e.getValue().entrySet().removeIf(x -> x.getValue() <= now);
-            return e.getValue().isEmpty();
-        });
+        purgeExpired(System.currentTimeMillis());
         return grants.size();
     }
 
     @Override
     public void purgeExpired(long now) {
-        grants.entrySet().removeIf(e -> {
-            e.getValue().entrySet().removeIf(x -> x.getValue() <= now);
-            return e.getValue().isEmpty();
-        });
+        for (SessionKey key : List.copyOf(grants.keySet())) {
+            grants.computeIfPresent(key, (k, set) -> {
+                set.entrySet().removeIf(e -> e.getValue() <= now);
+                return set.isEmpty() ? null : set;
+            });
+        }
     }
 }

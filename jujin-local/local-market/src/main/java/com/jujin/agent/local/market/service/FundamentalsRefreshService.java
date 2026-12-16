@@ -47,6 +47,8 @@ public final class FundamentalsRefreshService implements com.jujin.agent.market.
     private final AtomicInteger failCount = new AtomicInteger(0);
     private final AtomicInteger emptyCount = new AtomicInteger(0);
     private final ConcurrentHashMap<String, Instant> lastRefresh = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicBoolean refreshAllRunning =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
 
     @Inject
     public FundamentalsRefreshService(FundamentalsClient client, FinDataStore finDataStore) {
@@ -172,22 +174,29 @@ public final class FundamentalsRefreshService implements com.jujin.agent.market.
     }
 
     public int refreshAll(Set<String> codes) {
-        resetBatch();
-        okCount.set(0);
-        emptyCount.set(0);
-        failCount.set(0);
-        int submitted = 0;
-        // **并发上限 8**（不是 500）：上游对高并发不是返回 429，而是**返回空结果**（软限流）。
-        // 实测 500 并发出现在第 62 只之后开始大面积"请求成功但没数据"；
-        // 这类失败连 429 都没有，只能靠"降低并发 + 统计空结果"发现。
-        submitted = submitAll(codes, this::fetchInto);
-        // 等在飞的都收尾，再报一行汇总（成功/空/失败）—— 否则"提交了 N 只"没有任何信息量
-        while (batchCount.get() > 0) {
-            try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        if (!refreshAllRunning.compareAndSet(false, true)) {
+            LOG.warn("[fundamentals] 全量刷新已在运行，忽略重复触发（{} 只）", codes.size());
+            return 0;
         }
-        LOG.info("[fundamentals] 完成：成功 {} 只 · 上游无数据 {} 只 · 失败 {} 只（提交 {} / {}）",
-            okCount.get(), emptyCount.get(), failCount.get(), submitted, codes.size());
-        return submitted;
+        try {
+            resetBatch();
+            okCount.set(0);
+            emptyCount.set(0);
+            failCount.set(0);
+            // **并发上限 8**（不是 500）：上游对高并发不是返回 429，而是**返回空结果**（软限流）。
+            // 实测 500 并发出现在第 62 只之后开始大面积"请求成功但没数据"；
+            // 这类失败连 429 都没有，只能靠"降低并发 + 统计空结果"发现。
+            int submitted = submitAll(codes, this::fetchInto);
+            // 等在飞的都收尾，再报一行汇总（成功/空/失败）—— 否则"提交了 N 只"没有任何信息量
+            while (batchCount.get() > 0) {
+                try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            }
+            LOG.info("[fundamentals] 完成：成功 {} 只 · 上游无数据 {} 只 · 失败 {} 只（提交 {} / {}）",
+                okCount.get(), emptyCount.get(), failCount.get(), submitted, codes.size());
+            return submitted;
+        } finally {
+            refreshAllRunning.set(false);
+        }
     }
 
     private void doRefresh(String code) {

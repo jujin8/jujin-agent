@@ -96,15 +96,26 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   // ── Watchlist management ─────────────────────────────
+  // 后端接口是整表替换（stocks=全量），客户端 RMW 必须按市场串行，否则并发添加/删除互相覆盖。
+  const watchlistQueues: Record<string, Promise<void>> = {}
+  function serializeWatchlist(market: Market, action: () => Promise<void>): Promise<void> {
+    const prev = watchlistQueues[market] || Promise.resolve()
+    const next = prev.catch(() => {}).then(action)
+    watchlistQueues[market] = next.catch(() => {})
+    return next
+  }
+
   async function addToWatchlist(market: Market, code: string) {
     actionError.value = ''
     try {
-      const current = await loadWatchlist(market)
-      if (current.includes(code)) return
-      const next = [...current, code]
-      await api.post(`/api/watchlist/${market}?stocks=${next.join(',')}`)
-      watchlistCache.value[market] = next
-      await fetchQuotes(market)
+      await serializeWatchlist(market, async () => {
+        const current = [...(await loadWatchlist(market))]
+        if (current.includes(code)) return
+        const next = [...current, code]
+        await api.post(`/api/watchlist/${market}?stocks=${next.join(',')}`)
+        watchlistCache.value[market] = next
+        await fetchQuotes(market)
+      })
     } catch (e: any) {
       actionError.value = '添加自选失败：' + (e?.message || '网络错误')
     }
@@ -113,10 +124,12 @@ export const useMarketStore = defineStore('market', () => {
   async function removeFromWatchlist(market: Market, code: string) {
     actionError.value = ''
     try {
-      const current = (await loadWatchlist(market)).filter(c => c !== code)
-      await api.post(`/api/watchlist/${market}?stocks=${current.join(',')}`)
-      watchlistCache.value[market] = current
-      await fetchQuotes(market)
+      await serializeWatchlist(market, async () => {
+        const current = [...(await loadWatchlist(market))].filter(c => c !== code)
+        await api.post(`/api/watchlist/${market}?stocks=${current.join(',')}`)
+        watchlistCache.value[market] = current
+        await fetchQuotes(market)
+      })
     } catch (e: any) {
       actionError.value = '移除自选失败：' + (e?.message || '网络错误')
     }

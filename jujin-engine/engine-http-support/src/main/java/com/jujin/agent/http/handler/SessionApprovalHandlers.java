@@ -119,7 +119,22 @@ public final class SessionApprovalHandlers {
                     "approval", snapshot.toMap()));
                 return;
             }
-            var outcome = turns.resumeApproval(account, sessionId, snapshot, true);
+            var claimError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            var outcome = turns.resumeApproval(account, sessionId, snapshot, true, () -> {
+                try {
+                    approvals.markResumed(account.accountId(), sessionId, approvalId);
+                } catch (RuntimeException e) {
+                    claimError.set(e);
+                    throw e;
+                }
+            });
+            if (claimError.get() != null) {
+                ctx.sendJson(500, Map.of(
+                    "error", "审批恢复状态落盘失败，工具未执行",
+                    "code", "APPROVAL_RESUME_FAILED",
+                    "resumed", false));
+                return;
+            }
             if (outcome.reason() != null) {
                 // 会话忙等未开轮：决策保留，可稍后重试；不能假装已恢复。
                 ctx.sendJson(409, Map.of(
@@ -128,7 +143,6 @@ public final class SessionApprovalHandlers {
                     "resumed", false));
                 return;
             }
-            approvals.markResumed(account.accountId(), sessionId, approvalId);
             // 审批期间队列被有意挂起；恢复完成后再在后台续跑，不能把响应线程占住。
             turns.drainAsync(account, sessionId, true);
             var out = new LinkedHashMap<String, Object>();

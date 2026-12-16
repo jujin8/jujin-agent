@@ -68,7 +68,7 @@ public final class SiteRegistry {
      * <p>持久化到 {@code config.json} 的 {@code websearch.sites}，**原子写**：
      * 半截 JSON 会让整张表在下次启动时退回内置 —— 用户会以为"我配的都丢了"。
      */
-    public SiteSpec save(SiteSpec spec) {
+    public synchronized SiteSpec save(SiteSpec spec) {
         requireWritable();
         if (sourceOf(spec.id()) == Source.BUILTIN) {
             throw new IllegalArgumentException("内置站点 " + spec.id() + " 只读；要改请换个 id");
@@ -80,7 +80,7 @@ public final class SiteRegistry {
     }
 
     /** 删除用户条目；内置条目拒绝（界面上也应置灰）。 */
-    public void remove(String id) {
+    public synchronized void remove(String id) {
         requireWritable();
         if (sourceOf(id) == Source.BUILTIN) {
             throw new IllegalArgumentException("内置站点 " + id + " 只读，不能删除");
@@ -102,7 +102,7 @@ public final class SiteRegistry {
         return user;
     }
 
-    private void persist(Map<String, SiteSpec> user) {
+    private synchronized void persist(Map<String, SiteSpec> user) {
         repository.saveUserSites(user);
         this.sites = merge(repository.loadUserSites());
     }

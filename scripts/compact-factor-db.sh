@@ -36,6 +36,11 @@ done
   "$(cd "$(dirname "$TARGET")" 2>/dev/null && pwd)/$(basename "$TARGET")" ] \
     && { echo "源与目标相同：源库必须保持只读" >&2; exit 2; }
 [ ! -e "$TARGET" ] || { echo "目标已存在（默认不覆盖）: $TARGET" >&2; exit 2; }
+mkdir -p "$(dirname "$TARGET")"
+TARGET_LOCK="${TARGET}.lock"
+mkdir "$TARGET_LOCK" 2>/dev/null || { echo "目标正在被另一个 compact 任务使用（或存在残留锁）: $TARGET_LOCK" >&2; exit 2; }
+trap 'rmdir "$TARGET_LOCK" 2>/dev/null || true' EXIT
+[ ! -e "$TARGET" ] || { echo "目标已存在（默认不覆盖）: $TARGET" >&2; exit 2; }
 
 sha256_of() {
     if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}';

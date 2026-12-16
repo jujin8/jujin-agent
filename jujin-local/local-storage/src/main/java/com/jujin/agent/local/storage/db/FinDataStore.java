@@ -149,6 +149,7 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
 
     private void upsertLocked(String code, List<FinIndicator> indicators) {
         try {
+            db.transaction(() -> {
             for (var ind : indicators) {
                 if (ind.reportDate() == null) continue;
                 db.query(upsertSql(db))
@@ -172,6 +173,7 @@ public final class FinDataStore implements com.jujin.agent.storage.port.Fundamen
                     .bind("total_equity", ind.totalEquity())
                     .execute();
             }
+            });
         } catch (RuntimeException e) {
             LOG.error("FinDataStore upsert failed for {}: {}", code, e.getMessage());
             throw new com.jujin.agent.storage.DataWriteException(

@@ -5,6 +5,7 @@ import com.jujin.agent.cloud.store.market.CloudDataVersionStore;
 import com.jujin.agent.cloud.store.market.CloudDatasets;
 
 import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.Row;
 
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -198,8 +199,15 @@ public final class QuoteSqliteImporter {
         int toYear = LocalDate.ofEpochDay(maxEpochDay).getYear();
         for (int year = fromYear; year <= toYear; year++) {
             String table = "cloud_bars_y" + year;
-            db.execute("CREATE TABLE IF NOT EXISTS " + table + " PARTITION OF cloud_bars "
-                + "FOR VALUES FROM ('" + year + "-01-01') TO ('" + (year + 1) + "-01-01')");
+            final int y = year;
+            db.transaction(() -> {
+                db.query("SELECT pg_advisory_xact_lock(hashtext(?))", table).list(Row.class);
+                var exists = db.query("SELECT to_regclass(?) AS t", table).one(Row.class)
+                    .map(r -> r.asString("t")).orElse(null);
+                if (exists != null) return;
+                db.execute("CREATE TABLE IF NOT EXISTS " + table + " PARTITION OF cloud_bars "
+                    + "FOR VALUES FROM ('" + y + "-01-01') TO ('" + (y + 1) + "-01-01')");
+            });
         }
     }
 

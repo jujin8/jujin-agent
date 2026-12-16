@@ -2,6 +2,7 @@ package com.jujin.agent.local.adapters.quant;
 
 import com.jujin.agent.quant.backtest.BacktestResult;
 import com.jujin.agent.quant.backtest.BacktestResultRepository;
+import com.jujin.agent.config.AtomicFile;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -79,12 +80,12 @@ public final class FileBacktestResultRepository implements BacktestResultReposit
             synchronized (FileBacktestResultRepository.class) {
                 // 1. 最新结果（按策略分文件，避免并发覆盖）
                 var latestName = String.format("latest_%s_result.json", result.strategyId());
-                Files.writeString(outputDir.resolve(latestName), json);
+                AtomicFile.writeString(outputDir.resolve(latestName), json);
 
                 // 2. 带时间戳 + runId 的版本快照（runId 确保并发安全 + 精确查找）
                 var verName = String.format("%s_%s_%s_%s.%s.json",
                     result.strategyId(), cfg.startDate(), cfg.endDate(), now, runId);
-                Files.writeString(outputDir.resolve(verName), json);
+                AtomicFile.writeString(outputDir.resolve(verName), json);
 
                 // 3. 运行日志（追加摘要）：统一走 JSON 序列化，避免字符串拼接/locale 小数逗号破坏 JSONL。
                 var logEntry = JsonUtils.object()

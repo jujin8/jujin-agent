@@ -217,9 +217,11 @@ public final class PendingApprovals {
 
     private void append(String accountId, String sessionId, SessionEventType type,
                         Map<String, Object> data) {
-        new SessionRecorder(store, accountId, sessionId,
-            e -> { if (hub != null) hub.publish(accountId, sessionId, e); })
-            .progress(type.type(), data);
+        // 审批状态变更必须落盘成功才算数（progress 会吞异常，导致 resumed 未持久化仍返回成功）。
+        store.appendNext(accountId, sessionId,
+            s -> new EventProtocol.Envelope(EventProtocol.VERSION, s, type.type(),
+                System.currentTimeMillis(), data),
+            e -> { if (hub != null) hub.publish(accountId, sessionId, e); });
     }
 
     private static List<Call> calls(Object raw) {

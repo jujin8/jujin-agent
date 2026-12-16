@@ -43,6 +43,8 @@ public final class PayloadStore implements EventCoveragePort {
         "valuation", "margin", "fundflow", "consensus");  // snapshot.db
 
     private final PublicDatabases dbs;
+    private final java.util.concurrent.atomic.AtomicLong writeVersion =
+        new java.util.concurrent.atomic.AtomicLong();
 
     @Inject
     public PayloadStore(PublicDatabases dbs) {
@@ -96,6 +98,7 @@ public final class PayloadStore implements EventCoveragePort {
                     .bind("payload", payload)
                     .execute();
             }
+            writeVersion.incrementAndGet();
         } catch (RuntimeException e) {
             LOG.warn("[payload] 写入 {} {}@{} 失败: {}", table, code, asOf, e.getMessage());
             throw new com.jujin.agent.storage.DataWriteException(table + ":" + code + "@" + asOf,
@@ -155,6 +158,7 @@ public final class PayloadStore implements EventCoveragePort {
                 }
                 q.execute();
             }
+            writeVersion.incrementAndGet();
         } catch (RuntimeException e) {
             LOG.warn("[payload] 批量写入 {} {}@{} 失败: {}", table, code, asOf, e.getMessage());
             throw new com.jujin.agent.storage.DataWriteException(table + ":" + code,
@@ -287,12 +291,20 @@ public final class PayloadStore implements EventCoveragePort {
             var res = db(table).query("DELETE FROM " + table + " WHERE as_of < :cutoff")
                 .bind("cutoff", cutoff.toString()).execute();
             int n = res == null ? 0 : res.rows();
-            if (n > 0) LOG.info("[payload] {} 清理 {} 行（早于 {}）", table, n, cutoff);
+            if (n > 0) {
+                writeVersion.incrementAndGet();
+                LOG.info("[payload] {} 清理 {} 行（早于 {}）", table, n, cutoff);
+            }
             return n;
         } catch (RuntimeException e) {
             LOG.warn("[payload] 清理 {} 失败: {}", table, e.getMessage());
             return 0;
         }
+    }
+
+    /** 进程内数据写入代数：缓存方纳入 key，避免采集写半途被永久缓存。 */
+    public long writeVersion() {
+        return writeVersion.get();
     }
 
     /** 从原始 JSON 行里取 `"date":"..."`（写入时用它做主键日期，避免调用方再传一遍）。 */

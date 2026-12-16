@@ -316,13 +316,16 @@ public final class ApiKeyStore {
         Map<String, String> updates = validate(values, clear, false);
         List<String> removals = knownOnly(clear, false);
 
-        Map<String, Object> config = readConfigOrThrow();
-        config.putAll(updates);
-        for (String key : removals) config.remove(key);
-        try {
-            AtomicFile.writeString(file, JsonUtils.toPrettyJson(config) + "\n");
-        } catch (IOException e) {
-            throw new IllegalStateException("写入 " + file + " 失败：" + e.getMessage(), e);
+        String account;
+        synchronized (AgentConfigLoader.CONFIG_WRITE_LOCK) {
+            Map<String, Object> config = readConfigOrThrow();
+            config.putAll(updates);
+            for (String key : removals) config.remove(key);
+            try {
+                AtomicFile.writeString(file, JsonUtils.toPrettyJson(config) + "\n");
+            } catch (IOException e) {
+                throw new IllegalStateException("写入 " + file + " 失败：" + e.getMessage(), e);
+            }
         }
         return status(accountId);
     }

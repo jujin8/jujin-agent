@@ -40,13 +40,18 @@ public final class LlmClientRouter implements LlmClient {
     /** 测试观测：用完即关的临时客户端数（缓存满时的路径）。 */
     private final AtomicLong transientClosed = new AtomicLong();
 
-    private record Cached(LlmClientDefault client, AtomicLong lastUsed) {}
+    private static final class Cached {
+        final LlmClientDefault client;
+        volatile long lastUsed;
+        int active;
+        Cached(LlmClientDefault client, long now) { this.client = client; this.lastUsed = now; }
+    }
 
     /**
      * 本次调用实际使用的客户端；{@code transientClient=true} 表示缓存已满、
      * 客户端只用这一次，调用结束必须关闭（它自带 HttpClient/连接池，不关就是泄漏）。
      */
-    private record Handle(LlmClientDefault client, boolean transientClient) {}
+    private record Handle(LlmClientDefault client, boolean transientClient, Cached pinned) {}
 
     public LlmClientRouter(LlmTier tier, LlmClientDefault baseline, LlmSettingsSource settings) {
         this.tier = tier;
@@ -58,7 +63,7 @@ public final class LlmClientRouter implements LlmClient {
     private Handle acquire() {
         String account = LlmAccountContext.currentOrNull();
         if (account == null || account.isBlank() || settings == null) {
-            return new Handle(baseline, false);
+            return new Handle(baseline, false, null);
         }
 
         LlmEndpoint endpoint;
@@ -67,16 +72,21 @@ public final class LlmClientRouter implements LlmClient {
         } catch (RuntimeException e) {
             LOG.warn("[llm] 解析账户配置失败 account={} tier={}，回落全局：{}",
                 account, tier, e.getMessage());
-            return new Handle(baseline, false);
+            return new Handle(baseline, false, null);
         }
-        if (endpoint == null || baseline.matches(endpoint)) return new Handle(baseline, false);
+        if (endpoint == null || baseline.matches(endpoint)) return new Handle(baseline, false, null);
 
         String key = key(endpoint);
         long now = System.nanoTime();
-        Cached cached = cache.get(key);
-        if (cached != null) {
-            cached.lastUsed().set(now);
-            return new Handle(cached.client(), false);
+        // 查缓存/刷新 lastUsed/增加 pin 必须在同一把 cache 锁内完成，
+        // 否则 evictIdle 可能在二者之间把刚取到的客户端关闭。
+        synchronized (cache) {
+            Cached cached = cache.get(key);
+            if (cached != null) {
+                cached.lastUsed = now;
+                cached.active++;
+                return new Handle(cached.client, false, cached);
+            }
         }
 
         LlmClientDefault built;
@@ -86,49 +96,57 @@ public final class LlmClientRouter implements LlmClient {
         } catch (RuntimeException e) {
             LOG.warn("[llm] 构建账户客户端失败 account={} endpoint={}，回落全局：{}",
                 account, endpoint, e.getMessage());
-            return new Handle(baseline, false);
+            return new Handle(baseline, false, null);
         }
 
         synchronized (cache) {
-            cached = cache.get(key);
+            Cached cached = cache.get(key);
             if (cached != null) {
-                cached.lastUsed().set(now);
+                cached.lastUsed = now;
+                cached.active++;
                 built.close();
-                return new Handle(cached.client(), false);
+                return new Handle(cached.client, false, cached);
             }
             evictIdle(now);
             if (cache.size() < MAX_CLIENTS) {
-                cache.put(key, new Cached(built, new AtomicLong(now)));
-            } else {
-                // 缓存满且都还新鲜：本次照常使用但不入缓存，避免为了腾位置掐断在途请求。
-                // 必须标记为临时，调用结束后 close —— 旧实现直接返回、从不关闭，
-                // 每次都会漏一个 HttpClient/连接池。
-                LOG.debug("[llm] 账户客户端缓存已满（{}），本次使用临时客户端 endpoint={}",
-                    MAX_CLIENTS, endpoint);
-                return new Handle(built, true);
+                var created = new Cached(built, now);
+                created.active = 1;
+                cache.put(key, created);
+                return new Handle(built, false, created);
             }
+            // 缓存满且都还新鲜：本次照常使用但不入缓存，避免为了腾位置掐断在途请求。
+            // 必须标记为临时，调用结束后 close —— 旧实现直接返回、从不关闭，
+            // 每次都会漏一个 HttpClient/连接池。
+            LOG.debug("[llm] 账户客户端缓存已满（{}），本次使用临时客户端 endpoint={}",
+                MAX_CLIENTS, endpoint);
+            return new Handle(built, true, null);
         }
-        return new Handle(built, false);
     }
 
-    /** 调用结束释放临时客户端（缓存客户端不关）。 */
+    /** 调用结束释放临时客户端；缓存客户端只解除 pin（归零后空闲驱逐才能关闭它）。 */
     private void release(Handle handle) {
         if (handle.transientClient()) {
             closeQuietly(handle.client());
             transientClosed.incrementAndGet();
+            return;
+        }
+        if (handle.pinned() != null) {
+            synchronized (cache) {
+                if (handle.pinned().active > 0) handle.pinned().active--;
+            }
         }
     }
 
     /** 测试观测：缓存满路径下已关闭的临时客户端数。 */
     long transientClosedCount() { return transientClosed.get(); }
 
-    /** 只关闭空闲足够久的客户端；新鲜条目可能还有在途流式请求。调用方持有 cache 锁。 */
+    /** 只关闭空闲足够久且无在途调用的客户端。调用方持有 cache 锁。 */
     private void evictIdle(long now) {
         for (var it = cache.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
-            if (now - e.getValue().lastUsed().get() > IDLE_NANOS) {
+            if (e.getValue().active == 0 && now - e.getValue().lastUsed > IDLE_NANOS) {
                 it.remove();
-                closeQuietly(e.getValue().client());
+                closeQuietly(e.getValue().client);
             }
         }
     }

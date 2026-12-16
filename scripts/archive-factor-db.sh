@@ -44,6 +44,11 @@ done
 
 [ -n "$SRC" ] && [ -n "$TARGET_DIR" ] || { echo "必须同时给 --source 与 --target-dir" >&2; exit 2; }
 [ -f "$SRC" ] || { echo "源库不存在: $SRC" >&2; exit 2; }
+TARGET_PARENT="$(dirname "$TARGET_DIR")"
+mkdir -p "$TARGET_PARENT"
+TARGET_LOCK="${TARGET_DIR}.lock"
+mkdir "$TARGET_LOCK" 2>/dev/null || { echo "目标正在被另一个归档任务使用（或存在残留锁）: $TARGET_LOCK" >&2; exit 2; }
+trap 'rmdir "$TARGET_LOCK" 2>/dev/null || true' EXIT
 if [ -e "$TARGET_DIR" ]; then
     if [ ! -d "$TARGET_DIR" ] || [ -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]; then
         echo "目标已存在且非空（默认不覆盖）: $TARGET_DIR" >&2; exit 2

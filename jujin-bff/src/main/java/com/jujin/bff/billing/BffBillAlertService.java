@@ -41,9 +41,16 @@ public final class BffBillAlertService {
         int sent = 0;
         for (var due : bills.alertDue(Instant.now(), BATCH)) {
             var bill = due.bill();
+            if (!bills.claimAlert(bill.id())) continue;
             long wait = Math.max(0, Duration.between(bill.createdAt(), Instant.now()).toMinutes());
-            var result = alerts.send(new BffAlertPort.BillAlert(
-                bill.turnId(), bill.accountId(), wait, bill.lastError(), bill.createdAt()));
+            BffAlertPort.Delivery result;
+            try {
+                result = alerts.send(new BffAlertPort.BillAlert(
+                    bill.turnId(), bill.accountId(), wait, bill.lastError(), bill.createdAt()));
+            } catch (RuntimeException sendErr) {
+                result = BffAlertPort.Delivery.failed(
+                    sendErr.getMessage() == null ? "alert send failed" : sendErr.getMessage());
+            }
             try {
                 if (result.status() == BffAlertPort.Status.SENT) {
                     bills.markAlertSent(bill.id());

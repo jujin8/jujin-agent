@@ -54,12 +54,18 @@ pid_file_pid() {
     cut -d: -f1 "$LAUNCHER_PID_FILE" 2>/dev/null | tr -dc '0-9' | head -c 20
 }
 
-# 只认命令行里带本 jar 的存活进程，防 PID 复用。
+# 只认命令行里带**本安装精确 jar 路径**的存活进程：不能只匹配 jujin-agent.jar，
+# 否则其它工作树/发行包的 agent 会被本脚本接管并误杀。
 is_agent_pid() {
     local pid="${1:-}"
     [ -n "$pid" ] || return 1
     kill -0 "$pid" 2>/dev/null || return 1
-    ps -p "$pid" -o command= 2>/dev/null | grep -q 'jujin-agent\.jar'
+    local cmd
+    cmd="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+    case "$cmd" in
+        *"-jar $JAR"|*"-jar $JAR "*) return 0 ;;
+    esac
+    return 1
 }
 
 # 发现实际 PID：合法 pid 文件 → 监听端口 → pgrep；找到就回写 pid 文件。
@@ -84,17 +90,17 @@ find_agent_pid() {
             fi
         done
     fi
-    if command -v pgrep >/dev/null 2>&1; then
-        for pid in $(pgrep -f -- "-jar $JAR" 2>/dev/null || true) \
-                   $(pgrep -f -- 'jujin-agent\.jar' 2>/dev/null || true); do
-            if is_agent_pid "$pid"; then
-                mkdir -p "$DATA_DIR/runtime" 2>/dev/null || true
-                echo "$pid" > "$LAUNCHER_PID_FILE" 2>/dev/null || true
-                echo "$pid"
-                return 0
-            fi
-        done
-    fi
+    # 只按精确 `-jar $JAR` 扫描进程；不再用通用 jujin-agent.jar 兜底，避免误认/误杀别的安装。
+    while IFS= read -r line; do
+        pid="${line%% *}"
+        [ -n "$pid" ] || continue
+        if is_agent_pid "$pid"; then
+            mkdir -p "$DATA_DIR/runtime" 2>/dev/null || true
+            echo "$pid" > "$LAUNCHER_PID_FILE" 2>/dev/null || true
+            echo "$pid"
+            return 0
+        fi
+    done < <(ps -axo pid=,command= 2>/dev/null || true)
     return 1
 }
 
@@ -285,6 +291,43 @@ cmd_stop() {
 
 cmd_restart() { cmd_stop; sleep 1; cmd_start "$1"; }
 
+# ── 启停串行锁：同一 DATA_DIR 同时只允许一个 start/stop/restart ──
+INSTANCE_LOCK_DIR="$DATA_DIR/runtime/agent.lock"
+LOCK_HELD=0
+release_instance_lock() {
+    if [ "${LOCK_HELD:-0}" = "1" ]; then
+        rm -rf "$INSTANCE_LOCK_DIR"
+        LOCK_HELD=0
+    fi
+}
+trap release_instance_lock EXIT
+with_instance_lock() {
+    mkdir -p "$DATA_DIR/runtime"
+    local tries=0
+    while ! mkdir "$INSTANCE_LOCK_DIR" 2>/dev/null; do
+        local owner=""
+        if [ -f "$INSTANCE_LOCK_DIR/pid" ]; then
+            owner="$(tr -dc '0-9' < "$INSTANCE_LOCK_DIR/pid" 2>/dev/null || true)"
+            if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+                rm -rf "$INSTANCE_LOCK_DIR"
+                continue
+            fi
+        fi
+        tries=$((tries + 1))
+        if [ "$tries" -ge 120 ]; then
+            echo "ERROR: 另一个启停操作正在进行（lock $INSTANCE_LOCK_DIR）" >&2
+            return 1
+        fi
+        sleep 1
+    done
+    echo "$$" > "$INSTANCE_LOCK_DIR/pid"
+    LOCK_HELD=1
+    "$@"
+    local rc=$?
+    release_instance_lock
+    return $rc
+}
+
 cmd_status() {
     if running; then
         local pid
@@ -307,9 +350,9 @@ cmd_log() { tail -f "$STDOUT"; }
 
 case "${1:-}" in
     tui) shift; tui "${1:-}" ;;
-    start)   cmd_start "$2" ;;
-    stop)    cmd_stop ;;
-    restart) cmd_restart "$2" ;;
+    start)   with_instance_lock cmd_start "$2" ;;
+    stop)    with_instance_lock cmd_stop ;;
+    restart) with_instance_lock cmd_restart "$2" ;;
     status)  cmd_status ;;
     log)     cmd_log ;;
     build)   cmd_build ;;

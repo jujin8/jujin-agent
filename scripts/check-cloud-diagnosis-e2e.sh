@@ -14,7 +14,14 @@ CLOUD_DIAGNOSIS_MODE="${CLOUD_DIAGNOSIS_MODE:-full}"
 CLOUD_DIAGNOSIS_TIMEOUT_SECONDS="${CLOUD_DIAGNOSIS_TIMEOUT_SECONDS:-1200}"
 CLOUD_ACCOUNT_ID="${CLOUD_ACCOUNT_ID:-acc_cloud_e2e}"
 CLOUD_USER_ID="${CLOUD_USER_ID:-e2e-user}"
-OUT="${CLOUD_DIAGNOSIS_OUTPUT:-/tmp/cloud-diagnosis-e2e.sse}"
+AUTO_OUT=0
+if [ -n "${CLOUD_DIAGNOSIS_OUTPUT:-}" ]; then
+  OUT="$CLOUD_DIAGNOSIS_OUTPUT"
+else
+  OUT="$(mktemp "${TMPDIR:-/tmp}/cloud-diagnosis-e2e.XXXXXX.sse")"
+  AUTO_OUT=1
+  trap 'if [ "${AUTO_OUT:-0}" = "1" ]; then rm -f "$OUT" || true; fi' EXIT
+fi
 
 need() {
   local name="$1"

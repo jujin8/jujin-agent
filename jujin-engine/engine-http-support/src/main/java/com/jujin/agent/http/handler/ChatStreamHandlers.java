@@ -84,7 +84,7 @@ public final class ChatStreamHandlers {
                 String turnId = com.jujin.agent.runtime.event.TurnIds.newId();
                 String sid = sessionId;
                 var queue = new ChatStreamQueue(
-                    () -> runner.cancel(account.accountId(), sid));
+                    () -> runner.cancelIfTurn(account.accountId(), sid, turnId));
                 var encoder = new ChatStreamEncoder(turnId, sid, requestId, queue::offer);
                 encoder.start();
 
@@ -114,7 +114,7 @@ public final class ChatStreamHandlers {
                 try (var emitter = ctx.sse()) {
                     emitter.pipe(queue);
                 } catch (java.io.IOException e) {
-                    runner.cancel(account.accountId(), sid);
+                    runner.cancelIfTurn(account.accountId(), sid, turnId);
                     throw e;
                 }
             } catch (Reject reject) {

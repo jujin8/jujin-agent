@@ -18,6 +18,11 @@ public interface TurnLeaseStore {
 
     boolean isRunning(SessionKey key);
 
+    /** 租约是否仍由该 generation 持有（未过期且未被新 generation 接管）。 */
+    default boolean isOwner(SessionKey key, long generation) {
+        return isRunning(key);
+    }
+
     boolean cancel(SessionKey key);
 
     boolean isCancelled(SessionKey key);

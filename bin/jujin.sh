@@ -12,6 +12,8 @@ JJ_CONFIG="${JJ_HOME:-$HOME/.jujin-agent}/config.json"
 PORT_FROM_CONFIG="$(JJ_CONFIG="$JJ_CONFIG" python3 -c 'import json,os;d=json.load(open(os.path.expanduser(os.environ["JJ_CONFIG"])));print(d.get("freeway",{}).get("http",{}).get("server",{}).get("port",""))' 2>/dev/null || true)"
 PORT="${PORT:-${PORT_FROM_CONFIG:-8080}}"
 LOG="$APP_DIR/logs/backend-dev.log"
+PID_FILE="$APP_DIR/logs/backend-dev.pid"
+DEV_LOCK_DIR="$APP_DIR/logs/.jujin-dev.lock"
 MAIN_CLASS=com.jujin.agent.local.AgentApp
 FRONTEND_DIST="$APP_DIR/jujin-webui/dist"
 FRONTEND_TARGET="$APP_DIR/jujin-local/local-app/target/classes/frontend"
@@ -83,25 +85,103 @@ ensure_frontend() {
     return 0
 }
 
+# 只认本仓库 cwd 下启动的 dev AgentApp 进程，绝不全局 pkill 其它 worktree 的后端。
+is_dev_pid() {
+    local pid="${1:-}"
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    local cmd
+    cmd="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+    case "$cmd" in
+        *"com.jujin.agent.local.AgentApp"*) ;;
+        *) return 1 ;;
+    esac
+    if command -v lsof >/dev/null 2>&1; then
+        local cwd
+        cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1 || true)"
+        [ "$cwd" = "$APP_DIR" ] || return 1
+    fi
+    return 0
+}
+
+dev_pid() {
+    local pid=""
+    if [ -f "$PID_FILE" ]; then
+        pid="$(tr -dc '0-9' < "$PID_FILE" 2>/dev/null | head -c 20 || true)"
+        if is_dev_pid "$pid"; then echo "$pid"; return 0; fi
+        rm -f "$PID_FILE"
+    fi
+    if command -v lsof >/dev/null 2>&1; then
+        for pid in $(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true); do
+            if is_dev_pid "$pid"; then echo "$pid"; return 0; fi
+        done
+    fi
+    return 1
+}
+
+DEV_LOCK_HELD=0
+release_dev_lock() {
+    if [ "${DEV_LOCK_HELD:-0}" = "1" ]; then
+        rm -rf "$DEV_LOCK_DIR"
+        DEV_LOCK_HELD=0
+    fi
+}
+trap release_dev_lock EXIT
+with_dev_lock() {
+    mkdir -p "$APP_DIR/logs"
+    local tries=0
+    while ! mkdir "$DEV_LOCK_DIR" 2>/dev/null; do
+        local owner=""
+        if [ -f "$DEV_LOCK_DIR/pid" ]; then
+            owner="$(tr -dc '0-9' < "$DEV_LOCK_DIR/pid" 2>/dev/null || true)"
+            if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+                rm -rf "$DEV_LOCK_DIR"
+                continue
+            fi
+        fi
+        tries=$((tries + 1))
+        if [ "$tries" -ge 120 ]; then
+            echo "ERROR: 另一个启停操作正在进行（lock $DEV_LOCK_DIR）" >&2
+            return 1
+        fi
+        sleep 1
+    done
+    echo "$$" > "$DEV_LOCK_DIR/pid"
+    DEV_LOCK_HELD=1
+    "$@"
+    local rc=$?
+    release_dev_lock
+    return $rc
+}
+
 cmd_start() {
-    if health; then
-        echo "backend already running on :$PORT"
+    local existing
+    existing="$(dev_pid || true)"
+    if [ -n "$existing" ]; then
+        echo "backend already running on :$PORT (PID $existing)"
         setup_hint
         return 0
+    fi
+    if health; then
+        echo "ERROR: :$PORT 上已有健康后端，但不是本仓库 PID 文件记录的进程（拒绝覆盖）" >&2
+        return 1
     fi
     require_data_root || return 1
     cmd_build
     ensure_frontend
-    # 只杀本项目 dev 进程。pgrep/pkill 用扩展正则，alternation 必须写 |（\| 会被当字面量，macOS 上永不匹配）；
-    # 同时限定到 AgentApp，避免误杀 TUI 客户端等命令。
-    pkill -f "com\.jujin\.agent\.local\.AgentApp" 2>/dev/null || true
-    sleep 2
     mkdir -p "$APP_DIR/logs"
     echo "==> starting: mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=$MAIN_CLASS"
-    nohup mvn -pl jujin-local/local-app exec:java -Dexec.mainClass="$MAIN_CLASS" > "$LOG" 2>&1 &
+    (cd "$APP_DIR" && exec nohup mvn -pl jujin-local/local-app exec:java -Dexec.mainClass="$MAIN_CLASS" > "$LOG" 2>&1) &
     local pid=$!
+    echo "$pid" > "$PID_FILE"
     for i in $(seq 1 60); do
         sleep 2
+        if ! kill -0 "$pid" 2>/dev/null; then
+            echo "ERROR: backend exited during startup (log: $LOG)" >&2
+            rm -f "$PID_FILE"
+            tail -20 "$LOG" || true
+            return 1
+        fi
         if health; then
             echo "backend up after $((i * 2))s (log: $LOG)"
             setup_hint
@@ -113,25 +193,40 @@ cmd_start() {
     pkill -P "$pid" 2>/dev/null || true
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
+    rm -f "$PID_FILE"
     tail -20 "$LOG" || true
     return 1
 }
 
 cmd_stop() {
-    # 只杀本项目进程；裸 "exec:java" 会误伤本机其它 Maven exec 任务。
-    pkill -f "com\.jujin\.agent\.local\.AgentApp" 2>/dev/null && echo "backend stopped" || echo "backend not running"
+    local pid
+    pid="$(dev_pid || true)"
+    if [ -z "$pid" ]; then
+        echo "backend not running"
+        rm -f "$PID_FILE"
+        return 0
+    fi
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 15); do
+        is_dev_pid "$pid" || { rm -f "$PID_FILE"; echo "backend stopped"; return 0; }
+        sleep 1
+    done
+    pkill -P "$pid" 2>/dev/null || true
+    kill -9 "$pid" 2>/dev/null || true
+    rm -f "$PID_FILE"
+    echo "backend stopped"
 }
 
 cmd_restart() {
     cmd_stop
-    sleep 3
+    sleep 1
     cmd_start
 }
 
 case "${1:-}" in
-    start)   cmd_start ;;
-    stop)    cmd_stop ;;
-    restart) cmd_restart ;;
+    start)   with_dev_lock cmd_start ;;
+    stop)    with_dev_lock cmd_stop ;;
+    restart) with_dev_lock cmd_restart ;;
     status)
         if health; then echo "backend running on :$PORT"; else echo "backend stopped"; fi
         echo "data root: ${JJ_DATA:-<unset: dev data>}"

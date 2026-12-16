@@ -74,7 +74,9 @@ export const useAuthStore = defineStore('auth', () => {
   async function login(username: string, password: string) {
     const loginPath = profile.value?.auth.login
     if (!loginPath) throw new Error('当前宿主未提供登录端点')
+    const gen = ++generation
     const tokens = await api.post<TokenPair>(loginPath, { username, password }, { auth: false })
+    if (gen !== generation) throw new Error('登录已取消')
     persist(tokens)
     try {
       await fetchMe()

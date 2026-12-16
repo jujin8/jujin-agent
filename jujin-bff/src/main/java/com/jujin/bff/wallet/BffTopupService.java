@@ -88,12 +88,35 @@ public final class BffTopupService {
                 throw new BffPaymentException(503, "PAYMENT_PROVIDER_UNAVAILABLE", "支付渠道未装配");
             }
             if (orderGateway != null) {
-                BffPaymentProvider.PayLink link = orderGateway.create(topup.id(), topup.amount(),
-                    "Jujin token topup");
-                if (link == null || link.url() == null || link.url().isBlank()) {
-                    throw new BffPaymentException(502, "PAYMENT_LINK_FAILED", "支付渠道未返回支付链接");
+                boolean claimed = true;
+                if (topups instanceof BffAtomicTopupStore atomic) {
+                    claimed = atomic.claimPayLink(topup.id());
                 }
-                topup = topups.attachPayUrl(topup.id(), link.url());
+                if (!claimed) {
+                    // 另一请求已认领链接生成：等它写回 URL，避免重复调渠道/覆盖链接。
+                    for (int i = 0; i < 20; i++) {
+                        var latest = topups.find(topup.id()).orElse(topup);
+                        if (latest.payUrl() != null && !latest.payUrl().isBlank()) return latest;
+                        try { Thread.sleep(50); } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return latest;
+                        }
+                    }
+                    return topups.find(topup.id()).orElse(topup);
+                }
+                try {
+                    BffPaymentProvider.PayLink link = orderGateway.create(topup.id(), topup.amount(),
+                        "Jujin token topup");
+                    if (link == null || link.url() == null || link.url().isBlank()) {
+                        throw new BffPaymentException(502, "PAYMENT_LINK_FAILED", "支付渠道未返回支付链接");
+                    }
+                    topup = topups.attachPayUrl(topup.id(), link.url());
+                } catch (IOException | RuntimeException e) {
+                    if (topups instanceof BffAtomicTopupStore atomic) {
+                        try { atomic.releasePayLink(topup.id()); } catch (RuntimeException ignored) { }
+                    }
+                    throw e;
+                }
             }
         }
         return topup;
@@ -174,7 +197,7 @@ public final class BffTopupService {
                 || !refundRef.equals(started.refundRef())) {
             return started;
         }
-        if (gateway == null) return topups.finishRefund(topupId);
+        if (gateway == null) return topups.finishRefund(topupId, refundRef);
         BffPaymentProvider.RefundResult result;
         try {
             result = gateway.refund(topupId, refundRef, topup.amount(), refundReason);
@@ -186,7 +209,7 @@ public final class BffTopupService {
             return topups.find(topupId).orElse(started);
         }
         String state = queryStatus(result);
-        if ("SUCCESS".equals(state)) return topups.finishRefund(topupId);
+        if ("SUCCESS".equals(state)) return topups.finishRefund(topupId, refundRef);
         if ("FAILED".equals(state)) {
             revertRefund(topupId, accountId, topup.amount(), refundRef);
             throw new BffPaymentException(502, "REFUND_FAILED",
@@ -223,7 +246,7 @@ public final class BffTopupService {
             wallets.debit(accountId, amount, "refund-topup:" + topupId + ":" + refundRef);
             return started;
         } catch (BffInsufficientFundsException e) {
-            topups.resetRefund(topupId);
+            topups.resetRefund(topupId, refundRef);
             throw new BffPaymentException(409, "INSUFFICIENT_BALANCE",
                 "钱包余额不足以完成充值退款");
         }
@@ -234,10 +257,10 @@ public final class BffTopupService {
                              String refundRef) {
         try {
             if (topups instanceof BffAtomicRefundStore atomic) {
-                atomic.revertRefundAndCredit(topupId);
+                atomic.revertRefundAndCredit(topupId, refundRef);
             } else {
                 wallets.credit(accountId, amount, "refund-revert:" + refundRef);
-                topups.resetRefund(topupId);
+                topups.resetRefund(topupId, refundRef);
             }
         } catch (IOException | RuntimeException ignored) {
             System.err.printf("[bff] topup refund revert failed id=%s ref=%s%n",
@@ -346,17 +369,17 @@ public final class BffTopupService {
             if (topup.status() == BffTopup.Status.PAID) return topup;   // 回调重试：幂等
             if (topup.status() != BffTopup.Status.REFUNDING) return topup;
             if (topups instanceof BffAtomicRefundStore atomic) {
-                return atomic.revertRefundAndCredit(topup.id());
+                return atomic.revertRefundAndCredit(topup.id(), refundRef);
             }
             wallets.credit(topup.accountId(), topup.amount(),
                 "refund-revert:" + topup.refundRef());
-            return topups.resetRefund(topup.id());
+            return topups.resetRefund(topup.id(), refundRef);
         }
         if (topup.status() != BffTopup.Status.REFUNDING) {
             throw new BffPaymentException(409, "REFUND_NOT_PENDING", "退款不在处理中");
         }
         if ("SUCCESS".equalsIgnoreCase(status)) {
-            return topups.finishRefund(topup.id());
+            return topups.finishRefund(topup.id(), refundRef);
         }
         return topup;
     }
@@ -376,8 +399,8 @@ public final class BffTopupService {
                 // 原子实现会先看扣款流水：旧代码留下的“REFUNDING 但没扣款”只能回 PAID。
                 try {
                     var settled = topups instanceof BffAtomicRefundStore atomic
-                        ? atomic.reconcileGenericRefund(topup.id())
-                        : topups.finishRefund(topup.id());
+                        ? atomic.reconcileGenericRefund(topup.id(), topup.refundRef())
+                        : topups.finishRefund(topup.id(), topup.refundRef());
                     if (settled.status() == BffTopup.Status.REFUNDED) {
                         changed++;
                     }

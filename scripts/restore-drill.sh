@@ -9,10 +9,11 @@ fi
 SOURCE=$(cd "$1" && pwd)
 WORK=$2
 mkdir -p "$WORK"
-BACKUP="$WORK/backup"
-RESTORED="$WORK/restored"
-rm -rf "$BACKUP" "$RESTORED"
+RUN_DIR="$(mktemp -d "$WORK/run.XXXXXX")"
+BACKUP="$RUN_DIR/backup"
+RESTORED="$RUN_DIR/restored"
 mkdir -p "$BACKUP" "$RESTORED"
+echo "[restore-drill] run dir: $RUN_DIR"
 
 if ! command -v rsync >/dev/null 2>&1; then
   echo "需要 rsync" >&2

@@ -49,6 +49,11 @@ public interface BffBillStorePort {
     /** 到期可投递的 TIMEOUT 告警。 */
     List<AlertDue> alertDue(Instant now, int limit);
 
+    /** 原子认领一条到期告警（PENDING/FAILED -> SENDING 且 attempts+1）；false = 已被其它副本认领。 */
+    default boolean claimAlert(String id) {
+        return true;
+    }
+
     void markAlertSent(String id);
     void markAlertFailed(String id, String error, Instant nextAttemptAt, int attempts);
     void markAlertDisabled(String id, String detail);

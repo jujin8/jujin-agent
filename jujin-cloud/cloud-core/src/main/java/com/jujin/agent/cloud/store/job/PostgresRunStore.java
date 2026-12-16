@@ -52,9 +52,12 @@ public final class PostgresRunStore implements RunStore {
         if (h.status() != RunStatus.QUEUED) {
             throw new IllegalStateException("run " + id + " 处于 " + h.status() + "，不能再进入 RUNNING");
         }
-        db.execute("UPDATE cloud_run SET status = ?, started_at = ? "
+        int rows = db.execute("UPDATE cloud_run SET status = ?, started_at = ? "
                 + "WHERE run_id = ? AND status = ?",
-            RunStatus.RUNNING.name(), System.currentTimeMillis(), id.value(), RunStatus.QUEUED.name());
+            RunStatus.RUNNING.name(), System.currentTimeMillis(), id.value(), RunStatus.QUEUED.name()).rows();
+        if (rows == 0) {
+            throw new IllegalStateException("run " + id + " 状态已被并发修改，不能进入 RUNNING");
+        }
     }
 
     @Override

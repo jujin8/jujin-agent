@@ -55,14 +55,27 @@ public final class PostgresSessionStore implements SessionStorePort {
 
     private void ensurePartition(String month) {
         String t = table(month);
+        if ("postgresql".equals(db.dialect().dialectId())) {
+            // 多副本同时建分区/登记：advisory lock 串行化，避免 DDL 冲突把事务打进 aborted 状态。
+            db.transaction(() -> {
+                db.query("SELECT pg_advisory_xact_lock(hashtext(?))",
+                    "session-partition:" + t).list(Row.class);
+                db.execute("CREATE TABLE IF NOT EXISTS " + t + " ("
+                    + "account_id TEXT NOT NULL, session_id TEXT NOT NULL, seq BIGINT NOT NULL, "
+                    + "type TEXT NOT NULL, at BIGINT NOT NULL, data TEXT NOT NULL, "
+                    + "PRIMARY KEY (account_id, session_id, seq))");
+                db.execute("INSERT INTO cloud_session_event_partition(partition_month, created_at) "
+                    + "VALUES (?, ?) ON CONFLICT (partition_month) DO NOTHING",
+                    month, System.currentTimeMillis());
+            });
+            return;
+        }
         try {
             db.execute("CREATE TABLE IF NOT EXISTS " + t + " ("
                 + "account_id TEXT NOT NULL, session_id TEXT NOT NULL, seq BIGINT NOT NULL, "
                 + "type TEXT NOT NULL, at BIGINT NOT NULL, data TEXT NOT NULL, "
                 + "PRIMARY KEY (account_id, session_id, seq))");
         } catch (RuntimeException e) {
-            // 多副本同时 CREATE TABLE IF NOT EXISTS 在 PG 上仍可能撞系统目录；
-            // 只要表可用就视为成功。
             try {
                 db.query("SELECT COUNT(*) AS n FROM " + t).one(Long.class);
             } catch (RuntimeException stillMissing) {
@@ -72,17 +85,11 @@ public final class PostgresSessionStore implements SessionStorePort {
         long n = db.query("SELECT COUNT(*) AS n FROM cloud_session_event_partition WHERE partition_month = ?",
             month).one(Long.class).orElse(0L);
         if (n == 0) {
-            String insert = "INSERT INTO cloud_session_event_partition(partition_month, created_at) "
-                + "VALUES (?, ?)";
-            if ("postgresql".equals(db.dialect().dialectId())) {
-                db.execute(insert + " ON CONFLICT (partition_month) DO NOTHING",
-                    month, System.currentTimeMillis());
-            } else {
-                try {
-                    db.execute(insert, month, System.currentTimeMillis());
-                } catch (RuntimeException ignored) {
-                    // 并发首写：另一个副本已登记
-                }
+            try {
+                db.execute("INSERT INTO cloud_session_event_partition(partition_month, created_at) "
+                    + "VALUES (?, ?)", month, System.currentTimeMillis());
+            } catch (RuntimeException ignored) {
+                // 并发首写：另一个副本已登记
             }
         }
     }
@@ -269,6 +276,53 @@ public final class PostgresSessionStore implements SessionStorePort {
                 next, System.currentTimeMillis(), accountId, sessionId);
             return next;
         }
+    }
+
+    @Override
+    public EventProtocol.Envelope appendNext(String accountId, String sessionId,
+            java.util.function.Function<Long, EventProtocol.Envelope> build,
+            java.util.function.Consumer<EventProtocol.Envelope> broadcast) {
+        EventProtocol.Envelope envelope;
+        if ("postgresql".equals(db.dialect().dialectId())) {
+            final EventProtocol.Envelope[] out = new EventProtocol.Envelope[1];
+            db.transaction(() -> {
+                db.query("SELECT pg_advisory_xact_lock(hashtext(?))",
+                    "session-event:" + accountId + "/" + sessionId).list(Row.class);
+                ensureRow(accountId, sessionId);
+                long seq = db.query("UPDATE cloud_session SET seq = seq + 1, updated_at = ? "
+                        + "WHERE account_id = ? AND session_id = ? RETURNING seq",
+                    System.currentTimeMillis(), accountId, sessionId)
+                    .one(Long.class).orElse(0L);
+                var env = build.apply(seq);
+                String month = monthOf(env.at());
+                ensurePartition(month);
+                indexMonth(accountId, sessionId, month);
+                db.execute("INSERT INTO " + table(month) + "(account_id, session_id, seq, type, at, data) "
+                        + "VALUES (?, ?, ?, ?, ?, ?)",
+                    accountId, sessionId, seq, env.type(), env.at(),
+                    JsonUtils.toJson(env.data()));
+                boolean progress = com.jujin.agent.runtime.event.SessionEventType
+                    .isProgressSignal(env.type(), env.data());
+                db.execute("UPDATE cloud_session SET seq = CASE WHEN seq < ? THEN ? ELSE seq END, "
+                        + "progress_at = CASE WHEN ? THEN ? ELSE progress_at END, updated_at = ? "
+                        + "WHERE account_id = ? AND session_id = ?",
+                    seq, seq, progress, System.currentTimeMillis(), System.currentTimeMillis(),
+                    accountId, sessionId);
+                out[0] = env;
+            });
+            envelope = out[0];
+        } else {
+            synchronized (this) {
+                long seq = nextSeq(accountId, sessionId);
+                envelope = build.apply(seq);
+                if (!append(accountId, sessionId, envelope)) {
+                    throw new IllegalStateException("会话事件落盘失败：session=" + sessionId
+                        + " seq=" + envelope.seq());
+                }
+            }
+        }
+        if (broadcast != null) broadcast.accept(envelope);
+        return envelope;
     }
 
     @Override

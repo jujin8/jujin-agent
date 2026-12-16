@@ -69,16 +69,18 @@ public final class FileSiteRepository implements SiteRepository {
     @Override
     public void saveUserSites(Map<String, SiteSpec> userSites) {
         Path file = homeDir.resolve(CONFIG_FILE);
-        JsonObject root = readForWrite(file);
-        JsonObject web = root.getObject("websearch");
-        if (web == null) { web = JsonUtils.object(); root.put("websearch", web); }
-        var sitesNode = JsonUtils.object();
-        userSites.forEach((id, spec) -> sitesNode.put(id, toJson(spec)));
-        web.put("sites", sitesNode);
-        try {
-            AtomicFile.writeString(file, JsonUtils.toJson(root));
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("写入 config.json 失败：" + e.getMessage(), e);
+        synchronized (com.jujin.agent.config.AgentConfigLoader.CONFIG_WRITE_LOCK) {
+            JsonObject root = readForWrite(file);
+            JsonObject web = root.getObject("websearch");
+            if (web == null) { web = JsonUtils.object(); root.put("websearch", web); }
+            var sitesNode = JsonUtils.object();
+            userSites.forEach((id, spec) -> sitesNode.put(id, toJson(spec)));
+            web.put("sites", sitesNode);
+            try {
+                AtomicFile.writeString(file, JsonUtils.toJson(root));
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("写入 config.json 失败：" + e.getMessage(), e);
+            }
         }
     }
 

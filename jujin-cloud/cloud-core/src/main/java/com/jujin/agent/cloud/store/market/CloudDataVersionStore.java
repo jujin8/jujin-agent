@@ -49,6 +49,8 @@ public final class CloudDataVersionStore {
 
     public void promote(String dataset, long ingestId, String dataVersion) {
         db.transaction(() -> {
+            // 与 ensureLiveIngest 共用同一 dataset advisory lock，串行化版本切换。
+            db.query("SELECT pg_advisory_xact_lock(hashtext(?))", dataset).list(Row.class);
             db.execute("UPDATE cloud_data_ingest SET status = 'ACTIVE', data_version = ?, "
                     + "completed_at = COALESCE(completed_at, ?) WHERE ingest_id = ?",
                 dataVersion, System.currentTimeMillis(), ingestId);

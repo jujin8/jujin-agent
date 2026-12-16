@@ -3,6 +3,37 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 并发、事务边界与幂等性专项审计（2026-12-16）
+
+- 会话/HITL/租约：审批恢复在取得会话租约后、执行任何已批准工具前先严格落盘 `approval_resumed` 认领，
+  重试/崩溃不再重复执行写工具；`PendingApprovals` 状态追加不再吞写盘异常；`TurnRunner` 通过租约
+  generation `isOwner` 在安全点/收尾前校验所有权并跳过租约丢失后的终态覆盖，`tryStart` 重置旧取消标记、
+  不再在抢闸后误清即时 Stop；SSE 断开只取消所属 turnId；`TurnSteerInbox` 判定后轮次已结束时立即补结算；
+  `PendingQuestions` 重试补齐缺失的回答消息；命令审计 takeover 使用 created_at fencing token，
+  旧 worker 不能覆盖新结果；幂等占位失败改为 fail-closed；`InMemoryApprovalGrantStore` 使用原子 compute；
+  `LlmClientRouter` 缓存查改与淘汰同锁并加在途 pin。
+- 量化/行情/内容：回测完成后的账本回填改用真实今天，不再把未到期诊断/其他回测以 no_data 永久关闭；
+  `FactorRowWriter` 失败/中止时丢弃部分市场快照，避免覆盖完整日快照；`TopicDataResolver` 按会话+topic
+  单飞去重 live fetch/persist；预计算 reset 拒绝在运行中清表；`SectorRS` 不缓存空结果；
+  `PlaybookStore.createCandidate` 唯一冲突幂等返回 false；`SiteRegistry` 写操作串行化；
+  `InvalidationKindsTable` 使用原子 `n=n+1` upsert。
+- 本地存储：`FileJobStore` 统一单监视器修复 save/get/cancel ABBA 死锁；`FileObjectStorage` 读写锁隔离
+  对象+.meta 替换窗口；诊断写盘重试补齐历史/索引/账本；一致预期按 (code,fetchDate) 存完整数组并兼容旧格式；
+  新闻按文章日期入键去重；`PayloadStore` 写入代数驱动估值/市值缓存失效；基本面全量刷新单飞；
+  `FinDataStore` upsert 与 `SectorCache.append` 事务化；预警存储增加原子 update（云端 FOR UPDATE）；
+  回测结果原子写；`config.json` 写入共用进程锁。
+- 云/BFF：`CloudDatabase` 嵌套事务加入外层事务；`PostgresSessionStore.appendNext` 用 per-session advisory lock
+  原子分配 seq+落盘+推进游标，分区 DDL 串行化；`CloudDataVersionStore.promote` 共用 dataset advisory lock；
+  `PostgresRunStore.markRunning` 校验并发状态变更；年分区创建/迁移共用 advisory lock；
+  插话邮箱 PostgreSQL 路径用 advisory lock 串行化容量检查+分配+插入；
+  BFF 账单告警原子 claim 防多副本重复发送；充值支付链接用 `claimPayLink` 原子占位避免重复调渠道；
+  退款完成/回滚/收尾按 `refund_ref` 围栏，旧退款号迟到回调不影响新退款。
+- 前端/脚本：ChatView 发送同步占位防双击重复提交；`startSessionProgress` 仅 404 可从 0 回放，
+  状态接口异常不再回放历史；诊断状态读取失败中止发送；auth 刷新/登录 generation 防止旧 401 清掉新会话；
+  自选 RMW 按市场串行；Home 反思结果防旧响应覆盖；启停脚本精确匹配本安装 jar 并串行化启停、
+  修复 dev 后端误杀其它 worktree；smoke 自动分配端口；归档/压缩目标加锁；恢复演练独立 run 目录；
+  e2e SSE 输出独立临时文件并清理；同步 CHANGELOG。
+
 ## 错误处理与资源清理专项审计（2026-12-16）
 
 - 会话/调度：`AsyncTurns` 心跳续期捕获单次 DB 异常避免周期任务被永久取消，异步任务受理失败/shutdown 排空队列时

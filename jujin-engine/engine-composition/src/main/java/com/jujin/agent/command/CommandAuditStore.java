@@ -38,7 +38,9 @@ public final class CommandAuditStore {
 
     /** claim 的结果：拿到执行权 / 已完成可重放 / 正在执行。 */
     public sealed interface Claim permits Acquired, Replay, Busy { }
-    public record Acquired(String id) implements Claim { }
+    public record Acquired(String id, String token) implements Claim {
+        public Acquired(String id) { this(id, null); }
+    }
     public record Replay(CommandResult result) implements Claim { }
     public record Busy() implements Claim { }
 
@@ -63,7 +65,7 @@ public final class CommandAuditStore {
         String now = Instant.now().toString();
         try {
             insertRunning(id, accountId, invocation, now);
-            return new Acquired(id);
+            return new Acquired(id, now);
         } catch (RuntimeException conflict) {
             Row row = rowByKey(accountId, invocation.commandId(), invocation.idempotencyKey());
             if (row == null) throw conflict;
@@ -73,40 +75,81 @@ public final class CommandAuditStore {
             }
             String old = str(row.raw("created_at"));
             if (stale(old) && takeOver(accountId, str(row.raw("id")), old, now)) {
-                return new Acquired(str(row.raw("id")));
+                return new Acquired(str(row.raw("id")), now);
             }
             return new Busy();
         }
     }
 
-    /** 完成占位：更新原行，不插入第二条。 */
+    /** 完成占位：更新原行，不插入第二条（兼容旧调用，不带 fencing token）。 */
     public void complete(String accountId, String id, CommandResult result) {
+        complete(accountId, id, null, result);
+    }
+
+    /**
+     * 带 fencing token 完成占位：token 是本次占位的 created_at；被 takeover 后旧 worker
+     * 的 token 与行不再匹配，条件更新 0 行，不能覆盖新持有者的执行结果。
+     */
+    public boolean complete(String accountId, String id, String token, CommandResult result) {
         try {
-            databases.forAccount(accountId).query("UPDATE command_audit SET status = :st, message = :msg,"
-                    + " detail = :detail, data_json = :data, tool_text = :tool,"
-                    + " succeeded = :ok, failed = :bad WHERE account_id = :a AND id = :id")
-                .bind("st", result.status().name())
-                .bind("msg", result.message())
-                .bind("detail", result.detail())
-                .bind("data", JsonUtils.toJson(result.data()))
-                .bind("tool", result.toolText())
-                .bind("ok", result.succeeded())
-                .bind("bad", result.failed())
-                .bind("a", accountId)
-                .bind("id", id)
-                .execute();
+            int rows;
+            if (token == null) {
+                rows = databases.forAccount(accountId).query("UPDATE command_audit SET status = :st, message = :msg,"
+                        + " detail = :detail, data_json = :data, tool_text = :tool,"
+                        + " succeeded = :ok, failed = :bad WHERE account_id = :a AND id = :id")
+                    .bind("st", result.status().name())
+                    .bind("msg", result.message())
+                    .bind("detail", result.detail())
+                    .bind("data", JsonUtils.toJson(result.data()))
+                    .bind("tool", result.toolText())
+                    .bind("ok", result.succeeded())
+                    .bind("bad", result.failed())
+                    .bind("a", accountId)
+                    .bind("id", id)
+                    .execute().rows();
+            } else {
+                rows = databases.forAccount(accountId).query("UPDATE command_audit SET status = :st, message = :msg,"
+                        + " detail = :detail, data_json = :data, tool_text = :tool,"
+                        + " succeeded = :ok, failed = :bad WHERE account_id = :a AND id = :id"
+                        + " AND status = :running AND created_at = :token")
+                    .bind("st", result.status().name())
+                    .bind("msg", result.message())
+                    .bind("detail", result.detail())
+                    .bind("data", JsonUtils.toJson(result.data()))
+                    .bind("tool", result.toolText())
+                    .bind("ok", result.succeeded())
+                    .bind("bad", result.failed())
+                    .bind("a", accountId)
+                    .bind("id", id)
+                    .bind("running", RUNNING)
+                    .bind("token", token)
+                    .execute().rows();
+                if (rows == 0) {
+                    LOG.warn("命令审计占位已失效（被接管/已完成），忽略旧 worker 结果 {}: {}", id, token);
+                    return false;
+                }
+            }
+            return rows > 0;
         } catch (RuntimeException e) {
             LOG.warn("命令审计完成写入失败，释放 RUNNING 占位以便幂等键可重试 {}: {}",
                 id, e.getMessage());
             // 完成写失败时不能让 RUNNING 行永久挡住同一幂等键；尽力删除该占位，使重试重新执行。
             try {
-                databases.forAccount(accountId).query("DELETE FROM command_audit"
-                        + " WHERE account_id = :a AND id = :id AND status = :st")
-                    .bind("a", accountId).bind("id", id).bind("st", RUNNING)
-                    .execute();
+                if (token == null) {
+                    databases.forAccount(accountId).query("DELETE FROM command_audit"
+                            + " WHERE account_id = :a AND id = :id AND status = :st")
+                        .bind("a", accountId).bind("id", id).bind("st", RUNNING)
+                        .execute();
+                } else {
+                    databases.forAccount(accountId).query("DELETE FROM command_audit"
+                            + " WHERE account_id = :a AND id = :id AND status = :st AND created_at = :token")
+                        .bind("a", accountId).bind("id", id).bind("st", RUNNING).bind("token", token)
+                        .execute();
+                }
             } catch (RuntimeException cleanupErr) {
                 LOG.warn("命令审计 RUNNING 占位清理失败 {}: {}", id, cleanupErr.getMessage());
             }
+            return false;
         }
     }
 

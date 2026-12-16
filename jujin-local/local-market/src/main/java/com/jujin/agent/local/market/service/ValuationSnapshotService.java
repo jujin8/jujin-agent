@@ -24,7 +24,7 @@ public final class ValuationSnapshotService implements ValuationSnapshotPort {
 
     private volatile Cached cached;
 
-    private record Cached(LocalDate requested, Snapshot snapshot) {}
+    private record Cached(LocalDate requested, long version, Snapshot snapshot) {}
 
     @Inject
     public ValuationSnapshotService(PayloadStore store) {
@@ -34,8 +34,11 @@ public final class ValuationSnapshotService implements ValuationSnapshotPort {
     @Override
     public Optional<Snapshot> valuation(LocalDate dateOrNull) {
         LocalDate requested = dateOrNull != null ? dateOrNull : LocalDate.now();
+        long version = store.writeVersion();
         var hit = cached;
-        if (hit != null && hit.requested().equals(requested)) return Optional.of(hit.snapshot());
+        if (hit != null && hit.requested().equals(requested) && hit.version() == version) {
+            return Optional.of(hit.snapshot());
+        }
 
         Map<String, String> rows = store.payloadsAt("valuation", requested);
         LocalDate used = requested;
@@ -71,7 +74,7 @@ public final class ValuationSnapshotService implements ValuationSnapshotPort {
         }
         if (byCode.isEmpty()) return Optional.empty();
         var snapshot = new Snapshot(used, Map.copyOf(byCode));
-        cached = new Cached(requested, snapshot);
+        cached = new Cached(requested, store.writeVersion(), snapshot);
         return Optional.of(snapshot);
     }
 }

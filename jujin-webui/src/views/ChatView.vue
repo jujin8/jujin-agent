@@ -178,6 +178,7 @@ let settled = false
 let settleTimer: ReturnType<typeof setTimeout> | null = null
 const SETTLE_FALLBACK_MS = 1500
 let viewAlive = true
+let sending = false
 
 
 const examplePrompts = [
@@ -477,12 +478,12 @@ async function answerQuestion(q: PendingQuestion, text: string, continueTurn: bo
   const answer = (text ?? '').trim()
   if (!answer) { messageApi.warning('请先填写回答'); return }
   questionBusy[q.questionId] = true
-  if (continueTurn) {
-    armContinuationBubble()
-    await startSessionProgress()
-    if (!viewAlive) return
-  }
   try {
+    if (continueTurn) {
+      armContinuationBubble()
+      await startSessionProgress()
+      if (!viewAlive) return
+    }
     const sid = sessionId.value || 'main'
     const data = await api.post<QuestionAnswer>(`/api/sessions/${encodeURIComponent(sid)}/questions/`
       + `${encodeURIComponent(q.questionId)}/answer`,
@@ -676,70 +677,77 @@ async function refreshQueueState() {
 
 async function sendMessage() {
   const text = inputText.value.trim()
-  if (!text || thinking.value || diagProgress.active || stopping.value || steering.value) return
+  if (!text || thinking.value || diagProgress.active || stopping.value || steering.value || sending) return
   if (text.length > 500) { messageApi.warning('消息长度不能超过500字符'); return }
-
-  // 所有发送路径（Enter / 快捷发送 / 按钮）都经过这里。只凭服务端真实返回的
-  // configured=false 拦截；状态未知、请求失败或 health 异常都放行。
-  if (!setupStore.loaded) await setupStore.load()
-  if (setupStore.status && !setupStore.configured) {
-    needSetup.value = true
-    messageApi.warning('请先连接模型')
-    return
-  }
-  needSetup.value = false
-
-  inputText.value = ''
-  showExamples.value = false
-
-  const userMsg = pushMessage({ role: 'user', content: text, timestamp: Date.now() })
-  const assistantMsg = pushMessage({
-    role: 'assistant', content: '', timestamp: Date.now(), streaming: false,
-  })
-
-  resetTurnLocal()
-  activeUser = userMsg
-  activeAssistant = assistantMsg
-  thinking.value = true
-  scrollDown()
-
+  // 同步占位：setupStore.load() 等首个 await 之前就必须挡住第二次 Enter/点击。
+  sending = true
   try {
-    // 先订阅再提交：从当前最新 seq 之后开始，避免回放历史事件串到本轮。
-    await startSessionProgress()
+    // 所有发送路径（Enter / 快捷发送 / 按钮）都经过这里。只凭服务端真实返回的
+    // configured=false 拦截；状态未知、请求失败或 health 异常都放行。
+    if (!setupStore.loaded) await setupStore.load()
     if (!viewAlive) return
-
-    const subscribedSid = sessionId.value || 'main'
-    const data = await api.post<ChatAccepted>('/api/chat/async', {
-      message: text,
-      sessionId: sessionId.value || undefined,
-      // 有审批卡 UI：让写操作走 HITL，而不是默认全放行。
-      hitl: true,
-    })
-    if (!viewAlive) return
-
-    // 以服务端返回的 sessionId 为准：首轮若分配了新 id，预订阅的是旧 id，必须改订阅。
-    const serverSid = String(data.sessionId || '')
-    if (serverSid) {
-      sessionId.value = serverSid
-      localStorage.setItem('chat_session', serverSid)
-      if (serverSid !== subscribedSid) {
-        // 新会话：本轮事件是刚产生的，必须从 0 开始回放（不能先查 lastSeq，否则会跳过）。
-        stream.start(serverSid, 0)
-      }
-    }
-
-    if (!data.accepted) {
-      failSend('消息未被受理' + (data.queued ? '（已排队但未受理）' : ''))
+    if (thinking.value || diagProgress.active) return
+    if (setupStore.status && !setupStore.configured) {
+      needSetup.value = true
+      messageApi.warning('请先连接模型')
       return
     }
-    if (data.queued) {
-      diagProgress.status = '排队中' + (data.queuePosition ? `（位置 ${data.queuePosition}）` : '') + '…'
-    } else {
-      diagProgress.status = '已提交，等待处理…'
+    needSetup.value = false
+
+    inputText.value = ''
+    showExamples.value = false
+
+    const userMsg = pushMessage({ role: 'user', content: text, timestamp: Date.now() })
+    const assistantMsg = pushMessage({
+      role: 'assistant', content: '', timestamp: Date.now(), streaming: false,
+    })
+
+    resetTurnLocal()
+    activeUser = userMsg
+    activeAssistant = assistantMsg
+    thinking.value = true
+    scrollDown()
+
+    try {
+      // 先订阅再提交：从当前最新 seq 之后开始，避免回放历史事件串到本轮。
+      await startSessionProgress()
+      if (!viewAlive) return
+
+      const subscribedSid = sessionId.value || 'main'
+      const data = await api.post<ChatAccepted>('/api/chat/async', {
+        message: text,
+        sessionId: sessionId.value || undefined,
+        // 有审批卡 UI：让写操作走 HITL，而不是默认全放行。
+        hitl: true,
+      })
+      if (!viewAlive) return
+
+      // 以服务端返回的 sessionId 为准：首轮若分配了新 id，预订阅的是旧 id，必须改订阅。
+      const serverSid = String(data.sessionId || '')
+      if (serverSid) {
+        sessionId.value = serverSid
+        localStorage.setItem('chat_session', serverSid)
+        if (serverSid !== subscribedSid) {
+          // 新会话：本轮事件是刚产生的，必须从 0 开始回放（不能先查 lastSeq，否则会跳过）。
+          stream.start(serverSid, 0)
+        }
+      }
+
+      if (!data.accepted) {
+        failSend('消息未被受理' + (data.queued ? '（已排队但未受理）' : ''))
+        return
+      }
+      if (data.queued) {
+        diagProgress.status = '排队中' + (data.queuePosition ? `（位置 ${data.queuePosition}）` : '') + '…'
+      } else {
+        diagProgress.status = '已提交，等待处理…'
+      }
+      // 这里不再写正文、不关流、不解锁输入：正文与终态都来自会话事件流。
+    } catch (err: any) {
+      handleSendError(err)
     }
-    // 这里不再写正文、不关流、不解锁输入：正文与终态都来自会话事件流。
-  } catch (err: any) {
-    handleSendError(err)
+  } finally {
+    sending = false
   }
 }
 

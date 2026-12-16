@@ -86,6 +86,29 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
         return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
     }
 
+    @Override public boolean claimPayLink(String id) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET pay_url='' WHERE id=? AND status='PENDING' " +
+                     "AND (pay_url IS NULL OR pay_url='')")) {
+            ps.setString(1, id);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("认领支付链接生成失败", e);
+        }
+    }
+
+    @Override public void releasePayLink(String id) {
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET pay_url=NULL WHERE id=? AND pay_url=''")) {
+            ps.setString(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("释放支付链接占位失败", e);
+        }
+    }
+
     @Override public BffTopup markPaid(String id, String providerRef) throws IOException {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
@@ -215,12 +238,45 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
         return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
     }
 
+    @Override public BffTopup finishRefund(String id, String refundRef) throws IOException {
+        if (refundRef == null || refundRef.isBlank()) return finishRefund(id);
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET status='REFUNDED',refunded_at=?," +
+                     "refund_next_attempt_at=NULL WHERE id=? AND status='REFUNDING' " +
+                     "AND refund_ref=?")) {
+            ps.setTimestamp(1, Timestamp.from(Instant.now()));
+            ps.setString(2, id);
+            ps.setString(3, refundRef);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("完成充值退款失败", e);
+        }
+        return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
     @Override public BffTopup resetRefund(String id) throws IOException {
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
                  "UPDATE bff_topup SET status='PAID',refunded_at=NULL," +
                      "refund_next_attempt_at=NULL WHERE id=? AND status='REFUNDING'")) {
             ps.setString(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IOException("回退充值退款状态失败", e);
+        }
+        return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
+    }
+
+    @Override public BffTopup resetRefund(String id, String refundRef) throws IOException {
+        if (refundRef == null || refundRef.isBlank()) return resetRefund(id);
+        try (Connection c = db.open();
+             PreparedStatement ps = c.prepareStatement(
+                 "UPDATE bff_topup SET status='PAID',refunded_at=NULL," +
+                     "refund_next_attempt_at=NULL WHERE id=? AND status='REFUNDING' " +
+                     "AND refund_ref=?")) {
+            ps.setString(1, id);
+            ps.setString(2, refundRef);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IOException("回退充值退款状态失败", e);
@@ -303,6 +359,11 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
 
     @Override
     public BffTopup revertRefundAndCredit(String id) throws IOException {
+        return revertRefundAndCredit(id, null);
+    }
+
+    @Override
+    public BffTopup revertRefundAndCredit(String id, String expectedRefundRef) throws IOException {
         try (Connection c = db.open()) {
             c.setAutoCommit(false);
             try {
@@ -325,8 +386,10 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
                         refundRef = rs.getString("refund_ref");
                     }
                 }
-                if (!"REFUNDING".equals(status)) {
-                    // 幂等：重复回调/重复回滚都不再加钱。
+                if (!"REFUNDING".equals(status)
+                        || (expectedRefundRef != null && !expectedRefundRef.isBlank()
+                            && !expectedRefundRef.equals(refundRef))) {
+                    // 幂等/过期回调：状态不匹配或已换成新 refundRef，不改状态不加钱。
                     c.commit();
                     return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
                 }
@@ -380,6 +443,11 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
 
     @Override
     public BffTopup reconcileGenericRefund(String id) throws IOException {
+        return reconcileGenericRefund(id, null);
+    }
+
+    @Override
+    public BffTopup reconcileGenericRefund(String id, String expectedRefundRef) throws IOException {
         try (Connection c = db.open()) {
             c.setAutoCommit(false);
             try {
@@ -400,7 +468,9 @@ public final class BffPostgresTopupStore implements BffTopupStorePort, BffAtomic
                         refundRef = rs.getString("refund_ref");
                     }
                 }
-                if (!"REFUNDING".equals(status)) {
+                if (!"REFUNDING".equals(status)
+                        || (expectedRefundRef != null && !expectedRefundRef.isBlank()
+                            && !expectedRefundRef.equals(refundRef))) {
                     c.commit();
                     return find(id).orElseThrow(() -> new IOException("读取充值订单失败: " + id));
                 }

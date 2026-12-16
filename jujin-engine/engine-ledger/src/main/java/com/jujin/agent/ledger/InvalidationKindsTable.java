@@ -36,25 +36,37 @@ final class InvalidationKindsTable {
         if (kinds.isEmpty()) return;
         try {
             var db = this.db.of(accountId);
-            // 读改写而不是 upsertClause：后者生成 `n = EXCLUDED.n`（覆盖为 1），
-            // 计数器需要的是 `n = n + 1`。账户库单账户单写，冲突面极小。
-            for (String kind : kinds) {
-                WriteGate.shared().write(() -> {
-                    int cur = db.query("SELECT n FROM invalidation_kinds"
-                            + " WHERE account_id = :account_id AND kind = :kind")
-                        .bind("account_id", accountId).bind("kind", kind)
-                        .one(Integer.class).orElse(0);
-                    if (cur == 0) {
+            String dialect = db.dialect().dialectId();
+            if ("postgresql".equals(dialect) || "sqlite".equals(dialect)) {
+                // 单条原子增量：多副本/多线程并发诊断同账户时不会丢计数或撞主键。
+                WriteGate.shared().write(() -> db.transaction(() -> {
+                    for (String kind : kinds) {
                         db.query("INSERT INTO invalidation_kinds (account_id, kind, n)"
-                                + " VALUES (:account_id, :kind, 1)")
-                            .bind("account_id", accountId).bind("kind", kind).execute();
-                    } else {
-                        db.query("UPDATE invalidation_kinds SET n = :n"
-                                + " WHERE account_id = :account_id AND kind = :kind")
-                            .bind("n", cur + 1)
+                                + " VALUES (:account_id, :kind, 1)"
+                                + " ON CONFLICT (account_id, kind) DO UPDATE SET"
+                                + " n = invalidation_kinds.n + 1")
                             .bind("account_id", accountId).bind("kind", kind).execute();
                     }
-                });
+                }));
+            } else {
+                for (String kind : kinds) {
+                    WriteGate.shared().write(() -> {
+                        int cur = db.query("SELECT n FROM invalidation_kinds"
+                                + " WHERE account_id = :account_id AND kind = :kind")
+                            .bind("account_id", accountId).bind("kind", kind)
+                            .one(Integer.class).orElse(0);
+                        if (cur == 0) {
+                            db.query("INSERT INTO invalidation_kinds (account_id, kind, n)"
+                                    + " VALUES (:account_id, :kind, 1)")
+                                .bind("account_id", accountId).bind("kind", kind).execute();
+                        } else {
+                            db.query("UPDATE invalidation_kinds SET n = :n"
+                                    + " WHERE account_id = :account_id AND kind = :kind")
+                                .bind("n", cur + 1)
+                                .bind("account_id", accountId).bind("kind", kind).execute();
+                        }
+                    });
+                }
             }
         } catch (Exception e) {
             LOG.debug("invalidation_kinds 写入失败（不影响诊断）: {}", e.getMessage());

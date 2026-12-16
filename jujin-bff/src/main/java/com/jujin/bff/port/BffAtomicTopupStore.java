@@ -20,4 +20,13 @@ public interface BffAtomicTopupStore {
      */
     BffTopup markPaidAndCredit(String id, String providerRef, BigDecimal expectedAmount)
             throws IOException;
+
+    /** 原子认领支付链接生成（PENDING 且 pay_url 为空）；false = 已有请求在生成/已生成。 */
+    default boolean claimPayLink(String id) {
+        return true;
+    }
+
+    /** 生成支付链接失败时释放占位，允许重试。 */
+    default void releasePayLink(String id) {
+    }
 }

@@ -49,7 +49,14 @@ public final class SectorRS implements SectorRSPort {
     public double getStockRSAccel(String code, LocalDate asOf) {
         if (code == null || code.isBlank()) return 50;
         var day = asOf != null ? asOf : LocalDate.now();
-        var accel = cache.computeIfAbsent(day, this::compute);
+        var accel = cache.get(day);
+        if (accel == null) {
+            var computed = compute(day);
+            // 数据尚未就绪时返回的空 map 不能永久缓存，否则当天数据补齐后仍永远返回中性 50。
+            if (computed.isEmpty()) return 50;
+            cache.put(day, computed);
+            accel = computed;
+        }
         if (accel.isEmpty()) return 50;
 
         var member = classification.of(code).orElse(null);

@@ -39,20 +39,38 @@ public final class ConsensusCache implements com.jujin.agent.storage.port.Consen
         this.store = store;
     }
 
-    /** Append consensus estimates for a stock. */
+    /** Append consensus estimates for a stock (one JSON array payload per fetch date). */
     public void append(String code, LocalDate fetchDate, List<ConsensusRecord> records) {
         if (records == null || records.isEmpty()) return;
-        var sb = new StringBuilder();
+        var arr = JsonUtils.array();
         for (var r : records) {
-            sb.append("{\"date\":\"").append(fetchDate)
-              .append("\",\"fiscalYear\":\"").append(escape(r.fiscalYear()))
-              .append("\",\"analystCount\":").append(r.analystCount())
-              .append(",\"eps\":").append(r.eps() != null ? r.eps() : "null")
-              .append(",\"pe\":").append(r.pe() != null ? r.pe() : "null")
-              .append(",\"peg\":").append(r.peg() != null ? r.peg() : "null")
-              .append("}\n");
+            var o = JsonUtils.object();
+            o.put("date", fetchDate.toString());
+            o.put("fiscalYear", escape(r.fiscalYear()));
+            o.put("analystCount", r.analystCount());
+            if (r.eps() != null) o.put("eps", r.eps()); else o.put("eps", null);
+            if (r.pe() != null) o.put("pe", r.pe()); else o.put("pe", null);
+            if (r.peg() != null) o.put("peg", r.peg()); else o.put("peg", null);
+            arr.add(o);
         }
-        store.appendLines("consensus", code, sb.toString());
+        store.upsert("consensus", code, fetchDate, JsonUtils.toJson(arr));
+    }
+
+    /** 兼容旧单对象行与新数组 payload。 */
+    private static void forEachRecord(String payload, java.util.function.Consumer<JsonObject> fn) {
+        String line = payload == null ? "" : payload.strip();
+        if (line.isEmpty()) return;
+        if (line.startsWith("[")) {
+            var arr = JsonUtils.parseArray(line);
+            if (arr == null) return;
+            for (int i = 0; i < arr.size(); i++) {
+                var o = arr.getObject(i);
+                if (o != null) fn.accept(o);
+            }
+        } else {
+            var o = JsonUtils.parseObject(line);
+            if (o != null) fn.accept(o);
+        }
     }
 
     /**
@@ -71,27 +89,26 @@ public final class ConsensusCache implements com.jujin.agent.storage.port.Consen
         if (rows.isEmpty()) return List.of();
         {
             for (var row : rows) {
-                String line = row.payload();
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    if (obj == null) continue;
-                    String ds = obj.getString("date");
-                    if (ds == null) continue;
-                    LocalDate d = LocalDate.parse(ds);
-                    if (d.isAfter(asOf)) continue;
-                    Integer fy = obj.getInt("fiscalYear");
-                    Integer cnt = obj.getInt("analystCount");
-                    var eps = obj.getBigDecimal("eps");
-                    var pe = obj.getBigDecimal("pe");
-                    var peg = obj.getBigDecimal("peg");
-                    String fyKey = fy != null ? String.valueOf(fy) : "?";
-                    byDate.computeIfAbsent(d, k -> new LinkedHashMap<>())
-                        .put(fyKey, new ConsensusRecord(fy != null ? String.valueOf(fy) : null,
-                            cnt != null ? cnt : 0,
-                            eps != null ? eps.doubleValue() : null,
-                            pe != null ? pe.doubleValue() : null,
-                            peg != null ? peg.doubleValue() : null));
-                } catch (Exception ignored) {}
+                forEachRecord(row.payload(), obj -> {
+                    try {
+                        String ds = obj.getString("date");
+                        if (ds == null) return;
+                        LocalDate d = LocalDate.parse(ds);
+                        if (d.isAfter(asOf)) return;
+                        Integer fy = obj.getInt("fiscalYear");
+                        Integer cnt = obj.getInt("analystCount");
+                        var eps = obj.getBigDecimal("eps");
+                        var pe = obj.getBigDecimal("pe");
+                        var peg = obj.getBigDecimal("peg");
+                        String fyKey = fy != null ? String.valueOf(fy) : "?";
+                        byDate.computeIfAbsent(d, k -> new LinkedHashMap<>())
+                            .put(fyKey, new ConsensusRecord(fy != null ? String.valueOf(fy) : null,
+                                cnt != null ? cnt : 0,
+                                eps != null ? eps.doubleValue() : null,
+                                pe != null ? pe.doubleValue() : null,
+                                peg != null ? peg.doubleValue() : null));
+                    } catch (Exception ignored) {}
+                });
             }
         }
         var out = new ArrayList<Snapshot>();
@@ -110,22 +127,21 @@ public final class ConsensusCache implements com.jujin.agent.storage.port.Consen
         if (rows.isEmpty()) return results;
         {
             for (var row : rows) {
-                String line = row.payload();
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    if (obj == null) continue;
-                    String ds = obj.getString("date");
-                    if (ds != null && !LocalDate.parse(ds).isAfter(asOf)) {
-                        String fy = obj.getString("fiscalYear");
-                        Integer cnt = obj.getInt("analystCount");
-                        var eps = obj.getBigDecimal("eps");
-                        var pe = obj.getBigDecimal("pe");
-                        results.add(String.format("FY%s %d家 EPS:%.2f PE:%.1f",
-                            fy != null ? fy : "?", cnt != null ? cnt : 0,
-                            eps != null ? eps.doubleValue() : 0,
-                            pe != null ? pe.doubleValue() : 0));
-                    }
-                } catch (Exception ignored) {}
+                forEachRecord(row.payload(), obj -> {
+                    try {
+                        String ds = obj.getString("date");
+                        if (ds != null && !LocalDate.parse(ds).isAfter(asOf)) {
+                            String fy = obj.getString("fiscalYear");
+                            Integer cnt = obj.getInt("analystCount");
+                            var eps = obj.getBigDecimal("eps");
+                            var pe = obj.getBigDecimal("pe");
+                            results.add(String.format("FY%s %d家 EPS:%.2f PE:%.1f",
+                                fy != null ? fy : "?", cnt != null ? cnt : 0,
+                                eps != null ? eps.doubleValue() : 0,
+                                pe != null ? pe.doubleValue() : 0));
+                        }
+                    } catch (Exception ignored) {}
+                });
             }
         }
         return results;

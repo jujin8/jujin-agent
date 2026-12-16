@@ -7,7 +7,18 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PORT="${SMOKE_PORT:-18080}"
+if [ -n "${SMOKE_PORT:-}" ]; then
+    PORT="$SMOKE_PORT"
+else
+    PORT="$(python3 - <<'PY'
+import socket
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+s.close()
+PY
+)"
+fi
 JAR="${SMOKE_JAR:-$ROOT/jujin-local/local-app/target/jujin-agent.jar}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/jujin-agent-smoke.XXXXXX")"
 BASE="http://127.0.0.1:$PORT"
@@ -35,14 +46,19 @@ PID=$!
 
 echo "▶ local agent smoke :$PORT (pid=$PID)"
 for i in $(seq 1 60); do
-    if curl -sf "$BASE/healthz" >/dev/null 2>&1; then break; fi
     if ! kill -0 "$PID" 2>/dev/null; then
         echo "✗ agent 提前退出" >&2
         tail -40 "$WORK/agent.log" >&2 || true
         exit 1
     fi
+    if curl -sf "$BASE/healthz" >/dev/null 2>&1; then break; fi
     sleep 1
 done
+if ! kill -0 "$PID" 2>/dev/null; then
+    echo "✗ agent 提前退出" >&2
+    tail -40 "$WORK/agent.log" >&2 || true
+    exit 1
+fi
 
 if ! curl -sf "$BASE/healthz" | grep -q '"status":"ok"'; then
     echo "✗ /healthz 未就绪" >&2

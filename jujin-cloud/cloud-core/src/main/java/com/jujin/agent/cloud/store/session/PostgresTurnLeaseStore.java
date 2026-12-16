@@ -28,6 +28,7 @@ public final class PostgresTurnLeaseStore implements TurnLeaseStore {
                     + "VALUES (?, ?, ?, ?, 0, 0, ?) "
                     + "ON CONFLICT (account_id, session_id) DO UPDATE SET "
                     + "generation = EXCLUDED.generation, expires_at = EXCLUDED.expires_at, "
+                    + "cancel_requested = 0, stall_notified = 0, "
                     + "updated_at = EXCLUDED.updated_at "
                     + "WHERE cloud_turn_lease.expires_at <= ? RETURNING generation",
                 key.accountId(), key.sessionId(), generation, expires, now, now)
@@ -42,7 +43,8 @@ public final class PostgresTurnLeaseStore implements TurnLeaseStore {
                         + "VALUES (?, ?, ?, ?, 0, 0, ?)",
                     key.accountId(), key.sessionId(), generation, expires, now);
             } else {
-                db.execute("UPDATE cloud_turn_lease SET generation = ?, expires_at = ?, updated_at = ? "
+                db.execute("UPDATE cloud_turn_lease SET generation = ?, expires_at = ?, "
+                        + "cancel_requested = 0, stall_notified = 0, updated_at = ? "
                         + "WHERE account_id = ? AND session_id = ?",
                     generation, expires, now, key.accountId(), key.sessionId());
             }
@@ -64,6 +66,15 @@ public final class PostgresTurnLeaseStore implements TurnLeaseStore {
         if (key == null) return;
         db.execute("DELETE FROM cloud_turn_lease WHERE account_id = ? AND session_id = ? "
             + "AND generation = ?", key.accountId(), key.sessionId(), generation);
+    }
+
+    @Override
+    public boolean isOwner(SessionKey key, long generation) {
+        if (key == null) return false;
+        return db.query("SELECT COUNT(*) AS n FROM cloud_turn_lease WHERE account_id = ? "
+                + "AND session_id = ? AND generation = ? AND expires_at > ?",
+            key.accountId(), key.sessionId(), generation, System.currentTimeMillis())
+            .one(Long.class).orElse(0L) > 0;
     }
 
     @Override

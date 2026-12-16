@@ -102,9 +102,17 @@ final class TurnInteractive {
      */
     TurnFactory.TurnOutcome resumeApproval(AccountContext account, String sessionId,
                                       PendingApprovals.Snapshot pending, boolean hitl) {
+        return resumeApproval(account, sessionId, pending, hitl, null);
+    }
+
+    TurnFactory.TurnOutcome resumeApproval(AccountContext account, String sessionId,
+                                      PendingApprovals.Snapshot pending, boolean hitl,
+                                      Runnable beforeResume) {
         var recorder = owner.recorder(account.accountId(), sessionId);
         var ref = new AtomicReference<TurnExecution.Result>();
         var turn = owner.turns().run(account.accountId(), sessionId, ctx -> {
+            // 先落盘 RESUMED 认领再执行任何已批准工具：崩溃/重试不会重复执行写操作。
+            if (beforeResume != null) beforeResume.run();
             // resume 后模型仍可能发起新的写工具：必须继续走交互式审批策略，
             // 不能因为调用方少传 hitl 就退回 permissive。
             var turner = owner.baseTurn().withApprovals(

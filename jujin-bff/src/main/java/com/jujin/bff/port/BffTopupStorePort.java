@@ -39,8 +39,17 @@ public interface BffTopupStorePort {
     /** REFUNDING -> REFUNDED。 */
     BffTopup finishRefund(String id) throws IOException;
 
+    /** 带 refundRef 围栏的完成：旧退款号的迟到回调不能完成新退款。 */
+    default BffTopup finishRefund(String id, String refundRef) throws IOException {
+        return finishRefund(id);
+    }
+
     /** REFUNDING -> PAID，渠道退款失败；保留可重试状态。 */
     BffTopup resetRefund(String id) throws IOException;
+
+    default BffTopup resetRefund(String id, String refundRef) throws IOException {
+        return resetRefund(id);
+    }
 
     Optional<BffTopup> findByRefundRef(String refundRef);
 

@@ -194,7 +194,34 @@ public final class TopicDataResolver {
             eventBus.publishEvent(new MetricEvent.CacheHit("session", spec.topic().name()));
             return cached;
         }
+        // 7 位分析师并行挂载同一 DataSession；同 topic 只能有一个调用者真正 fetch/persist，
+        // 其余等待它的结果，避免重复请求与重复写缓存。
+        var mine = new java.util.concurrent.CompletableFuture<List<DataItem>>();
+        var other = session.putFlightIfAbsent(spec.topic(), mine);
+        if (other != null) {
+            try {
+                return other.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return List.of();
+            } catch (java.util.concurrent.ExecutionException e) {
+                LOG.warn("Topic {} 并发解析失败，回退自行解析: {}", spec.topic(), e.getMessage());
+                return resolveNow(session, spec);
+            }
+        }
+        try {
+            var result = resolveNow(session, spec);
+            mine.complete(result);
+            return result;
+        } catch (RuntimeException | Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            session.clearFlight(spec.topic(), mine);
+        }
+    }
 
+    private List<DataItem> resolveNow(DataSession session, DataSpec spec) {
         // 2. Try persistent cache (TopicCache SPI — 无实现则视为无缓存)
         var cache = topicCaches.get(spec.topic());
         var local = cache != null ? cache.load(session, spec.topic()) : List.<DataItem>of();

@@ -36,23 +36,32 @@ public final class CloudBarPartitionMigrator {
         LocalDate from = LocalDate.of(year, 1, 1);
         LocalDate to = LocalDate.of(year + 1, 1, 1);
         String partition = "cloud_bars_y" + year;
-        boolean existed = exists(partition);
-        long defaultRows = db.query("SELECT COUNT(*) AS n FROM cloud_bars_default "
-                + "WHERE d >= ? AND d < ?", from, to)
-            .one(Row.class).map(r -> r.asLong("n")).orElse(0L);
         if (dryRun) {
+            boolean existed = exists(partition);
+            long defaultRows = db.query("SELECT COUNT(*) AS n FROM cloud_bars_default "
+                    + "WHERE d >= ? AND d < ?", from, to)
+                .one(Row.class).map(r -> r.asLong("n")).orElse(0L);
             return new Result(year, defaultRows, defaultRows, existed, true);
         }
-        if (defaultRows == 0) {
-            if (!existed) {
-                db.execute("CREATE TABLE IF NOT EXISTS " + partition + " PARTITION OF cloud_bars "
-                    + "FOR VALUES FROM ('" + year + "-01-01') TO ('" + (year + 1) + "-01-01')");
-            }
-            return new Result(year, 0, 0, existed, false);
-        }
-
         long[] moved = {0};
+        boolean[] existedOut = {false};
+        long[] defaultRowsOut = {0};
         db.transaction(() -> {
+            // 与 CloudBarPartitionManager 共用 per-table advisory lock，串行化检查+迁移+attach。
+            db.query("SELECT pg_advisory_xact_lock(hashtext(?))", partition).list(Row.class);
+            boolean existed = exists(partition);
+            long defaultRows = db.query("SELECT COUNT(*) AS n FROM cloud_bars_default "
+                    + "WHERE d >= ? AND d < ?", from, to)
+                .one(Row.class).map(r -> r.asLong("n")).orElse(0L);
+            existedOut[0] = existed;
+            defaultRowsOut[0] = defaultRows;
+            if (defaultRows == 0) {
+                if (!existed) {
+                    db.execute("CREATE TABLE IF NOT EXISTS " + partition + " PARTITION OF cloud_bars "
+                        + "FOR VALUES FROM ('" + year + "-01-01') TO ('" + (year + 1) + "-01-01')");
+                }
+                return;
+            }
             if (!existed) {
                 // 先把 default 行搬到同结构普通表；删除 default 后再 attach，避免跨越
                 // default 约束时的 "default partition would be violated"。
@@ -79,8 +88,8 @@ public final class CloudBarPartitionMigrator {
                 .one(Row.class).map(r -> r.asLong("n")).orElse(0L);
         });
         LOG.info("[cloud_bars] migrated year {}: defaultRows={} partitionRows={}",
-            year, defaultRows, moved[0]);
-        return new Result(year, defaultRows, moved[0], existed, false);
+            year, defaultRowsOut[0], moved[0]);
+        return new Result(year, defaultRowsOut[0], moved[0], existedOut[0], false);
     }
 
     /** 迁移 default 中所有年份。 */

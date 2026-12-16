@@ -80,18 +80,38 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
         var db = db(accountId);
         var existing = get(accountId, e.id());
         if (existing != null) return false;
-        db.query("INSERT INTO playbook_entry (account_id, id, role, slice_key, stance,"
-                + " finding, rule, evidence_samples, evidence_hits, evidence_avg_ret,"
-                + " case_ids, status, version)"
-                + " VALUES (:a, :id, :role, :slice, :stance, :finding, :rule,"
-                + " :n, :hits, :avg, :cases, 'candidate', 1)")
-            .bind("a", accountId).bind("id", e.id()).bind("role", e.role())
-            .bind("slice", e.sliceKey()).bind("stance", e.stance())
-            .bind("finding", e.finding()).bind("rule", e.rule())
-            .bind("n", e.evidenceSamples()).bind("hits", e.evidenceHits())
-            .bind("avg", e.evidenceAvgRet()).bind("cases", e.caseIds())
-            .execute();
-        return true;
+        try {
+            db.query("INSERT INTO playbook_entry (account_id, id, role, slice_key, stance,"
+                    + " finding, rule, evidence_samples, evidence_hits, evidence_avg_ret,"
+                    + " case_ids, status, version)"
+                    + " VALUES (:a, :id, :role, :slice, :stance, :finding, :rule,"
+                    + " :n, :hits, :avg, :cases, 'candidate', 1)")
+                .bind("a", accountId).bind("id", e.id()).bind("role", e.role())
+                .bind("slice", e.sliceKey()).bind("stance", e.stance())
+                .bind("finding", e.finding()).bind("rule", e.rule())
+                .bind("n", e.evidenceSamples()).bind("hits", e.evidenceHits())
+                .bind("avg", e.evidenceAvgRet()).bind("cases", e.caseIds())
+                .execute();
+            return true;
+        } catch (RuntimeException ex) {
+            // 并发生成同一候选：主键冲突说明另一请求刚插入，按幂等已存在返回 false。
+            if (isUniqueViolation(ex)) return false;
+            throw ex;
+        }
+    }
+
+    private static boolean isUniqueViolation(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            String msg = t.getMessage();
+            if (msg != null && (msg.contains("UNIQUE constraint failed")
+                    || msg.contains("duplicate key") || msg.contains("Unique index")
+                    || msg.toLowerCase(java.util.Locale.ROOT).contains("primary key"))) {
+                return true;
+            }
+            if (t instanceof java.sql.SQLException sql
+                    && "23505".equals(sql.getSQLState())) return true;
+        }
+        return false;
     }
 
     /** 验证结果：通过 → verified；不通过 → rejected（保留，避免重复提同一假设）。 */

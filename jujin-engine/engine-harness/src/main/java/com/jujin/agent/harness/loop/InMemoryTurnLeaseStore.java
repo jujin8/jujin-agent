@@ -15,7 +15,17 @@ public final class InMemoryTurnLeaseStore implements TurnLeaseStore {
 
     @Override
     public boolean tryStart(SessionKey key, long generation) {
-        return key != null && running.putIfAbsent(key, generation) == null;
+        if (key == null) return false;
+        if (running.putIfAbsent(key, generation) != null) return false;
+        // 新 lease 开始：清掉上一轮遗留的 Stop/stall，避免旧标记误杀新轮。
+        cancels.remove(key);
+        stalls.remove(key);
+        return true;
+    }
+
+    @Override
+    public boolean isOwner(SessionKey key, long generation) {
+        return key != null && Long.valueOf(generation).equals(running.get(key));
     }
 
     @Override public void heartbeat(SessionKey key, long generation) { }

@@ -42,6 +42,8 @@ public final class DataSession {
     private final LocalDate asOfDate;
     private final Map<DataTopic, List<DataItem>> resolved = new ConcurrentHashMap<>();
     private final Map<DataTopic, Instant> resolvedAt = new ConcurrentHashMap<>();
+    private final Map<DataTopic, java.util.concurrent.CompletableFuture<List<DataItem>>> inFlight =
+        new ConcurrentHashMap<>();
 
     public DataSession(String code, Market market, LocalDate asOfDate) {
         this.code = code;
@@ -67,9 +69,20 @@ public final class DataSession {
         return resolvedAt.get(topic);
     }
 
-    void recordResolved(DataTopic topic, List<DataItem> items) {
+    synchronized void recordResolved(DataTopic topic, List<DataItem> items) {
         resolved.put(topic, items);
         resolvedAt.put(topic, Instant.now());
+    }
+
+    /** 单飞占位：返回已有在途 future；null 表示当前调用者是该 topic 的唯一加载者。 */
+    java.util.concurrent.CompletableFuture<List<DataItem>> putFlightIfAbsent(
+            DataTopic topic, java.util.concurrent.CompletableFuture<List<DataItem>> mine) {
+        return inFlight.putIfAbsent(topic, mine);
+    }
+
+    void clearFlight(DataTopic topic,
+                     java.util.concurrent.CompletableFuture<List<DataItem>> mine) {
+        inFlight.remove(topic, mine);
     }
 
     // ── public accessors ──────────────────────────────────────

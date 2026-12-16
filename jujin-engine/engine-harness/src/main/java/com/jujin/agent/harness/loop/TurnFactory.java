@@ -148,6 +148,13 @@ public final class TurnFactory {
         return interactive.resumeApproval(account, sessionId, pending, hitl);
     }
 
+    /** 带 resume 前置落盘钩子：钩子在拿到会话租约后、执行任何工具前运行。 */
+    public TurnOutcome resumeApproval(AccountContext account, String sessionId,
+                                      PendingApprovals.Snapshot pending, boolean hitl,
+                                      Runnable beforeResume) {
+        return interactive.resumeApproval(account, sessionId, pending, hitl, beforeResume);
+    }
+
     public AsyncTurns.Accepted submitInteractive(AccountContext account, String sessionId,
                                                  String message, boolean hitl) {
         return interactive.submitInteractive(account, sessionId, message, hitl);

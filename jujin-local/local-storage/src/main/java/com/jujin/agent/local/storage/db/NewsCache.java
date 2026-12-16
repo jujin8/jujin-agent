@@ -37,19 +37,22 @@ public final class NewsCache implements com.jujin.agent.storage.port.NewsPort,
         this.store = store;
     }
 
-    /** Append articles for a stock. Filters to only the fetch date. */
+    /** Append articles for a stock. 按文章自身日期分组写，重复采集同一条新闻幂等去重。 */
     public void append(String code, List<NewsArticle> articles, LocalDate fetchDate) {
         if (articles.isEmpty()) return;
 
-        var lines = new ArrayList<String>();
+        // PK 是 (code, as_of, id)；若 as_of 用 fetchDate，同一篇文章隔天会变成新主键重复入库。
+        var byDate = new java.util.LinkedHashMap<LocalDate, List<String>>();
         for (var a : articles) {
             if (a.date() == null) continue;
-            lines.add("{\"date\":\"" + escape(a.date().toString())
+            String line = "{\"date\":\"" + escape(a.date().toString())
                 + "\",\"title\":\"" + escape(a.title())
-                + "\",\"text\":\"" + escape(a.summary()) + "\"}");
+                + "\",\"text\":\"" + escape(a.summary()) + "\"}";
+            byDate.computeIfAbsent(a.date(), k -> new ArrayList<>()).add(line);
         }
-        // 一次 append = 一个 (code, fetchDate) 批：同一日期重采会覆盖；批量写入避免逐条提交。
-        store.upsertBatch("news", code, fetchDate, lines);
+        for (var e : byDate.entrySet()) {
+            store.upsertBatch("news", code, e.getKey(), e.getValue());
+        }
     }
 
     /** 查询 as-of 日及之前发布的新闻。 */
