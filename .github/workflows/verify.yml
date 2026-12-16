@@ -1,8 +1,7 @@
-# 全量验证 —— 把"本地记得跑"变成"推送就跑"。
+# 全量验证 —— 只在发布 tag（v*）或手动触发时运行，避免分支推送/PR 频繁跑 CI。
 #
 # 为什么需要：本项目所有质量保证都在 verify 里（全量测试 + 五道架构断言 +
-# 前端类型检查与打包），但它们此前只存在于开发者本机。第一次开 PR 时，
-# 页面上没有任何自动化检查——"跑过了"只有自己知道。
+# 前端类型检查与打包），由 tag/手动触发作为发布前门禁。
 #
 # PostgreSQL：cloud/DB 测试直接连真实 PG，不用 H2。service 的库/账号/密码
 # 与 jujin-cloud/cloud-core/src/test/resources/postgres-test.properties 对齐。
@@ -13,12 +12,12 @@ name: verify
 
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 concurrency:
-  # 同一分支的新推送取消上一轮 —— 排队等一个已经被覆盖的结果没有意义
+  # 同一 ref 的新推送取消上一轮 —— 排队等一个已经被覆盖的结果没有意义
   group: verify-${{ github.ref }}
   cancel-in-progress: true
 
@@ -116,7 +115,7 @@ jobs:
       - uses: actions/github-script@v9
         with:
           script: |
-            const sha = context.payload.pull_request?.head?.sha || context.sha;
+            const sha = context.sha;
             const title = `CI verify failure: ${sha.slice(0, 7)}`;
             try {
               const issues = await github.paginate(github.rest.issues.listForRepo, {

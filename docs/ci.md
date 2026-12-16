@@ -1,14 +1,14 @@
 # CI 流水线与冒烟测试
 
-> 最后更新：2026-12-11。CI 只做**可重复、无外部付费依赖**的事；真实 LLM 的
-> 完整诊断单独放手动 workflow，避免每次 push 都花钱和受外部延迟影响。
+> 最后更新：2026-12-16。CI 只在推送 `v*` tag 或手动触发时运行，分支 push/PR 不自动触发；
+> CI 只做**可重复、无外部付费依赖**的事；真实 LLM 的完整诊断单独放手动 workflow。
 
 ## 流水线矩阵
 
 | 仓库 / workflow | 触发 | 内容 |
 |---|---|---|
-| `jujin-agent` / `verify.yml` | push main、PR、手动 | 全量 `mvn -Pcoverage clean verify`（含前端 Vitest、JaCoCo 关键模块覆盖率门、真实 PostgreSQL cloud 测试、架构/文档守卫）；失败测试允许一次重跑，连续失败仍失败 |
-| `jujin-agent` / `smoke.yml` | push main、PR、手动；**纯文档变更跳过** | 真实进程冒烟：local Agent、Cloud Agent、生产 Nginx 配置 |
+| `jujin-agent` / `verify.yml` | 推 `v*` tag、手动 | 全量 `mvn -Pcoverage clean verify`（含前端 Vitest、JaCoCo 关键模块覆盖率门、真实 PostgreSQL cloud 测试、架构/文档守卫）；失败测试允许一次重跑，连续失败仍失败 |
+| `jujin-agent` / `smoke.yml` | 推 `v*` tag、手动 | 真实进程冒烟：local Agent、Cloud Agent、生产 Nginx 配置 |
 | `jujin-agent` / `cloud-e2e.yml` | **仅手动** | 真实 LLM 的 Cloud full 诊断；需要 Secrets，9–11 分钟 |
 | `jujin-bff` / `verify.yml` | push main、PR、手动 | BFF 全量测试（真实 PostgreSQL，含 BFF→stub Agent 的 SSE 代理 E2E）；BFF/Cloud 测试各自使用独立 schema，退出时清理 |
 
@@ -65,12 +65,12 @@ engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数�
 （`javascript:`/`data:`/相对路径退化、HTML 转义）；`npm run build` 与 Maven
 `frontend-test` 都会执行。
 
-## CI 提效（2026-12-11）
+## CI 触发与提效
 
-- `smoke.yml` 的 `push`/`pull_request` 增加 `paths-ignore`：`docs/**`、`**/*.md`、
-  `CHANGELOG.md`、`AGENTS.md`。纯文档变更不跑真实进程冒烟；代码/配置/脚本/workflow
-  变更仍全部触发。
-- `verify.yml` **不跳过**文档变更：`check-docs.py`（受控数字）与格式门在 verify 内，
+- 2026-12-16 起 `verify.yml`、`smoke.yml` 只在推 `v*` tag 或手动触发时运行，
+  分支 push 与 PR 不再触发；`package-local-dist.yml` 同样只由 `v*` tag 或手动触发。
+  原先 `smoke.yml` 的 `paths-ignore` 规则随分支/PR 触发一并移除。
+- 全量验证包含文档校验：`check-docs.py`（受控数字）与格式门在 verify 内，
   文档本身也需要校验。
 - 未引入 Maven 并行测试/构建并行，也未合并 reactor。实测数据与理由见
   [`ci-speed-reactor-evaluation-2026-12-11.md`](ci-speed-reactor-evaluation-2026-12-11.md)：

@@ -2,24 +2,13 @@
 #
 # 与 verify.yml 的分工：verify 跑全量单元/集成/架构断言；这里只回答
 # "构建出来的进程能不能起来、关键端点是否可用"。
+# 触发：推 v* tag 或手动；分支 push / PR 不自动运行。
 name: smoke
 
 on:
   push:
-    branches: [main]
-    # 纯文档变更不跑真实进程冒烟（冒烟验证的是构建产物行为，文档改动无法影响它）。
-    # 只忽略文档/说明文件；任何代码、配置、脚本、workflow 变更仍然触发。
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'CHANGELOG.md'
-      - 'AGENTS.md'
-  pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'CHANGELOG.md'
-      - 'AGENTS.md'
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 concurrency:
