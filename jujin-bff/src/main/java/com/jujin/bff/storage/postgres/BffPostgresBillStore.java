@@ -97,10 +97,12 @@ public final class BffPostgresBillStore implements BffBillStorePort {
 
     @Override public BffBill settleWithAmount(String id, BigDecimal amount, String currency)
             throws IOException {
+        // 状态 CAS：只允许 PENDING/TIMEOUT → SETTLED，不得把已退款/已失败/已结算的账单改回结算。
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
                  "UPDATE bff_bill SET status='SETTLED',amount=?,currency=COALESCE(?,currency)," +
-                     "settled_at=?,next_attempt_at=NULL,last_error='' WHERE id=?")) {
+                     "settled_at=?,next_attempt_at=NULL,last_error='' " +
+                     "WHERE id=? AND status IN ('PENDING','TIMEOUT')")) {
             ps.setBigDecimal(1, amount);
             ps.setString(2, currency);
             ps.setTimestamp(3, Timestamp.from(Instant.now()));
@@ -127,25 +129,32 @@ public final class BffPostgresBillStore implements BffBillStorePort {
 
     @Override public BffBill retryLater(String id, String error, int maxAttempts,
                                         Instant nextAttemptAt) throws IOException {
-        var bill = findById(id).orElseThrow(() -> new IllegalArgumentException("账单不存在: " + id));
-        int attempts = bill.attempts() + 1;
-        boolean failed = attempts >= Math.max(1, maxAttempts);
+        // 单条 CAS：只推进仍为 PENDING 的账单；attempts 原子 +1，不会覆盖并发结算/退款结果。
+        int max = Math.max(1, maxAttempts);
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
-                 "UPDATE bff_bill SET status=?,attempts=?,next_attempt_at=?,last_error=?," +
-                     "settled_at=CASE WHEN ? THEN ? ELSE settled_at END WHERE id=?")) {
-            ps.setString(1, failed ? "FAILED" : "PENDING");
-            ps.setInt(2, attempts);
-            ps.setTimestamp(3, failed ? null : Timestamp.from(nextAttemptAt));
+                 "UPDATE bff_bill SET " +
+                     "status = CASE WHEN attempts + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END, " +
+                     "attempts = attempts + 1, " +
+                     "next_attempt_at = CASE WHEN attempts + 1 >= ? THEN NULL " +
+                     "                      ELSE CAST(? AS timestamptz) END, " +
+                     "last_error = ?, " +
+                     "settled_at = CASE WHEN attempts + 1 >= ? " +
+                     "                  THEN COALESCE(settled_at, CAST(? AS timestamptz)) " +
+                     "                  ELSE settled_at END " +
+                     "WHERE id = ? AND status = 'PENDING'")) {
+            ps.setInt(1, max);
+            ps.setInt(2, max);
+            ps.setTimestamp(3, Timestamp.from(nextAttemptAt));
             ps.setString(4, error == null ? "" : error);
-            ps.setBoolean(5, failed);
+            ps.setInt(5, max);
             ps.setTimestamp(6, Timestamp.from(Instant.now()));
             ps.setString(7, id);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IOException("更新账单重试失败", e);
         }
-        return findById(id).orElseThrow(() -> new IOException("读取重试账单: " + id));
+        return findById(id).orElseThrow(() -> new IOException("读取重试账单失败: " + id));
     }
 
     @Override public List<BffBill> pending(String accountId) {

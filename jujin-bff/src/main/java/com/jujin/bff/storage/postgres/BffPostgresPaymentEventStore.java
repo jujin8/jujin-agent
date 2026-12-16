@@ -119,14 +119,17 @@ public final class BffPostgresPaymentEventStore implements BffPaymentEventPort {
         }
     }
 
-    @Override public void markProcessed(String provider, String eventId) {
+    @Override public boolean markProcessed(String provider, String eventId, String token) {
+        if (token == null || token.isBlank()) return false;
         try (Connection c = db.open();
              PreparedStatement ps = c.prepareStatement(
                  "UPDATE bff_payment_event SET status='PROCESSED',processed_at=now()," +
-                     "claim_token=NULL WHERE provider=? AND event_id=?")) {
+                     "claim_token=NULL WHERE provider=? AND event_id=? " +
+                     "AND status='CLAIMED' AND claim_token=?")) {
             ps.setString(1, provider);
             ps.setString(2, eventId);
-            ps.executeUpdate();
+            ps.setString(3, token);
+            return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new IllegalStateException("回调事件标记完成失败", e);
         }

@@ -348,7 +348,13 @@ class MarketDataToolsTest {
 
     @Test
     void priceHistoryUsesNewYorkTradingDateForUsQuote() {
-        var tradingDate = java.time.LocalDate.of(2026, 12, 11);
+        // 用相对日期而不是写死 2026-12-11：latestQuoteCheck 只对最近 4 天的日线查快照，
+        // 固定日期会让这条时间边界用例过几天就失效。
+        var nyZone = java.time.ZoneId.of("America/New_York");
+        var tradingDate = java.time.LocalDate.now(nyZone).minusDays(1);
+        // 次日 02:00 UTC 在纽约仍是 tradingDate，但在上海已经是次日。
+        var quoteInstant = tradingDate.plusDays(1).atTime(2, 0)
+            .atZone(java.time.ZoneOffset.UTC).toInstant();
         var k = new FakeKlines();
         k.bars = List.of(new KlineStore.Bar(tradingDate,
             new BigDecimal("200"), new BigDecimal("202"), new BigDecimal("198"),
@@ -359,8 +365,7 @@ class MarketDataToolsTest {
             .open(new BigDecimal("199.00")).high(new BigDecimal("202.35"))
             .low(new BigDecimal("197.66")).amount(new BigDecimal("584381.9"))
             .volume(291950)
-            // 02:00 UTC on Dec 12 is still Dec 11 in New York, but Dec 12 in Shanghai.
-            .timestamp(java.time.Instant.parse("2026-12-12T02:00:00Z")).build();
+            .timestamp(quoteInstant).build();
         var quotes = new LatestQuotePort() {
             @Override public GlobalQuote latest(StockIdentity stock) { return q; }
             @Override public Map<String, GlobalQuote> latestBatch(List<String> codes, Market market) {

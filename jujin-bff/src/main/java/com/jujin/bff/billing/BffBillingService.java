@@ -93,7 +93,8 @@ public final class BffBillingService {
         }
         var bill = bills.create(userId, accountId, sessionId, turnId, amount,
             fields.getOrDefault("currency", "CNY"));
-        if (bill.status() == BffBill.Status.SETTLED || bill.status() == BffBill.Status.FAILED) {
+        if (bill.status() == BffBill.Status.SETTLED || bill.status() == BffBill.Status.FAILED
+                || bill.status() == BffBill.Status.REFUNDED) {
             return bill;
         }
         if (amount.signum() <= 0) {

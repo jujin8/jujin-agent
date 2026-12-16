@@ -377,6 +377,7 @@ public final class BacktestJobService {
     private void runBacktest(String runId, Request req, Listener listenerArg) {
         final Listener listener = listenerArg == null ? new Listener() { } : listenerArg;
         var plugin = plugin(req.strategyId());
+        long setupStartedAt = System.currentTimeMillis();
         try {
             if (plugin == null) throw new IllegalArgumentException("未知策略: " + req.strategyId());
             // 组装只做一次 —— 两个入口共用同一份口径
@@ -468,26 +469,7 @@ public final class BacktestJobService {
                     finishRun(runId, result, elapsed, dayCounter.get(), listener);
                 } catch (Exception e) {
                     long elapsed = System.currentTimeMillis() - t0;
-                    boolean wasCancelled = e instanceof java.util.concurrent.CancellationException
-                        || cancelled.contains(runId);
-                    if (jobs != null && jobs.isCancelled(runId)) wasCancelled = true;
-                    String why = wasCancelled ? "已取消"
-                        : (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-                    var cur = runs.get(runId);
-                    if (cur != null) {
-                        var failed = new Run(cur.runId(),
-                            wasCancelled ? State.CANCELLED : State.FAILED, cur.strategyId(),
-                            cur.from(), cur.to(), 0, why, elapsed,
-                            cur.currentDay(), cur.totalDays(), cur.lastDate());
-                        runs.put(runId, failed);
-                        persist(failed, why);
-                    }
-                    if (wasCancelled) {
-                        LOG.info("Backtest cancelled runId={}", runId);
-                    } else {
-                        LOG.error("Backtest failed runId={}: {}", runId, why);
-                    }
-                    listener.failed(runId, why);
+                    markRunFailed(runId, e, elapsed, listener);
                 } finally {
                     if (btHandler != null) {
                         btLogger.removeHandler(btHandler);
@@ -495,10 +477,37 @@ public final class BacktestJobService {
                     }
                 }
             });
+        } catch (Exception e) {
+            // 组装失败（策略/工厂/参数构造等）同样必须落 FAILED；此前它们发生在
+            // 内层 try 之外，run 会永远停在 RUNNING。
+            markRunFailed(runId, e, System.currentTimeMillis() - setupStartedAt, listener);
         } finally {
             cancelled.remove(runId);
             slots.release();
         }
+    }
+
+    private void markRunFailed(String runId, Exception e, long elapsed, Listener listener) {
+        boolean wasCancelled = e instanceof java.util.concurrent.CancellationException
+            || cancelled.contains(runId);
+        if (jobs != null && jobs.isCancelled(runId)) wasCancelled = true;
+        String why = wasCancelled ? "已取消"
+            : (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        var cur = runs.get(runId);
+        if (cur != null) {
+            var failed = new Run(cur.runId(),
+                wasCancelled ? State.CANCELLED : State.FAILED, cur.strategyId(),
+                cur.from(), cur.to(), 0, why, elapsed,
+                cur.currentDay(), cur.totalDays(), cur.lastDate());
+            runs.put(runId, failed);
+            persist(failed, why);
+        }
+        if (wasCancelled) {
+            LOG.info("Backtest cancelled runId={}", runId);
+        } else {
+            LOG.error("Backtest failed runId={}: {}", runId, why);
+        }
+        listener.failed(runId, why);
     }
 
     /** 供 CloudJobHandler 在达到重试上限时落领域失败。 */

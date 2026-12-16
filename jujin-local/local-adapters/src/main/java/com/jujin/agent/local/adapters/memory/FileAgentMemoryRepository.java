@@ -71,7 +71,9 @@ public final class FileAgentMemoryRepository implements AgentMemoryRepository {
         try {
             AtomicFile.writeString(file(accountId), JsonUtils.toPrettyJson(root));
         } catch (IOException e) {
-            LOG.warn("长期记忆写入失败（本轮不落盘）{}: {}", file(accountId), e.getMessage());
+            LOG.error("长期记忆写入失败 {}: {}", file(accountId), e.getMessage());
+            throw new com.jujin.agent.storage.DataWriteException(
+                "agent-memory:" + accountId, "长期记忆写入失败", e);
         }
     }
 }

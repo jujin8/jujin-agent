@@ -365,6 +365,9 @@ public final class TurnRunner implements AutoCloseable {
         java.util.List<String> asked = java.util.List.of();
         String prepError = "本轮准备失败";
         try {
+        // 抢到闸后立刻清掉上一轮残留的 Stop 标记；不能在历史/摘要准备之后才清，
+        // 否则准备期间（摘要可能调模型）用户发的停止会被静默丢掉。
+        leases.clearCancel(key, generation);
         turnId = com.jujin.agent.runtime.event.TurnIds.orNew(requestedTurnId);
         activeTurns.put(key, turnId);
         long t0 = System.currentTimeMillis();
@@ -396,13 +399,12 @@ public final class TurnRunner implements AutoCloseable {
                 sessionId, rebuild.attempt(), rebuild.failures(), handoffChars);
         }
 
-        leases.clearCancel(key);
         if (preCancelled != null && preCancelled.getAsBoolean()) {
             leases.cancel(key);
         }
         recorder.beginTurn();
         beginTurnDone = true;
-        leases.clearStall(key);
+        leases.clearStall(key, generation);
         beat = heartbeat.start(recorder, key, generation);
         executionStarted = true;
 
@@ -477,7 +479,7 @@ public final class TurnRunner implements AutoCloseable {
                 LOG.debug("事件流压缩跳过 session={}: {}", sessionId, e.getMessage());
             }
             try {
-                leases.clearCancel(key);
+                leases.clearCancel(key, generation);
             } catch (RuntimeException e) {
                 LOG.warn("turn 清理取消标记失败 session={}: {}", sessionId, e.getMessage());
             }
@@ -522,7 +524,7 @@ public final class TurnRunner implements AutoCloseable {
                         awaiting, asked, sessionId);
                 }
                 try {
-                    leases.clearCancel(key);
+                    leases.clearCancel(key, generation);
                 } catch (RuntimeException e) {
                     LOG.warn("turn 兜底清理取消标记失败 session={}: {}", sessionId, e.getMessage());
                 }

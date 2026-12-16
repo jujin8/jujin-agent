@@ -3,6 +3,25 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 全面审计：并发围栏、失败语义与状态机修复（2026-12-16）
+
+- 回测：待执行订单随单保存决策日分数，次日成交事件不再被当天新决策分数覆盖；
+  工厂/组装阶段失败也会把 run 落 FAILED/CANCELLED 并通知监听器，不再永久停在 RUNNING；
+  HTTP 失败回调同步清理 `ledgerWriter` 的 run 级状态。
+- 会话/队列：`TurnLeaseStore.clearCancel` 增加 generation 围栏，`TurnRunner` 抢闸后立即清理旧取消标记；
+  内存队列用 `compute` 串行化入队/出队与空桶摘除，修复并发 offer/poll 丢条目；
+  `PendingQuestions` 回答/撤回同步化；local `saveQueue` 落盘失败显式抛错并回滚内存队列。
+- 定时任务：`CronDelay` 支持逗号/范围并排序去重，修复含 7 的星期范围被全局替换破坏；
+  拒绝日/月字段非 `*` 的表达式；`TurnSetup` 容忍 null ctx。
+- 存储/云/BFF：local watchlist/alert/memory/sector 写失败改抛 `DataWriteException`，损坏自选回落改为可变副本；
+  Postgres 记忆/画像无版本 save 返回真实 version；BFF 充值幂等重试按落库订单金额/渠道生成支付链接，
+  退款按 `refundRef` 归属避免重复调渠道或扣款，账单重试/结算 CAS 不回退 REFUNDED 状态并修复时间参数类型。
+- 收尾：`TurnLeaseStore.markStall / clearStall` 增加 generation 围栏，旧 worker 迟到心跳不能给新租约
+  打标记或清掉新轮标记；`BffPaymentEventPort.markProcessed` 必须携带 `claim_token`，旧请求在 TTL 接管后
+  不能把新请求的 CLAIMED 覆盖成 PROCESSED（路由对丢失 claim 返回可重试错误）。
+- 测试：补齐分数归属、工厂失败、取消围栏、并发入队、队列落盘失败、损坏自选、cron 范围、版本返回、
+  退款归属与账单 CAS 回归；美股行情日期用例改为相对纽约日期，避免固定日期过期。
+
 ## 剩余风险清账：边界确认与 SSE tap 回归（2026-12-16）
 
 - 补齐 `BffStreamTapTest#invalidUtf8BytesAreReplacedWithoutBlockingLaterTurnEnd`，

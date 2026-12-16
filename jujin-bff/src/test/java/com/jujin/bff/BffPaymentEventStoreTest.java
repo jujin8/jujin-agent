@@ -31,10 +31,37 @@ class BffPaymentEventStoreTest {
         assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS, claim(store, "refund-event-1").claim());
 
         store.release("wechat", "refund-event-1", first.token());
-        assertEquals(BffPaymentEventPort.Claim.NEW, claim(store, "refund-event-1").claim());
+        var resumed = claim(store, "refund-event-1");
+        assertEquals(BffPaymentEventPort.Claim.NEW, resumed.claim());
 
-        store.markProcessed("wechat", "refund-event-1");
+        assertTrue(store.markProcessed("wechat", "refund-event-1", resumed.token()));
         assertEquals(BffPaymentEventPort.Claim.PROCESSED, claim(store, "refund-event-1").claim());
+        assertFalse(store.markProcessed("wechat", "refund-event-1", resumed.token()),
+            "已处理事件不能再次被标记");
+    }
+
+    @Test
+    void staleCallerTokenCannotMarkNewClaimProcessed() throws Exception {
+        var pg = BffTestPg.pg();
+        var store = new BffPostgresPaymentEventStore(pg);
+
+        var old = claim(store, "takeover-mark");
+        assertEquals(BffPaymentEventPort.Claim.NEW, old.claim());
+        ageClaim(pg, "takeover-mark", java.time.Duration.ofMinutes(6));
+        var takeover = claim(store, "takeover-mark");
+        assertEquals(BffPaymentEventPort.Claim.NEW, takeover.claim());
+        assertNotEquals(old.token(), takeover.token());
+
+        assertFalse(store.markProcessed("wechat", "takeover-mark", old.token()),
+            "旧 token 不得把新请求的 CLAIMED 覆盖成 PROCESSED");
+        assertEquals(BffPaymentEventPort.Claim.IN_PROGRESS,
+            claim(store, "takeover-mark").claim(), "新 claim 必须保持处理中");
+        assertFalse(store.markProcessed("wechat", "takeover-mark", null));
+        assertFalse(store.markProcessed("wechat", "takeover-mark", " "));
+
+        assertTrue(store.markProcessed("wechat", "takeover-mark", takeover.token()));
+        assertEquals(BffPaymentEventPort.Claim.PROCESSED,
+            claim(store, "takeover-mark").claim());
     }
 
     @Test
@@ -93,10 +120,10 @@ class BffPaymentEventStoreTest {
     void archiveOnlyMovesOldProcessedEventsAndKeepsPermanentDedup() throws Exception {
         var pg = BffTestPg.pg();
         var store = new BffPostgresPaymentEventStore(pg);
-        claim(store, "old-processed");
-        store.markProcessed("wechat", "old-processed");
-        claim(store, "new-processed");
-        store.markProcessed("wechat", "new-processed");
+        var oldProcessed = claim(store, "old-processed");
+        assertTrue(store.markProcessed("wechat", "old-processed", oldProcessed.token()));
+        var newProcessed = claim(store, "new-processed");
+        assertTrue(store.markProcessed("wechat", "new-processed", newProcessed.token()));
         claim(store, "in-progress");
 
         try (var c = pg.open(); var ps = c.prepareStatement(

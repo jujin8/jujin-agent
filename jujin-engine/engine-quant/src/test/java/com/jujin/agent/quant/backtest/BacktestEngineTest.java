@@ -218,6 +218,42 @@ class BacktestEngineTest {
         assertTrue(events.contains("completed:unknown"), "应收到完成事件: " + events);
     }
 
+    /** 昨日的成交必须携带各自决策日的分数，不能被今日新决策的分数覆盖。 */
+    @Test
+    void executedOrderKeepsDecisionDayScoreEvenWhenNewOrdersArrive() {
+        var scores = new HashMap<String, Double>();
+        var scoring = new TestSignalProvider() {
+            @Override public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
+                                                  List<Position> holdings, double availableCash) {
+                int call = callCount++;
+                if (call == 0) {
+                    scores.put("000001", 90.0);
+                    return List.of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, "买入"));
+                }
+                if (call == 1) {
+                    scores.put("000001", 10.0);
+                    return List.of(new Order.Enter("000001", "平安银行", EntryMode.FULL, 0, 10.0, "买入"));
+                }
+                return List.of();
+            }
+            @Override public Map<String, Double> lastScores() { return Map.copyOf(scores); }
+        };
+        var executedScores = new ArrayList<Map<String, Double>>();
+        var sink = new BacktestEventSink() {
+            @Override public void onOrderExecuted(LocalDate date, List<Order> executed,
+                                                  Map<String, PortfolioManager.ExitFill> exitFills,
+                                                  double nav, Map<String, Double> orderScores) {
+                if (!executed.isEmpty()) executedScores.add(orderScores);
+            }
+        };
+
+        engine.run(config, scoring, market, portfolio, null, sink);
+
+        assertFalse(executedScores.isEmpty(), "应记录次日成交事件");
+        assertEquals(90.0, executedScores.get(0).get("000001"),
+            "成交事件携带的是决策日（90 分）的分数，而不是当天新决策的 10 分");
+    }
+
     @Test
     void eventSink_defaultNoop_doesNotBreak() {
         // 默认 no-op sink — 旧签名兼容

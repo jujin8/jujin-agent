@@ -60,8 +60,8 @@ final class TurnSetup {
             account == null ? AccountContext.LOCAL_ID : account.accountName(),
             market == null ? "CN" : market.name(),
             events,
-            // 长任务（回测/深挖诊断）靠它轮询"用户按了停止没有"
-            ctx::cancelled), evidenceLedger);
+            // 长任务（回测/深挖诊断）靠它轮询"用户按了停止没有"；ctx 为空时不可取消。
+            ctx == null ? () -> false : ctx::cancelled), evidenceLedger);
         // 工具表必须在会话内稳定：台账从"无"变"有"时不能突然多一个工具。
         // 先确认能力池非空，避免把"空能力池"误报成可用的单工具会话。
         boolean hasCapabilities = !tools.specs().isEmpty();

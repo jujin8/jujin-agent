@@ -30,10 +30,10 @@ public final class PostgresUserProfileStore implements UserProfilePort {
         if (profile == null || !profile.isValid()) return expectedVersion;
         String json = JsonUtils.toJson(profile);
         if (expectedVersion < 0) {
-            int rows = db.execute("UPDATE cloud_user_profile SET payload = ?, updated_at = ?, "
-                    + "version = version + 1 WHERE user_id = ?",
-                json, System.currentTimeMillis(), profile.userId()).rows();
-            if (rows > 0) return expectedVersion + 1;
+            var version = db.query("UPDATE cloud_user_profile SET payload = ?, updated_at = ?, "
+                    + "version = version + 1 WHERE user_id = ? RETURNING version",
+                json, System.currentTimeMillis(), profile.userId()).one(Long.class);
+            if (version.isPresent()) return version.get();
             try {
                 db.execute("INSERT INTO cloud_user_profile(user_id, payload, updated_at, version) "
                         + "VALUES (?, ?, ?, 1)",

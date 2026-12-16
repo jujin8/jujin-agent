@@ -82,6 +82,23 @@ public final class ToolArgs {
         };
     }
 
+    /**
+     * 逗号/空白分隔的股票代码列表：逐个归一化 A 股代码，无法识别的 token 保留原样
+     * （交由工具层按市场规则校验/报错），去重保序。
+     */
+    public static List<String> codes(Object raw) {
+        String s = text(raw);
+        if (s == null) return List.of();
+        var out = new java.util.LinkedHashSet<String>();
+        for (String part : s.split("[,，、;；\\s]+")) {
+            String token = part.strip();
+            if (token.isEmpty()) continue;
+            String normalized = normalizeCode(token);
+            out.add(normalized != null ? normalized : token);
+        }
+        return List.copyOf(out);
+    }
+
     /** 所有工具共用的 object schema 外形。 */
     public static Map<String, Object> schema(Map<String, Object> properties,
                                              List<String> required) {

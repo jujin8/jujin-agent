@@ -107,7 +107,7 @@ public final class WatchlistStore implements WatchlistPort {
                 LOG.warn("Watchlist for {} unparseable and backup failed: {}",
                     market, e.getMessage());
             }
-            return defaultWatchlist(market);
+            return new LinkedHashSet<>(defaultWatchlist(market));
         }
     }
 
@@ -127,7 +127,9 @@ public final class WatchlistStore implements WatchlistPort {
                 dir(accountId).resolve(market.name().toLowerCase() + ".json"),
                 JsonUtils.toJson(obj));
         } catch (IOException e) {
-            LOG.warn("Failed to save watchlist for {}", market, e);
+            LOG.error("Failed to save watchlist for {}", market, e);
+            throw new com.jujin.agent.storage.DataWriteException(
+                "watchlist:" + accountId + "/" + market, "自选保存失败", e);
         }
     }
 

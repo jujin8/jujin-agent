@@ -117,6 +117,23 @@ class CloudStorageAdaptersTest {
     }
 
     @Test
+    void unversionedSaveReturnsActualPersistedVersion() {
+        var memory = new PostgresMemoryRepository(database);
+        var entry = new AgentMemoryStore.Entry("m-ver", "note", "版本测试", "t", "t", "test");
+        assertEquals(1, memory.save(acct, List.of(entry), -1));
+        assertEquals(2, memory.save(acct, List.of(entry), -1),
+            "无版本写入走 UPDATE 后必须返回真实 version，而不是 expectedVersion(-1)+1");
+
+        var profiles = new PostgresUserProfileStore(database);
+        var profile = new InvestorProfile(acct, InvestorProfile.RiskTolerance.BALANCED,
+            InvestorProfile.InvestmentHorizon.LONG_TERM, InvestorProfile.InvestmentStyle.VALUE,
+            BigDecimal.valueOf(100), BigDecimal.valueOf(20),
+            java.time.LocalDateTime.now(), java.time.LocalDateTime.now());
+        assertEquals(1, profiles.save(profile, -1));
+        assertEquals(2, profiles.save(profile, -1));
+    }
+
+    @Test
     void profileAndAccountDirectoryRoundTrip() {
         var profiles = new PostgresUserProfileStore(database);
         var p = new InvestorProfile(acct, InvestorProfile.RiskTolerance.BALANCED,
@@ -290,6 +307,38 @@ class CloudStorageAdaptersTest {
         try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         assertFalse(grants.isGranted(key, "ttl-tool"), "过期授权不能再放行");
         grants.purgeExpired(System.currentTimeMillis());
+    }
+
+    @Test
+    void turnLeaseCancelAndStallAreGenerationFenced() {
+        var key = SessionKey.of(acct, "lease-fence");
+        var leases = new PostgresTurnLeaseStore(database);
+        assertTrue(leases.tryStart(key, 1L));
+        assertTrue(leases.cancel(key));
+        leases.clearCancel(key, 2L);
+        assertTrue(leases.isCancelled(key), "错误 generation 不能清除当前 Stop");
+        leases.clearCancel(key, 1L);
+        assertFalse(leases.isCancelled(key));
+
+        assertTrue(leases.markStall(key, 1L));
+        assertFalse(leases.markStall(key, 1L), "同一段卡住只通知一次");
+        leases.clearStall(key, 1L);
+
+        // 让旧租约过期，由 generation=2 接管（模拟跨副本旧 worker 仍在心跳）。
+        database.db().execute(
+            "UPDATE cloud_turn_lease SET expires_at = 0 WHERE account_id = ? AND session_id = ?",
+            acct, "lease-fence");
+        assertTrue(leases.tryStart(key, 2L));
+        leases.clearStall(key, 2L);
+        assertTrue(leases.markStall(key, 2L));
+        leases.clearStall(key, 1L);
+        assertFalse(leases.markStall(key, 2L), "旧 generation 不能清掉新轮 stall 标记");
+        leases.clearStall(key, 2L);
+        assertFalse(leases.markStall(key, 1L), "旧 generation 不能给新租约打标记");
+        assertTrue(leases.markStall(key, 2L));
+
+        leases.finish(key, 2L);
+        assertFalse(leases.markStall(key, 2L), "租约释放后不能打 stall 标记");
     }
 
     @Test

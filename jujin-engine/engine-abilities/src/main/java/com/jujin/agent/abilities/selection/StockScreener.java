@@ -561,15 +561,7 @@ public final class StockScreener {
 
 
     public static List<String> parseCodes(Object raw) {
-        String s = ToolArgs.text(raw);
-        if (s == null) return List.of();
-        var out = new LinkedHashSet<String>();
-        for (String part : s.split("[,，;；\\s]+")) {
-            if (part.isBlank()) continue;
-            String c = ToolArgs.normalizeCode(part);
-            out.add(c != null ? c : part.strip());
-        }
-        return List.copyOf(out);
+        return ToolArgs.codes(raw);
     }
 
     private static Double dblArg(Map<String, Object> args, String key) {

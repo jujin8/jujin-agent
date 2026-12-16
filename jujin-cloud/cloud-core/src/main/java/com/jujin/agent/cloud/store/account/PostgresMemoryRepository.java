@@ -46,10 +46,10 @@ public final class PostgresMemoryRepository implements AgentMemoryRepository {
     public long save(String accountId, List<AgentMemoryStore.Entry> entries, long expectedVersion) {
         String json = json(entries);
         if (expectedVersion < 0) {
-            int rows = db.execute("UPDATE cloud_memory SET entries = ?, updated_at = ?, "
-                    + "version = version + 1 WHERE account_id = ?",
-                json, System.currentTimeMillis(), accountId).rows();
-            if (rows > 0) return expectedVersion + 1;
+            var version = db.query("UPDATE cloud_memory SET entries = ?, updated_at = ?, "
+                    + "version = version + 1 WHERE account_id = ? RETURNING version",
+                json, System.currentTimeMillis(), accountId).one(Long.class);
+            if (version.isPresent()) return version.get();
             try {
                 db.execute("INSERT INTO cloud_memory(account_id, entries, updated_at, version) "
                         + "VALUES (?, ?, ?, 1)", accountId, json, System.currentTimeMillis());

@@ -100,6 +100,14 @@ public final class PostgresTurnLeaseStore implements TurnLeaseStore {
     }
 
     @Override
+    public void clearCancel(SessionKey key, long generation) {
+        if (key == null) return;
+        db.execute("UPDATE cloud_turn_lease SET cancel_requested = 0 "
+                + "WHERE account_id = ? AND session_id = ? AND generation = ?",
+            key.accountId(), key.sessionId(), generation);
+    }
+
+    @Override
     public boolean markStall(SessionKey key) {
         if (key == null) return false;
         ensureRow(key);
@@ -109,11 +117,29 @@ public final class PostgresTurnLeaseStore implements TurnLeaseStore {
     }
 
     @Override
+    public boolean markStall(SessionKey key, long generation) {
+        if (key == null) return false;
+        return db.execute("UPDATE cloud_turn_lease SET stall_notified = 1, updated_at = ? "
+                + "WHERE account_id = ? AND session_id = ? AND generation = ? "
+                + "AND stall_notified = 0",
+            System.currentTimeMillis(), key.accountId(), key.sessionId(), generation)
+            .rows() > 0;
+    }
+
+    @Override
     public void clearStall(SessionKey key) {
         if (key != null) {
             db.execute("UPDATE cloud_turn_lease SET stall_notified = 0 "
                     + "WHERE account_id = ? AND session_id = ?", key.accountId(), key.sessionId());
         }
+    }
+
+    @Override
+    public void clearStall(SessionKey key, long generation) {
+        if (key == null) return;
+        db.execute("UPDATE cloud_turn_lease SET stall_notified = 0 "
+                + "WHERE account_id = ? AND session_id = ? AND generation = ?",
+            key.accountId(), key.sessionId(), generation);
     }
 
     @Override

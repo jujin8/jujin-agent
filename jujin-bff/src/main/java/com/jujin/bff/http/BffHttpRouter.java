@@ -418,7 +418,13 @@ final class BffHttpRouter {
             }
             try {
                 topupService.completeRefund(p, n.refundNo(), n.status());
-                paymentEvents.markProcessed(p, eventId);
+                if (!paymentEvents.markProcessed(p, eventId, claim.token())) {
+                    // 处理期间 claim 已被接管：本轮副作用已幂等完成，但不能覆盖新 claim；
+                    // 返回可重试错误，等新请求完成或 TTL 后由渠道重试重新收口。
+                    sendJson(exchange, 500, BffJson.error("CALLBACK_IN_PROGRESS",
+                        "同一退款回调已由其他请求接管，请稍后重试"));
+                    return;
+                }
             } catch (RuntimeException e) {
                 paymentEvents.release(p, eventId, claim.token());
                 throw e;

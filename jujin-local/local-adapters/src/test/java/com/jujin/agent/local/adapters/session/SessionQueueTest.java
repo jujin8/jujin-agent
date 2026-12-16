@@ -98,6 +98,20 @@ class SessionQueueTest {
         assertEquals(0, store.pendingQueues().size());
     }
 
+    /** 落盘失败必须显式失败：否则上游会回滚内存队列并报错，而不是假装“已排队”。 */
+    @Test
+    void saveFailurePropagatesInsteadOfSilentlySucceeding(@TempDir Path dir) throws Exception {
+        var repo = new FileSessionRepository(dir);
+        Path sessions = dir.resolve("accounts").resolve(ACC).resolve("sessions");
+        Files.createDirectories(sessions);
+        // 把会话目录位置占成普通文件，queue.json 的父目录无法创建。
+        Files.writeString(sessions.resolve("blocked"), "not a directory");
+
+        var error = assertThrows(RuntimeException.class, () -> repo.saveQueue(ACC, "blocked",
+            new SessionStore.SavedQueue(List.of(item("x", false)), false)));
+        assertTrue(error.getMessage().contains("队列落盘失败"), error.getMessage());
+    }
+
     /** 没有队列文件的会话是常态，不该报错也不该建目录。 */
     @Test
     void missingFileIsJustEmpty(@TempDir Path dir) {

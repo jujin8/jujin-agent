@@ -66,12 +66,27 @@ public final class BffTopupService {
                     p + " 支付未配置"));
         }
         var topup = topups.create(accountId, amount, "CNY", idempotencyKey.strip(), p, channel);
-        if (gateway != null && topup.payUrl() == null) {
-            BffPaymentProvider.PayLink link = gateway.create(topup.id(), amount, "Jujin token topup");
-            if (link == null || link.url() == null || link.url().isBlank()) {
-                throw new BffPaymentException(502, "PAYMENT_LINK_FAILED", "支付渠道未返回支付链接");
+        if (topup.payUrl() == null && topup.status() == BffTopup.Status.PENDING) {
+            // 幂等重试返回的是已落库订单：支付链接必须按**订单本身的**金额与渠道生成，
+            // 不能用本次请求传入的 amount（同 key 换金额/渠道时会让渠道收款与订单不一致）。
+            String persistedProvider = topup.provider() == null || topup.provider().isBlank()
+                ? "generic" : topup.provider();
+            BffPaymentProvider orderGateway = "generic".equals(persistedProvider)
+                ? null : providers == null ? null : providers.enabled(persistedProvider)
+                    .orElseThrow(() -> new BffPaymentException(503,
+                        persistedProvider.toUpperCase(java.util.Locale.ROOT) + "_PAY_DISABLED",
+                        persistedProvider + " 支付未配置"));
+            if (orderGateway == null && !"generic".equals(persistedProvider)) {
+                throw new BffPaymentException(503, "PAYMENT_PROVIDER_UNAVAILABLE", "支付渠道未装配");
             }
-            topup = topups.attachPayUrl(topup.id(), link.url());
+            if (orderGateway != null) {
+                BffPaymentProvider.PayLink link = orderGateway.create(topup.id(), topup.amount(),
+                    "Jujin token topup");
+                if (link == null || link.url() == null || link.url().isBlank()) {
+                    throw new BffPaymentException(502, "PAYMENT_LINK_FAILED", "支付渠道未返回支付链接");
+                }
+                topup = topups.attachPayUrl(topup.id(), link.url());
+            }
         }
         return topup;
     }
@@ -139,7 +154,13 @@ public final class BffTopupService {
         String refundRef = "refund_" + UUID.randomUUID();
         String refundReason = normalizeRefundReason(reason);
         var started = beginRefund(topupId, refundRef, accountId, topup.amount(), refundReason);
-        if (started.status() != BffTopup.Status.REFUNDING) return started;
+        // 并发/幂等保护：只有本次请求真正把 PAID 推进到 REFUNDING（refundRef 一致）才调用渠道。
+        // 若另一请求已先开启退款（REFUNDING 但 refundRef 不同），必须直接返回当前订单，
+        // 否则会用新的 refundRef 再退一次，甚至回滚别人的退款状态。
+        if (started.status() != BffTopup.Status.REFUNDING
+                || !refundRef.equals(started.refundRef())) {
+            return started;
+        }
         if (gateway == null) return topups.finishRefund(topupId);
         BffPaymentProvider.RefundResult result;
         try {
@@ -181,7 +202,10 @@ public final class BffTopupService {
             }
         }
         var started = topups.beginRefund(topupId, refundRef, reason);
-        if (started.status() != BffTopup.Status.REFUNDING) return started;
+        if (started.status() != BffTopup.Status.REFUNDING
+                || !refundRef.equals(started.refundRef())) {
+            return started;
+        }
         try {
             wallets.debit(accountId, amount, "refund-topup:" + topupId + ":" + refundRef);
             return started;

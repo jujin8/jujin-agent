@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.diagnosis;
 
+import com.jujin.agent.abilities.support.ToolArgs;
+
 import com.jujin.agent.assess.run.DiagnosisRunService;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.assess.run.DiagnosisSummary;
@@ -529,9 +531,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     }
 
     private static String text(Object raw) {
-        if (raw == null) return null;
-        String s = String.valueOf(raw).strip();
-        return s.isEmpty() ? null : s;
+        return ToolArgs.text(raw);
     }
 
     private static String str(Object raw) {
@@ -539,28 +539,11 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     }
 
     private static int intArg(Map<String, Object> args, String key, int def) {
-        Object raw = args.get(key);
-        if (raw instanceof Number n) return n.intValue();
-        if (raw instanceof String s && !s.isBlank()) {
-            try {
-                return Integer.parseInt(s.strip());
-            } catch (NumberFormatException ignored) {
-                // 落回默认值：工具不应因一个坏参数 500
-            }
-        }
-        return def;
+        return ToolArgs.intArg(args, key, def);
     }
 
     private static Integer asInt(Object raw) {
-        if (raw instanceof Number n) return n.intValue();
-        if (raw instanceof String s && !s.isBlank()) {
-            try {
-                return Integer.parseInt(s.strip());
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        return null;
+        return ToolArgs.intOrNull(raw);
     }
 
     private static String shorten(String s, int max) {
@@ -569,13 +552,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
     }
 
     private static List<String> parseCodes(Object raw) {
-        var out = new java.util.ArrayList<String>();
-        if (raw == null) return out;
-        for (String part : String.valueOf(raw).split("[,，、\\s]+")) {
-            String c = part.trim();
-            if (!c.isEmpty() && !out.contains(c)) out.add(c);
-        }
-        return out;
+        return ToolArgs.codes(raw);
     }
 
     /** 该工具的档位（编排分层收敛用）。 */

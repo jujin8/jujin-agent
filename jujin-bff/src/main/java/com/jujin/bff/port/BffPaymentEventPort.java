@@ -14,7 +14,15 @@ public interface BffPaymentEventPort {
 
     ClaimResult claim(String provider, String eventId, String eventType);
 
-    void markProcessed(String provider, String eventId);
+    /**
+     * 标记事件已处理；只有 token 仍持有该事件的 CLAIMED 时才生效。
+     *
+     * <p>超过接管窗口被新请求接管后，旧请求的迟到 markProcessed 不能把新请求的
+     * CLAIMED 覆盖成 PROCESSED（否则新请求的 release/处理状态会被篡改）。
+     *
+     * @return true 表示本次确实持有所 claim 的事件并完成标记
+     */
+    boolean markProcessed(String provider, String eventId, String token);
 
     /**
      * 处理失败释放 claim，让渠道重试仍可处理。

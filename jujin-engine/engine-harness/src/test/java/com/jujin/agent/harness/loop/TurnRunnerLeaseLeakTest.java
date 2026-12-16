@@ -84,6 +84,38 @@ class TurnRunnerLeaseLeakTest {
         }
     }
 
+    /** 准备阶段（读历史/摘要）收到的停止请求不能被后面的 clearCancel 抹掉。 */
+    @Test
+    void cancelRequestedDuringPreparationIsNotLost() {
+        var real = new SessionStore(new InMemorySessionRepository());
+        var runnerRef = new java.util.concurrent.atomic.AtomicReference<TurnRunner>();
+        var firstRead = new java.util.concurrent.atomic.AtomicBoolean(true);
+        SessionStorePort store = (SessionStorePort) Proxy.newProxyInstance(
+            TurnRunnerLeaseLeakTest.class.getClassLoader(),
+            new Class<?>[]{SessionStorePort.class},
+            (proxy, method, args) -> {
+                if ("visibleEvents".equals(method.getName()) && firstRead.compareAndSet(true, false)) {
+                    runnerRef.get().cancel(ACC, SID);
+                }
+                try {
+                    return method.invoke(real, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            });
+        var leases = new InMemoryTurnLeaseStore();
+        try (var turns = runner(store, leases)) {
+            runnerRef.set(turns);
+            var sawCancel = new java.util.concurrent.atomic.AtomicBoolean(false);
+            var result = turns.run(ACC, SID, ctx -> {
+                sawCancel.set(ctx.cancelled());
+                return "ok";
+            }, null);
+            assertTrue(sawCancel.get(), "准备阶段收到的取消请求不能在准备结束后被清掉");
+            assertTrue(result.stoppedByUser(), "这一轮必须按已停止收尾");
+        }
+    }
+
     /** beginTurn 之后、body 之前的失败：租约释放 + best-effort 写失败态（不残留 RUNNING）。 */
     @Test
     void failureAfterBeginTurnReleasesLeaseAndWritesFailedState() throws Exception {

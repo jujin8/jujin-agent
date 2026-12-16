@@ -152,6 +152,23 @@ class WatchlistStoreTest {
         assertEquals(original, Files.readString(file), "下一次 save 之前不得覆盖原件");
     }
 
+    /** 损坏文件回落的默认自选必须是可变副本：随后 update 加自选不能抛 UnsupportedOperationException。 */
+    @Test
+    void corruptFileFallbackAllowsSubsequentUpdate(@TempDir Path homeDir) throws Exception {
+        Path dir = watchlistDir(homeDir);
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("cn.json"), "{ 这不是合法 JSON");
+
+        var store = new WatchlistStore(homeDir);
+        assertFalse(store.load(AccountContext.LOCAL_ID, Market.CN).isEmpty());
+        var updated = assertDoesNotThrow(() -> store.update(AccountContext.LOCAL_ID, Market.CN,
+            s -> { s.add("000001"); return s; }));
+        assertTrue(updated.contains("000001"));
+
+        var reloaded = new WatchlistStore(homeDir).load(AccountContext.LOCAL_ID, Market.CN);
+        assertTrue(reloaded.contains("000001"));
+    }
+
     @Test
     void missingVersionField_isTreatedAsV1(@TempDir Path homeDir) throws Exception {
         Path dir = watchlistDir(homeDir);

@@ -226,7 +226,10 @@ public final class FileSessionRepository implements SessionRepository {
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
                 StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
-            LOG.warn("会话 {} 队列落盘失败: {}", sessionId, e.getMessage());
+            LOG.error("会话 {} 队列落盘失败: {}", sessionId, e.getMessage());
+            // 队列持久化是“已受理”承诺的一部分：失败必须让上游回滚内存队列并显式报错，
+            // 不能日志后静默成功（重启后用户的话会消失）。
+            throw new IllegalStateException("会话队列落盘失败: " + sessionId, e);
         }
     }
 

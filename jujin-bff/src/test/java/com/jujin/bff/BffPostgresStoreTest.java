@@ -64,6 +64,13 @@ class BffPostgresStoreTest {
         assertEquals(BffBill.Status.SETTLED, settled.status());
         var refunded = store.markRefunded(first.id());
         assertEquals(BffBill.Status.REFUNDED, refunded.status());
+
+        // 并发/迟到写入不能把已退款账单改回 SETTLED/PENDING。
+        var lateSettle = store.settleWithAmount(first.id(), new BigDecimal("9.99"), "CNY");
+        assertEquals(BffBill.Status.REFUNDED, lateSettle.status());
+        var lateRetry = store.retryLater(first.id(), "late", 5, Instant.now());
+        assertEquals(BffBill.Status.REFUNDED, lateRetry.status());
+        assertEquals(0, new BigDecimal("0.25").compareTo(lateRetry.amount()));
     }
 
     @Test

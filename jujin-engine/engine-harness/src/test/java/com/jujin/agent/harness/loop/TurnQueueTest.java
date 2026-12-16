@@ -118,6 +118,53 @@ class TurnQueueTest {
     }
 
     @Test
+    void concurrentOfferAndPollDoNotLoseItems() throws Exception {
+        var backend = new InMemoryTurnQueueBackend(null);
+        var key = key("race");
+        int perProducer = 500;
+        var produced = new java.util.concurrent.atomic.AtomicInteger();
+        var consumersDone = new java.util.concurrent.atomic.AtomicInteger();
+        var polled = new java.util.concurrent.atomic.AtomicInteger();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int p = 0; p < 3; p++) {
+                int pid = p;
+                futures.add(pool.submit(() -> {
+                    for (int i = 0; i < perProducer; i++) {
+                        String msg = "p" + pid + "-" + i;
+                        while (backend.offer(item("race", msg)) < 0) Thread.onSpinWait();
+                        produced.incrementAndGet();
+                    }
+                }));
+            }
+            var consumer = pool.submit(() -> {
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+                while (System.nanoTime() < deadline) {
+                    if (consumersDone.get() == 3 && backend.size(key) == 0) {
+                        var tail = backend.poll(key);
+                        if (tail == null) return;
+                        polled.incrementAndGet();
+                        continue;
+                    }
+                    var got = backend.poll(key);
+                    if (got != null) polled.incrementAndGet();
+                    else Thread.onSpinWait();
+                }
+                throw new AssertionError("消费超时，polled=" + polled.get());
+            });
+            for (var f : futures) f.get();
+            consumersDone.set(3);
+            consumer.get();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(3 * perProducer, produced.get());
+        assertEquals(3 * perProducer, polled.get(), "并发 offer/poll 期间条目不能静默丢失");
+        assertEquals(0, backend.size(key));
+    }
+
+    @Test
     void drainedSessionsReleaseEmptyQueueBuckets() throws Exception {
         var backend = new InMemoryTurnQueueBackend(null);
         var field = InMemoryTurnQueueBackend.class.getDeclaredField("queues");

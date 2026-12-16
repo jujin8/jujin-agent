@@ -27,6 +27,8 @@ public final class CronDelay {
         var parts = cron == null ? new String[0] : cron.trim().split("\\s+");
         if (parts.length != 5) return -1;
         try {
+            // 当前语法只支持「分 时 * * 周几」；日/月字段写了别的值不能静默当成 "*" 执行。
+            if (!"*".equals(parts[2].trim()) || !"*".equals(parts[3].trim())) return -1;
             var minutes = parseField(parts[0], 0, 59);
             var hours = parseField(parts[1], 0, 23);
             var dows = parseDow(parts[4]);
@@ -50,25 +52,30 @@ public final class CronDelay {
     }
 
     private static int[] parseField(String s, int min, int max) {
-        if ("*".equals(s.trim())) {
+        String trimmed = s == null ? "" : s.trim();
+        if ("*".equals(trimmed)) {
             var all = new int[max - min + 1];
             for (int i = 0; i < all.length; i++) all[i] = min + i;
             return all;
         }
-        if (s.contains(",")) {
-            var parts = s.split(",");
-            var out = new int[parts.length];
-            for (int i = 0; i < parts.length; i++) out[i] = value(parts[i], min, max);
-            return out;
+        var values = new java.util.TreeSet<Integer>();
+        for (String rawPart : trimmed.split(",")) {
+            String part = rawPart.trim();
+            if (part.isEmpty()) throw new IllegalArgumentException("cron 字段含空片段");
+            int dash = part.indexOf('-');
+            if (dash > 0) {
+                if (part.indexOf('-', dash + 1) >= 0) {
+                    throw new IllegalArgumentException("cron 字段范围非法: " + part);
+                }
+                int from = value(part.substring(0, dash), min, max);
+                int to = value(part.substring(dash + 1), min, max);
+                if (from > to) throw new IllegalArgumentException("cron 范围倒置: " + part);
+                for (int v = from; v <= to; v++) values.add(v);
+            } else {
+                values.add(value(part, min, max));
+            }
         }
-        if (s.contains("-")) {
-            var r = s.split("-", 2);
-            int from = value(r[0], min, max), to = value(r[1], min, max);
-            var out = new int[to - from + 1];
-            for (int i = 0; i < out.length; i++) out[i] = from + i;
-            return out;
-        }
-        return new int[]{value(s, min, max)};
+        return values.stream().mapToInt(Integer::intValue).toArray();
     }
 
     private static int value(String s, int min, int max) {
@@ -82,8 +89,10 @@ public final class CronDelay {
     /** 星期（1=周一 … 7=周日；0 视为周日）。 */
     private static java.util.BitSet parseDow(String s) {
         var bits = new java.util.BitSet(8);
-        for (int d : parseField(s.replace("7", "0"), 0, 6)) {
-            bits.set(d == 0 ? 7 : d);        // 0 → 周日(7)
+        // 不能先把 "7" 全局替换成 "0"：那会把 "1-7" 变成 "1-0"、把 "6-7" 变成 "6-0"，
+        // 合法范围直接解析失败。逐个值解析后把 0/7 都映射到周日槽位 7。
+        for (int d : parseField(s, 0, 7)) {
+            bits.set(d == 0 || d == 7 ? 7 : d);
         }
         return bits;
     }

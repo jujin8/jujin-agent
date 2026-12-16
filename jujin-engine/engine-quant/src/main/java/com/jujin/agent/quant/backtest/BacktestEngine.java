@@ -55,8 +55,8 @@ public final class BacktestEngine {
     /** 未成交订单的最大重排次数（停牌/无开盘价时顺延，超过后丢弃并记录）。 */
     private static final int MAX_FILL_RETRY = 3;
 
-    /** 待成交订单 + 重试计数。 */
-    private record PendingOrder(Order order, int attempts) {}
+    /** 待成交订单 + 重试计数 + 决策当天的选股分数（分数跟着订单走到成交日）。 */
+    private record PendingOrder(Order order, int attempts, Double score) {}
 
     public BacktestResult run(BacktestConfig config, SignalProvider provider,
                                MarketDataAccess market, PortfolioManager portfolio) {
@@ -103,8 +103,6 @@ public final class BacktestEngine {
         int totalOrders = 0;
         LocalDate d = config.startDate();
         var pendingOrders = new ArrayList<PendingOrder>();
-        // 待成交那批的选股分数（标的 → 综合分）；订单隔日成交，分数跟着走
-        java.util.Map<String, Double> pendingScores = java.util.Map.of();
         try {
         while (!d.isAfter(config.endDate())) {
             if (!TradingCalendar.isTradingDay(d, Market.CN)) { d = d.plusDays(1); continue; }
@@ -117,6 +115,7 @@ public final class BacktestEngine {
             // 2. 执行上交易日的待成交订单(次日开盘成交, 消除前视偏差)
             List<Order> todayExecuted;
             Map<String, PortfolioManager.ExitFill> todayExitFills = Map.of();
+            Map<String, Double> executedScores = Map.of();
             if (!pendingOrders.isEmpty()) {
                 var fillPrices = new HashMap<String, Double>();
                 for (var po : pendingOrders) {
@@ -130,17 +129,24 @@ public final class BacktestEngine {
                 todayExecuted = List.copyOf(portfolio.executedToday());
                 todayExitFills = portfolio.exitFills();
 
-                // 未成交订单（停牌/无开盘价/涨跌停被拒）→ 重排队, 超过上限丢弃并记录
+                // 今日成交订单携带的是**各自决策日**的分数，不能被今天的新决策覆盖。
+                var scores = new HashMap<String, Double>();
                 var requeued = new ArrayList<PendingOrder>();
                 for (var po : pendingOrders) {
-                    if (isExecuted(todayExecuted, po.order())) continue;
+                    if (isExecuted(todayExecuted, po.order())) {
+                        if (po.score() != null) {
+                            scores.putIfAbsent(orderCode(po.order()), po.score());
+                        }
+                        continue;
+                    }
                     if (po.attempts() < MAX_FILL_RETRY) {
-                        requeued.add(new PendingOrder(po.order(), po.attempts() + 1));
+                        requeued.add(new PendingOrder(po.order(), po.attempts() + 1, po.score()));
                     } else {
                         LOG.info("丢弃未成交订单(重试{}次) {} @{} — 停牌或连续无法成交",
                             MAX_FILL_RETRY, orderCode(po.order()), d);
                     }
                 }
+                executedScores = Map.copyOf(scores);
                 pendingOrders = requeued;
                 orderDays++;
                 totalOrders += todayExecuted.size();
@@ -152,19 +158,13 @@ public final class BacktestEngine {
             var orders = provider.evaluate(d, snapshot,
                 portfolio.positions(), portfolio.availableCash());
 
-            // 保存待成交(次日开盘再执行)
-            for (var o : orders) pendingOrders.add(new PendingOrder(o, 0));
-            // **选股分数跟着这一批订单走到成交日**：它是这批决策的"为什么"，
-            // 隔日成交时才能一起交给决策账本（订单本身不带分数，见 SignalProvider#lastScores）
+            // 保存待成交(次日开盘再执行)；选股分数跟着这一批订单走到成交日，
+            // 它是这批决策的"为什么"，隔日成交时才能一起交给决策账本。
             if (!orders.isEmpty()) {
                 var all = provider.lastScores();
-                var mine = new HashMap<String, Double>();
                 for (var o : orders) {
-                    String code = orderCode(o);
-                    Double sc = all.get(code);
-                    if (sc != null) mine.put(code, sc);
+                    pendingOrders.add(new PendingOrder(o, 0, all.get(orderCode(o))));
                 }
-                pendingScores = mine;
             }
 
             // 4. 按收盘价重估
@@ -172,7 +172,7 @@ public final class BacktestEngine {
             // 成交事件在重估后发布 — nav 与当日 DailyRecord.nav 口径一致
             if (!todayExecuted.isEmpty()) {
                 events.onOrderExecuted(d, todayExecuted, todayExitFills, portfolio.nav(),
-                    pendingScores);
+                    executedScores);
             }
 
             // 5. 基准累计

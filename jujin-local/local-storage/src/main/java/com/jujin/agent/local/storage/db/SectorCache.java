@@ -83,7 +83,9 @@ public final class SectorCache implements com.jujin.agent.storage.port.SectorPor
             return;                       // 已入库，不再走文件追加
         } catch (RuntimeException ex) {
             LOG.warn("SectorCache 写库失败 {}/{}@{}: {}", source, type, date, ex.getMessage());
-            return;
+            // 写失败 ≠ 写了 0 条：不能把磁盘/库故障伪装成“采集成功、只是没数据”。
+            throw new com.jujin.agent.storage.DataWriteException(
+                "sector_snapshot:" + source + "/" + type, "写入板块快照失败", ex);
         }
     }
 

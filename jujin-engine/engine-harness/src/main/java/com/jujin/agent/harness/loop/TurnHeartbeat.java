@@ -48,7 +48,7 @@ final class TurnHeartbeat implements AutoCloseable {
             try {
                 recorder.heartbeat();
                 leases.heartbeat(key, generation);
-                watchStall(recorder, key.accountId(), key.sessionId());
+                watchStall(recorder, key, generation);
             } catch (RuntimeException ignored) {
                 // 心跳失败不影响执行
             }
@@ -62,7 +62,25 @@ final class TurnHeartbeat implements AutoCloseable {
      * 沉默没法显示成"可能卡住了"。所以得有人主动说一句。
      *
      * <p>每一段卡住只推一次（恢复进展后再卡才会再推），否则每 15 秒一条，比不提示更烦。
+     * 真实心跳路径按 generation 隔离 stall 标记，旧 worker 的迟到心跳不能影响新轮。
      */
+    void watchStall(SessionRecorder recorder, SessionKey key, long generation) {
+        if (stallMs <= 0) return;
+        long idle = store.idleMs(key.accountId(), key.sessionId(), System.currentTimeMillis());
+        if (idle < 0) return;
+        if (idle < stallMs) {
+            leases.clearStall(key, generation);
+            return;
+        }
+        if (!leases.markStall(key, generation)) return;       // 这一段已经报过 / 旧租约已失效
+        LOG.warn("会话 {} 已有 {}s 没有任何进展（工具/模型可能卡住）", key.sessionId(), idle / 1000);
+        recorder.progress("turn_stalled", java.util.Map.of(
+            "idleMs", idle,
+            "idleSeconds", idle / 1000,
+            "hint", "可以用 /stop 中止这一轮，或等它自己超时"));
+    }
+
+    /** 测试/直接驱动入口：没有租约上下文时沿用无 generation 的 key-only 语义。 */
     void watchStall(SessionRecorder recorder, String accountId, String sessionId) {
         if (stallMs <= 0) return;
         long idle = store.idleMs(accountId, sessionId, System.currentTimeMillis());

@@ -51,7 +51,9 @@ public final class FileAlertStore implements AlertStorePort {
             Files.createDirectories(file.getParent());
             AtomicFile.writeString(file, AlertJson.toJson(alerts));
         } catch (IOException e) {
-            LOG.warn("[alerts] 保存 {} 失败：{}", accountId, e.getMessage());
+            LOG.error("[alerts] 保存 {} 失败：{}", accountId, e.getMessage());
+            throw new com.jujin.agent.storage.DataWriteException(
+                "alerts:" + accountId, "预警保存失败", e);
         }
     }
 

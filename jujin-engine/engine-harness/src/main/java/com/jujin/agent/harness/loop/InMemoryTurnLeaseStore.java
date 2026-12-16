@@ -41,12 +41,36 @@ public final class InMemoryTurnLeaseStore implements TurnLeaseStore {
         if (key != null) cancels.remove(key);
     }
 
+    @Override
+    public void clearCancel(SessionKey key, long generation) {
+        if (key == null) return;
+        Long current = running.get(key);
+        // 新轮已用不同 generation 持有租约时，旧轮的迟到收尾不能清掉它的取消标记。
+        if (current == null || current == generation) cancels.remove(key);
+    }
+
     @Override public boolean markStall(SessionKey key) {
         return key != null && stalls.add(key);
     }
 
+    @Override
+    public boolean markStall(SessionKey key, long generation) {
+        if (key == null) return false;
+        Long current = running.get(key);
+        // 旧 generation 的迟到心跳不能给新租约打标记；租约已释放也不留残留标记。
+        if (current == null || current != generation) return false;
+        return stalls.add(key);
+    }
+
     @Override public void clearStall(SessionKey key) {
         if (key != null) stalls.remove(key);
+    }
+
+    @Override
+    public void clearStall(SessionKey key, long generation) {
+        if (key == null) return;
+        Long current = running.get(key);
+        if (current == null || current == generation) stalls.remove(key);
     }
 
     @Override public int cancellingCount() {

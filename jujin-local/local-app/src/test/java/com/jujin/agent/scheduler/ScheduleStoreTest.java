@@ -155,6 +155,21 @@ class ScheduleStoreTest {
         assertEquals(23 * 60 * 60 * 1000L, CronDelay.msUntilNext("0 9 * * 1-5", mondayAfter));
     }
 
+    /** 星期范围里带 7（周日）必须按含周日处理，不能被全局替换成 0 搞坏范围。 */
+    @Test
+    void cronDayOfWeekRangesIncludingSeven() {
+        var fridayMorning = LocalDateTime.of(2026, 11, 6, 8, 0);
+        assertEquals(60 * 60 * 1000L, CronDelay.msUntilNext("0 9 * * 1-7", fridayMorning));
+        assertEquals(60 * 60 * 1000L, CronDelay.msUntilNext("0 9 * * 5-7", fridayMorning));
+        assertEquals(60 * 60 * 1000L, CronDelay.msUntilNext("0 9 * * 6-7",
+            LocalDateTime.of(2026, 11, 7, 8, 0)), "周六 08:00 → 周六 09:00");
+        // 单独 7 = 周日；周五 10:00 → 周日 09:00 = 47 小时
+        assertEquals(47 * 60 * 60 * 1000L,
+            CronDelay.msUntilNext("0 9 * * 7", LocalDateTime.of(2026, 11, 6, 10, 0)));
+        // 逗号混排范围
+        assertEquals(60 * 60 * 1000L, CronDelay.msUntilNext("0 9 * * 1,5-7", fridayMorning));
+    }
+
     /** 解析不了必须返回 -1（调用方据此拒绝），不能猜一个时间。 */
     @Test
     void badCronIsRejected() {
@@ -162,6 +177,9 @@ class ScheduleStoreTest {
         assertEquals(-1, CronDelay.msUntilNext("bad", now));
         assertEquals(-1, CronDelay.msUntilNext("99 9 * * 1-5", now));    // 分越界
         assertEquals(-1, CronDelay.msUntilNext("0 9 * *", now));         // 字段不足
+        assertEquals(-1, CronDelay.msUntilNext("0 9 1 * *", now), "不支持日字段时不能静默按每天执行");
+        assertEquals(-1, CronDelay.msUntilNext("0 9 * 1 *", now), "不支持月字段时不能静默按每月执行");
+        assertEquals(-1, CronDelay.msUntilNext("0 9 * * 5-1", now), "倒置范围非法");
     }
     @Test
     void failureBackoffAndAutoDisable(@TempDir Path dir) {

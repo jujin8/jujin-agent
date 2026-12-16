@@ -23,37 +23,43 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
     @Override
     public int offer(TurnQueue.Item item) {
         var key = SessionKey.of(item.accountId(), item.sessionId());
-        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
-        int pos;
-        synchronized (q) {
-            if (q.size() >= TurnQueue.MAX_PER_SESSION) return -1;
-            q.addLast(item);
-            pos = q.size();
-            try {
-                persist(key);
-            } catch (RuntimeException e) {
-                q.removeLast();
-                if (q.isEmpty()) queues.remove(key, q);
-                throw e;
+        int[] pos = {-1};
+        // 用 compute 把“取/建 deque + 修改 + 持久化”与 poll 的空队列摘除串行化，
+        // 避免 offer 拿到刚被另一个线程从 map 摘掉的 deque，写入后条目丢失。
+        queues.compute(key, (k, existing) -> {
+            var q = existing != null ? existing : new ArrayDeque<TurnQueue.Item>();
+            synchronized (q) {
+                if (q.size() >= TurnQueue.MAX_PER_SESSION) return existing;
+                q.addLast(item);
+                try {
+                    persistItems(key, q);
+                } catch (RuntimeException e) {
+                    q.removeLast();
+                    throw e;
+                }
+                pos[0] = q.size();
+                return q;
             }
-        }
-        return pos;
+        });
+        return pos[0];
     }
 
     @Override
     public void offerFront(TurnQueue.Item item) {
         var key = SessionKey.of(item.accountId(), item.sessionId());
-        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (q) {
-            q.addFirst(item);
-            try {
-                persist(key);
-            } catch (RuntimeException e) {
-                q.removeFirst();
-                if (q.isEmpty()) queues.remove(key, q);
-                throw e;
+        queues.compute(key, (k, existing) -> {
+            var q = existing != null ? existing : new ArrayDeque<TurnQueue.Item>();
+            synchronized (q) {
+                q.addFirst(item);
+                try {
+                    persistItems(key, q);
+                } catch (RuntimeException e) {
+                    q.removeFirst();
+                    throw e;
+                }
+                return q;
             }
-        }
+        });
     }
 
     @Override
@@ -61,7 +67,7 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
         if (key == null) return;
         boolean changed = paused.add(key);
         try {
-            persist(key);
+            persistItems(key, queues.get(key));
         } catch (RuntimeException e) {
             if (changed) paused.remove(key);
             throw e;
@@ -73,7 +79,7 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
         if (key == null) return;
         boolean wasPaused = paused.remove(key);
         try {
-            persist(key);
+            persistItems(key, queues.get(key));
         } catch (RuntimeException e) {
             if (wasPaused) paused.add(key);
             throw e;
@@ -87,28 +93,24 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
 
     @Override
     public TurnQueue.Item poll(SessionKey key) {
-        if (key == null || isPaused(key)) return null;
-        var q = queues.get(key);
-        if (q == null) return null;
-        TurnQueue.Item head;
-        synchronized (q) {
-            head = q.pollFirst();
-            if (head != null) {
+        if (key == null) return null;
+        TurnQueue.Item[] head = {null};
+        queues.computeIfPresent(key, (k, q) -> {
+            synchronized (q) {
+                if (isPaused(key)) return q;
+                var h = q.pollFirst();
+                if (h == null) return null;
                 try {
-                    persist(key);
+                    persistItems(key, q);
                 } catch (RuntimeException e) {
-                    q.addFirst(head);
+                    q.addFirst(h);
                     throw e;
                 }
+                head[0] = h;
+                return q.isEmpty() ? null : q;
             }
-        }
-        if (head != null) {
-            queues.computeIfPresent(key, (ignored, current) -> {
-                if (current != q) return current;
-                synchronized (q) { return q.isEmpty() ? null : q; }
-            });
-        }
-        return head;
+        });
+        return head[0];
     }
 
     @Override
@@ -122,27 +124,30 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
     public void restore(String accountId, String sessionId, List<TurnQueue.Item> items, boolean wasPaused) {
         if (accountId == null || sessionId == null) return;
         var key = SessionKey.of(accountId, sessionId);
-        var q = queues.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (q) {
-            var previous = List.copyOf(q);
-            boolean wasPausedBefore = paused.contains(key);
-            q.clear();
-            if (items != null) {
-                for (var it : items) {
-                    if (q.size() >= TurnQueue.MAX_PER_SESSION) break;
-                    q.addLast(it);
-                }
-            }
-            paused.add(key);
-            try {
-                persist(key);
-            } catch (RuntimeException e) {
+        queues.compute(key, (k, existing) -> {
+            var q = existing != null ? existing : new ArrayDeque<TurnQueue.Item>();
+            synchronized (q) {
+                var previous = List.copyOf(q);
+                boolean wasPausedBefore = paused.contains(key);
                 q.clear();
-                q.addAll(previous);
-                if (!wasPausedBefore) paused.remove(key);
-                throw e;
+                if (items != null) {
+                    for (var it : items) {
+                        if (q.size() >= TurnQueue.MAX_PER_SESSION) break;
+                        q.addLast(it);
+                    }
+                }
+                paused.add(key);
+                try {
+                    persistItems(key, q);
+                } catch (RuntimeException e) {
+                    q.clear();
+                    q.addAll(previous);
+                    if (!wasPausedBefore) paused.remove(key);
+                    throw e;
+                }
+                return q;
             }
-        }
+        });
     }
 
     @Override
@@ -155,20 +160,24 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
     @Override
     public void clear(SessionKey key) {
         if (key == null) return;
-        var previous = queues.remove(key);
-        boolean wasPaused = paused.remove(key);
+        Deque<TurnQueue.Item>[] previous = new Deque[1];
+        boolean[] wasPaused = {false};
         try {
-            persist(key);   // 让 Sink 删掉 queue.json
+            queues.compute(key, (k, current) -> {
+                previous[0] = current;
+                wasPaused[0] = paused.remove(key);
+                persistItems(key, null);   // 让 Sink 删掉 queue.json
+                return null;
+            });
         } catch (RuntimeException e) {
-            if (previous != null) queues.putIfAbsent(key, previous);
-            if (wasPaused) paused.add(key);
+            if (previous[0] != null) queues.putIfAbsent(key, previous[0]);
+            if (wasPaused[0]) paused.add(key);
             throw e;
         }
     }
 
-    private void persist(SessionKey key) {
+    private void persistItems(SessionKey key, Deque<TurnQueue.Item> q) {
         if (sink == null || key == null) return;
-        var q = queues.get(key);
         List<TurnQueue.Item> items;
         if (q == null) {
             items = List.of();
@@ -176,7 +185,8 @@ public final class InMemoryTurnQueueBackend implements TurnQueueBackend {
             synchronized (q) { items = List.copyOf(q); }
         }
         try {
-            sink.save(key.accountId(), key.sessionId(), items, !items.isEmpty() && isPaused(key));
+            sink.save(key.accountId(), key.sessionId(), items,
+                !items.isEmpty() && paused.contains(key));
         } catch (RuntimeException e) {
             throw new IllegalStateException("队列持久化失败，操作未确认: " + key.storageKey(), e);
         }

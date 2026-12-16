@@ -94,4 +94,18 @@ class ReadFailureSignalsTest {
         assertTrue(cache.query("eastmoney", "industry", null, null).isEmpty());
         assertTrue(cache.distinctSources().isEmpty());
     }
+
+    /** 板块快照写失败必须抛，不能日志后假装写成功。 */
+    @Test
+    void sectorCacheWriteFailureIsNotSilent(@TempDir Path dir) {
+        var dbs = dbs(dir);
+        var cache = new SectorCache(dbs);
+        dbs.db(StoragePaths.DB_REFERENCE).execute("DROP TABLE sector_snapshot");
+
+        var ex = assertThrows(com.jujin.agent.storage.DataWriteException.class,
+            () -> cache.append("eastmoney", "industry", DAY,
+                java.util.List.of(new com.jujin.agent.storage.model.SectorEntry(
+                    "银行", 1.0, 10, "x"))));
+        assertTrue(ex.target().startsWith("sector_snapshot:eastmoney"), ex.target());
+    }
 }

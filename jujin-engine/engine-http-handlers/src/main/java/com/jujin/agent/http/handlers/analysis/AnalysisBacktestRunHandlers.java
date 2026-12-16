@@ -235,6 +235,8 @@ public final class AnalysisBacktestRunHandlers {
                         }
                     }
                     @Override public void failed(String runId, String error) {
+                        // 失败轮同样清理账本写入器的 run 级内存状态（strategyOfRun/pendingIds）。
+                        ledgerWriter.finish(runId);
                         bridgeOf(runId).failed(error);
                     }
                     private BacktestEventBridge bridgeOf(String runId) {

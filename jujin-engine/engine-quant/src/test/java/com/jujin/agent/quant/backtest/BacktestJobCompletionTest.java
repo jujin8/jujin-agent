@@ -115,6 +115,49 @@ class BacktestJobCompletionTest {
         assertFalse(notified.get(), "作用域失败时延迟通知必须被丢弃");
     }
 
+    /** 组装/工厂阶段的失败也必须落 FAILED，不能把 run 永远留在 RUNNING。 */
+    @Test
+    void setupFailureMarksRunFailedAndReleasesSlot() throws Exception {
+        StrategyPlugin base = new MomentumPlugin();
+        var failing = new StrategyPlugin() {
+            @Override public String id() { return base.id(); }
+            @Override public String label() { return base.label(); }
+            @Override public String description() { return base.description(); }
+            @Override public int suggestedDays() { return base.suggestedDays(); }
+            @Override public String benchmarkCode() { return base.benchmarkCode(); }
+            @Override public java.util.Map<com.jujin.agent.quant.factor.Factor, Double> factorWeights() {
+                return base.factorWeights();
+            }
+            @Override public com.jujin.agent.quant.contract.ScoreSlot slot() { return base.slot(); }
+            @Override public com.jujin.agent.quant.contract.TradingStrategy createStrategy() {
+                return base.createStrategy();
+            }
+            @Override public int scoreRefreshInterval() {
+                throw new IllegalStateException("factory boom");
+            }
+        };
+        var signals = new ScoringSignalProviderFactory(null, null, null, null, null, null, null, 7);
+        var svc = new BacktestJobService(List.of(failing), new BacktestEngine(), signals,
+            new KlineMarketDataAccessFactory(null, null), null, 1);
+        var failedNotified = new AtomicBoolean();
+        var submitted = svc.submit(BacktestJobService.Request.basic("momentum", FROM, TO, 100_000),
+            new BacktestJobService.Listener() {
+                @Override public void failed(String runId, String error) { failedNotified.set(true); }
+            });
+        var accepted = assertInstanceOf(BacktestJobService.Accepted.class, submitted);
+
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline
+                && svc.status(accepted.runId()).state() == BacktestJobService.State.RUNNING) {
+            Thread.sleep(20);
+        }
+        var finished = svc.status(accepted.runId());
+        assertEquals(BacktestJobService.State.FAILED, finished.state(),
+            "工厂阶段抛异常不能把 run 留在 RUNNING");
+        assertTrue(failedNotified.get(), "失败必须通知监听器");
+        assertTrue(finished.summary().contains("factory boom"), finished.summary());
+    }
+
     /** 未知 runId：不抛异常（worker 里 runs 可能已被清理）。 */
     @Test
     void unknownRunIdIsTolerated() {

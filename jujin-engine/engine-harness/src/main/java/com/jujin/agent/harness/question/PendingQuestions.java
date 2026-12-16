@@ -97,7 +97,8 @@ public final class PendingQuestions {
      * 回答一个问题。已用同一答案回答过时幂等返回 OK，不重复落盘；
      * 换答案则 CONFLICT，避免静默覆盖用户第一次的选择。
      */
-    public Change answer(String accountId, String sessionId, String questionId, String answer) {
+    public synchronized Change answer(String accountId, String sessionId, String questionId,
+                                      String answer) {
         String a = answer == null ? "" : answer.strip();
         if (a.isBlank()) return new Change(Outcome.NOT_PENDING, null);
         if (a.length() > MAX_ANSWER_CHARS) a = a.substring(0, MAX_ANSWER_CHARS);
@@ -125,7 +126,7 @@ public final class PendingQuestions {
     }
 
     /** 撤回一个仍待答的问题；重复撤回幂等。 */
-    public Change withdraw(String accountId, String sessionId, String questionId) {
+    public synchronized Change withdraw(String accountId, String sessionId, String questionId) {
         var found = find(accountId, sessionId, questionId);
         if (found.isEmpty()) return new Change(Outcome.NOT_FOUND, null);
         Question q = found.get();
