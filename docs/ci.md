@@ -5,12 +5,12 @@
 
 ## 流水线矩阵
 
-| 仓库 / workflow | 触发 | 内容 |
+| workflow | 触发 | 内容 |
 |---|---|---|
-| `jujin-agent` / `verify.yml` | 推 `v*` tag、手动 | 全量 `mvn -Pcoverage clean verify`（含前端 Vitest、JaCoCo 关键模块覆盖率门、真实 PostgreSQL cloud 测试、架构/文档守卫）；失败测试允许一次重跑，连续失败仍失败 |
-| `jujin-agent` / `smoke.yml` | 推 `v*` tag、手动 | 真实进程冒烟：local Agent、Cloud Agent、生产 Nginx 配置 |
-| `jujin-agent` / `cloud-e2e.yml` | **仅手动** | 真实 LLM 的 Cloud full 诊断；需要 Secrets，9–11 分钟 |
-| `jujin-bff` / `verify.yml` | push main、PR、手动 | BFF 全量测试（真实 PostgreSQL，含 BFF→stub Agent 的 SSE 代理 E2E）；BFF/Cloud 测试各自使用独立 schema，退出时清理 |
+| `verify.yml` | 推 `v*` tag、手动 | 全量 `mvn -Pcoverage clean verify`（含前端 Vitest、JaCoCo 关键模块覆盖率门、真实 PostgreSQL cloud 测试、架构/文档守卫，以及同仓 `jujin-bff` 模块的 BFF 全量测试与 BFF→stub Agent SSE 代理 E2E；BFF/Cloud 测试各自使用独立 schema，退出时清理）；失败测试允许一次重跑，连续失败仍失败 |
+| `smoke.yml` | 推 `v*` tag、手动 | 真实进程冒烟：local Agent、Cloud Agent、生产 Nginx 配置 |
+| `cloud-e2e.yml` | **仅手动** | 真实 LLM 的 Cloud full 诊断；需要 Secrets，9–11 分钟 |
+| `package-local-dist.yml` | 推 `v*` tag、手动 | 构建 `local_dist`、跑闭环 E2E，上传分发 tar.gz 与 SHA256 |
 
 ## 质量门
 
@@ -118,7 +118,7 @@ bash scripts/check-d14-cache.sh
 
 手动触发时可选代码、`light|full` 和客户端超时；SSE 现场会作为 artifact 保留 7 天。
 
-## 为什么不把真实 LLM 诊断放进 push CI
+## 为什么不把真实 LLM 诊断放进自动 CI
 
 - 一次 full 诊断 20+ 次 LLM 调用、9–11 分钟、真实费用；
 - provider 单节点延迟尖峰会让单次耗时在 524–654s 间波动，不能当稳定门禁；
