@@ -238,8 +238,9 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             private String invokeText(Map<String, Object> args) {
                 String q = String.valueOf(args.get("query")).trim();
                 int days = args.get("days") instanceof Number n ? n.intValue() : 30;
-                var from = java.time.LocalDate.now().minusDays(Math.max(days, 1));
-                var articles = news.search(q, market, from, java.time.LocalDate.now());
+                var today = marketToday(market);
+                var from = today.minusDays(Math.max(days, 1));
+                var articles = news.search(q, market, from, today);
                 if (articles == null || articles.isEmpty()) return "近 " + days + " 天没有找到与「" + q + "」相关的新闻";
                 return NewsClient.formatArticles(articles);
             }
@@ -319,7 +320,10 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         boolean clampedLimit = limit > 500;
         if (clampedLimit) limit = 500;
 
-        var today = LocalDate.now();
+        String queryCode = index == null ? code : index.localCode();
+        var queryMarket = index == null ? m : com.jujin.agent.storage.Market.CN;
+        // “今天”按标的所属市场时区计算：UTC runner 上上海可能已经是次日。
+        var today = marketToday(queryMarket);
         LocalDate to;
         LocalDate from;
         try {
@@ -334,9 +338,6 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             note = "（to 晚于今天，已按今天处理）";
         }
         if (from.isAfter(to)) return ToolResult.failed("from 不能晚于 to。");
-
-        String queryCode = index == null ? code : index.localCode();
-        var queryMarket = index == null ? m : com.jujin.agent.storage.Market.CN;
         List<com.jujin.agent.storage.KLineBar> bars;
         try {
             bars = index != null ? klines.queryIndex(queryCode, queryMarket, period, from, to)
@@ -444,6 +445,11 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
             case HK -> ZoneId.of("Asia/Hong_Kong");
             case US -> ZoneId.of("America/New_York");
         };
+    }
+
+    /** “今天”按市场时区取日期，不能用服务器默认时区（UTC 上上海可能已跨日）。 */
+    private static LocalDate marketToday(Market market) {
+        return LocalDate.now(marketZone(market));
     }
 
     /** 成交额（万元）转亿元，供日线/快照对照；缺失返回 —。 */
@@ -679,7 +685,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         if (quarters < 1) return ToolResult.failed("quarters 必须 >= 1。");
         boolean clamped = quarters > 16;
         if (clamped) quarters = 16;
-        var today = LocalDate.now();
+        var today = marketToday(m);
         LocalDate asOf;
         try {
             String raw = text(args.get("date"));
@@ -1167,7 +1173,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         boolean clamped = limit > 20;
         if (clamped) limit = 20;
 
-        var today = LocalDate.now();
+        var today = marketToday(com.jujin.agent.storage.Market.CN);
         LocalDate asOf;
         try {
             asOf = text(args.get("date")) == null ? null : LocalDate.parse(text(args.get("date")));
@@ -1482,7 +1488,7 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
         }
         LocalDate date;
         try {
-            date = text(args.get("date")) == null ? LocalDate.now() : LocalDate.parse(text(args.get("date")));
+            date = text(args.get("date")) == null ? marketToday(m) : LocalDate.parse(text(args.get("date")));
         } catch (java.time.format.DateTimeParseException e) {
             return ToolResult.failed("date 必须是 YYYY-MM-DD。");
         }
