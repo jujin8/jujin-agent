@@ -79,7 +79,5 @@ curl -sf "$BASE/api/metrics/llm" | grep -q 'requests' \
     || { echo "✗ /api/metrics/llm 返回异常" >&2; exit 1; }
 curl -sf "$BASE/api/chat/history" | grep -q 'sessions' \
     || { echo "✗ /api/chat/history 返回异常" >&2; exit 1; }
-curl -sf "$BASE/metrics" | grep -q 'freeway_http_requests_total' \
-    || { echo "✗ /metrics 缺少 Freeway HTTP 指标" >&2; tail -40 "$WORK/agent.log" >&2; exit 1; }
 
-echo "✓ local agent smoke 通过（health/sessions/scheduler/metrics/prometheus/history）"
+echo "✓ local agent smoke 通过（health/sessions/scheduler/metrics/history）"

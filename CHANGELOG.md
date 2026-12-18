@@ -5,11 +5,10 @@
 
 ## 可观测性审计（2026-12-18）
 
-- Freeway HTTP 指标补齐：local-app 此前未装配 `ObserveModule`，容器对 `Metrics` 回退 `NoopMetrics`，
-  请求量/耗时/4xx/5xx/连接指标全部被丢弃；现引入 `freeway-cloud` 并装配 `ObserveModule`，
-  local `/metrics` 输出真实 Prometheus 指标并启用请求 tracing。cloud 的 `CloudModule` 已内含
-  `ObserveModule`，新增带内部 JWT 的 `/metrics` 可读与无 token 401 回归断言；`smoke-agent.sh` /
-  `smoke-cloud.sh` 增加 `/metrics` 校验。
+- Freeway HTTP 指标：cloud 的 `CloudModule` 已内含 `ObserveModule`，新增带内部 JWT 的 `/metrics`
+  可读与无 token 401 回归断言，`smoke-cloud.sh` 增加 `/metrics` 校验。local 版不引入 `freeway-cloud`
+  或 `ObserveModule`（避免把 cloud 整包带入 local 与 uber-jar）；local 暂不暴露 Prometheus `/metrics`，
+  继续通过 `/api/metrics` 提供业务指标，待 Freeway 通用 Metrics 模块拆入 `freeway-http` 后再接入。
 - `/api/metrics` 去假数据：`tokensUsed` 改读 `LlmUsageTracker` 进程级真实快照，删除无生产者的
   `LlmTokenUsage` 事件；没有进程级计价源时 `estimatedCost` 返回 `"-"`（不再伪造 `$0.00`）；
   `adapters` 直接读取 `HttpExecutor.latencyStats()` 的按 host 请求数/平均/最小/最大耗时，

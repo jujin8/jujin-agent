@@ -144,7 +144,6 @@ public final class AgentApp {
             new AnalysisModule(),
             new com.jujin.agent.local.http.HttpModule(),
             new FlowModule(),
-            new com.jujin.freeway.cloud.observe.ObserveModule(),
             new HttpModule()
         )
             .config(AgentConfigLoader.load(AgentApp.class.getClassLoader(), args))

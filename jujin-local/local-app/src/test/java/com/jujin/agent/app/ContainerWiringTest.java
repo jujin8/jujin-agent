@@ -97,7 +97,6 @@ class ContainerWiringTest {
                 new com.jujin.agent.analysis.AnalysisModule(),
                 new com.jujin.agent.local.http.HttpModule(),
                 new com.jujin.freeway.flow.FlowModule(),
-                new com.jujin.freeway.cloud.observe.ObserveModule(),
                 new com.jujin.freeway.http.HttpModule())
             .config(AgentConfigLoader.load(ContainerWiringTest.class.getClassLoader()))
             .shutdownHook(false)
@@ -127,14 +126,6 @@ class ContainerWiringTest {
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, resp.statusCode(), "启动后应能服务: " + resp.body());
             assertTrue(resp.body().contains("sessions"), resp.body());
-
-            // 2b) Freeway ObserveModule 已绑定真实 Metrics：Prometheus /metrics 必须可读且有 HTTP 指标
-            var metrics = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()
-                .send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/metrics"))
-                    .timeout(Duration.ofSeconds(5)).GET().build(),
-                    HttpResponse.BodyHandlers.ofString());
-            assertEquals(200, metrics.statusCode(), metrics.body());
-            assertTrue(metrics.body().contains("freeway_http_requests_total"), metrics.body());
 
             // 3) 站点配方（用户配置）—— 列表接口要能答，且带来源字段（界面靠它决定能否编辑）
             var sites = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()

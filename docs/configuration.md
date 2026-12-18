@@ -304,7 +304,7 @@ com.jujin.agent.quant.backtest.level = FINE
 
 | 端点 | 作用 | 暴露范围 |
 |---|---|---|
-| `GET /metrics` | Freeway/`ObserveModule` Prometheus 文本指标(`freeway_http_requests_total`、请求耗时、连接数、tracing 等) | local 本机无鉴权;cloud 走 `CloudAuthFilter`,需内部 JWT,不进入 BFF 白名单 |
+| `GET /metrics` | Freeway `ObserveModule` Prometheus 文本指标(`freeway_http_requests_total`、请求耗时、连接数、tracing 等) | 仅 cloud;走 `CloudAuthFilter`,需内部 JWT,不进入 BFF 白名单;local 不引入 `freeway-cloud`,不暴露 `/metrics` |
 | `GET /api/metrics` | 进程内业务指标 JSON:cache、adapters(来自 `HttpExecutor` 真实 host 请求/延迟统计)、diagnosis、llm(tokens 来自 `LlmUsageTracker`,无进程级计价源时 `estimatedCost="-"`)、dataCollection | local;cloud 运维路径 `GET /internal/v1/metrics`(BFF deny) |
 | `GET /api/metrics/llm` | LLM 请求/token/缓存命中率/首 token 延迟/按模型与角色 | local;cloud `GET /internal/v1/metrics/llm`(BFF deny) |
 | `GET /api/metrics/tool-freshness` 等 | 工具证据时效、辩论、失效、渠道压力 | 按各路由账户/部署边界 |
