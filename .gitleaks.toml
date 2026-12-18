@@ -1,0 +1,20 @@
+# 公开仓库密钥扫描配置（gitleaks）。
+# 单元测试里的合成凭据会触发 generic-api-key 规则；只放行这些测试夹具值，
+# 不按路径整目录豁免，避免真实密钥误提交到测试代码时被隐藏。
+title = "jujin-agent gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "synthetic credentials used only in unit tests"
+regexes = [
+  '''0123456789abcdef0123456789abcdef''',
+  '''sk-1234567890abcd''',
+  '''file-key-12345678''',
+  '''env-key-12345678''',
+  '''sys-key-12345678''',
+  '''old-key-123456''',
+  '''fetch-key-123456''',
+  '''new-key-123456''',
+]

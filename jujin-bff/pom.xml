@@ -16,7 +16,18 @@
     <dependencies>
         <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId></dependency>
         <dependency><groupId>com.github.wechatpay-apiv3</groupId><artifactId>wechatpay-java</artifactId></dependency>
-        <dependency><groupId>com.alipay.sdk</groupId><artifactId>alipay-sdk-java</artifactId></dependency>
+        <dependency>
+            <groupId>com.alipay.sdk</groupId>
+            <artifactId>alipay-sdk-java</artifactId>
+            <exclusions>
+                <!-- 1.6.1 已停产且有 XXE 风险；改用同包 API 的 org.dom4j:dom4j 2.x -->
+                <exclusion><groupId>dom4j</groupId><artifactId>dom4j</artifactId></exclusion>
+                <!-- 1.62 为旧 JDK15 分支；改用 org.bouncycastle:bcprov-jdk18on 1.87 -->
+                <exclusion><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk15on</artifactId></exclusion>
+            </exclusions>
+        </dependency>
+        <dependency><groupId>org.dom4j</groupId><artifactId>dom4j</artifactId></dependency>
+        <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     </dependencies>
     <build>

@@ -16,12 +16,12 @@
 
     <name>jujin-agent</name>
     <description>AI-powered A-share financial agent platform</description>
-    <url>https://github.com/dzb/jujin-agent</url>
+    <url>https://github.com/jujin8/jujin-agent</url>
 
     <scm>
-        <connection>scm:git:https://github.com/dzb/jujin-agent.git</connection>
-        <developerConnection>scm:git:https://github.com/dzb/jujin-agent.git</developerConnection>
-        <url>https://github.com/dzb/jujin-agent</url>
+        <connection>scm:git:https://github.com/jujin8/jujin-agent.git</connection>
+        <developerConnection>scm:git:https://github.com/jujin8/jujin-agent.git</developerConnection>
+        <url>https://github.com/jujin8/jujin-agent</url>
     </scm>
 
     <properties>
@@ -125,6 +125,60 @@
                 <artifactId>slf4j-api</artifactId>
                 <version>2.0.18</version>
             </dependency>
+            <!-- 支付 SDK 的传递依赖统一钉到维护中的版本：
+                 1) 修复 wechatpay-java-core 声明 okhttp 4.10、但 alipay-sdk 声明 3.12.13 时
+                    Maven 仲裁选中旧 3.x 的冲突；
+                 2) 修复 alipay-sdk 引入的 commons-logging/commons-codec/dom4j/bouncycastle 旧版。 -->
+            <dependency>
+                <groupId>com.squareup.okhttp3</groupId>
+                <artifactId>okhttp</artifactId>
+                <version>4.12.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.code.gson</groupId>
+                <artifactId>gson</artifactId>
+                <version>2.15.0</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-codec</groupId>
+                <artifactId>commons-codec</artifactId>
+                <version>1.23.0</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-logging</groupId>
+                <artifactId>commons-logging</artifactId>
+                <version>1.4.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.httpcomponents</groupId>
+                <artifactId>httpclient</artifactId>
+                <version>4.5.14</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.httpcomponents</groupId>
+                <artifactId>httpcore</artifactId>
+                <version>4.4.16</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.httpcomponents</groupId>
+                <artifactId>httpmime</artifactId>
+                <version>4.5.14</version>
+            </dependency>
+            <dependency>
+                <groupId>org.dom4j</groupId>
+                <artifactId>dom4j</artifactId>
+                <version>2.2.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcprov-jdk18on</artifactId>
+                <version>1.87</version>
+            </dependency>
+            <dependency>
+                <groupId>com.alibaba</groupId>
+                <artifactId>fastjson</artifactId>
+                <version>1.2.84</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
@@ -192,6 +246,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-gpg-plugin</artifactId>
+                <version>3.2.7</version>
                 <configuration>
                     <skip>true</skip>
                 </configuration>

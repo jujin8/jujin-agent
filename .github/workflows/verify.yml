@@ -6,7 +6,7 @@
 # PostgreSQL：cloud/DB 测试直接连真实 PG，不用 H2。service 的库/账号/密码
 # 与 jujin-cloud/cloud-core/src/test/resources/postgres-test.properties 对齐。
 #
-# 依赖说明：com.jujin8.freeway:* 使用 2.0.0 正式版，发布在 Maven Central
+# 依赖说明：com.jujin8.freeway:* 使用 2.0.3 正式版，发布在 Maven Central
 # release 仓库；无需 snapshot 仓库或私有凭据。
 name: verify
 
@@ -15,6 +15,9 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   # 同一 ref 的新推送取消上一轮 —— 排队等一个已经被覆盖的结果没有意义
@@ -50,17 +53,19 @@ jobs:
       JJ_CLOUD_POSTGRES_PASSWORD: root
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
 
       - name: Set up Node (前端构建)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: npm
@@ -89,7 +94,7 @@ jobs:
 
       - name: 失败时留下测试报告
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: surefire-reports
           path: '**/target/surefire-reports/**'
@@ -112,7 +117,7 @@ jobs:
       group: verify-notify-${{ github.sha }}
       cancel-in-progress: false
     steps:
-      - uses: actions/github-script@v9
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const sha = context.sha;

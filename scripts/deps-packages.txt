@@ -34,3 +34,6 @@ alipay-sdk-java    com.alipay.api.
 # 一处 import 都不会有，删了会在**运行期**才炸 "No suitable driver"。
 sqlite-jdbc        runtime
 postgresql         runtime
+# 支付宝 SDK 运行时需要，但本仓源码不直接 import：
+dom4j              runtime
+bcprov-jdk18on     runtime

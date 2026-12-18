@@ -2,11 +2,11 @@
 # jeno-lockfile-version: 4
 [[artifacts]]
 id = "com.alibaba:fastjson"
-version = "1.2.83_noneautotype"
+version = "1.2.84"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/com/alibaba/fastjson/1.2.83_noneautotype/fastjson-1.2.83_noneautotype.jar"
-sha256 = "10966bdcb594e156627b97559458433b096905358aa61f5f0ad9b3f1bba04166"
-meta-sha256 = "3abbb72bfdf4bd7bf6e728457e56b27953d69bd45165e2fdf276354750c1b6d4"
+url = "https://repo.maven.apache.org/maven2/com/alibaba/fastjson/1.2.84/fastjson-1.2.84.jar"
+sha256 = "31ec9e36ea2f5304c466a72638344b21171e64483d783c3b71d8e4ab0e72733d"
+meta-sha256 = "befec1fa6bd5c2286d85de0f1fa9ede3a9fa134ec4a3e951eb8aabea956b8abf"
 depth = 2
 [[artifacts]]
 id = "com.alipay.sdk:alipay-sdk-java"
@@ -34,52 +34,59 @@ meta-sha256 = "c91020c6676bedad87e02dd531d4cea1d278657f667ec11679282afe4567afe8"
 depth = 1
 [[artifacts]]
 id = "com.google.code.gson:gson"
-version = "2.9.1"
+version = "2.15.0"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.9.1/gson-2.9.1.jar"
-sha256 = "378534e339e6e6d50b1736fb3abb76f1c15d1be3f4c13cec6d536412e23da603"
-meta-sha256 = "e5966323d7142570b37a4be979e21bc2dae848107e4dc416d8f44d9aa3f02903"
+url = "https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.15.0/gson-2.15.0.jar"
+sha256 = "96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d"
+meta-sha256 = "426bc968a4e521865a58dd17a60389fed6195a1c357e3eb8bcb7cae31387bcae"
 depth = 2
 [[artifacts]]
-id = "com.squareup.okhttp3:okhttp"
-version = "3.12.13"
+id = "com.google.errorprone:error_prone_annotations"
+version = "2.50.0"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/3.12.13/okhttp-3.12.13.jar"
-sha256 = "508234e024ef7e270ab1a6d5b356f5b98e786511239ca986d684fd1e2cf7bc82"
-meta-sha256 = "ae2cae0aaefda1c8a4d835113c7c2db569aebff52b4590df23bfb8d426a76ea6"
+url = "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.50.0/error_prone_annotations-2.50.0.jar"
+sha256 = "4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a"
+meta-sha256 = "71a0680d277324bab46bec4b00f6f111c1b794a931d0d8cda79bcb9246982f92"
+depth = 3
+[[artifacts]]
+id = "com.squareup.okhttp3:okhttp"
+version = "4.12.0"
+source = "central"
+url = "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar"
+sha256 = "b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0"
+meta-sha256 = "7c737040a9419522e7c50cc027416a70fe7c7629e52b219935ade6b4119c7d38"
 depth = 2
 [[artifacts]]
 id = "com.squareup.okio:okio"
-version = "1.15.0"
+version = "3.6.0"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/com/squareup/okio/okio/1.15.0/okio-1.15.0.jar"
-sha256 = "693fa319a7e8843300602b204023b7674f106ebcb577f2dd5807212b66118bd2"
-meta-sha256 = "f1c10b1480d1ab75fb051a07b273e37cda2525e97e1607ee83e6833b70e1bfce"
+url = "https://repo.maven.apache.org/maven2/com/squareup/okio/okio/3.6.0/okio-3.6.0.jar"
+sha256 = "8e63292e5c53bb93c4a6b0c213e79f15990fed250c1340f1c343880e1c9c39b5"
+meta-sha256 = "aeb3b70a24c103ed0c54541f35f5c511d27ce60cae376a596d7d653697f8cc95"
 depth = 3
 [[artifacts]]
 id = "com.squareup.okio:okio-jvm"
-version = "3.0.0"
+version = "3.6.0"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.0.0/okio-jvm-3.0.0.jar"
-sha256 = "be64a0cc1f28ea9cd5c970dd7e7557af72c808d738c495b397bf897c9921e907"
-meta-sha256 = "b0cb73444c6379583b2a53a2648c48de420eb1f49156675374d8a6756ef3a2fa"
-depth = 1
-scope = "dev"
+url = "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar"
+sha256 = "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412"
+meta-sha256 = "61b4d7c515a0894ffad925fd7052620c1425a86433fd35113b5fab0de890a57f"
+depth = 4
 [[artifacts]]
 id = "commons-codec:commons-codec"
-version = "1.11"
+version = "1.23.0"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.11/commons-codec-1.11.jar"
-sha256 = "e599d5318e97aa48f42136a2927e6dfa4e8881dff0e6c8e3109ddbbff51d7b7d"
-meta-sha256 = "c1e7140d1dea8fdf3528bc1e3c5444ac0b541297311f45f9806c213ec3ee9a10"
+url = "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.23.0/commons-codec-1.23.0.jar"
+sha256 = "47504a3ce71d73a1b0af07675546b8d8c5af87f82ef12b6381f9eb3c17dd5a5b"
+meta-sha256 = "8c234370108606fee866044f5795124d941708ff4e70bfe7208e6b3d4d304031"
 depth = 4
 [[artifacts]]
 id = "commons-logging:commons-logging"
-version = "1.2"
+version = "1.4.0"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.2/commons-logging-1.2.jar"
-sha256 = "daddea1ea0be0f56978ab3006b8ac92834afeefbd9b7e4e6316fca57df0fa636"
-meta-sha256 = "c91ab5aa570d86f6fd07cc158ec6bc2c50080402972ee9179fe24100739fbb20"
+url = "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.4.0/commons-logging-1.4.0.jar"
+sha256 = "d175dbd751dd782a63bde28c7a039520e971f25e84b79c19b8435edc3603e0dc"
+meta-sha256 = "92d9c735808eda632a214c7f2c1640266cfc7269c3a63fd2346e15c988aeb11e"
 depth = 4
 [[artifacts]]
 id = "dom4j:dom4j"
@@ -91,27 +98,27 @@ meta-sha256 = "447738ca5342da1ab2e0c835f70683e0c93818c22a494c2e5161656f86906c16"
 depth = 2
 [[artifacts]]
 id = "org.apache.httpcomponents:httpclient"
-version = "4.5.13"
+version = "4.5.14"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpclient/4.5.13/httpclient-4.5.13.jar"
-sha256 = "6fe9026a566c6a5001608cf3fc32196641f6c1e5e1986d1037ccdbd5f31ef743"
-meta-sha256 = "78eb9ada74929fcd63d07adc4f49236841a45cc29d5f817bf45801f513fd7e6c"
+url = "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar"
+sha256 = "c8bc7e1c51a6d4ce72f40d2ebbabf1c4b68bfe76e732104b04381b493478e9d6"
+meta-sha256 = "f18355af4cf80a8a4ef04ebd742a47e90a7eaf080c725b2095dbc4fc5dbdefb7"
 depth = 3
 [[artifacts]]
 id = "org.apache.httpcomponents:httpcore"
-version = "4.4.13"
+version = "4.4.16"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpcore/4.4.13/httpcore-4.4.13.jar"
-sha256 = "e06e89d40943245fcfa39ec537cdbfce3762aecde8f9c597780d2b00c2b43424"
-meta-sha256 = "8f812d9fa7b72a3d4aa7f825278932a5df344b42a6d8398905879431a1bf9a97"
+url = "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar"
+sha256 = "6c9b3dd142a09dc468e23ad39aad6f75a0f2b85125104469f026e52a474e464f"
+meta-sha256 = "3cbad849b35dacfe6cec31adada2c623c026c3261141b0d26eec7e399c6cd7fa"
 depth = 4
 [[artifacts]]
 id = "org.apache.httpcomponents:httpmime"
-version = "4.5.13"
+version = "4.5.14"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpmime/4.5.13/httpmime-4.5.13.jar"
-sha256 = "06e754d99245b98dcc2860dcb43d20e737d650da2bf2077a105f68accbd5c5cc"
-meta-sha256 = "93418df210aeed50502548dbcf2b17c0f1d91443030e72fefbeed1652b1c28dd"
+url = "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpmime/4.5.14/httpmime-4.5.14.jar"
+sha256 = "d401243d5c6eae928a37121b6e819158c8c32ea0584793e7285bb489ab2a3d17"
+meta-sha256 = "e0fec4ad7ff9259c02de86e333761c9a03df9a05b646397e3a325d1c34f8feb1"
 depth = 2
 [[artifacts]]
 id = "org.apiguardian:apiguardian-api"
@@ -124,11 +131,11 @@ depth = 5
 scope = "dev"
 [[artifacts]]
 id = "org.bouncycastle:bcprov-jdk15on"
-version = "1.62"
+version = "1.70"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk15on/1.62/bcprov-jdk15on-1.62.jar"
-sha256 = "2fa0ab71b154da29ac134097bc6bbacd90987dd4c4005516159e6494d1d52ea2"
-meta-sha256 = "700fe796282c8fef38c62fc2c3def858ce449ab5f3c2208836361756d879be26"
+url = "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk15on/1.70/bcprov-jdk15on-1.70.jar"
+sha256 = "8f3c20e3e2d565d26f33e8d4857a37d0d7f8ac39b62a7026496fcab1bdac30d4"
+meta-sha256 = "6df4b5b76d9062017664ad0ca285e57154ae803607cb89c970b39cc0e016abb0"
 depth = 2
 [[artifacts]]
 id = "org.checkerframework:checker-qual"
@@ -140,40 +147,36 @@ meta-sha256 = "627d92aa92fd4d6bb8c2b56bcbb38543417f49d38b5a62fbdb4aeff551e7b760"
 depth = 2
 [[artifacts]]
 id = "org.jetbrains.kotlin:kotlin-stdlib"
-version = "1.6.20"
+version = "1.9.10"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.6.20/kotlin-stdlib-1.6.20.jar"
-sha256 = "eeb51c2b67b26233fd81d0bc4f8044ec849718890905763ceffd84a31e2cb799"
-meta-sha256 = "a08e83dcb0f298509877de22d526446476ddb31ea1c77530f2c81f24db166f99"
-depth = 4
-scope = "dev"
+url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.9.10/kotlin-stdlib-1.9.10.jar"
+sha256 = "55e989c512b80907799f854309f3bc7782c5b3d13932442d0379d5c472711504"
+meta-sha256 = "7e29fbf73fdf71e0679d3dee7e680fd573464fa01644a4f58ab819d2c088d3d2"
+depth = 7
 [[artifacts]]
 id = "org.jetbrains.kotlin:kotlin-stdlib-common"
-version = "1.6.20"
+version = "1.9.10"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/1.6.20/kotlin-stdlib-common-1.6.20.jar"
-sha256 = "8da40a2520d30dcb1012176fe93d24e82d08a3e346c37e0343b0fb6f64f6be01"
-meta-sha256 = "3e04cc9351d5cec42a45c060f8733f6e94ebc7e3591310a518e06e88507899c8"
-depth = 5
-scope = "dev"
+url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/1.9.10/kotlin-stdlib-common-1.9.10.jar"
+sha256 = "cde3341ba18a2ba262b0b7cf6c55b20c90e8d434e42c9a13e6a3f770db965a88"
+meta-sha256 = "7d4b70547910676b3bdfc8925a88f3b6bfb24582c9784542805544ceef490a92"
+depth = 8
 [[artifacts]]
 id = "org.jetbrains.kotlin:kotlin-stdlib-jdk7"
-version = "1.5.31"
+version = "1.9.10"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.5.31/kotlin-stdlib-jdk7-1.5.31.jar"
-sha256 = "a25bf47353ce899d843cbddee516d621a73473e7fba97f8d0301e7b4aed7c15f"
-meta-sha256 = "23138489ee293a68197068877745f700bfa11af989187bed3c3074cd8c079778"
-depth = 3
-scope = "dev"
+url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.9.10/kotlin-stdlib-jdk7-1.9.10.jar"
+sha256 = "ac6361bf9ad1ed382c2103d9712c47cdec166232b4903ed596e8876b0681c9b7"
+meta-sha256 = "c7fa67c7961320b89d85a3ca59a2e18c2c65850845595dcae4b46af6945edcd5"
+depth = 6
 [[artifacts]]
 id = "org.jetbrains.kotlin:kotlin-stdlib-jdk8"
-version = "1.5.31"
+version = "1.9.10"
 source = "central"
-url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.5.31/kotlin-stdlib-jdk8-1.5.31.jar"
-sha256 = "b548f7767aacf029d2417e47440742bd6d3ebede19b60386e23554ce5c4c5fdc"
-meta-sha256 = "45110aab0074792b815807b02b2daf18d2b37e8747ac0692aad7a0d02da893df"
-depth = 2
-scope = "dev"
+url = "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.9.10/kotlin-stdlib-jdk8-1.9.10.jar"
+sha256 = "a4c74d94d64ce1abe53760fe0389dd941f6fc558d0dab35e47c085a11ec80f28"
+meta-sha256 = "5f4b94dd3065a7764c37fa15de2ad6d81f40d59f8cb33f17d181c6384fb7a72e"
+depth = 5
 [[artifacts]]
 id = "org.jetbrains:annotations"
 version = "13.0"
@@ -181,8 +184,7 @@ source = "central"
 url = "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0.jar"
 sha256 = "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478"
 meta-sha256 = "965aeb2bedff369819bdde1bf7a0b3b89b8247dd69c88b86375d76163bb8c397"
-depth = 5
-scope = "dev"
+depth = 8
 [[artifacts]]
 id = "org.jspecify:jspecify"
 version = "1.0.0"

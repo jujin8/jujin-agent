@@ -35,6 +35,22 @@ need JJ_CLOUD_JWT_SECRET
 need JJ_CLOUD_JWT_ISSUER
 need JJ_CLOUD_JWT_AUDIENCE
 
+# workflow_dispatch 输入来自人工，仍按白名单校验，避免拼进 URL/curl 参数时产生注入面。
+if [[ ! "$CLOUD_DIAGNOSIS_CODE" =~ ^[A-Za-z0-9._-]{1,16}$ ]]; then
+  echo "✗ CLOUD_DIAGNOSIS_CODE 非法：$CLOUD_DIAGNOSIS_CODE" >&2
+  exit 2
+fi
+if [ "$CLOUD_DIAGNOSIS_MODE" != "light" ] && [ "$CLOUD_DIAGNOSIS_MODE" != "full" ]; then
+  echo "✗ CLOUD_DIAGNOSIS_MODE 只支持 light|full：$CLOUD_DIAGNOSIS_MODE" >&2
+  exit 2
+fi
+if [[ ! "$CLOUD_DIAGNOSIS_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] \
+    || [ "$CLOUD_DIAGNOSIS_TIMEOUT_SECONDS" -lt 1 ] \
+    || [ "$CLOUD_DIAGNOSIS_TIMEOUT_SECONDS" -gt 3600 ]; then
+  echo "✗ CLOUD_DIAGNOSIS_TIMEOUT_SECONDS 必须是 1..3600 的整数：$CLOUD_DIAGNOSIS_TIMEOUT_SECONDS" >&2
+  exit 2
+fi
+
 if ! curl -sf -m 3 "$CLOUD_AGENT_URL/healthz" >/dev/null; then
   echo "✗ Cloud Agent 不可达：${CLOUD_AGENT_URL}（先启动 CloudApp）" >&2
   exit 2

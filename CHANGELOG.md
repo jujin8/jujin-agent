@@ -3,6 +3,24 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## Public 仓库安全与供应链审计（2026-12-18）
+
+- GitHub 权限/安全设置：开启 Secret scanning 与 push protection、Dependabot security updates；
+  `main` 启用分支保护（禁止 force push/删除、要求线性历史、enforce admins）；仓库 Actions
+  保持默认只读 token 权限，后续开启 SHA pinning 强制。
+- Actions 加固：全部 workflow 增加顶层 `permissions: contents: read`；`checkout` 关闭
+  `persist-credentials`；第三方 actions 固定到完整 commit SHA；`cloud-e2e` 手动输入增加白名单校验。
+- 依赖修复：Maven 统一钉版修复 `alipay-sdk` 的 okhttp 3.12.13 覆盖 `wechatpay` okhttp 4.x 的冲突，
+  升级 okhttp 4.12.0 / okio 3.6.0 / gson 2.15.0 / commons-codec 1.23.0 / commons-logging 1.4.0 /
+  httpclient 4.5.14 / httpcore 4.4.16 / httpmime 4.5.14 / fastjson 1.2.84；`alipay-sdk` 排除
+  dom4j 1.6.1 与 bcprov-jdk15on 1.62，替换为 org.dom4j:dom4j 2.2.0 与 bcprov-jdk18on 1.87；
+  固定 `maven-jar-plugin` / `maven-gpg-plugin` 版本并修正 POM SCM 地址；同步更新 BFF 的
+  `jeno.lock` 中同坐标依赖版本（Jeno 暂不支持跨坐标替换，dom4j/bouncycastle 仍保留其在
+  Jeno 锁文件中的旧坐标）。
+- 密钥与前端依赖：新增 `.gitleaks.toml`，仅允许单元测试中已知合成凭据，gitleaks 工作树与
+  全历史扫描 0 命中；`npm audit` 0 漏洞，162 个锁文件包均来自 registry.npmjs.org 且带 integrity。
+- 验证：`TZ=UTC mvn -o -DskipFrontend=true -Dtest='*,!HotMoneyOnlineFallbackTest,!TencentQuoteClientTest' -Dsurefire.failIfNoSpecifiedTests=false verify` 通过（本机外网不可达仅排除两条真实外网测试）；BFF 测试 140 全部通过。
+
 ## 时间/时区一致性审计（2026-12-18）
 
 - 新增 `MarketTime`（默认 A 股业务时区 Asia/Shanghai，跨境标的按 CN/HK/US 市场时区），
