@@ -7,7 +7,7 @@
 
 - GitHub 权限/安全设置：开启 Secret scanning 与 push protection、Dependabot security updates；
   `main` 启用分支保护（禁止 force push/删除、要求线性历史、enforce admins）；仓库 Actions
-  保持默认只读 token 权限，后续开启 SHA pinning 强制。
+  默认只读 token 权限，已开启 SHA pinning 强制并限制仅允许 GitHub-owned actions。
 - Actions 加固：全部 workflow 增加顶层 `permissions: contents: read`；`checkout` 关闭
   `persist-credentials`；第三方 actions 固定到完整 commit SHA；`cloud-e2e` 手动输入增加白名单校验。
 - 依赖修复：Maven 统一钉版修复 `alipay-sdk` 的 okhttp 3.12.13 覆盖 `wechatpay` okhttp 4.x 的冲突，
