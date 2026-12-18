@@ -1,6 +1,7 @@
 package com.jujin.bff.billing;
 
 import com.jujin.bff.model.BffBill;
+import com.jujin.bff.obs.BffLog;
 import com.jujin.bff.port.BffBillStorePort;
 
 import java.time.Duration;
@@ -31,8 +32,10 @@ public final class BffBillAlertService {
             bills.markTimedOut(bill.id(), "等待 " + timeout.toMinutes() + " 分钟仍未结算");
             changed++;
         }
-        if (changed > 0) System.err.printf("[bff] billing timeout count=%d thresholdMinutes=%d%n",
-            changed, timeout.toMinutes());
+        if (changed > 0) {
+            BffLog.info("billing_timeout", "count", String.valueOf(changed),
+                "thresholdMinutes", String.valueOf(timeout.toMinutes()));
+        }
         return changed;
     }
 
@@ -55,22 +58,21 @@ public final class BffBillAlertService {
                 if (result.status() == BffAlertPort.Status.SENT) {
                     bills.markAlertSent(bill.id());
                     sent++;
-                    System.err.printf("[bff] billing alert sent turn=%s account=%s wait=%dmin%n",
-                        bill.turnId(), bill.accountId(), wait);
+                    BffLog.info("billing_alert_sent", "turnId", bill.turnId(),
+                        "accountId", bill.accountId(), "waitMinutes", String.valueOf(wait));
                 } else if (result.status() == BffAlertPort.Status.SKIPPED) {
                     bills.markAlertDisabled(bill.id(), result.detail());
-                    System.err.printf("[bff] billing alert disabled turn=%s detail=%s%n",
-                        bill.turnId(), result.detail());
+                    BffLog.warn("billing_alert_disabled", "turnId", bill.turnId(),
+                        "detail", result.detail());
                 } else {
                     long backoff = Math.min(300, 5L * (1L << Math.min(6, due.attempts())));
                     bills.markAlertFailed(bill.id(), result.detail(),
                         Instant.now().plusSeconds(backoff), due.attempts() + 1);
-                    System.err.printf("[bff] billing alert failed turn=%s detail=%s%n",
-                        bill.turnId(), result.detail());
+                    BffLog.warn("billing_alert_failed", "turnId", bill.turnId(),
+                        "detail", result.detail());
                 }
             } catch (RuntimeException e) {
-                System.err.printf("[bff] billing alert update failed turn=%s error=%s%n",
-                    bill.turnId(), e.getMessage());
+                BffLog.error("billing_alert_update_failed", e, "turnId", bill.turnId());
             }
         }
         return sent;

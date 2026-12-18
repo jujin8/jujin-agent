@@ -60,12 +60,54 @@ public final class HttpExecutor {
         }
     }
 
+    /** 单个 host 的请求耗时统计（毫秒，供 `/api/metrics` 的 adapters 使用）。 */
+    public record HostLatency(String host, long requests, long avgMillis,
+                              long minMillis, long maxMillis) {}
+
     private static final ConcurrentHashMap<String, long[]> COUNTERS = new ConcurrentHashMap<>();
-    // 索引：0=requests 1=429 2=403 3=errors 4=totalMillis
+    // 索引：0=requests 1=429 2=403 3=errors 4=totalMillis 5=minMillis 6=maxMillis
+
+    private static long[] countersFor(String host) {
+        return COUNTERS.computeIfAbsent(host.toLowerCase(java.util.Locale.ROOT),
+            h -> new long[] {0, 0, 0, 0, 0, Long.MAX_VALUE, Long.MIN_VALUE});
+    }
 
     private static void count(String host, int idx, long delta) {
         if (host == null) return;
-        COUNTERS.computeIfAbsent(host.toLowerCase(java.util.Locale.ROOT), h -> new long[5])[idx] += delta;
+        countersFor(host)[idx] += delta;
+    }
+
+    private static void observe(String host, long millis) {
+        if (host == null) return;
+        long[] c = countersFor(host);
+        long elapsed = Math.max(0, millis);
+        synchronized (c) {
+            c[4] += elapsed;
+            if (elapsed < c[5]) c[5] = elapsed;
+            if (elapsed > c[6]) c[6] = elapsed;
+        }
+    }
+
+    /** 全部 host 的延迟快照（只含已有请求的 host，按 host 排序）。 */
+    public static java.util.Map<String, HostLatency> latencyStats() {
+        var out = new java.util.TreeMap<String, HostLatency>();
+        COUNTERS.forEach((host, c) -> {
+            long requests;
+            long totalMillis;
+            long min;
+            long max;
+            synchronized (c) {
+                requests = c[0];
+                totalMillis = c[4];
+                min = c[5];
+                max = c[6];
+            }
+            if (requests <= 0) return;
+            out.put(host, new HostLatency(host, requests, totalMillis / requests,
+                min == Long.MAX_VALUE ? 0 : min,
+                max == Long.MIN_VALUE ? 0 : max));
+        });
+        return out;
     }
 
     /** 全部 host 的观测快照（按请求数降序）。 */
@@ -196,8 +238,9 @@ public final class HttpExecutor {
             long t0 = System.currentTimeMillis();
             try {
                 lastResp = DataUtils.HTTP.send(effective, handler);
+                long elapsedMs = System.currentTimeMillis() - t0;
                 count(host, 0, 1);
-                count(host, 4, System.currentTimeMillis() - t0);
+                observe(host, elapsedMs);
                 if (lastResp.statusCode() == 429) count(host, 1, 1);
                 if (lastResp.statusCode() == 403) count(host, 2, 1);
                 if (!rules.retryStatusCodes().isEmpty()
@@ -209,9 +252,10 @@ public final class HttpExecutor {
                 return lastResp;
             } catch (IOException e) {
                 lastIo = e;
+                long elapsedMs = System.currentTimeMillis() - t0;
                 count(host, 0, 1);
                 count(host, 3, 1);
-                count(host, 4, System.currentTimeMillis() - t0);
+                observe(host, elapsedMs);
                 if (attempt < rules.maxAttempts()) backoff(attempt, rules.backoffMillis());
             }
         }

@@ -1,5 +1,7 @@
 package com.jujin.agent.app;
 
+import com.jujin.agent.llm.LlmUsageTracker;
+import com.jujin.agent.market.client.HttpExecutor;
 import com.jujin.agent.market.event.MetricEvent;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -40,10 +42,6 @@ public final class MetricsCollector {
     private final LongAdder diagnosisFailure = new LongAdder();
     private final AtomicLong lastDiagnosisDurationMs = new AtomicLong();
 
-    // ── LLM metrics ────────────────────────────────────────────
-    private final LongAdder llmTokensUsed = new LongAdder();
-    private volatile double llmEstimatedCost = 0.0;
-
     // ── Data collection ────────────────────────────────────────
     private final AtomicLong lastCollectionStockCount = new AtomicLong();
     private final AtomicLong lastCollectionDurationMs = new AtomicLong();
@@ -63,7 +61,6 @@ public final class MetricsCollector {
         bus.subscribeEvent(MetricEvent.DiagnosisStarted.class, this::onDiagnosisStarted);
         bus.subscribeEvent(MetricEvent.DiagnosisSuccess.class, this::onDiagnosisSuccess);
         bus.subscribeEvent(MetricEvent.DiagnosisFailure.class, this::onDiagnosisFailure);
-        bus.subscribeEvent(MetricEvent.LlmTokenUsage.class, this::onLlmTokenUsage);
         bus.subscribeEvent(MetricEvent.DataCollectionComplete.class, this::onDataCollection);
 
         LOG.info("MetricsCollector ready");
@@ -98,13 +95,6 @@ public final class MetricsCollector {
         LOG.warn("Diagnosis failed for {}: {}", event.code(), event.error());
     }
 
-    private void onLlmTokenUsage(MetricEvent.LlmTokenUsage event) {
-        llmTokensUsed.add(event.tokensUsed());
-        synchronized (this) {
-            llmEstimatedCost += event.estimatedCost();
-        }
-    }
-
     private void onDataCollection(MetricEvent.DataCollectionComplete event) {
         lastCollectionStockCount.set(event.stockCount());
         lastCollectionDurationMs.set(event.durationMs());
@@ -124,7 +114,13 @@ public final class MetricsCollector {
             total > 0 ? (double) totalHits / total : 0.0, totalHits, totalMisses,
             cacheStatsByType());
 
+        // 真实数据来自 HttpExecutor 的每 host 观测；AdapterLatency 事件保留作扩展入口。
         var adapters = new java.util.LinkedHashMap<String, com.jujin.agent.http.dto.MetricsViews.Latency>();
+        for (var entry : HttpExecutor.latencyStats().entrySet()) {
+            var l = entry.getValue();
+            adapters.put(l.host(), new com.jujin.agent.http.dto.MetricsViews.Latency(
+                l.requests(), l.avgMillis(), l.minMillis(), l.maxMillis()));
+        }
         for (var entry : adapterLatency.entrySet()) {
             adapters.put(entry.getKey(), entry.getValue().toView());
         }
@@ -137,8 +133,10 @@ public final class MetricsCollector {
             diagTotal > 0 ? (double) diagSuccess / diagTotal : 0.0,
             lastDiagnosisDurationMs.get());
 
+        var usage = LlmUsageTracker.snapshot();
+        // 进程级用量没有内置计价表：成本未知用 "-" 表示，不再伪造 "$0.00"。
         var llm = new com.jujin.agent.http.dto.MetricsViews.CostSection(
-            llmTokensUsed.sum(), String.format(java.util.Locale.US, "$%.2f", llmEstimatedCost));
+            usage.promptTokens() + usage.completionTokens(), "-");
 
         com.jujin.agent.http.dto.MetricsViews.CollectionSection collection = null;
         if (lastCollectionTime != null) {

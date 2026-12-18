@@ -172,6 +172,15 @@ class CloudEntryWiringTest {
             assertFalse(abilities.body().contains("aigu_selection"), abilities.body());
             assertTrue(abilities.body().contains("sector_trend"), abilities.body());
             assertFalse(abilities.body().contains("record_trade"), abilities.body());
+
+            // ObserveModule 已绑定真实 Metrics；/metrics 走 CloudAuthFilter，带 token 可读
+            var prometheus = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + "/metrics"))
+                .header("Authorization", "Bearer " + token())
+                .timeout(Duration.ofSeconds(5)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, prometheus.statusCode(), prometheus.body());
+            assertTrue(prometheus.body().contains("freeway_http_requests_total"), prometheus.body());
         } finally {
             app.close();
         }
@@ -233,6 +242,10 @@ class CloudEntryWiringTest {
                 .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(401, noAuth.statusCode(), noAuth.body());
             assertTrue(noAuth.body().contains("UNAUTHORIZED"), noAuth.body());
+
+            var noAuthMetrics = client.send(HttpRequest.newBuilder(URI.create(base + "/metrics"))
+                .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(401, noAuthMetrics.statusCode(), noAuthMetrics.body());
 
             var authed = client.send(HttpRequest.newBuilder(URI.create(base + "/internal/v1/sessions"))
                 .header("Authorization", "Bearer " + token())

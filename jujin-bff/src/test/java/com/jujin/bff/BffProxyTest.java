@@ -71,6 +71,28 @@ class BffProxyTest {
             assertTrue(meta.body().contains("\"host\":\"cloud\""), meta.body());
             assertTrue(meta.body().contains("\"apiBase\":\"/bff/v1\""), meta.body());
             assertTrue(meta.body().contains("\"mode\":\"bearer\""), meta.body());
+            assertTrue(meta.headers().firstValue("X-Request-Id").isPresent(),
+                "所有响应都带 X-Request-Id 供日志关联");
+        } finally { bff.stop(0); }
+    }
+
+    @Test
+    void requestIdIsEchoedOnlyWhenSafe() throws Exception {
+        var bff = BffApplication.start(0, config("http://127.0.0.1:1", 120));
+        try {
+            var base = "http://127.0.0.1:" + bff.getAddress().getPort();
+            var client = HttpClient.newHttpClient();
+            var ok = client.send(HttpRequest.newBuilder(URI.create(base + "/healthz"))
+                .header("X-Request-Id", "req-abc_1.2").GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals("req-abc_1.2", ok.headers().firstValue("X-Request-Id").orElse(""));
+
+            var bad = client.send(HttpRequest.newBuilder(URI.create(base + "/healthz"))
+                .header("X-Request-Id", "bad id with spaces").GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            String assigned = bad.headers().firstValue("X-Request-Id").orElse("");
+            assertFalse(assigned.isBlank());
+            assertNotEquals("bad id with spaces", assigned);
         } finally { bff.stop(0); }
     }
 

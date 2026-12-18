@@ -34,6 +34,7 @@ public final class MetricsViews {
     public record DiagnosisSection(long total, long success, long failed, double successRate,
                                    long lastDurationMs) {}
 
+    /** estimatedCost 没有进程级计价源时固定为 "-"（未知，不冒充 $0.00）。 */
     public record CostSection(long tokensUsed, String estimatedCost) {}
 
     /** 最近一次数据采集；从未采过时为 null。 */

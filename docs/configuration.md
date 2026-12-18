@@ -298,6 +298,17 @@ com.jujin.agent.quant.backtest.level = FINE
 
 **格式**:`-Dfreeway.log.format=simple`(或 env `FREEWAY_LOG_FORMAT=simple`)→ 用 JUL 默认 SimpleFormatter 取代 Freeway 自带格式;其它值忽略并告警。
 
+**请求访问日志**:Freeway HTTP 访问日志默认关闭,可用 `freeway.http.access-log.enabled=true`(或 `FREEWAY_HTTP_ACCESS_LOG_ENABLED=true`)开启原始 access log(stdout)。BFF 独立进程始终输出单行结构化日志(`BffLog`:UTC ISO-8601 时间戳 + 级别 + `[bff] event=... key=value`,info→stdout、warn/error→stderr),每个响应带/回显 `X-Request-Id`,并对非健康探针请求记录 `http_request`(method/path/status/durationMs/requestId)。
+
+### 5.1 可观测性指标
+
+| 端点 | 作用 | 暴露范围 |
+|---|---|---|
+| `GET /metrics` | Freeway/`ObserveModule` Prometheus 文本指标(`freeway_http_requests_total`、请求耗时、连接数、tracing 等) | local 本机无鉴权;cloud 走 `CloudAuthFilter`,需内部 JWT,不进入 BFF 白名单 |
+| `GET /api/metrics` | 进程内业务指标 JSON:cache、adapters(来自 `HttpExecutor` 真实 host 请求/延迟统计)、diagnosis、llm(tokens 来自 `LlmUsageTracker`,无进程级计价源时 `estimatedCost="-"`)、dataCollection | local;cloud 运维路径 `GET /internal/v1/metrics`(BFF deny) |
+| `GET /api/metrics/llm` | LLM 请求/token/缓存命中率/首 token 延迟/按模型与角色 | local;cloud `GET /internal/v1/metrics/llm`(BFF deny) |
+| `GET /api/metrics/tool-freshness` 等 | 工具证据时效、辩论、失效、渠道压力 | 按各路由账户/部署边界 |
+
 ### 6. TUI(仅 `jujin-local-cli`)
 
 | 配置项 | 作用 | 默认 |

@@ -5,6 +5,7 @@ import com.jujin.bff.billing.BffPaymentException;
 import com.jujin.bff.billing.payment.BffPaymentProviderRegistry;
 import com.jujin.bff.billing.payment.BffPaymentProvider;
 import com.jujin.bff.model.BffTopup;
+import com.jujin.bff.obs.BffLog;
 import com.jujin.bff.model.BffInsufficientFundsException;
 import com.jujin.bff.port.BffAtomicRefundStore;
 import com.jujin.bff.port.BffAtomicTopupStore;
@@ -203,8 +204,8 @@ public final class BffTopupService {
             result = gateway.refund(topupId, refundRef, topup.amount(), refundReason);
         } catch (RuntimeException e) {
             // 网络超时/5xx/系统错误等结果未知：不得回退钱包，保持 REFUNDING 由对账继续处理。
-            System.err.printf("[bff] topup refund outcome unknown id=%s ref=%s error=%s%n",
-                topupId, refundRef, e.getMessage());
+            BffLog.warn("topup_refund_outcome_unknown", "id", topupId,
+                "ref", refundRef, "error", e.getMessage());
             scheduleRefundRetry(topupId, 0, 0);
             return topups.find(topupId).orElse(started);
         }
@@ -262,9 +263,8 @@ public final class BffTopupService {
                 wallets.credit(accountId, amount, "refund-revert:" + refundRef);
                 topups.resetRefund(topupId, refundRef);
             }
-        } catch (IOException | RuntimeException ignored) {
-            System.err.printf("[bff] topup refund revert failed id=%s ref=%s%n",
-                topupId, refundRef);
+        } catch (IOException | RuntimeException e) {
+            BffLog.error("topup_refund_revert_failed", e, "id", topupId, "ref", refundRef);
         }
     }
 
@@ -302,9 +302,9 @@ public final class BffTopupService {
                     "订单没有进行中的退款");
             }
             var updated = completeRefund(topup.provider(), topup.refundRef(), s);
-            System.err.printf("[bff] manual refund reconcile topup=%s ref=%s "
-                    + "action=manual status=%s result=%s%n",
-                topup.id(), topup.refundRef(), s, updated.status());
+            BffLog.info("manual_refund_reconcile", "topupId", topup.id(),
+                "ref", topup.refundRef(), "action", "manual", "status", s,
+                "result", String.valueOf(updated.status()));
             return updated;
         }
 
@@ -328,18 +328,17 @@ public final class BffTopupService {
             if (queryState.isEmpty() || "PROCESSING".equals(queryState)
                     || "NOT_FOUND".equals(queryState)) {
                 scheduleRefundRetry(topup.id(), 0, topup.refundReissueAttempts());
-                System.err.printf("[bff] manual refund reconcile topup=%s ref=%s "
-                        + "action=query result=%s%n",
-                    topup.id(), topup.refundRef(),
-                    queryState.isEmpty() ? "PROCESSING" : queryState);
+                BffLog.info("manual_refund_reconcile", "topupId", topup.id(),
+                    "ref", topup.refundRef(), "action", "query",
+                    "result", queryState.isEmpty() ? "PROCESSING" : queryState);
                 return topup;
             }
             // 渠道终态：SUCCESS 完成，其余（FAILED/CLOSED/ABNORMAL）回退钱包。
             String outcome = "SUCCESS".equals(queryState) ? "SUCCESS" : "FAILED";
             var updated = completeRefund(providerId, topup.refundRef(), outcome);
-            System.err.printf("[bff] manual refund reconcile topup=%s ref=%s "
-                    + "action=query result=%s state=%s%n",
-                topup.id(), topup.refundRef(), queryState, updated.status());
+            BffLog.info("manual_refund_reconcile", "topupId", topup.id(),
+                "ref", topup.refundRef(), "action", "query",
+                "result", queryState, "state", String.valueOf(updated.status()));
             return updated;
         } catch (BffPaymentException e) {
             throw e;
@@ -359,9 +358,9 @@ public final class BffTopupService {
                 "退款记录不存在: " + refundRef));
         if (!refundRef.equals(topup.refundRef())) {
             // 旧退款号的晚到回调：订单已发起新退款，旧结果不能再改当前状态/钱包。
-            System.err.printf("[bff] stale refund callback ignored ref=%s current=%s "
-                    + "topup=%s status=%s order=%s%n", refundRef, topup.refundRef(),
-                topup.id(), status, topup.status());
+            BffLog.warn("stale_refund_callback_ignored", "ref", refundRef,
+                "currentRef", topup.refundRef(), "topupId", topup.id(),
+                "status", status, "orderStatus", String.valueOf(topup.status()));
             return topup;
         }
         if (topup.status() == BffTopup.Status.REFUNDED) return topup;
@@ -405,8 +404,8 @@ public final class BffTopupService {
                         changed++;
                     }
                 } catch (RuntimeException | IOException e) {
-                    System.err.printf("[bff] generic refund finish failed id=%s error=%s%n",
-                        topup.id(), e.getMessage());
+                    BffLog.warn("generic_refund_finish_failed", "id", topup.id(),
+                        "error", e.getMessage());
                     scheduleRefundRetry(topup.id(), due.attempts(), due.reissueAttempts());
                 }
                 continue;
@@ -440,8 +439,8 @@ public final class BffTopupService {
                 var updated = completeRefund(providerId, topup.refundRef(), outcome);
                 if (updated.status() == BffTopup.Status.REFUNDED) changed++;
             } catch (RuntimeException | IOException e) {
-                System.err.printf("[bff] topup refund query failed id=%s ref=%s error=%s%n",
-                    topup.id(), topup.refundRef(), e.getMessage());
+                BffLog.warn("topup_refund_query_failed", "id", topup.id(),
+                    "ref", topup.refundRef(), "error", e.getMessage());
                 scheduleRefundRetry(topup.id(), due.attempts(), due.reissueAttempts());
             }
         }
@@ -460,15 +459,16 @@ public final class BffTopupService {
         try {
             topups.markRefundReissueAttempt(topup.id(), nextReissueAttempts);
         } catch (RuntimeException e) {
-            System.err.printf("[bff] topup refund reissue counter failed id=%s ref=%s error=%s%n",
-                topup.id(), topup.refundRef(), e.getMessage());
+            BffLog.warn("topup_refund_reissue_counter_failed", "id", topup.id(),
+                "ref", topup.refundRef(), "error", e.getMessage());
         }
         BffPaymentProvider.RefundResult result;
         try {
             result = gateway.refund(topup.id(), topup.refundRef(), topup.amount(), reason);
         } catch (RuntimeException e) {
-            System.err.printf("[bff] topup refund reissue unknown id=%s ref=%s attempt=%d error=%s%n",
-                topup.id(), topup.refundRef(), nextReissueAttempts, e.getMessage());
+            BffLog.warn("topup_refund_reissue_unknown", "id", topup.id(),
+                "ref", topup.refundRef(), "attempt", String.valueOf(nextReissueAttempts),
+                "error", e.getMessage());
             scheduleRefundRetry(topup.id(), attempts, nextReissueAttempts);
             return false;
         }
@@ -477,29 +477,28 @@ public final class BffTopupService {
             if ("SUCCESS".equals(state)) {
                 var updated = completeRefund(topup.provider(), topup.refundRef(), "SUCCESS");
                 boolean done = updated.status() == BffTopup.Status.REFUNDED;
-                System.err.printf("[bff] topup refund reissued id=%s ref=%s attempt=%d "
-                        + "result=%s state=%s%n",
-                    topup.id(), topup.refundRef(), nextReissueAttempts, state, updated.status());
+                BffLog.info("topup_refund_reissued", "id", topup.id(),
+                    "ref", topup.refundRef(), "attempt", String.valueOf(nextReissueAttempts),
+                    "result", state, "state", String.valueOf(updated.status()));
                 if (!done) scheduleRefundRetry(topup.id(), attempts, nextReissueAttempts);
                 return done;
             }
             if ("FAILED".equals(state)) {
                 var updated = completeRefund(topup.provider(), topup.refundRef(), "FAILED");
-                System.err.printf("[bff] topup refund reissue rejected id=%s ref=%s attempt=%d "
-                        + "result=%s state=%s%n",
-                    topup.id(), topup.refundRef(), nextReissueAttempts, state, updated.status());
+                BffLog.warn("topup_refund_reissue_rejected", "id", topup.id(),
+                    "ref", topup.refundRef(), "attempt", String.valueOf(nextReissueAttempts),
+                    "result", state, "state", String.valueOf(updated.status()));
                 return false;
             }
-            System.err.printf("[bff] topup refund reissued pending id=%s ref=%s attempt=%d "
-                    + "result=%s%n",
-                topup.id(), topup.refundRef(), nextReissueAttempts,
-                state.isEmpty() ? "UNKNOWN" : state);
+            BffLog.info("topup_refund_reissue_pending", "id", topup.id(),
+                "ref", topup.refundRef(), "attempt", String.valueOf(nextReissueAttempts),
+                "result", state.isEmpty() ? "UNKNOWN" : state);
             scheduleRefundRetry(topup.id(), attempts, nextReissueAttempts);
             return false;
         } catch (IOException | RuntimeException e) {
-            System.err.printf("[bff] topup refund reissue settle failed id=%s ref=%s "
-                    + "attempt=%d error=%s%n",
-                topup.id(), topup.refundRef(), nextReissueAttempts, e.getMessage());
+            BffLog.warn("topup_refund_reissue_settle_failed", "id", topup.id(),
+                "ref", topup.refundRef(), "attempt", String.valueOf(nextReissueAttempts),
+                "error", e.getMessage());
             scheduleRefundRetry(topup.id(), attempts, nextReissueAttempts);
             return false;
         }
@@ -520,8 +519,7 @@ public final class BffTopupService {
             topups.markRefundChecked(id,
                 java.time.Instant.now().plusSeconds(backoff), attempts + 1, reissueAttempts);
         } catch (RuntimeException e) {
-            System.err.printf("[bff] topup refund schedule failed id=%s error=%s%n",
-                id, e.getMessage());
+            BffLog.warn("topup_refund_schedule_failed", "id", id, "error", e.getMessage());
         }
     }
 

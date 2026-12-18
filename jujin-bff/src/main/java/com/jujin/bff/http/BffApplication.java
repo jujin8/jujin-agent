@@ -1,6 +1,7 @@
 package com.jujin.bff.http;
 
 import com.jujin.bff.json.BffJson;
+import com.jujin.bff.obs.BffLog;
 import com.jujin.bff.security.BffJwt;
 import com.jujin.bff.security.BffSignature;
 import com.jujin.bff.model.BffBill;
@@ -132,7 +133,7 @@ public final class BffApplication {
             Long.parseLong(env("BFF_REFRESH_TOKEN_CLEANUP_INTERVAL_SECONDS", "3600")));
         var runtime = start(port, config);
         Runtime.getRuntime().addShutdownHook(new Thread(runtime::close, "bff-shutdown"));
-        System.out.println("jujin-bff listening on 0.0.0.0:" + port);
+        BffLog.info("listening", "address", "0.0.0.0:" + port);
     }
 
     public static BffRuntime start(int port, Config config) throws IOException {
@@ -194,15 +195,17 @@ public final class BffApplication {
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.reconcile(result.checked(), result.settled(), result.failed(),
                             result.pending(), durationMs);
-                        System.err.printf("[bff] maintenance event=reconcile durationMs=%d "
-                                + "checked=%d settled=%d failed=%d pending=%d%n",
-                            durationMs, result.checked(), result.settled(),
-                            result.failed(), result.pending());
+                        BffLog.info("maintenance", "job", "reconcile",
+                            "durationMs", String.valueOf(durationMs),
+                            "checked", String.valueOf(result.checked()),
+                            "settled", String.valueOf(result.settled()),
+                            "failed", String.valueOf(result.failed()),
+                            "pending", String.valueOf(result.pending()));
                     } catch (RuntimeException e) {
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.reconcileFailed(durationMs);
-                        System.err.printf("[bff] maintenance event=reconcile_failed "
-                            + "durationMs=%d error=%s%n", durationMs, e.getMessage());
+                        BffLog.error("maintenance", e, "job", "reconcile_failed",
+                            "durationMs", String.valueOf(durationMs));
                     }
                 }, seconds, seconds, TimeUnit.SECONDS);
             }
@@ -222,21 +225,21 @@ public final class BffApplication {
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.cleanup(refreshPurged, loginPurged, durationMs);
                         var snapshot = stats.snapshot();
-                        System.err.printf("[bff] maintenance event=cleanup durationMs=%d "
-                                + "refreshPurged=%d loginWindowsPurged=%d paymentEventsArchived=%d "
-                                + "staleClaimsPurged=%d "
-                                + "loginRateLimited=%d loginRateUnavailable=%d "
-                                + "cleanupFailures=%d%n",
-                            durationMs, refreshPurged, loginPurged, paymentEventsArchived,
-                            staleClaimsPurged,
-                            snapshot.loginRateLimited(), snapshot.loginRateUnavailable(),
-                            snapshot.cleanupFailures());
+                        BffLog.info("maintenance", "job", "cleanup",
+                            "durationMs", String.valueOf(durationMs),
+                            "refreshPurged", String.valueOf(refreshPurged),
+                            "loginWindowsPurged", String.valueOf(loginPurged),
+                            "paymentEventsArchived", String.valueOf(paymentEventsArchived),
+                            "staleClaimsPurged", String.valueOf(staleClaimsPurged),
+                            "loginRateLimited", String.valueOf(snapshot.loginRateLimited()),
+                            "loginRateUnavailable", String.valueOf(snapshot.loginRateUnavailable()),
+                            "cleanupFailures", String.valueOf(snapshot.cleanupFailures()));
                     } catch (Exception e) {
                         long durationMs = (System.nanoTime() - started) / 1_000_000;
                         stats.cleanupFailed(durationMs);
-                        System.err.printf("[bff] maintenance event=cleanup_failed durationMs=%d "
-                            + "cleanupFailures=%d error=%s%n", durationMs,
-                            stats.snapshot().cleanupFailures(), e.getMessage());
+                        BffLog.error("maintenance", e, "job", "cleanup_failed",
+                            "durationMs", String.valueOf(durationMs),
+                            "cleanupFailures", String.valueOf(stats.snapshot().cleanupFailures()));
                     }
                 }, seconds, seconds, TimeUnit.SECONDS);
             }

@@ -89,4 +89,10 @@ assert s.get("tasks"), s
 assert "recentRuns" in s, s
 ' || { echo "✗ /internal/v1/scheduler 云视角异常" >&2; tail -60 "$LOG" >&2; exit 1; }
 
-echo "✓ cloud agent smoke 通过（health/scheduler leader/recentRuns）"
+# Prometheus /metrics 在 cloud 走 CloudAuthFilter，必须带内部 JWT。
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/metrics")" = "401" ] \
+    || { echo "✗ /metrics 未受内部 JWT 保护" >&2; tail -60 "$LOG" >&2; exit 1; }
+curl -sf -H "Authorization: Bearer $TOKEN" "$BASE/metrics" | grep -q 'freeway_http_requests_total' \
+    || { echo "✗ /metrics 缺少 Freeway HTTP 指标" >&2; tail -60 "$LOG" >&2; exit 1; }
+
+echo "✓ cloud agent smoke 通过（health/scheduler leader/recentRuns/metrics）"

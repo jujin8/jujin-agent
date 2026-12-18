@@ -30,6 +30,12 @@ class HttpExecutorTest {
         }
         long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
         assertTrue(elapsedMs < 15_000, "request without timeout should be bounded, took " + elapsedMs + "ms");
+
+        var latency = HttpExecutor.latencyStats().get("127.0.0.1");
+        assertNotNull(latency, "失败请求也应进入 host 延迟统计（供 /api/metrics adapters 使用）");
+        assertTrue(latency.requests() >= 1);
+        assertTrue(latency.minMillis() >= 0);
+        assertTrue(latency.maxMillis() >= latency.minMillis());
     }
 
     @Test

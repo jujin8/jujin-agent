@@ -1,8 +1,10 @@
 package com.jujin.agent.app;
 
+import com.jujin.agent.llm.LlmUsageTracker;
 import com.jujin.agent.market.event.MetricEvent;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.Freeway;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -13,6 +15,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * Test MetricsCollector event handling and report generation.
  */
 class MetricsCollectorTest {
+
+    @BeforeEach
+    void resetUsageTracker() {
+        LlmUsageTracker.reset();
+    }
 
     private EventBus createEventBus() {
         // Create minimal container with EventBus
@@ -110,5 +117,22 @@ class MetricsCollectorTest {
         assertNotNull(report.adapters());
         assertNotNull(report.diagnosis());
         assertNotNull(report.llm());
+    }
+
+    @Test
+    void testLlmTokensComeFromRealUsageTrackerAndUnknownCostIsNotZeroDollars() {
+        var bus = createEventBus();
+        var collector = new MetricsCollector(bus);
+
+        assertNull(collector.report().dataCollection());
+        assertEquals(0L, collector.report().llm().tokensUsed());
+        assertEquals("-", collector.report().llm().estimatedCost());
+
+        LlmUsageTracker.record("fast", 1000, 200, 800, 200, 120);
+        LlmUsageTracker.record("deep", 500, 100, 400, 100, 80);
+
+        var llm = collector.report().llm();
+        assertEquals(1800L, llm.tokensUsed(), "prompt + completion token 必须反映真实用量");
+        assertEquals("-", llm.estimatedCost(), "没有计价源时不能伪造 $0.00");
     }
 }

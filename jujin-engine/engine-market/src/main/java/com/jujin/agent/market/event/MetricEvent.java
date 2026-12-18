@@ -27,9 +27,6 @@ public sealed interface MetricEvent {
     /** Diagnosis failed with error. */
     record DiagnosisFailure(String code, String market, String error) implements MetricEvent {}
 
-    /** LLM token usage event. */
-    record LlmTokenUsage(String model, int tokensUsed, double estimatedCost) implements MetricEvent {}
-
     /** Data collection event. */
     record DataCollectionComplete(int stockCount, long durationMs) implements MetricEvent {}
 }

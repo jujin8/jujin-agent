@@ -2,6 +2,7 @@ package com.jujin.bff.http;
 
 import com.jujin.bff.billing.BffBillingService;
 import com.jujin.bff.billing.BffStreamTap;
+import com.jujin.bff.obs.BffLog;
 import com.jujin.bff.security.BffJwt;
 import com.sun.net.httpserver.HttpExchange;
 
@@ -50,12 +51,15 @@ final class BffProxy {
             response = UPSTREAM.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            logUpstreamError(exchange, external, requestId, 502, "UPSTREAM_INTERRUPTED", e);
             sendUpstreamError(exchange, 502, "UPSTREAM_INTERRUPTED", "upstream_interrupted");
             return;
         } catch (java.net.http.HttpTimeoutException e) {
+            logUpstreamError(exchange, external, requestId, 504, "UPSTREAM_TIMEOUT", e);
             sendUpstreamError(exchange, 504, "UPSTREAM_TIMEOUT", "upstream_timeout");
             return;
         } catch (IOException e) {
+            logUpstreamError(exchange, external, requestId, 502, "UPSTREAM_UNAVAILABLE", e);
             sendUpstreamError(exchange, 502, "UPSTREAM_UNAVAILABLE", "upstream_unavailable");
             return;
         }
@@ -67,7 +71,7 @@ final class BffProxy {
             try (InputStream in = response.body()) {
                 bytes = in.readAllBytes();
             }
-            recordBillIfNeeded(external, response.statusCode(), bytes, claims, billing);
+            recordBillIfNeeded(external, response.statusCode(), bytes, claims, billing, requestId);
             BffApplication.send(exchange, response.statusCode(), contentType, bytes);
             return;
         }
@@ -90,12 +94,21 @@ final class BffProxy {
                 }
                 // 在关闭下游响应之前完成扣费：客户端收到 EOF 后立即查钱包/账单
                 // 必须能看到已结算状态，不能依赖一个异步 finally 的竞态。
-                settle(tap.turnEnd(), claims, billing);
+                settle(tap.turnEnd(), claims, billing, requestId);
                 settled = true;
             }
         } finally {
-            if (!settled) settle(tap.turnEnd(), claims, billing);
+            if (!settled) settle(tap.turnEnd(), claims, billing, requestId);
         }
+    }
+
+    private static void logUpstreamError(HttpExchange exchange, String externalPath,
+                                         String requestId, int status, String code,
+                                         Exception error) {
+        BffLog.warn("upstream_error", "requestId", requestId,
+            "method", exchange.getRequestMethod(), "path", externalPath,
+            "status", String.valueOf(status), "code", code,
+            "error", error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
     }
 
     private static void sendUpstreamError(HttpExchange exchange, int status, String code,
@@ -106,18 +119,20 @@ final class BffProxy {
     }
 
     private static void settle(BffStreamTap.TurnRef ref, BffJwt.Claims claims,
-                               BffBillingService billing) {
+                               BffBillingService billing, String requestId) {
         if (ref == null) return;
         try {
             billing.settleTurn(claims.userId(), claims.accountId(),
                 ref.sessionId(), ref.turnId());
         } catch (IOException | RuntimeException e) {
-            System.err.println("[bff] SSE turn_end 账单处理失败: " + e.getMessage());
+            BffLog.error("sse_billing_failed", e, "requestId", requestId,
+                "sessionId", ref.sessionId(), "turnId", ref.turnId());
         }
     }
 
     private static void recordBillIfNeeded(String externalPath, int status, byte[] body,
-                                           BffJwt.Claims claims, BffBillingService billing) {
+                                           BffJwt.Claims claims, BffBillingService billing,
+                                           String requestId) {
         String prefix = BffApplication.EXTERNAL_PREFIX + "billing/turns/";
         if (!externalPath.startsWith(prefix) || (status != 200 && status != 404)) return;
         String rest = externalPath.substring(prefix.length());
@@ -131,7 +146,8 @@ final class BffProxy {
                     new String(body, StandardCharsets.UTF_8));
             }
         } catch (IOException | RuntimeException e) {
-            System.err.println("[bff] turn_bill 记账失败: " + e.getMessage());
+            BffLog.error("turn_billing_failed", e, "requestId", requestId,
+                "sessionId", parts[0], "turnId", parts[1]);
         }
     }
 

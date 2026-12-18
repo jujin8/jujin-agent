@@ -3,6 +3,27 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 可观测性审计（2026-12-18）
+
+- Freeway HTTP 指标补齐：local-app 此前未装配 `ObserveModule`，容器对 `Metrics` 回退 `NoopMetrics`，
+  请求量/耗时/4xx/5xx/连接指标全部被丢弃；现引入 `freeway-cloud` 并装配 `ObserveModule`，
+  local `/metrics` 输出真实 Prometheus 指标并启用请求 tracing。cloud 的 `CloudModule` 已内含
+  `ObserveModule`，新增带内部 JWT 的 `/metrics` 可读与无 token 401 回归断言；`smoke-agent.sh` /
+  `smoke-cloud.sh` 增加 `/metrics` 校验。
+- `/api/metrics` 去假数据：`tokensUsed` 改读 `LlmUsageTracker` 进程级真实快照，删除无生产者的
+  `LlmTokenUsage` 事件；没有进程级计价源时 `estimatedCost` 返回 `"-"`（不再伪造 `$0.00`）；
+  `adapters` 直接读取 `HttpExecutor.latencyStats()` 的按 host 请求数/平均/最小/最大耗时，
+  不再恒为空（`AdapterLatency` 事件保留为扩展入口）。
+- BFF 日志结构化：BFF 全部 `System.out/err` 打印收敛为 `BffLog`（UTC ISO-8601 时间戳 + 级别 +
+  `[bff] event=... key=value`，info→stdout、warn/error→stderr，异常附堆栈）；新增非健康探针
+  `http_request` 访问日志（method/path/status/durationMs/requestId），响应统一带校验后的
+  `X-Request-Id`；上游超时/不可用/未处理异常与 SSE 结算、turn 记账失败均带请求上下文记录；
+  钱包退款与账单告警日志保留原字段并补级别。
+- 文档与测试：`docs/configuration.md` 增补访问日志开关与 `/metrics` / `/api/metrics` 口径；
+  新增 `MetricsCollector` 真实 LLM token、`HttpExecutor` host 延迟统计、`BffLog` 转义与 BFF
+  requestId/响应头回归测试。
+- 验证：`TZ=UTC mvn -o -DskipFrontend=true -Dtest='*,!HotMoneyOnlineFallbackTest,!TencentQuoteClientTest' -Dsurefire.failIfNoSpecifiedTests=false verify` 通过（本机外网不可达仅排除两条真实外网测试）；BFF 143 项测试通过；`smoke-agent.sh` 与 `smoke-cloud.sh` 通过。
+
 ## Public 仓库安全与供应链审计（2026-12-18）
 
 - GitHub 权限/安全设置：开启 Secret scanning 与 push protection、Dependabot security updates；

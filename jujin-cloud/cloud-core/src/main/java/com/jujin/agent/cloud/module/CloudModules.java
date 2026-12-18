@@ -56,7 +56,7 @@ public final class CloudModules {
         modules.add(new FlowModule());
         // Nginx → BFF → Agent 固定拓扑：只使用 freeway-cloud 的通用能力，
         // 不做注册/发现；BFF 侧由 BFF_AGENT_URL 固定 Agent 地址。
-        modules.add(new CloudModule());
+        modules.add(new CloudModule()); // 内含 ObserveModule：真实 Metrics + Prometheus /metrics + tracing
         modules.add(new HttpModule());
         return new Composition(modules, webSupport);
     }

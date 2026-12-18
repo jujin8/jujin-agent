@@ -7,6 +7,7 @@ import com.jujin.bff.billing.BffPaymentException;
 import com.jujin.bff.billing.payment.BffPaymentProvider;
 import com.jujin.bff.billing.payment.BffPaymentProviderRegistry;
 import com.jujin.bff.json.BffJson;
+import com.jujin.bff.obs.BffLog;
 import com.jujin.bff.model.BffBill;
 import com.jujin.bff.model.BffTopup;
 import com.jujin.bff.model.BffWalletTransaction;
@@ -72,16 +73,27 @@ final class BffHttpRouter {
         this.paymentEvents = paymentEvents;
     }
 
+    private static final java.util.regex.Pattern REQUEST_ID =
+        java.util.regex.Pattern.compile("[A-Za-z0-9._-]{1,64}");
+
     void handle(HttpExchange exchange) throws IOException {
+        long startedNanos = System.nanoTime();
+        String method = exchange.getRequestMethod();
+        String path = exchange.getRequestURI().getPath();
+        String requestId = requestId(exchange);
+        exchange.getResponseHeaders().set("X-Request-Id", requestId);
         try (exchange) {
             try {
-                route(exchange);
+                route(exchange, requestId);
             } catch (BffBodies.TooLarge e) {
+                BffLog.warn("request_too_large", "requestId", requestId,
+                    "method", method, "path", path);
                 sendJson(exchange, 413, BffJson.error("PAYLOAD_TOO_LARGE", e.getMessage()));
             } catch (RuntimeException | IOException e) {
                 // route() 内底层异常（Postgres 故障、上游连接失败、认证/账单 IOException）若逃出
                 // HttpHandler，com.sun.net.httpserver 会直接断连不给任何 JSON/状态码。
-                System.err.println("[bff] unhandled request error: " + e);
+                BffLog.error("request_unhandled_error", e, "requestId", requestId,
+                    "method", method, "path", path);
                 if (exchange.getResponseCode() == -1) {
                     try {
                         sendJson(exchange, 500, BffJson.error("INTERNAL_ERROR", "internal_error"));
@@ -89,11 +101,36 @@ final class BffHttpRouter {
                         // 客户端已断开，无法再写响应
                     }
                 }
+            } finally {
+                int status = exchange.getResponseCode();
+                long durationMs = (System.nanoTime() - startedNanos) / 1_000_000;
+                if (!quietProbe(path, status)) {
+                    BffLog.info("http_request", "requestId", requestId,
+                        "method", method, "path", path,
+                        "status", String.valueOf(status),
+                        "durationMs", String.valueOf(durationMs));
+                }
             }
         }
     }
 
-    private void route(HttpExchange exchange) throws IOException {
+    /** 成功的基础探针不逐条刷 access log；失败（如 readyz 503）仍记录。 */
+    private static boolean quietProbe(String path, int status) {
+        if (status >= 400) return false;
+        return "/healthz".equals(path) || "/readyz".equals(path) || "/meta".equals(path);
+    }
+
+    /** 只接受安全短字符的 X-Request-Id；否则生成新的，避免日志/上游头注入。 */
+    private static String requestId(HttpExchange exchange) {
+        String raw = exchange.getRequestHeaders().getFirst("X-Request-Id");
+        if (raw != null) {
+            String stripped = raw.strip();
+            if (REQUEST_ID.matcher(stripped).matches()) return stripped;
+        }
+        return UUID.randomUUID().toString();
+    }
+
+    private void route(HttpExchange exchange, String requestId) throws IOException {
             String path = exchange.getRequestURI().getPath();
             if ("/healthz".equals(path)) {
                 sendJson(exchange, 200, BffApplication.HEALTH_JSON);
@@ -211,8 +248,6 @@ final class BffHttpRouter {
                 sendJson(exchange, 404, BffJson.error("NOT_FOUND", "not_found"));
                 return;
             }
-            String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
-            if (requestId == null || requestId.isBlank()) requestId = UUID.randomUUID().toString();
             String internal = BffJwt.mint(config.agentJwtSecret(), config.agentIssuer(),
                 config.agentAudience(), claims.userId(), claims.accountId(), requestId,
                 Instant.now(), 60);

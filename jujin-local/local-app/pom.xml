@@ -63,6 +63,8 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-boot</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-flow</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>
+        <!-- 可观测性：ObserveModule 绑定真实 Metrics（默认是 NoopMetrics）并注册 Prometheus /metrics。 -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-cloud</artifactId></dependency>
 
         <!-- Third-party -->
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
