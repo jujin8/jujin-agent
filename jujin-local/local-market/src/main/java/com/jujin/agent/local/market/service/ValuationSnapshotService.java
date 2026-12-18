@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.service;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.local.storage.db.PayloadStore;
 import com.jujin.agent.storage.port.ValuationRecord;
 import com.jujin.agent.storage.port.ValuationSnapshotPort;
@@ -33,7 +35,7 @@ public final class ValuationSnapshotService implements ValuationSnapshotPort {
 
     @Override
     public Optional<Snapshot> valuation(LocalDate dateOrNull) {
-        LocalDate requested = dateOrNull != null ? dateOrNull : LocalDate.now();
+        LocalDate requested = dateOrNull != null ? dateOrNull : MarketTime.today();
         long version = store.writeVersion();
         var hit = cached;
         if (hit != null && hit.requested().equals(requested) && hit.version() == version) {

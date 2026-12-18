@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.maintenance;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.local.storage.db.FactorArchive;
 import com.jujin.agent.storage.contract.FactorArchiveManifest;
@@ -91,7 +93,7 @@ public class FactorArchiveMaintenance implements com.jujin.agent.storage.mainten
             () -> WriteGate.shared().isWriteInProgress(),
             FactorArchiveMaintenance::defaultUsableSpace,
             FactorArchiver::run,
-            () -> LocalDate.now().getYear(),
+            () -> MarketTime.today().getYear(),
             Duration.ofSeconds(2));
     }
 

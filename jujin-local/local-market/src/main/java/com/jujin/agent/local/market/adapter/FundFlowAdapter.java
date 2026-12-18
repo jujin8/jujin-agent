@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.adapter;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.local.storage.db.FundFlowCache;
 import com.jujin.agent.storage.port.FundFlowWritePort;
 
@@ -46,7 +48,7 @@ public final class FundFlowAdapter implements SourceAdapter {
             var text = FundFlowClient.format(ff, nb);
             if (text == null || text.isBlank() || text.contains("暂不可用")) return List.of();
             if (flowCache != null) {
-                try { flowCache.append(code, text, LocalDate.now()); }
+                try { flowCache.append(code, text, MarketTime.today()); }
                 catch (Exception e) { /* best-effort persist */ }
             }
             return List.of(new DataItem(DataCategory.FLOW, "fund-flow", "eastmoney", 7,

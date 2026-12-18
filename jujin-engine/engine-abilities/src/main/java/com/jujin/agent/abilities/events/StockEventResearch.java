@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.events;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.derive.EventText;
 
 import com.jujin.agent.market.derive.EventImpactCalculator;
@@ -54,7 +56,7 @@ final class StockEventResearch {
         boolean includeNews = ToolArgs.boolArg(args, "includeNews", true);
         boolean includeAnnouncements = ToolArgs.boolArg(args, "includeAnnouncements", true);
 
-        LocalDate asOf = LocalDate.now();
+        LocalDate asOf = MarketTime.today();
         LocalDate since = asOf.minusDays(days);
         var events = new ArrayList<Event>();
 
@@ -153,7 +155,7 @@ final class StockEventResearch {
             return ToolResult.failed("classification 必须是 auto、official 或 title。");
         }
 
-        LocalDate asOf = LocalDate.now();
+        LocalDate asOf = MarketTime.today();
         LocalDate since = asOf.minusDays(days);
         List<EventInput> inputs;
         try {

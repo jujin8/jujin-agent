@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.collect;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.collect.DataBackfillReadPorts;
 import com.jujin.agent.storage.StockInfo;
 
@@ -225,7 +227,7 @@ public final class DataBackfillService {
             String end = p.klineWindows.get(0).end;
             if (end != null) {
                 long gapDays = java.time.temporal.ChronoUnit.DAYS.between(
-                    LocalDate.parse(end), LocalDate.now());
+                    LocalDate.parse(end), MarketTime.today());
                 // 小缺口交给每日 collect；只有明显停机才自动补窗口，避免每天全市场重扫。
                 if (gapDays < gapDays()) return;
             }
@@ -450,9 +452,9 @@ public final class DataBackfillService {
         p.floorDate = floor;
         p.windowDays = days;
         if (kline && (reset || p.klineWindows.isEmpty())) {
-            p.klineWindows = generateWindows(LocalDate.parse(floor), LocalDate.now(), days);
+            p.klineWindows = generateWindows(LocalDate.parse(floor), MarketTime.today(), days);
         } else if (kline && !p.klineWindows.isEmpty()) {
-            appendNewestGap(p, days, LocalDate.now());
+            appendNewestGap(p, days, MarketTime.today());
         }
         // 显式请求的阶段先落成 pending：启动响应/percent 才能看出"还有活要干"，
         // 不会用上一次已完成阶段的 100% 冒充本轮进度；已完成阶段重新请求则重跑。
@@ -706,7 +708,7 @@ public final class DataBackfillService {
     /** 周/月线从本地 raw 日线派生，不再走网络。 */
     private void backfillPeriods(String code) {
         if (periodRebuild == null) return;
-        periodRebuild.rebuildOne(code, floorDate(), LocalDate.now());
+        periodRebuild.rebuildOne(code, floorDate(), MarketTime.today());
     }
 
     private List<String> allCodesFromIndex() {
@@ -813,7 +815,7 @@ public final class DataBackfillService {
             var earliest = readPorts.fundamentals().earliestDate(code);
             // 检查基本面深度：需要覆盖到 sinceDate 且至少有 2 年数据（YoY 增长需同比2期）
             if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) {
-                var lines = readPorts.fundamentals().queryHistory(code, LocalDate.now(), 90, 16);
+                var lines = readPorts.fundamentals().queryHistory(code, MarketTime.today(), 90, 16);
                 if (lines.size() >= 2) {
                     var years = new java.util.HashSet<String>();
                     for (String line : lines) {
@@ -827,7 +829,7 @@ public final class DataBackfillService {
                 }
             }
         } else {
-            if (!readPorts.fundamentals().queryHistory(code, LocalDate.now(), 90, 1).isEmpty()) return;
+            if (!readPorts.fundamentals().queryHistory(code, MarketTime.today(), 90, 1).isEmpty()) return;
         }
         dataFeed.collect(DataTopic.FINANCIALS, code, Market.CN);
     }
@@ -836,11 +838,11 @@ public final class DataBackfillService {
         if (sinceDate != null) {
             var latest = readPorts.news().latestDate(code);
             var earliest = readPorts.news().earliestDate(code);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))
+            if (latest.isPresent() && !latest.get().isBefore(MarketTime.today().minusDays(1))
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
             var latest = readPorts.news().latestDate(code);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
+            if (latest.isPresent() && !latest.get().isBefore(MarketTime.today().minusDays(1))) return;
         }
         dataFeed.collect(DataTopic.NEWS, code, Market.CN);
     }
@@ -858,7 +860,7 @@ public final class DataBackfillService {
      */
     private void backfillConsensus(String code) throws Exception {
         var last = readPorts.consensus().latestDate(code);
-        if (last.isPresent() && !last.get().isBefore(LocalDate.now().minusDays(7))) return;
+        if (last.isPresent() && !last.get().isBefore(MarketTime.today().minusDays(7))) return;
         consensusCollector.collect(code);
     }
 

@@ -18,6 +18,7 @@ import com.jujin.agent.storage.model.KlinePeriod;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import com.jujin.agent.storage.MarketTime;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -127,7 +128,7 @@ public final class CloudMarketDataGateway implements MarketDataGateway {
 
     private List<? extends KLineBar> load(StockIdentity stock, KlinePeriod period, int days) {
         if (stock == null) return List.of();
-        var to = LocalDate.now();
+        var to = MarketTime.today(stock.market());
         var from = to.minusDays(days);
         var bars = IndexCatalog.isCnBenchmark(stock.code())
             ? klines.queryIndex(stock.code(), stock.market(), period, from, to)

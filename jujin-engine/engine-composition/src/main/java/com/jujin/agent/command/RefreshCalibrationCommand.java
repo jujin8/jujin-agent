@@ -1,5 +1,7 @@
 package com.jujin.agent.command;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.judgment.LedgerStats;
 import com.jujin.agent.runtime.command.CommandDescriptor;
 import com.jujin.agent.runtime.command.CommandHandler;
@@ -63,7 +65,7 @@ public final class RefreshCalibrationCommand implements CommandHandler {
         var data = new LinkedHashMap<String, Object>();
         data.put("account", context.accountId());
         data.put("source", source);
-        data.put("asOf", LocalDate.now().toString());
+        data.put("asOf", MarketTime.today().toString());
         data.put("usableRows", s.totalRows());
         data.put("samples", samples);
         data.put("unknownConfidenceRows", s.unknownConfidenceRows());

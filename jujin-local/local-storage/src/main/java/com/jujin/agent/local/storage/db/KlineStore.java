@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import com.jujin.agent.storage.MarketTime;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -218,7 +219,7 @@ public final class KlineStore implements com.jujin.agent.storage.port.KlineReadP
      */
     public List<LocalDate> detectGaps(String code, Market market, KlinePeriod period, int tolerance) {
         var bars = query(code, market, period,
-            LocalDate.of(2000, 1, 1), LocalDate.now());
+            LocalDate.of(2000, 1, 1), MarketTime.today(market));
         if (bars.size() < 2) return List.of();
         var gaps = new ArrayList<LocalDate>();
         LocalDate prev = bars.get(0).date();
@@ -347,7 +348,7 @@ public final class KlineStore implements com.jujin.agent.storage.port.KlineReadP
     private List<KLineBar> sanitize(List<? extends KLineBar> bars, String code, Market market,
                                     long maxVolume) {
         var keep = new ArrayList<KLineBar>(bars.size());
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today(market);
         int dropped = 0;
         for (var b : bars) {
             if (b.date() == null || b.date().getDayOfWeek().getValue() >= 6

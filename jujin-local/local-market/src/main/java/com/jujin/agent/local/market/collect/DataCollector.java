@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.collect;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.local.storage.db.AdjustmentDriftDetector;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.local.storage.db.KlineStore;
@@ -402,7 +404,7 @@ public final class DataCollector implements com.jujin.agent.market.source.Market
     private CollectResult collectIfStale(Iterable<String> codes, int maxAgeDays,
                                          SourceRouteProfile profile, Set<String> skipAdapters,
                                          Set<String> onlyAdapters) {
-        LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
+        LocalDate cutoff = MarketTime.today().minusDays(maxAgeDays);
         var codeList = toList(codes);   // 物化一次，避免双重迭代计数
         int total = 0, i = 0, skipped = 0, succeeded = 0, failedCount = 0, count = codeList.size();
         for (String code : codeList) {
@@ -505,7 +507,7 @@ public final class DataCollector implements com.jujin.agent.market.source.Market
      * @return 成功更新的指数个数
      */
     public int collectIndexes() {
-        return collectIndexes(LocalDate.now().minusDays(45));
+        return collectIndexes(MarketTime.today().minusDays(45));
     }
 
     public int collectIndexes(LocalDate since) {
@@ -516,7 +518,7 @@ public final class DataCollector implements com.jujin.agent.market.source.Market
         int ok = 0;
         for (var e : INDEX_SYMBOLS.entrySet()) {
             try {
-                var bars = fqClient.fetchIndexDaily(e.getKey(), since, LocalDate.now());
+                var bars = fqClient.fetchIndexDaily(e.getKey(), since, MarketTime.today());
                 if (!bars.isEmpty()) {
                     if (ingestor != null) {
                         ingestor.ingestIndex(TencentFqKLineAdapter.rawDescriptor(),

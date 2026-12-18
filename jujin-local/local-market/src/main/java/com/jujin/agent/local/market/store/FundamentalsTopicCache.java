@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.store;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicCache;
 import com.jujin.agent.local.storage.db.FinDataStore;
@@ -35,7 +37,7 @@ public final class FundamentalsTopicCache implements TopicCache {
     @Override
     public List<DataItem> load(DataSession session, DataTopic topic) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var content = finDataStore.query(session.code(), ref);
             if (content.isBlank()) return List.of();
             // 新鲜度修复：时间戳用最新财报日期（≤ref），而非读取时刻 —
@@ -53,6 +55,6 @@ public final class FundamentalsTopicCache implements TopicCache {
     }
 
     private static Instant atDay(LocalDate d) {
-        return d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant();
+        return d.atStartOfDay(MarketTime.CN_ZONE).toInstant();
     }
 }

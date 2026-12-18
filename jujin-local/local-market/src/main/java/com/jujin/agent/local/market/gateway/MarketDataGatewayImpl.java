@@ -33,6 +33,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.jujin.agent.storage.MarketTime;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
@@ -159,12 +160,12 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
     public List<? extends KLineBar> getKLine(StockIdentity stock,
                                               KlinePeriod period, int minBars,
                                               Freshness freshness) {
-        LocalDate to = LocalDate.now();
+        LocalDate to = MarketTime.today(stock.market());
         LocalDate from = to.minusDays(minBars + 10L);
         var code = stock.code(); var market = stock.market();
         var bars = klines.query(code, market, period, from, to);
 
-        if (isFreshEnough(bars, freshness)) return bars;
+        if (isFreshEnough(bars, freshness, market)) return bars;
 
         try {
             // 无论 fetched 计数如何都重查：fetchAndStoreKLine 可能经
@@ -203,13 +204,13 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
     // ═══════════════════════════════════════════════════════════════
 
     /** 判断 K 线数据新鲜度是否满足要求。 */
-    private static boolean isFreshEnough(List<? extends KLineBar> bars, Freshness freshness) {
+    private static boolean isFreshEnough(List<? extends KLineBar> bars, Freshness freshness, Market market) {
         if (bars == null || bars.isEmpty()) return false;
         if (freshness == Freshness.REALTIME) return false; // K 线不支持实时
         if (freshness == Freshness.ANY) return true;
         LocalDate latest = bars.get(bars.size() - 1).date();
         if (latest == null) return false;
-        return ChronoUnit.DAYS.between(latest, LocalDate.now()) <= freshness.maxDays();
+        return ChronoUnit.DAYS.between(latest, MarketTime.today(market)) <= freshness.maxDays();
     }
 
     /**
@@ -238,7 +239,7 @@ public final class MarketDataGatewayImpl implements MarketDataGateway {
             // 周/月线兜底：从本地日线派生聚合（读原始价——周/月线与日线同为不复权口径）
             try {
                 var daily = klines.queryRaw(code, market, KlinePeriod.DAILY,
-                    LocalDate.now().minusDays(1000), LocalDate.now());
+                    MarketTime.today(market).minusDays(1000), MarketTime.today(market));
                 if (daily != null && daily.size() >= 20) {
                     if (period == KlinePeriod.WEEKLY) {
                         var w = TechnicalSummary.computeWeekly(daily);

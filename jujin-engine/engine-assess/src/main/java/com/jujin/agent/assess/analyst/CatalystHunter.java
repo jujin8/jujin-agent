@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.render.AnalystPrompts;
 import com.jujin.agent.runtime.prompt.PromptSection;
 import com.jujin.agent.runtime.prompt.PromptSections;
@@ -58,7 +60,7 @@ public final class CatalystHunter {
         // Ground the LLM in the diagnosis date and latest known report dates.
         // asOf 前视防护：回测/历史模式注入诊断日，而不是今天。
         LocalDate asOf = ctx.getAs(KEY.BACKTEST_DATE);
-        if (asOf == null) asOf = java.time.LocalDate.now();
+        if (asOf == null) asOf = MarketTime.today();
         PromptSections.add(sections, "stock",
             (identity != null ? AnalystData.anchor(identity, info)
                               : AnalystData.anchor(name, code))

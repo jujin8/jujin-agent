@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.adapter;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.DataUtils;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.local.storage.db.KlineStore;
@@ -44,7 +46,7 @@ public final class DbKLineAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
-        var bars = repo.query(code, Market.CN, LocalDate.now().minusDays(60), LocalDate.now());
+        var bars = repo.query(code, Market.CN, MarketTime.today().minusDays(60), MarketTime.today());
         if (bars.isEmpty()) return List.of();
         var content = DataUtils.formatKlineBars(bars, "日K线", "本地存储", 60);
         return List.of(new DataItem(DataCategory.MARKET, "kline", "db-kline", 8,

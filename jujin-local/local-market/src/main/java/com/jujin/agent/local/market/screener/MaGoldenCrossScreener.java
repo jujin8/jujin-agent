@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.screener;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.model.GlobalQuote;
 import com.jujin.agent.market.client.TencentFqKLineClient;
 import com.jujin.agent.storage.Market;
@@ -33,7 +35,7 @@ public final class MaGoldenCrossScreener {
         for (var q : quotes) {
             try {
                 var bars = kline.fetch(q.code(), Market.CN,
-                    LocalDate.now().minusDays(80), LocalDate.now());
+                    MarketTime.today().minusDays(80), MarketTime.today());
                 if (bars.size() < 21) continue;
                 checkCross("MA5↑MA20", bars, 5, 20, q.code()).ifPresent(results::add);
                 checkCross("MA5↑MA10", bars, 5, 10, q.code()).ifPresent(results::add);

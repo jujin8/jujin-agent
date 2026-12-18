@@ -1,5 +1,7 @@
 package com.jujin.agent.migration;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.config.StoragePaths;
@@ -50,7 +52,7 @@ public final class KLineVolumeFix {
                 String code = fn.substring(0, fn.length() - 4);
 
                 var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
-                    java.time.LocalDate.ofEpochDay(0), java.time.LocalDate.now().plusDays(1));
+                    java.time.LocalDate.ofEpochDay(0), com.jujin.agent.storage.MarketTime.today().plusDays(1));
                 if (bars.size() < 50) continue;
                 long[] vols = bars.stream().mapToLong(KLineBar::volume).toArray();
 

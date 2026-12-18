@@ -1,4 +1,6 @@
 package com.jujin.agent.assess.core;
+
+import com.jujin.agent.storage.MarketTime;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.model.NewsArticle;
@@ -125,7 +127,7 @@ public final class SearchRouter {
     private static List<NewsArticle> filterFresh(
             List<NewsArticle> articles, int maxDays, LocalDate asOf) {
         if (maxDays <= 0) return articles; // no filter
-        LocalDate base = asOf != null ? asOf : LocalDate.now();
+        LocalDate base = asOf != null ? asOf : MarketTime.today();
         LocalDate cutoff = base.minusDays(maxDays);
         return articles.stream()
             .filter(a -> a.date() == null || (!a.date().isBefore(cutoff) && !a.date().isAfter(base)))

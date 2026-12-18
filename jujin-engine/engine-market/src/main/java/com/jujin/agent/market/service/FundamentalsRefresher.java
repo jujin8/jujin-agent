@@ -1,5 +1,7 @@
 package com.jujin.agent.market.service;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.client.FundamentalsClient;
 import com.jujin.agent.market.port.FundamentalsRefreshPort;
 import com.jujin.agent.storage.Market;
@@ -54,7 +56,7 @@ public final class FundamentalsRefresher implements FundamentalsRefreshPort {
     public void ensureFresh(String code) {
         if (code == null || code.isBlank()) return;
         try {
-            if (store.queryHistory(code, LocalDate.now(), 0, 64).size() >= MIN_RECORDS) {
+            if (store.queryHistory(code, MarketTime.today(), 0, 64).size() >= MIN_RECORDS) {
                 return;
             }
         } catch (RuntimeException e) {

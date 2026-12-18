@@ -1,5 +1,7 @@
 package com.jujin.agent.command;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.judgment.LedgerBackfill;
 import com.jujin.agent.runtime.command.CommandDescriptor;
 import com.jujin.agent.runtime.command.CommandHandler;
@@ -44,7 +46,7 @@ public final class LedgerBackfillCommand implements CommandHandler {
 
     @Override
     public CommandResult execute(AbilityContext context, Map<String, Object> args) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
         Object raw = args.get("today");
         if (raw != null && !String.valueOf(raw).isBlank()) {
             try {

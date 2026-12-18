@@ -20,7 +20,7 @@ import java.util.List;
 public final class TuiPanels {
 
     private static final DateTimeFormatter TIME =
-        DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.systemDefault());
+        DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(java.time.ZoneId.of("Asia/Shanghai"));
 
     private TuiPanels() {}
 

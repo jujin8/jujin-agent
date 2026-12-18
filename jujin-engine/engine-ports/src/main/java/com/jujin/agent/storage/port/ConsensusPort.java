@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.port;
 
+import com.jujin.agent.storage.MarketTime;
+
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -11,7 +13,7 @@ public interface ConsensusPort {
     List<Snapshot> querySnapshots(String code, LocalDate asOf);
 
     default Optional<LocalDate> latestDate(String code) {
-        return querySnapshots(code, LocalDate.now()).stream()
+        return querySnapshots(code, MarketTime.today()).stream()
             .map(Snapshot::date).max(java.util.Comparator.naturalOrder());
     }
 }

@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.db;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.DataReadException;
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.port.EventCoveragePort;
@@ -312,7 +314,7 @@ public final class PayloadStore implements EventCoveragePort {
         java.util.regex.Matcher m = java.util.regex.Pattern
             .compile("\"date\"\\s*:\\s*\"([0-9]{4}-[0-9]{2}-[0-9]{2})\"")
             .matcher(jsonLine);
-        return m.find() ? LocalDate.parse(m.group(1)) : LocalDate.now();
+        return m.find() ? LocalDate.parse(m.group(1)) : MarketTime.today();
     }
 
     /** 便捷：按行批量 upsert（日期取自各行 JSON）。 */

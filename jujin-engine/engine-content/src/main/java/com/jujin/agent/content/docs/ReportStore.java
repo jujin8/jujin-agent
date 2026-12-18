@@ -1,5 +1,7 @@
 package com.jujin.agent.content.docs;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.storage.port.AccountDatabasePort;
 import com.jujin.agent.storage.object.ObjectStoragePort;
@@ -122,8 +124,8 @@ public final class ReportStore {
         String hash = d.reportId().startsWith("report:")
             ? d.reportId().substring("report:".length()) : DocumentStore.sha256(d.reportId());
         String suffix = hash.length() > 12 ? hash.substring(0, 12) : hash;
-        String mdKey = prefix(accountId) + "agent-" + LocalDate.now() + "-" + slug + "-" + suffix + ".md";
-        String htmlKey = prefix(accountId) + "agent-" + LocalDate.now() + "-" + slug + "-" + suffix + ".html";
+        String mdKey = prefix(accountId) + "agent-" + MarketTime.today() + "-" + slug + "-" + suffix + ".md";
+        String htmlKey = prefix(accountId) + "agent-" + MarketTime.today() + "-" + slug + "-" + suffix + ".html";
 
         objects.put(BUCKET, mdKey, mdContent(d).getBytes(StandardCharsets.UTF_8),
             "text/markdown; charset=utf-8");
@@ -132,7 +134,7 @@ public final class ReportStore {
         boolean indexed = false;
         if (index && docs != null) {
             docs.materialize(accountId, Kind.ARTIFACT, fileName(mdKey), d.title(),
-                d.markdown(), false, LocalDate.now().toString());
+                d.markdown(), false, MarketTime.today().toString());
             indexed = true;
         }
         upsertIndex(accountId, d, mdKey, htmlKey, indexed);

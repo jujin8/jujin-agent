@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.db;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -109,7 +111,7 @@ public final class LimitUpCache {
 
     /** 查询最近 N 天的快照集合（按日期升序）。 */
     public List<Snapshot> queryRecent(int nDays) {
-        return queryRecent(nDays, LocalDate.now());
+        return queryRecent(nDays, MarketTime.today());
     }
 
     /** 查询 asOf 日期之前（含）的最近 N 天快照。 */

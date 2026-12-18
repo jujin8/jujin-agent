@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.service;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.local.storage.db.PayloadStore;
 import com.jujin.agent.storage.port.MarketCapPort;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -35,7 +37,7 @@ public final class MarketCapService implements MarketCapPort {
 
     @Override
     public Optional<Caps> marketCaps(LocalDate dateOrNull) {
-        LocalDate requested = dateOrNull != null ? dateOrNull : LocalDate.now();
+        LocalDate requested = dateOrNull != null ? dateOrNull : MarketTime.today();
         long version = store.writeVersion();
         var hit = cached;
         if (hit != null && hit.requested().equals(requested) && hit.version() == version) {

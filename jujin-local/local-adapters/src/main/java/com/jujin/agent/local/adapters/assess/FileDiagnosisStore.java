@@ -1,5 +1,7 @@
 package com.jujin.agent.local.adapters.assess;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.store.DiagnosisCodec;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.storage.port.SentimentStance;
@@ -71,7 +73,7 @@ public final class FileDiagnosisStore implements DiagnosisStorePort {
 
     /** 无归因存储的便捷构造（工具/单测）：账本写入被跳过，其余行为不变。 */
     public FileDiagnosisStore(Path baseDir) {
-        this(baseDir, null, java.time.Clock.systemDefaultZone());
+        this(baseDir, null, java.time.Clock.system(MarketTime.CN_ZONE));
     }
 
     public FileDiagnosisStore(@Inject("homeDir") Path baseDir,

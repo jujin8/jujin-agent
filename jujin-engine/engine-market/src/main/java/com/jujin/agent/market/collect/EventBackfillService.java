@@ -1,5 +1,7 @@
 package com.jujin.agent.market.collect;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.port.EventBackfillPort;
 
 import com.jujin.agent.market.client.CninfoClient;
@@ -67,7 +69,7 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
     /** 启动一次后台回填；已在跑时直接返回当前进度。 */
     public synchronized Progress start(EventBackfillPort.Options options) {
         if (running.get()) return status();
-        LocalDate to = options.to() != null ? options.to() : LocalDate.now();
+        LocalDate to = options.to() != null ? options.to() : MarketTime.today();
         LocalDate from = options.from() != null ? options.from() : to.minusDays(30);
         if (!to.isAfter(from.minusDays(1))) {
             throw new IllegalArgumentException("from 不能晚于 to。");
@@ -129,7 +131,7 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
     private void runAnnouncements(Options opts) throws InterruptedException {
         var dates = new ArrayList<LocalDate>();
         for (LocalDate d = opts.from(); !d.isAfter(opts.to()); d = d.plusDays(1)) {
-            if (d.isAfter(LocalDate.now())) break;
+            if (d.isAfter(MarketTime.today())) break;
             dates.add(d);
         }
         int done = 0;
@@ -186,7 +188,7 @@ public final class EventBackfillService implements com.jujin.agent.market.port.E
                 if (id != null) name = id.name();
                 var articles = news.fetch(code, name, Market.CN);
                 if (articles != null && !articles.isEmpty()) {
-                    newsCache.append(code, articles, LocalDate.now());
+                    newsCache.append(code, articles, MarketTime.today());
                 }
             } catch (Exception e) {
                 LOG.debug("新闻回填 {} 失败: {}", code, e.getMessage());

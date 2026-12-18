@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.derive;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.KLineBar;
 
 import com.jujin.agent.storage.Market;
@@ -189,7 +191,7 @@ public final class AdjFactorRebuildService {
     public int rebuildOne(String code) {
         try {
             var bars = klineStore.queryRaw(code, Market.CN, KlinePeriod.DAILY,
-                LocalDate.of(2015, 1, 1), LocalDate.now());
+                LocalDate.of(2015, 1, 1), MarketTime.today());
             var divs = dividendClient.fetchDividends(code);
             // 幅度源用新浪（qfq.js 的累计因子干净）；腾讯 qfq 对长年上涨股的老数据
             // 是负值/减常数形态（实测茅台 2016 qfq = day-297.75），比值法不可用。

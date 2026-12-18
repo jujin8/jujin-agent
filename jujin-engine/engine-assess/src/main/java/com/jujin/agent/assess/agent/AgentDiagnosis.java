@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.agent;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.ConfidenceCalibrationService;
 import com.jujin.agent.assess.core.RoleCatalog;
 import com.jujin.agent.assess.core.Texts;
@@ -157,7 +159,7 @@ public final class AgentDiagnosis {
         try {
             var registry = registryFor(ctx, code, market, ledger, evidence, extraTools);
             var briefing = AgentPrompts.briefing(code, ctx.getAs(KEY.NAME), market,
-                LocalDate.now().toString(), style, snapshot(ctx), roster(market));
+                MarketTime.today().toString(), style, snapshot(ctx), roster(market));
             var model = new LlmAgentModel(thinkingLlm, AgentPrompts.pmAgentSystem(market));
             var loop = new AgentLoop(MAX_TURNS, MAX_TOOL_CALLS_PER_TURN,
                 toolLog(), ResearchManager.TOOL_APPROVAL);

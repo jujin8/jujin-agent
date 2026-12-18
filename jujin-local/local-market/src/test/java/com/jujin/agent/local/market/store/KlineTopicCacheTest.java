@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.store;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.config.TradingCalendar;
 import com.jujin.agent.local.storage.db.AdjFactorStore;
@@ -49,7 +51,7 @@ class KlineTopicCacheTest {
     @Test
     void load_returnsBarsAsFormattedItem() {
         // 以最近交易日为锚点（周末运行时 now()/now()-1 都是非交易日，会被 ref 截掉导致 flake）
-        var ref = TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
+        var ref = TradingCalendar.adjustToLastTradingDay(MarketTime.today(), Market.CN);
         store.upsert(List.of(bar(ref.minusDays(1).toString()),
             bar(ref.toString())), CODE, Market.CN);
         var session = new DataSession(CODE, Market.CN, null);
@@ -68,7 +70,7 @@ class KlineTopicCacheTest {
     @Test
     void isFresh_realtimeMode_comparesLatestBarDate() {
         // store 内最后 bar 距今 >3 天 → 视为陈旧，触发 live fetch
-        store.upsert(List.of(bar(LocalDate.now().minusDays(10).toString())), CODE, Market.CN);
+        store.upsert(List.of(bar(MarketTime.today().minusDays(10).toString())), CODE, Market.CN);
         var session = new DataSession(CODE, Market.CN, null);
         var items = cache.load(session, DataTopic.KLINE_DAILY);
         assertFalse(cache.isFresh(session,
@@ -77,10 +79,10 @@ class KlineTopicCacheTest {
         // 覆盖到最近 → 新鲜
         //
         // **必须用最近交易日**：`KlineStore.sanitize` 会丢掉周末/假日行，
-        // 所以周六跑这个用例时写 `LocalDate.now()` 根本落不了盘 ——
+        // 所以周六跑这个用例时写 `MarketTime.today()` 根本落不了盘 ——
         // 曾经因此周末必红的"日期相关"假失败。
         var lastTrading = com.jujin.agent.config.TradingCalendar
-            .adjustToLastTradingDay(LocalDate.now(), Market.CN);
+            .adjustToLastTradingDay(MarketTime.today(), Market.CN);
         store.upsert(List.of(bar(lastTrading.toString())), CODE, Market.CN);
         items = cache.load(session, DataTopic.KLINE_DAILY);
         assertTrue(cache.isFresh(session,

@@ -1,5 +1,7 @@
 package com.jujin.agent.assess;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.flow.NodeAttributionInterceptor;
 
 import org.junit.jupiter.api.Test;
@@ -62,7 +64,7 @@ class NodeAttributionInterceptorTest {
 
     @Test
     void nullDate_fallsBackToToday() {
-        assertEquals(LocalDate.now(), NodeAttributionInterceptor.buildRun(
+        assertEquals(MarketTime.today(), NodeAttributionInterceptor.buildRun(
             "n", "l", null, "CN", "600519", "", 1, null).asOf());
     }
 
@@ -71,8 +73,8 @@ class NodeAttributionInterceptorTest {
         assertEquals(D, NodeAttributionInterceptor.normalizeDate(D));
         assertEquals(D, NodeAttributionInterceptor.normalizeDate("2024-06-03"));
         assertEquals(D, NodeAttributionInterceptor.normalizeDate("2024-06-03T15:30:00"));
-        assertEquals(LocalDate.now(), NodeAttributionInterceptor.normalizeDate(null));
-        assertEquals(LocalDate.now(), NodeAttributionInterceptor.normalizeDate("不是日期"));
-        assertEquals(LocalDate.now(), NodeAttributionInterceptor.normalizeDate(42));
+        assertEquals(MarketTime.today(), NodeAttributionInterceptor.normalizeDate(null));
+        assertEquals(MarketTime.today(), NodeAttributionInterceptor.normalizeDate("不是日期"));
+        assertEquals(MarketTime.today(), NodeAttributionInterceptor.normalizeDate(42));
     }
 }

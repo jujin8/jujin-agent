@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.node;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.NodeOutput;
 
 import com.jujin.agent.assess.core.RoleCatalog;
@@ -75,7 +77,7 @@ public final class ResultAssembler {
 
         // asOf 前视防护：回测/历史模式结果日期用诊断日，而非今天
         LocalDate asOf = ctx.getAs(KEY.BACKTEST_DATE);
-        String resultDate = (asOf != null ? asOf : LocalDate.now()).toString();
+        String resultDate = (asOf != null ? asOf : MarketTime.today()).toString();
         String riskField = ctx.<String>getOrDefault(KEY.PM_RISK, "");
         String stockholdersPlanField = ctx.<String>getOrDefault(KEY.PM_STOCKHOLDERS_PLAN, "");
         // 结构化失效条件 + 降级标记：两样都必须进结果 ——

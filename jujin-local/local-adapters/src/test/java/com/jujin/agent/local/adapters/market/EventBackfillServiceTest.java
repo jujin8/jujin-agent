@@ -1,5 +1,7 @@
 package com.jujin.agent.local.adapters.market;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.collect.EventBackfillService;
 
 import com.jujin.agent.market.client.CninfoClient;
@@ -69,8 +71,8 @@ class EventBackfillServiceTest {
         var announcements = new AtomicInteger();
         var news = new AtomicInteger();
         var service = service(home, announcements, news);
-        var from = LocalDate.now().minusDays(1);
-        var to = LocalDate.now();
+        var from = MarketTime.today().minusDays(1);
+        var to = MarketTime.today();
         service.start(new EventBackfillPort.Options(from, to, true, false, 0));
         awaitDone(service);
 
@@ -95,7 +97,7 @@ class EventBackfillServiceTest {
         var announcements = new AtomicInteger();
         var news = new AtomicInteger();
         var service = service(home, announcements, news);
-        service.start(new EventBackfillPort.Options(LocalDate.now(), LocalDate.now(),
+        service.start(new EventBackfillPort.Options(MarketTime.today(), MarketTime.today(),
             false, true, 1));
         awaitDone(service);
 
@@ -110,6 +112,6 @@ class EventBackfillServiceTest {
             new AtomicInteger());
         assertThrows(IllegalArgumentException.class,
             () -> service.start(new EventBackfillPort.Options(
-                LocalDate.now(), LocalDate.now().minusDays(2), true, false, 0)));
+                MarketTime.today(), MarketTime.today().minusDays(2), true, false, 0)));
     }
 }

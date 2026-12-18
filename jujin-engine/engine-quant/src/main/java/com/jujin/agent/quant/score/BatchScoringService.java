@@ -1,5 +1,7 @@
 package com.jujin.agent.quant.score;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.quant.contract.ScoreSlot;
 import com.jujin.agent.quant.contract.StrategyPlugin;
@@ -152,16 +154,16 @@ public final class BatchScoringService {
         if (!running.compareAndSet(false, true)) {
             LOG.warn("Batch diagnosis already running");
             return lastStatus != null ? lastStatus
-                : new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of());
+                : new BatchRunStatus(MarketTime.today(), "idle", 0, 0, List.of());
         }
         cancelled = false;
         currentJobId = "batch-" + System.currentTimeMillis();
         try {
-            persist(new BatchRunStatus(LocalDate.now(), "running", 0, 0, List.of()));
+            persist(new BatchRunStatus(MarketTime.today(), "running", 0, 0, List.of()));
             return executeRun();
         } catch (RuntimeException e) {
             try {
-                persist(new BatchRunStatus(LocalDate.now(), "failed", 0, 0, List.of()));
+                persist(new BatchRunStatus(MarketTime.today(), "failed", 0, 0, List.of()));
             } catch (RuntimeException pe) {
                 LOG.warn("Persist failed batch status failed: {}", pe.getMessage());
             }
@@ -179,7 +181,7 @@ public final class BatchScoringService {
     public BatchRunStatus submit(String accountId) {
         if (isRunning()) return getLastStatus();
         String jobId = "batch-" + System.currentTimeMillis();
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
         var initial = new BatchRunStatus(today, "running", 0, 0, List.of());
         var job = jobFor(jobId, initial);
 
@@ -239,10 +241,10 @@ public final class BatchScoringService {
         currentJobId = jobId;
         cancelled = false;
         try {
-            persist(new BatchRunStatus(LocalDate.now(), "running", 0, 0, List.of()));
+            persist(new BatchRunStatus(MarketTime.today(), "running", 0, 0, List.of()));
             executeRun();
         } catch (RuntimeException e) {
-            lastStatus = new BatchRunStatus(LocalDate.now(), "failed", 0, 0, List.of());
+            lastStatus = new BatchRunStatus(MarketTime.today(), "failed", 0, 0, List.of());
             try {
                 persist(lastStatus);
             } catch (RuntimeException pe) {
@@ -260,7 +262,7 @@ public final class BatchScoringService {
         if (jobs == null || jobId == null) return;
         var current = jobs.get(jobId).orElse(null);
         if (current == null || current.terminal()) return;
-        var failed = new BatchRunStatus(LocalDate.now(), "failed", 0, 0, List.of());
+        var failed = new BatchRunStatus(MarketTime.today(), "failed", 0, 0, List.of());
         jobs.save(new JobStore.Job(jobId, KIND, JobStore.FAILED, 0,
             reason, failedData(failed), System.currentTimeMillis(), 0));
         lastStatus = failed;
@@ -350,7 +352,7 @@ public final class BatchScoringService {
     // ═══════════════════════════════════════════════════════════════
 
     private BatchRunStatus executeRun() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
         LOG.info("Batch scoring run started for {}", today);
 
         var scores = scoreEngine.scoreAll(0);
@@ -397,7 +399,7 @@ public final class BatchScoringService {
                     return new BatchRunStatus(date, "completed", total, top.size(), top);
                 }
             }
-            var today = LocalDate.now();
+            var today = MarketTime.today();
             var todayScores = queryScores(today, 5, null);
             int total = scores.count(today);
             if (total > 0) {
@@ -405,7 +407,7 @@ public final class BatchScoringService {
             }
             return new BatchRunStatus(today, "idle", 0, 0, List.of());
         } catch (IOException e) {
-            return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of());
+            return new BatchRunStatus(MarketTime.today(), "idle", 0, 0, List.of());
         }
     }
 
@@ -465,9 +467,9 @@ public final class BatchScoringService {
         var d = job.data();
         LocalDate date;
         try {
-            date = LocalDate.parse(String.valueOf(d.getOrDefault("date", LocalDate.now().toString())));
+            date = LocalDate.parse(String.valueOf(d.getOrDefault("date", MarketTime.today().toString())));
         } catch (RuntimeException e) {
-            date = LocalDate.now();
+            date = MarketTime.today();
         }
         int total = d.get("totalScored") instanceof Number n ? n.intValue() : 0;
         int top = d.get("topCount") instanceof Number n ? n.intValue() : 0;

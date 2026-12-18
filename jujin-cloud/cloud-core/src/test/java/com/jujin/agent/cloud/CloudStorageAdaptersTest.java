@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.account.model.Alert;
 
 import com.jujin.agent.quant.portfolio.PortfolioPort;
@@ -128,7 +130,7 @@ class CloudStorageAdaptersTest {
         var profile = new InvestorProfile(acct, InvestorProfile.RiskTolerance.BALANCED,
             InvestorProfile.InvestmentHorizon.LONG_TERM, InvestorProfile.InvestmentStyle.VALUE,
             BigDecimal.valueOf(100), BigDecimal.valueOf(20),
-            java.time.LocalDateTime.now(), java.time.LocalDateTime.now());
+            com.jujin.agent.storage.MarketTime.now(), com.jujin.agent.storage.MarketTime.now());
         assertEquals(1, profiles.save(profile, -1));
         assertEquals(2, profiles.save(profile, -1));
     }
@@ -139,7 +141,7 @@ class CloudStorageAdaptersTest {
         var p = new InvestorProfile(acct, InvestorProfile.RiskTolerance.BALANCED,
             InvestorProfile.InvestmentHorizon.LONG_TERM, InvestorProfile.InvestmentStyle.VALUE,
             BigDecimal.valueOf(100), BigDecimal.valueOf(20),
-            java.time.LocalDateTime.now(), java.time.LocalDateTime.now());
+            com.jujin.agent.storage.MarketTime.now(), com.jujin.agent.storage.MarketTime.now());
         profiles.save(p);
         assertEquals("BALANCED", profiles.load(acct).orElseThrow().riskTolerance().name());
         assertFalse(profiles.exists(acctB));
@@ -201,7 +203,7 @@ class CloudStorageAdaptersTest {
     void diagnosisHistoryRoundTrips() {
         var store = new PostgresDiagnosisStore(database, null, java.time.Clock.systemDefaultZone());
         var result = new DiagnosisResult(
-            "600519", "贵州茅台", java.time.LocalDate.now().toString(),
+            "600519", "贵州茅台", com.jujin.agent.storage.MarketTime.today().toString(),
             DiagnosisResult.Decision.BUY, BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
             BigDecimal.valueOf(50), "", "", "", null, "[]", false, "");
         store.save(acct, result, Market.CN, "value", "fp-1");
@@ -404,7 +406,7 @@ class CloudStorageAdaptersTest {
         var entry = new PlaybookEntry("pb-" + java.util.UUID.randomUUID(), "technical",
             "trend", "BULLISH", "测试发现", "测试规则", 3, 1, 0.02, "[]",
             "candidate", 1, null, null, null,
-            java.time.LocalDateTime.now(), null, null);
+            com.jujin.agent.storage.MarketTime.now(), null, null);
         assertTrue(store.createCandidate(acct, entry));
         assertEquals(1, store.list(acct, null).size());
         assertTrue(store.list(acctB, null).isEmpty());
@@ -484,7 +486,7 @@ class CloudStorageAdaptersTest {
         var store = new PostgresDiagnosisMemoryStore(database);
         var memories = new DiagnosisMemories(store, 50, java.time.Clock.systemDefaultZone());
         var result = new DiagnosisResult(
-            "600519", "贵州茅台", java.time.LocalDate.now().toString(),
+            "600519", "贵州茅台", com.jujin.agent.storage.MarketTime.today().toString(),
             DiagnosisResult.Decision.BUY, BigDecimal.valueOf(0.8), "r", List.of(), "", "", "", "",
             BigDecimal.valueOf(50), "", "", "", null, "[]", false, "");
         memories.forAccount(acct).markPending("600519", "value", Market.CN, result);

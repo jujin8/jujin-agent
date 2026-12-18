@@ -1,5 +1,7 @@
 package com.jujin.agent.market.service;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.port.SectorRSPort;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.model.KlinePeriod;
@@ -48,7 +50,7 @@ public final class SectorRS implements SectorRSPort {
     @Override
     public double getStockRSAccel(String code, LocalDate asOf) {
         if (code == null || code.isBlank()) return 50;
-        var day = asOf != null ? asOf : LocalDate.now();
+        var day = asOf != null ? asOf : MarketTime.today();
         var accel = cache.get(day);
         if (accel == null) {
             var computed = compute(day);

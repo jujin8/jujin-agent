@@ -1,5 +1,7 @@
 package com.jujin.agent.watch;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.account.service.AlertService;
 import com.jujin.agent.account.port.WatchlistPort;
@@ -70,7 +72,7 @@ public final class WatchScanner {
         this.watch = watch;
         this.bus = bus;
         this.webhook = webhook;
-        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
+        this.clock = clock == null ? Clock.system(MarketTime.CN_ZONE) : clock;
         this.minFundFlowYi = Math.max(0, minFundFlowYi);
         this.announcementLookbackDays = Math.max(0, announcementLookbackDays);
     }

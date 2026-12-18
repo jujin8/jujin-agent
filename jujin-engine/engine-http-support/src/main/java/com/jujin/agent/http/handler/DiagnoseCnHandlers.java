@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handler;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.DiagnosisEvent;
 
 import com.jujin.agent.assess.core.InvestStyle;
@@ -105,7 +107,7 @@ public final class DiagnoseCnHandlers {
     }
 
     private static String reportName(Market market, String code) {
-        String ts = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").format(LocalDateTime.now());
+        String ts = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").format(MarketTime.now());
         return market + "_" + code + "_" + ts + ".html";
     }
 
@@ -287,11 +289,11 @@ public final class DiagnoseCnHandlers {
                     Optional<Map<String, Object>> cached = store.findCached(requestAccounts.id(),
                         code, Market.CN, investStyle, fp.get());
                     if (cached.isPresent() && isCompleteCache(cached.get())
-                            && nodeDetails.exists(requestAccounts.id(), code, Market.CN, investStyle, mode, LocalDate.now())) {
+                            && nodeDetails.exists(requestAccounts.id(), code, Market.CN, investStyle, mode, MarketTime.today())) {
                         // 缓存命中：重放全部节点事件（start→done），再发 result，
                         // 前端看到完整诊断过程与内容
                         try (SseEmitter emitter = ctx.sse()) {
-                            var nodes = nodeDetails.load(requestAccounts.id(), code, Market.CN, investStyle, mode, LocalDate.now());
+                            var nodes = nodeDetails.load(requestAccounts.id(), code, Market.CN, investStyle, mode, MarketTime.today());
                             if (nodes != null) {
                                 for (var e : nodes.entrySet()) {
                                     var d = e.getValue();

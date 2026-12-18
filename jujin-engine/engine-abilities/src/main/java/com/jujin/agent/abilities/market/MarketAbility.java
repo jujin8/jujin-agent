@@ -3,6 +3,7 @@ package com.jujin.agent.abilities.market;
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.storage.AccountContext;
 import com.jujin.agent.storage.Market;
+import com.jujin.agent.storage.MarketTime;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.KLineBar;
@@ -440,16 +441,12 @@ public final class MarketAbility implements com.jujin.agent.runtime.tool.Ability
 
     /** 行情快照日期必须按标的交易所时区解释，不能把美股/港股时间强行折算成上海日期。 */
     private static ZoneId marketZone(Market market) {
-        return switch (market == null ? Market.CN : market) {
-            case CN -> ZoneId.of("Asia/Shanghai");
-            case HK -> ZoneId.of("Asia/Hong_Kong");
-            case US -> ZoneId.of("America/New_York");
-        };
+        return MarketTime.zone(market);
     }
 
     /** “今天”按市场时区取日期，不能用服务器默认时区（UTC 上上海可能已跨日）。 */
     private static LocalDate marketToday(Market market) {
-        return LocalDate.now(marketZone(market));
+        return MarketTime.today(market);
     }
 
     /** 成交额（万元）转亿元，供日线/快照对照；缺失返回 —。 */

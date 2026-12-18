@@ -1,5 +1,7 @@
 package com.jujin.agent.local.http.handler;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.judgment.LedgerBackfill;
 import com.jujin.agent.http.dto.MaintenanceViews;
 import com.jujin.freeway.http.HttpExchange;
@@ -65,7 +67,7 @@ public final class MaintenanceHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            LocalDate today = LocalDate.now();
+            LocalDate today = MarketTime.today();
             String raw = com.jujin.agent.http.support.ApiSupport.queryParam(ctx, "today");
             if (raw != null && !raw.isBlank()) {
                 try {

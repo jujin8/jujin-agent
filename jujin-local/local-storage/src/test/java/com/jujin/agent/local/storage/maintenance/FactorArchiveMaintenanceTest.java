@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.maintenance;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.local.storage.db.FactorArchive;
 import com.jujin.agent.local.storage.db.PrecomputedFactorStore;
@@ -31,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class FactorArchiveMaintenanceTest {
 
-    private static final int Y = LocalDate.now().getYear();
+    private static final int Y = MarketTime.today().getYear();
     private static final int[] YEARS = {Y - 3, Y - 2, Y - 1, Y};
 
     private static SymbolSource symbols() {

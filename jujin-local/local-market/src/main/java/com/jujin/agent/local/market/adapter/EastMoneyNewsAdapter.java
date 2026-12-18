@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.adapter;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.client.NewsClient;
 import com.jujin.agent.storage.port.NewsWritePort;
@@ -38,7 +40,7 @@ public final class EastMoneyNewsAdapter implements SourceAdapter {
         if (articles.isEmpty()) return List.of();
         // Persist to local cache for backtest replay
         if (cache != null) {
-            try { cache.append(code, articles, LocalDate.now()); }
+            try { cache.append(code, articles, MarketTime.today()); }
             catch (Exception e) { LOG.warn("NewsCache append failed for {}: {}", code, e.getMessage()); }
         }
         return List.of(new DataItem(DataCategory.NEWS, "news", "eastmoney", 6,

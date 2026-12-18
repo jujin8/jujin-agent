@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.http;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.derive.SectorAccelerationService;
 import com.jujin.agent.market.derive.SectorHeat;
 import com.jujin.agent.market.service.SectorFreshness;
@@ -37,10 +39,10 @@ public final class CloudSectorHandlers {
             LocalDate to;
             LocalDate from;
             if (toStr != null && !toStr.isBlank()) {
-                to = dateParam(toStr, LocalDate.now(), "to");
+                to = dateParam(toStr, MarketTime.today(), "to");
                 from = dateParam(fromStr, to.minusDays(30), "from");
             } else {
-                to = LocalDate.now();
+                to = MarketTime.today();
                 from = to.minusDays(intParam(ctx, "days", 30));
             }
             var data = sectors.query(source, type, from, to);
@@ -53,7 +55,7 @@ public final class CloudSectorHandlers {
                 }
             }
             var latest = sectors.latestDate(actualSource, type).orElse(null);
-            var fresh = SectorFreshness.of(latest, LocalDate.now());
+            var fresh = SectorFreshness.of(latest, MarketTime.today());
             var hot = SectorHeat.findHottest(data, topN);
             ctx.sendJson(200, new QuantViews.SectorTrend(
                 actualSource, source, type,
@@ -96,7 +98,7 @@ public final class CloudSectorHandlers {
                 }
             }
             var latest = sectors.latestDate(actualSource, type).orElse(null);
-            var fresh = SectorFreshness.of(latest, LocalDate.now());
+            var fresh = SectorFreshness.of(latest, MarketTime.today());
             ctx.sendJson(200, new QuantViews.SectorAcceleration(
                 actualSource, source, type, days,
                 latest == null ? null : latest.toString(),

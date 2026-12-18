@@ -1,5 +1,7 @@
 package com.jujin.agent.market.client;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.DataUtils;
 
 import com.jujin.freeway.commons.json.JsonArray;
@@ -52,7 +54,7 @@ public final class HotStocksClient {
      * @return list of hot stocks, may be empty
      */
     public List<HotStock> fetch(String date) throws IOException, InterruptedException {
-        if (date == null) date = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE);
+        if (date == null) date = MarketTime.today().format(DateTimeFormatter.ISO_LOCAL_DATE);
         String url = THS_HOT_REASON_URL
             + "date/" + date + "/orderby/date/orderway/desc/charset/GBK/";
         var req = HttpRequest.newBuilder().uri(URI.create(url))

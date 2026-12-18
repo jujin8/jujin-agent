@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.adapter;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.client.DabanClient;
 import com.jujin.agent.market.client.HotStocksClient;
 import com.jujin.agent.storage.Market;
@@ -77,10 +79,10 @@ public final class DabanAdapter implements SourceAdapter {
         var now = Instant.now();
         String date = asOfDate != null
             ? asOfDate.format(DateTimeFormatter.BASIC_ISO_DATE)
-            : LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+            : MarketTime.today().format(DateTimeFormatter.BASIC_ISO_DATE);
         String dateDash = asOfDate != null
             ? asOfDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
-            : LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE);
+            : MarketTime.today().format(DateTimeFormatter.ISO_LOCAL_DATE);
 
         switch (topic) {
             case LIMIT_UP -> {
@@ -131,7 +133,7 @@ public final class DabanAdapter implements SourceAdapter {
                 // 而历史缓存之后不会补正 —— 宁可这次不写，也不要写进一份假数据。
                 if (asOfDate == null) {
                     try {
-                        var snapDate = LocalDate.now();
+                        var snapDate = MarketTime.today();
                         var industryCount = new LinkedHashMap<String, Integer>();
                         var ladder = new LinkedHashMap<Integer, Integer>();
                         for (var s : zt) {

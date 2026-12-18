@@ -1,5 +1,7 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.local.storage.account.AccountStore;
 import com.jujin.agent.assess.memory.MemoryExtractor;
 import com.jujin.agent.account.profile.InvestorProfile;
@@ -26,8 +28,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChatBackgroundTest {
 
     private static final Clock FIXED = Clock.fixed(
-        LocalDate.of(2026, 11, 11).atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant(),
-        ZoneId.systemDefault());
+        LocalDate.of(2026, 11, 11).atTime(10, 0).atZone(com.jujin.agent.storage.MarketTime.CN_ZONE).toInstant(),
+        com.jujin.agent.storage.MarketTime.CN_ZONE);
 
     @Test
     void assemblesDateProfileAndMemories(@TempDir Path home) {

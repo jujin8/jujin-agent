@@ -1,5 +1,7 @@
 package com.jujin.agent.storage.port;
 
+import com.jujin.agent.storage.MarketTime;
+
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -16,7 +18,7 @@ public interface ValuationPort {
     List<ValuationRecord> query(String code, LocalDate asOf);
 
     default Optional<LocalDate> latestDate(String code) {
-        return query(code, LocalDate.now()).stream()
+        return query(code, MarketTime.today()).stream()
             .map(ValuationRecord::date).max(java.util.Comparator.naturalOrder());
     }
 }

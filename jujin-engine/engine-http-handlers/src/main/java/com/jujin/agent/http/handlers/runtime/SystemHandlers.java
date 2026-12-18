@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handlers.runtime;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.assembly.PipelineAssembly;
 
 import com.jujin.agent.llm.LlmClient;
@@ -49,7 +51,7 @@ public final class SystemHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String date = queryParam(ctx, "date");
-            LocalDate d = ApiSupport.dateParam(date, LocalDate.now(), "date");
+            LocalDate d = ApiSupport.dateParam(date, MarketTime.today(), "date");
             var rows = store.queryRange(requestAccounts.id(), d.minusDays(1), d, 50);
             int buys = (int) rows.stream().filter(r ->
                 "BUY".equals(r.get("decision")) || "OVERWEIGHT".equals(r.get("decision"))).count();

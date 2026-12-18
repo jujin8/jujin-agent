@@ -1,5 +1,7 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.memory.MemoryExtractor;
 import com.jujin.agent.local.adapters.profile.UserProfileStore;
 import com.jujin.agent.local.storage.account.AccountStore;
@@ -117,7 +119,7 @@ class LiveChatSmokeTest {
         String prompt = seenPrompt.get();
         assertNotNull(prompt, "模型没收到系统提示");
         assertTrue(prompt.startsWith(ChatPrompt.CORE), "动态内容跑到正文前面了");
-        assertTrue(prompt.contains(LocalDate.now().toString()), "提示里没有今天的日期");
+        assertTrue(prompt.contains(MarketTime.today().toString()), "提示里没有今天的日期");
         assertTrue(prompt.contains("持仓 1–3 个月"), "旧记忆没有注入：\n" + prompt);
 
         assertNotNull(r.text(), "stop=" + r.stop());

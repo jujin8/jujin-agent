@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.events;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.derive.EventText;
 
 import com.jujin.agent.market.derive.EventImpactCalculator;
@@ -96,7 +98,7 @@ final class SectorEventResearch {
         boolean truncated = totalMembers > maxMembers;
         if (truncated) members = members.subList(0, maxMembers);
 
-        LocalDate asOf = LocalDate.now();
+        LocalDate asOf = MarketTime.today();
         LocalDate since = asOf.minusDays(days);
         List<KLineBar> bench;
         try {
@@ -248,7 +250,7 @@ final class SectorEventResearch {
         final String classificationMode = classification;
         String q = category.strip();
 
-        LocalDate asOf = LocalDate.now();
+        LocalDate asOf = MarketTime.today();
         LocalDate since = asOf.minusDays(days);
         var caps = Map.<String, Double>of();
         boolean capsFallback = false;

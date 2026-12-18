@@ -1,8 +1,10 @@
 package com.jujin.agent.storage.cron;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 
 /**
  * 极简 cron：**{@code MM HH * * DOW}**（分 时 * * 周几）。
@@ -22,13 +24,30 @@ public final class CronDelay {
 
     private CronDelay() {}
 
-    /** 距下一次触发的毫秒数；无法解析返回 -1（调用方应拒绝该表达式）。 */
+    /** 距下一次触发的毫秒数；{@code now} 必须已按目标业务时区本地化。 */
     public static long msUntilNext(String cron, LocalDateTime now) {
+        LocalDateTime next = nextAfter(cron, now);
+        return next == null ? -1 : Duration.between(now, next).toMillis();
+    }
+
+    /**
+     * 按显式业务时区计算距下一次触发的毫秒数；cron 的“时/分/周几”按 {@code zone}
+     * 的墙上时间解释，不受服务器默认时区影响。无法解析返回 -1。
+     */
+    public static long msUntilNext(String cron, Instant now, ZoneId zone) {
+        if (now == null || zone == null) return -1;
+        LocalDateTime next = nextAfter(cron, now.atZone(zone).toLocalDateTime());
+        if (next == null) return -1;
+        return Duration.between(now, next.atZone(zone).toInstant()).toMillis();
+    }
+
+    private static LocalDateTime nextAfter(String cron, LocalDateTime now) {
+        if (now == null) return null;
         var parts = cron == null ? new String[0] : cron.trim().split("\\s+");
-        if (parts.length != 5) return -1;
+        if (parts.length != 5) return null;
         try {
             // 当前语法只支持「分 时 * * 周几」；日/月字段写了别的值不能静默当成 "*" 执行。
-            if (!"*".equals(parts[2].trim()) || !"*".equals(parts[3].trim())) return -1;
+            if (!"*".equals(parts[2].trim()) || !"*".equals(parts[3].trim())) return null;
             var minutes = parseField(parts[0], 0, 59);
             var hours = parseField(parts[1], 0, 23);
             var dows = parseDow(parts[4]);
@@ -39,15 +58,13 @@ public final class CronDelay {
                 for (int h : hours) {
                     for (int mi : minutes) {
                         var candidate = LocalDateTime.of(date, LocalTime.of(h, mi));
-                        if (candidate.isAfter(now)) {
-                            return Duration.between(now, candidate).toMillis();
-                        }
+                        if (candidate.isAfter(now)) return candidate;
                     }
                 }
             }
-            return -1;
+            return null;
         } catch (RuntimeException e) {
-            return -1;
+            return null;
         }
     }
 

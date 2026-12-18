@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.adapter.market;
 
+import com.jujin.agent.storage.MarketTime;
+
 
 import com.jujin.agent.market.client.MarginClient;
 import com.jujin.agent.market.port.MarginWritePort;
@@ -98,7 +100,7 @@ public final class CloudMarketCollection implements MarketCollectionPort {
 
     @Override public int sectors() {
         var day = com.jujin.agent.config.TradingCalendar.adjustToLastTradingDay(
-            LocalDate.now(), com.jujin.agent.storage.Market.CN);
+            MarketTime.today(), com.jujin.agent.storage.Market.CN);
         int collected = 0;
         if (sectorCollector != null) {
             try {

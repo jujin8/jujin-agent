@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.assembly;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.DiagnosisEvent;
 
 import com.jujin.agent.assess.core.ClientDisconnectedException;
@@ -276,7 +278,7 @@ public final class AnalyseGraph implements DiagnosisEngine {
             try {
                 LocalDate bt = ctx.getAs(KEY.BACKTEST_DATE);
                 nodeDetails.save(accountId, code, market, activeStyle.id(), mode,
-                    bt != null ? bt : LocalDate.now(), NodeDetailCache.collect(ctx, assembly.getGraph()));
+                    bt != null ? bt : MarketTime.today(), NodeDetailCache.collect(ctx, assembly.getGraph()));
             } catch (Exception e) {
                 LOG.warn("NodeDetailCache save failed for {}: {}", code, e.getMessage());
             }

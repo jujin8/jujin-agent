@@ -1,5 +1,7 @@
 package com.jujin.agent.harness.prompt;
 
+import com.jujin.agent.storage.MarketTime;
+
 import java.time.LocalDate;
 import java.util.List;
 
@@ -14,7 +16,7 @@ import java.util.List;
  * <p>这也解释了为什么不把这些字段直接拼进 {@code TurnExecution} 的构造参数：
  * TurnExecution 是容器单例，构造期拿到的日期跑过午夜就是错的。
  *
- * @param today       今天（由调用方注入时钟，不在这里 {@code LocalDate.now()}）
+ * @param today       今天（由调用方注入时钟，不在这里 {@code MarketTime.today()}）
  * @param accountName 当前账户的显示名（可空）
  * @param profileLine 画像的一句话摘要（可空 = 未设置）
  * <p><b>与 latest_reminder 的关系</b>：DeepSeek 的 chat-demo 在历史里插
@@ -28,7 +30,7 @@ public record ChatContext(LocalDate today, String accountName,
                           String profileLine, String memories) {
 
     public ChatContext {
-        if (today == null) today = LocalDate.now();
+        if (today == null) today = MarketTime.today();
         if (accountName == null) accountName = "";
         if (profileLine == null) profileLine = "";
         if (memories == null) memories = "";
@@ -36,7 +38,7 @@ public record ChatContext(LocalDate today, String accountName,
 
     /** 空上下文（测试/离线装配用）：只有日期。 */
     public static ChatContext empty() {
-        return new ChatContext(LocalDate.now(), "", "", "");
+        return new ChatContext(MarketTime.today(), "", "", "");
     }
 
     /** 有没有画像。 */

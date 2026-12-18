@@ -1,5 +1,7 @@
 package com.jujin.agent.market.client;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.market.client.NewsClient;
@@ -53,7 +55,7 @@ class NewsClientTest {
     void formatArticlesReturnsText() {
         var articles = List.of(
             new NewsArticle("测试标题", "测试摘要内容", "测试来源",
-                java.time.LocalDate.now(), "http://example.com/test"));
+                com.jujin.agent.storage.MarketTime.today(), "http://example.com/test"));
         String text = NewsClient.formatArticles(articles);
         assertNotNull(text);
         assertTrue(text.contains("测试标题"), "Should contain title");

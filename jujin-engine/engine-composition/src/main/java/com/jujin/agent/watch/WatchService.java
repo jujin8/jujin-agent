@@ -1,5 +1,7 @@
 package com.jujin.agent.watch;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.harness.session.SessionHub;
 import com.jujin.agent.market.event.NotifyEvent;
@@ -84,7 +86,7 @@ public final class WatchService implements AutoCloseable {
         this.accounts = accounts;
         this.reviewer = reviewer;
         this.bus = bus;
-        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
+        this.clock = clock == null ? Clock.system(MarketTime.CN_ZONE) : clock;
         this.mergeWindowMs = Math.max(1, mergeWindowMs);
         this.minIntervalMs = Math.max(0, minIntervalMs);
         this.maxReviewsPerDay = Math.max(1, maxReviewsPerDay);

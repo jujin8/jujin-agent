@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.selection;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.quant.selection.SectorBaselines;
 import com.jujin.agent.quant.selection.SectorRanking;
 import com.jujin.agent.quant.selection.SectorSeriesCalculator;
@@ -50,7 +52,7 @@ public final class SectorTrendService {
         } catch (IllegalArgumentException e) {
             return ToolResult.failed(e.getMessage());
         }
-        if (date != null && date.isAfter(LocalDate.now())) {
+        if (date != null && date.isAfter(MarketTime.today())) {
             return ToolResult.failed("date 不能晚于今天。");
         }
         int days = ToolArgs.intArg(args, "days", 60);

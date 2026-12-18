@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.normalize;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
@@ -56,7 +58,7 @@ public final class BarNormalizer {
             if (b == null || b.date() == null) {
                 throw new IllegalArgumentException("存在无日期的 bar，拒绝写库");
             }
-            if (b.date().isAfter(LocalDate.now())) {
+            if (b.date().isAfter(MarketTime.today())) {
                 // 未来日期 bar 丢弃而不是整批拒绝：TickFlow 的日历 +1 校准在收盘后可能产生
                 // 明日 bar，KlineStore 的 sanitize 也按"逐根丢弃"处理，口径保持一致。
                 continue;

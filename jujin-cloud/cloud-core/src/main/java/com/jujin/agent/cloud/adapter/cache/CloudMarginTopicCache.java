@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.adapter.cache;
 
+import com.jujin.agent.storage.MarketTime;
+
 
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicCache;
@@ -33,7 +35,7 @@ public final class CloudMarginTopicCache implements TopicCache {
     @Override
     public List<DataItem> load(DataSession session, DataTopic topic) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var texts = margins.queryText(session.code(), ref);
             if (texts.isEmpty()) return List.of();
             var latest = margins.query(session.code(), ref).stream()
@@ -42,7 +44,7 @@ public final class CloudMarginTopicCache implements TopicCache {
                 .orElse(ref);
             return List.of(new DataItem(DataCategory.FLOW,
                 "margin", "cloud-margin", 7,
-                latest.atStartOfDay(ZoneId.systemDefault()).toInstant(),
+                latest.atStartOfDay(MarketTime.CN_ZONE).toInstant(),
                 session.code(), texts.getLast()));
         } catch (RuntimeException e) {
             return List.of();

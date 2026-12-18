@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.http;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.storage.model.KlinePeriod;
@@ -57,11 +59,11 @@ public final class CloudDataHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
             var lastDate = klines.latestDate(code, Market.detect(code), KlinePeriod.DAILY);
-            boolean fresh = lastDate.map(d -> !d.isBefore(LocalDate.now().minusDays(1)))
+            boolean fresh = lastDate.map(d -> !d.isBefore(MarketTime.today().minusDays(1)))
                 .orElse(false);
             ctx.sendJson(200, new DataOpsViews.Freshness(
                 code, fresh, lastDate.map(LocalDate::toString).orElse("none"),
-                LocalDate.now().toString()));
+                MarketTime.today().toString()));
         }
     }
 }

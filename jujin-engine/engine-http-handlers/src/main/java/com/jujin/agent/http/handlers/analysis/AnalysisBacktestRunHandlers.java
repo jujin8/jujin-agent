@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handlers.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.analysis.StrategyHealthService;
 import com.jujin.agent.analysis.event.BacktestEventBridge;
 import com.jujin.agent.market.port.SectorRSPort;
@@ -149,7 +151,7 @@ public final class AnalysisBacktestRunHandlers {
             if (startStr == null || startStr.isBlank()) {
                 throw badRequest("缺少 start 参数（YYYY-MM-DD）");
             }
-            String endStr = queryParam(ctx, "end", LocalDate.now().toString());
+            String endStr = queryParam(ctx, "end", MarketTime.today().toString());
             double capital;
             try {
                 capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
@@ -229,7 +231,7 @@ public final class AnalysisBacktestRunHandlers {
                             int wrote = ledgerWriter.finish(runId);
                             // 必须用真实今天：+400 天会把尚未到期的真实诊断/其他回测行
                             // 以"无数据"永久关闭，再也无法回填。
-                            var filled = ledgerBackfill.run(accountId, java.time.LocalDate.now());
+                            var filled = ledgerBackfill.run(accountId, MarketTime.today());
                             LOG.info("回测决策落库 {} 条，回填 {} 条", wrote, filled.filled());
                         } catch (RuntimeException ex) {
                             LOG.warn("回测决策回填失败: {}", ex.getMessage());

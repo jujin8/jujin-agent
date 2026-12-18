@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.adapter.market;
 
+import com.jujin.agent.storage.MarketTime;
+
 
 import com.jujin.agent.market.client.HttpGateway;
 import com.jujin.agent.market.port.StockCatalogPort;
@@ -90,7 +92,7 @@ public final class CloudDataRefresh implements MarketDataRefreshPort {
             throw new IllegalArgumentException("cloud 行情刷新只支持 6 位 CN 代码: " + code);
         }
         try {
-            var to = LocalDate.now();
+            var to = MarketTime.today();
             var from = read.latestDate(normalized, Market.CN, KlinePeriod.DAILY)
                 .map(d -> d.minusDays(3))
                 .orElse(to.minusDays(LOOKBACK_DAYS));
@@ -142,7 +144,7 @@ public final class CloudDataRefresh implements MarketDataRefreshPort {
             throw new IllegalArgumentException("不是 cloud 指数刷新代码: " + code);
         }
         try {
-            var to = LocalDate.now();
+            var to = MarketTime.today();
             var from = lastIndexDate(normalized)
                 .map(d -> d.minusDays(5))
                 .orElse(to.minusDays(LOOKBACK_DAYS));
@@ -165,7 +167,7 @@ public final class CloudDataRefresh implements MarketDataRefreshPort {
 
     private Optional<LocalDate> lastIndexDate(String code) {
         var bars = read.queryIndex(code, Market.CN, KlinePeriod.DAILY,
-            LocalDate.of(2000, 1, 1), LocalDate.now());
+            LocalDate.of(2000, 1, 1), MarketTime.today());
         return bars == null || bars.isEmpty()
             ? Optional.empty() : Optional.of(bars.getLast().date());
     }
@@ -191,7 +193,7 @@ public final class CloudDataRefresh implements MarketDataRefreshPort {
 
     private Result refreshCodes(List<String> codes, int maxAgeDays) {
         int bars = 0, succeeded = 0, failed = 0, skipped = 0, total = 0;
-        LocalDate cutoff = maxAgeDays <= 0 ? null : LocalDate.now().minusDays(maxAgeDays);
+        LocalDate cutoff = maxAgeDays <= 0 ? null : MarketTime.today().minusDays(maxAgeDays);
         for (String code : codes) {
             total++;
             try {

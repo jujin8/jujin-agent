@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.adapter.cache;
 
+import com.jujin.agent.storage.MarketTime;
+
 
 import com.jujin.agent.market.spi.DataSpec;
 import com.jujin.agent.market.store.DataSession;
@@ -47,7 +49,7 @@ public final class CloudKlineTopicCache implements TopicCache {
             var period = period(topic);
             int days = topic == DataTopic.KLINE_WEEKLY ? 500
                 : topic == DataTopic.KLINE_MONTHLY ? 2000 : 250;
-            var rawRef = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var rawRef = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var ref = TradingCalendar.adjustToLastTradingDay(rawRef, session.market());
             var bars = klines.query(session.code(), session.market(), period,
                 ref.minusDays(days), ref);
@@ -62,7 +64,7 @@ public final class CloudKlineTopicCache implements TopicCache {
             var last = bars.getLast().date();
             return List.of(new DataItem(DataCategory.MARKET,
                 topic.name().toLowerCase(), "cloud-kline", 8,
-                last.atStartOfDay(ZoneId.systemDefault()).toInstant(),
+                last.atStartOfDay(MarketTime.CN_ZONE).toInstant(),
                 session.code(), sb.toString()));
         } catch (RuntimeException e) {
             return List.of();
@@ -82,7 +84,7 @@ public final class CloudKlineTopicCache implements TopicCache {
             case KLINE_MONTHLY -> MONTHLY_STALE;
             default -> DAILY_STALE;
         };
-        return Duration.between(latest.get().atStartOfDay(), LocalDate.now().atStartOfDay())
+        return Duration.between(latest.get().atStartOfDay(), MarketTime.today().atStartOfDay())
             .compareTo(limit) <= 0;
     }
 

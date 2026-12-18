@@ -1,5 +1,7 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.freeway.ioc.Binder;
 
 /**
@@ -16,10 +18,10 @@ final class AgentWiring {
         // 缓存命中判断）一律注入它，而不是各自调 LocalDate.now() —— 那些地方的时间是业务决策，
         // 测试要能钉住，回测/重放要能替换。
         //
-        // 时区刻意用**系统默认**而不是 UTC：`LocalDate.now()` 原来的口径就是本机时区，
-        // 换成 UTC 会让 A 股用户在北京时间 08:00 之前拿到"昨天"（UTC 仍是前一天）——
-        // 交易日/过期日都会整体前移一天。要改时区是产品决策，不该由这次收口顺手改掉。
-        b.bind(java.time.Clock.class).to(c -> java.time.Clock.systemDefaultZone());
+        // 业务时区固定为 A 股市场时区（Asia/Shanghai），不随服务器默认时区变化：
+        // 云端/CI 跑在 UTC 时不能把北京时间 08:00 前误算成“昨天”。
+        b.bind(java.time.Clock.class)
+            .to(c -> java.time.Clock.system(MarketTime.CN_ZONE));
 
         // PM 档案：身份（InvestStyle）+ 判断史（decision_ledger）的聚合
         b.bind(com.jujin.agent.assess.profile.PmProfile.class)

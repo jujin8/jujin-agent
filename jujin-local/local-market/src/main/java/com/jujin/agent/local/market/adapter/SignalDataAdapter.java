@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.adapter;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.local.storage.db.ConsensusCache;
 import com.jujin.agent.storage.port.ConsensusWritePort;
 
@@ -67,7 +69,7 @@ public final class SignalDataAdapter implements SourceAdapter {
                                         e.forwardPE() != null ? e.forwardPE().doubleValue() : null,
                                         e.peg() != null ? e.peg().doubleValue() : null))
                                     .toList();
-                                consensusCache.append(code, LocalDate.now(), records);
+                                consensusCache.append(code, MarketTime.today(), records);
                             } catch (Exception ce) {
                                 LOG.warn("ConsensusCache append failed for {}: {}", code, ce.getMessage());
                             }

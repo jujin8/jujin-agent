@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.store;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicCache;
 import com.jujin.agent.local.storage.db.AnnouncementsCache;
@@ -35,7 +37,7 @@ public final class AnnouncementsTopicCache implements TopicCache {
     @Override
     public List<DataItem> load(DataSession session, DataTopic topic) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var lines = announcementsCache.query(session.code(), ref);
             if (lines.isEmpty()) return List.of();
             var content = String.join("\n", lines);
@@ -43,7 +45,7 @@ public final class AnnouncementsTopicCache implements TopicCache {
             // 缓存命中判定跟随公告实际更新，而非读取时刻。
             var ts = announcementsCache.latestDate(session.code())
                 .filter(d -> !d.isAfter(ref))
-                .map(d -> d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant())
+                .map(d -> d.atStartOfDay(MarketTime.CN_ZONE).toInstant())
                 .orElseGet(Instant::now);
             return List.of(new DataItem(DataCategory.POLICY,
                 "policy", "local-announcements", 8,

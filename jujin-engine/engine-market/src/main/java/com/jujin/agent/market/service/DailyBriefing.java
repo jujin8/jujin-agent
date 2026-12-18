@@ -1,5 +1,7 @@
 package com.jujin.agent.market.service;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.model.GlobalQuote;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.port.QuoteFetchPort;
@@ -96,7 +98,7 @@ public final class DailyBriefing {
         appendAnnouncements(sb, codes, day, quoteMap);
 
         sb.append('\n').append("数据来源：行情报价 + 巨潮公告（本地库仅作回退）· 生成于 ")
-          .append(java.time.LocalTime.now().withNano(0)).append('\n');
+          .append(MarketTime.now().toLocalTime().withNano(0)).append('\n');
         return sb.toString();
     }
 

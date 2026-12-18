@@ -1,5 +1,7 @@
 package com.jujin.agent.ledger.store;
 
+import com.jujin.agent.storage.MarketTime;
+
 
 
 import com.jujin.freeway.db.Database;
@@ -123,7 +125,7 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
             .bind("st", pass ? "verified" : "rejected")
             .bind("note", note)
             .bind("hs", holdoutSamples).bind("hr", holdoutHitRate)
-            .bind("now", LocalDateTime.now())
+            .bind("now", MarketTime.now())
             .bind("a", accountId).bind("id", id)
             .execute();
     }
@@ -133,7 +135,7 @@ public final class PlaybookStore implements com.jujin.agent.storage.port.Playboo
         var r = db(accountId).query("UPDATE playbook_entry SET status = 'active',"
                 + " activated_at = :now, version = version + 1"
                 + " WHERE account_id = :a AND id = :id AND status = 'verified'")
-            .bind("now", LocalDateTime.now()).bind("a", accountId).bind("id", id)
+            .bind("now", MarketTime.now()).bind("a", accountId).bind("id", id)
             .execute();
         return r != null && r.rows() > 0;
     }

@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.selection;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.quant.contract.StockScore;
 import com.jujin.agent.quant.selection.SectorAggregator;
@@ -50,7 +52,7 @@ public final class StockScreener {
                     + "（Web「批量评分」或 POST /api/batch/CN），再用本工具查询。");
             }
         }
-        if (date.isAfter(LocalDate.now())) {
+        if (date.isAfter(MarketTime.today())) {
             return ToolResult.failed("date 不能晚于今天。");
         }
 
@@ -169,7 +171,7 @@ public final class StockScreener {
             return ToolResult.failed("还没有任何批量评分结果。请先运行批量评分"
                 + "（Web「批量评分」或 POST /api/batch/CN），再用本工具筛选。");
         }
-        if (date.isAfter(LocalDate.now())) return ToolResult.failed("date 不能晚于今天。");
+        if (date.isAfter(MarketTime.today())) return ToolResult.failed("date 不能晚于今天。");
 
         Double minAigu, minMomentum, minGarp, minValue, minTech, minFund;
         Double minSent, minFlow, minValuation;

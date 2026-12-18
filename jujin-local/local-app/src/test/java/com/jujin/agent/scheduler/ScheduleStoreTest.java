@@ -182,6 +182,28 @@ class ScheduleStoreTest {
         assertEquals(-1, CronDelay.msUntilNext("0 9 * * 5-1", now), "倒置范围非法");
     }
     @Test
+    void cronAndNextFireUseExplicitBusinessZoneNotJvmDefault() {
+        var original = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+            var instant = java.time.Instant.parse("2026-11-06T00:00:00Z"); // 上海周五 08:00
+            assertEquals(3_600_000L,
+                CronDelay.msUntilNext("0 9 * * 1-5", instant,
+                    com.jujin.agent.storage.MarketTime.CN_ZONE),
+                "cron 必须按显式业务时区解释，不能跟随 JVM 默认 UTC");
+            assertEquals(instant.toEpochMilli() + 3_600_000L,
+                com.jujin.agent.scheduler.rules.SchedulerRules.nextFireAt("0 9 * * 1-5", instant.toEpochMilli()),
+                "nextFireAt 必须基于传入 nowMs 与业务时区计算");
+            var fridayAfter = java.time.Instant.parse("2026-11-06T01:00:01Z");
+            assertEquals(24 * 3_600_000L - 1_000L,
+                CronDelay.msUntilNext("0 9 * * *", fridayAfter,
+                    com.jujin.agent.storage.MarketTime.CN_ZONE));
+        } finally {
+            java.util.TimeZone.setDefault(original);
+        }
+    }
+
+    @Test
     void failureBackoffAndAutoDisable(@TempDir Path dir) {
         var s = store(dir);
         long now = System.currentTimeMillis();

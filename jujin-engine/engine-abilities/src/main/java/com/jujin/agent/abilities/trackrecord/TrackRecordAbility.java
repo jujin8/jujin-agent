@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.trackrecord;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.judgment.LedgerStats;
 import com.jujin.agent.runtime.command.CommandBus;
 import com.jujin.agent.runtime.command.CommandDescriptor;
@@ -214,7 +216,7 @@ public final class TrackRecordAbility implements Ability {
                 int limit = intArg(args.get("pendingLimit"), 20, 1, 100);
                 List<com.jujin.agent.judgment.LedgerBackfill.PendingView> pending;
                 try {
-                    pending = backfill.pendingView(actx.accountId(), LocalDate.now(), limit);
+                    pending = backfill.pendingView(actx.accountId(), MarketTime.today(), limit);
                 } catch (RuntimeException e) {
                     return "\n\n待回填视图读取失败："
                         + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());

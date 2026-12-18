@@ -1,5 +1,7 @@
 package com.jujin.agent.quant.precompute;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,7 +61,7 @@ public final class PrecomputeTasks {
 
     /** 全量重算（周任务）：提交 durable job，实际执行交给 host runner（当前 cloud 未注册 precompute handler）。 */
     public void all(int days) {
-        LocalDate to = LocalDate.now();
+        LocalDate to = MarketTime.today();
         precompute.submitAll("system", to.minusDays(days), to);
     }
 }

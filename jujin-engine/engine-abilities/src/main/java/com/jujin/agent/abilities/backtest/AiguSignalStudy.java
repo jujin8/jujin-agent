@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.backtest;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.abilities.support.ToolArgs;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.quant.factor.SingleStockEventStudy;
@@ -53,7 +55,7 @@ final class AiguSignalStudy {
         } catch (IllegalArgumentException e) {
             return ToolResult.failed(e.getMessage());
         }
-        if (to == null) to = lastTradingDay(LocalDate.now());
+        if (to == null) to = lastTradingDay(MarketTime.today());
         if (from == null) from = to.minusYears(3);
         if (!to.isAfter(from)) return ToolResult.failed("截止日必须晚于起始日。");
         if (from.plusYears(MAX_YEARS).isBefore(to)) {

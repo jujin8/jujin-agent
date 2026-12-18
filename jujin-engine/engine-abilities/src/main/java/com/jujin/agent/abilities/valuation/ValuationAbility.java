@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.valuation;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.runtime.core.CostTier;
 import com.jujin.agent.runtime.core.Sensitivity;
@@ -143,7 +145,7 @@ public final class ValuationAbility implements Ability {
         ValuationRecord latest = snapshot == null ? null : snapshot.byCode().get(code);
 
         LocalDate asOf = date != null ? date
-            : (snapshot == null ? LocalDate.now() : snapshot.date());
+            : (snapshot == null ? MarketTime.today() : snapshot.date());
         List<ValuationRecord> history;
         try {
             history = source.history(code, asOf);

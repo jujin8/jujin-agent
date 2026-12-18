@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.store.object;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.quant.backtest.BacktestResult;
 import com.jujin.agent.quant.backtest.BacktestResultRepository;
 import com.jujin.agent.storage.object.ObjectStoragePort;
@@ -109,7 +111,7 @@ public final class ObjectBacktestResultRepository implements BacktestResultRepos
         m.put("strategy", result.strategyId());
         m.put("start", cfg.startDate().toString());
         m.put("end", cfg.endDate().toString());
-        m.put("timestamp", LocalDateTime.now().format(TS_FMT));
+        m.put("timestamp", MarketTime.now().format(TS_FMT));
         m.put("totalReturn", metrics.totalReturn());
         m.put("annReturn", metrics.annualizedReturn());
         m.put("sharpe", metrics.sharpe());

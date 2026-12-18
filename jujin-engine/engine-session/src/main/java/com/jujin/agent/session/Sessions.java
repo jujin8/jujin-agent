@@ -1,6 +1,7 @@
 package com.jujin.agent.session;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 
 /**
  * 会话 id 规则 —— **一处生成，多处使用**。
@@ -13,6 +14,9 @@ import java.time.LocalDate;
  * 那时在这里加 `task(...)`，而不是在调用点临时拼。
  */
 public final class Sessions {
+
+    /** 业务日期时区：A 股/国内默认 Asia/Shanghai，不随服务器默认时区漂移。 */
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
 
     /** 主会话 id（账户内唯一）。 */
     public static final String MAIN = "main";
@@ -32,12 +36,12 @@ public final class Sessions {
      * 新会话在第一次写入时才真正出现在存储里。
      */
     public static String next() {
-        return "s-" + java.time.LocalDate.now()
+        return "s-" + java.time.LocalDate.now(BUSINESS_ZONE)
             + "-" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
 
     /** 按日期分叉的会话 id（预留给"每日复盘"这类场景，尚未启用）。 */
     public static String daily(LocalDate date) {
-        return "daily-" + (date == null ? LocalDate.now() : date);
+        return "daily-" + (date == null ? LocalDate.now(BUSINESS_ZONE) : date);
     }
 }

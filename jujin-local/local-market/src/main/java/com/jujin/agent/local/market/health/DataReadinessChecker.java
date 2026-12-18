@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.health;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.port.SectorPort;
 import com.jujin.agent.storage.port.FundFlowPort;
 import com.jujin.agent.storage.port.NewsPort;
@@ -82,7 +84,7 @@ public final class DataReadinessChecker {
         var summary = new SummaryBuilder(allCodes.size());
         var gaps = new GapListBuilder();
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
         // 概念标签是全局文件：存在即视为全市场覆盖（与旧口径一致），但只判断一次，
         // 不再为 5300 多只股票重复 stat 同一个文件。
         boolean sectorReady = !sectorCache.signature().isEmpty();

@@ -381,6 +381,27 @@ if [ -n "$clock_leaks" ]; then
     fail=1
 fi
 
+# 全仓业务代码禁用默认时区日期/时间：LocalDate.now() / LocalDateTime.now() /
+# LocalTime.now() / OffsetDateTime.now() / ZonedDateTime.now() / ZoneId.systemDefault()
+# 会随服务器（云端/CI 常为 UTC）漂移；统一走 MarketTime（Asia/Shanghai / 市场时区）
+# 或显式 Clock / ZoneId。
+timezone_leaks=$(grep -rn --include='*.java' -E \
+    '\b(LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime)\.now\(\s*\)|\b(ZoneId\.systemDefault\(\)|TimeZone\.getDefault\(\))' \
+    jujin-engine jujin-local jujin-cloud jujin-bff 2>/dev/null \
+    | grep '/src/main/' | grep -vE ':[0-9]+: *(\*|//)' || true)
+if [ -n "$timezone_leaks" ]; then
+    echo "❌ 业务时间必须显式指定时区（MarketTime / Clock / ZoneId），不得使用默认时区:"
+    echo "$timezone_leaks" | sed 's/^/   /'
+    fail=1
+fi
+timezone_uses=$(grep -rn --include='*.java' 'MarketTime\.' \
+    jujin-engine jujin-local jujin-cloud 2>/dev/null \
+    | grep '/src/main/' | grep -vE ':[0-9]+: *(\*|//)' | wc -l | tr -d ' ')
+if [ "$timezone_uses" -lt 30 ]; then
+    echo "❌ 只扫到 $timezone_uses 处 MarketTime 使用时区口径（期望 ≥30）—— 这条断言可能扫空了"
+    fail=1
+fi
+
 # 扫不到东西 = 断言失效：这两处本来就有若干注入点
 clock_uses=$(grep -rn --include='*.java' 'LocalDate.now(clock)' \
     jujin-engine/engine-assess/src/main/java/com/jujin/agent/assess/store \

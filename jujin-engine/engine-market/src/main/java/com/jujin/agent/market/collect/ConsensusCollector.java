@@ -1,5 +1,7 @@
 package com.jujin.agent.market.collect;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.client.SignalDataClient;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.storage.port.ConsensusPort;
@@ -43,7 +45,7 @@ public final class ConsensusCollector {
         try {
             var eps = client.fetchConsensus(code);
             if (eps.isEmpty()) return false;
-            writer.append(code, LocalDate.now(), eps.stream()
+            writer.append(code, MarketTime.today(), eps.stream()
                 .map(e -> new ConsensusRecord(
                     e.fiscalYear(), e.analystCount(),
                     e.epsAvg() == null ? null : e.epsAvg().doubleValue(),
@@ -69,7 +71,7 @@ public final class ConsensusCollector {
         int collected = 0;
         int consecutiveErrors = 0;
         int skipped = 0;
-        var cutoff = LocalDate.now().minusDays(Math.max(0, staleDays));
+        var cutoff = MarketTime.today().minusDays(Math.max(0, staleDays));
         for (String code : codes) {
             if (staleDays > 0) {
                 var last = reader.latestDate(code);

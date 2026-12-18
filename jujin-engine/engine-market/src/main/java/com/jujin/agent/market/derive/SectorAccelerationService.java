@@ -1,5 +1,7 @@
 package com.jujin.agent.market.derive;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.port.SectorPort;
 import com.jujin.agent.storage.model.SectorDay;
 
@@ -50,7 +52,7 @@ public final class SectorAccelerationService {
      * Compute sector acceleration for a given source+type.
      */
     public List<AccelEntry> analyze(String source, String type, int lookbackDays, int topN) {
-        LocalDate to = LocalDate.now();
+        LocalDate to = MarketTime.today();
         LocalDate from = to.minusDays(lookbackDays);
         List<SectorDay> days = sectorCache.query(source, type, from, to);
         if (days.size() < 2) return List.of();

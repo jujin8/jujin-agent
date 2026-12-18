@@ -1,5 +1,7 @@
 package com.jujin.agent.app.tools;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.local.storage.db.FactorArchive;
 import com.jujin.agent.storage.contract.FactorArchiveManifest;
@@ -23,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 归档工具：副本上 compact+archive 后分区/清单正确；未 compact 明确失败。 */
 class FactorArchiveToolTest {
 
-    private static final int Y = LocalDate.now().getYear();
+    private static final int Y = MarketTime.today().getYear();
     private static final int[] YEARS = {Y - 3, Y - 2, Y - 1, Y};
 
     private static Database open(Path file) throws Exception {

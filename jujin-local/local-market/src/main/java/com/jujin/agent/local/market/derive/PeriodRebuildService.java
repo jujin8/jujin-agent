@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.derive;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.indicators.TechnicalSummary;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.local.market.normalize.MarketBarIngestor;
@@ -41,7 +43,7 @@ public final class PeriodRebuildService {
      */
     public int rebuildOne(String code, LocalDate from, LocalDate to) {
         if (code == null || code.isBlank() || from == null) return 0;
-        LocalDate end = to == null ? LocalDate.now() : to;
+        LocalDate end = to == null ? MarketTime.today() : to;
         LocalDate start = from.minusMonths(1);
         var daily = klineStore.queryRaw(code, Market.CN, KlinePeriod.DAILY, start, end);
         if (daily == null || daily.size() < 20) return 0;

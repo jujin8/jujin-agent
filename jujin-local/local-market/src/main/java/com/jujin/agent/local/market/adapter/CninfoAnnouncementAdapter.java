@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.adapter;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.client.CninfoClient;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.port.AnnouncementWritePort;
@@ -46,7 +48,7 @@ public final class CninfoAnnouncementAdapter implements SourceAdapter {
         if (anns.isEmpty()) return List.of();
         // Persist to local cache
         if (cache != null) {
-            try { cache.append(code, anns, LocalDate.now()); }
+            try { cache.append(code, anns, MarketTime.today()); }
             catch (Exception e) { LOG.warn("AnnouncementsCache append failed for {}: {}", code, e.getMessage()); }
         }
         return List.of(new DataItem(DataCategory.POLICY, "announcement", "cninfo", 9,

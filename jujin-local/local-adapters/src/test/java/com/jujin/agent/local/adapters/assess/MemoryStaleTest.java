@@ -1,5 +1,7 @@
 package com.jujin.agent.local.adapters.assess;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.MemoryCaliber;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
@@ -82,7 +84,7 @@ class MemoryStaleTest {
              "reasoning":"老判断","pending":false,"rawReturn":"+2.0%%","alphaReturn":"+3.0%%",
              "holdingDays":"40d","reflection":"老反思","importance":7,
              "expiresAt":"%s","caliber":"v0|value|h=120d|pos=30|sl=15"}
-            """.formatted(LocalDate.now().plusDays(30)));
+            """.formatted(MarketTime.today().plusDays(30)));
 
         var mem = new DiagnosisMemory(new MemoryFileIO(homeDir.resolve(com.jujin.agent.config.StoragePaths.STORE_DIAGNOSIS_MEMORY), java.time.Clock.systemDefaultZone()), 50, java.time.Clock.systemDefaultZone());
 

@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -87,6 +88,7 @@ public final class AgentMemoryStore implements AgentMemoryPort {
     public static final String KIND_NOTE = MemoryText.KIND_NOTE;
 
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
 
     /**
      * 一条记忆。
@@ -396,7 +398,7 @@ public final class AgentMemoryStore implements AgentMemoryPort {
                     return null;   // 同一 scope+标的的相同正文已经记住了
                 }
             }
-            String now = LocalDateTime.now().format(TS);
+            String now = LocalDateTime.now(BUSINESS_ZONE).format(TS);
             // 数字修正：同一句式、不同数值（"上限 20%" → "上限 10%"）是**改主意**，不是两条约束。
             // 不覆盖的话，注入会同时带上 20% 和 10%，模型可能引用旧值。
             var corrected = supersedeNumeric(list, clean, k, src, now, sc, sym, observed, expires);

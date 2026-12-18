@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.selection;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.abilities.selection.SectorTrendService;
 
 import com.jujin.agent.abilities.selection.SectorOverviewService;
@@ -241,7 +243,7 @@ public final class SelectionAbility implements Ability {
         } catch (IllegalArgumentException e) {
             return ToolResult.failed(e.getMessage());
         }
-        if (date == null) date = lastTradingDay(LocalDate.now());
+        if (date == null) date = lastTradingDay(MarketTime.today());
         int limit = intArg(args, "limit", 20);
         if (limit < 1) return ToolResult.failed("limit 必须 >= 1。");
         boolean clamped = limit > 50;

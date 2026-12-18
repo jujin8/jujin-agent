@@ -1,5 +1,7 @@
 package com.jujin.agent.local.http.handler;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.*;
 import com.jujin.agent.local.market.collect.DataBackfillService;
 import com.jujin.agent.local.market.collect.DataCollector;
@@ -198,10 +200,10 @@ public final class MarketDataHandlers {
             String code = queryParam(ctx, "code", "600519");
             var lastDate = repo.latestDate(code, Market.detect(code), com.jujin.agent.storage.model.KlinePeriod.DAILY);
             boolean fresh = lastDate.map(d ->
-                !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
+                !d.isBefore(MarketTime.today().minusDays(1))).orElse(false);
             ctx.sendJson(200, new com.jujin.agent.http.dto.DataOpsViews.Freshness(
                 code, fresh, lastDate.map(LocalDate::toString).orElse("none"),
-                LocalDate.now().toString()));
+                MarketTime.today().toString()));
         }
     }
 
@@ -219,10 +221,10 @@ public final class MarketDataHandlers {
             String toStr = queryParam(ctx, "to", null);
             LocalDate to, from;
             if (toStr != null && !toStr.isBlank()) {
-                to = dateParam(toStr, LocalDate.now(), "to");
+                to = dateParam(toStr, MarketTime.today(), "to");
                 from = dateParam(fromStr, to.minusDays(30), "from");
             } else {
-                to = LocalDate.now();
+                to = MarketTime.today();
                 from = to.minusDays(intParam(ctx, "days", 30));
             }
             var data = cache.query(source, type, from, to);
@@ -236,7 +238,7 @@ public final class MarketDataHandlers {
                 }
             }
             var latest = cache.latestDate(actualSource, type).orElse(null);
-            var fresh = SectorFreshness.of(latest, LocalDate.now());
+            var fresh = SectorFreshness.of(latest, MarketTime.today());
             var hot = com.jujin.agent.market.derive.SectorHeat.findHottest(data, topN);
             ctx.sendJson(200, new com.jujin.agent.http.dto.QuantViews.SectorTrend(
                 actualSource, source, type,
@@ -279,7 +281,7 @@ public final class MarketDataHandlers {
                 }
             }
             var latest = cache.latestDate(actualSource, type).orElse(null);
-            var fresh = SectorFreshness.of(latest, LocalDate.now());
+            var fresh = SectorFreshness.of(latest, MarketTime.today());
             ctx.sendJson(200, new com.jujin.agent.http.dto.QuantViews.SectorAcceleration(
                 actualSource, source, type, days,
                 latest == null ? null : latest.toString(),

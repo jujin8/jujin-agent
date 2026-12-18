@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.capital;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.derive.ConsensusRevisionCalculator;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.runtime.core.CostTier;
@@ -224,7 +226,7 @@ public final class CapitalAbility implements Ability {
 
         List<MarginRecord> rows;
         try {
-            rows = source.margin(code, date == null ? LocalDate.now() : date);
+            rows = source.margin(code, date == null ? MarketTime.today() : date);
         } catch (RuntimeException e) {
             return ToolResult.failed("读取两融数据失败：" + msg(e));
         }
@@ -312,7 +314,7 @@ public final class CapitalAbility implements Ability {
         }
         List<Snapshot> snapshots;
         try {
-            snapshots = source.consensus(code, date == null ? LocalDate.now() : date);
+            snapshots = source.consensus(code, date == null ? MarketTime.today() : date);
         } catch (RuntimeException e) {
             return ToolResult.failed("读取一致预期失败：" + msg(e));
         }

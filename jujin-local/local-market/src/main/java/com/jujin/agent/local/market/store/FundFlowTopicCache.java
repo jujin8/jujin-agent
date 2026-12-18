@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.store;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicCache;
 import com.jujin.agent.local.storage.db.FundFlowCache;
@@ -35,7 +37,7 @@ public final class FundFlowTopicCache implements TopicCache {
     @Override
     public List<DataItem> load(DataSession session, DataTopic topic) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var lines = fundFlowCache.query(session.code(), ref);
             if (lines.isEmpty()) return List.of();
             var sb = new StringBuilder();
@@ -55,6 +57,6 @@ public final class FundFlowTopicCache implements TopicCache {
     }
 
     private static Instant atDay(LocalDate d) {
-        return d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant();
+        return d.atStartOfDay(MarketTime.CN_ZONE).toInstant();
     }
 }

@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.normalize;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.spi.SourceDescriptor;
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
@@ -112,7 +114,7 @@ class BarNormalizerTest {
     void dropsFutureBarsInsteadOfRejectingBatch() {
         var d = desc(SourceDescriptor.PriceAdjustment.RAW,
             SourceDescriptor.VolumeUnit.LOTS, SourceDescriptor.AmountUnit.WAN);
-        var tomorrow = LocalDate.now().plusDays(1).toString();
+        var tomorrow = MarketTime.today().plusDays(1).toString();
         var out = BarNormalizer.normalize(d, "600519", Market.CN, KlinePeriod.DAILY,
             List.of(bar("2024-01-02", "10", "11", "9", "10", 1, "1"),
                 bar(tomorrow, "10", "11", "9", "10", 1, "1")),

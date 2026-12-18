@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.portfolio;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.quant.portfolio.Holding;
 import com.jujin.agent.quant.portfolio.PortfolioAttributionCalculator;
 import com.jujin.agent.quant.portfolio.PortfolioPort;
@@ -277,7 +279,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
         } catch (IllegalArgumentException e) {
             return ToolResult.failed(e.getMessage());
         }
-        if (date != null && date.isAfter(LocalDate.now())) {
+        if (date != null && date.isAfter(MarketTime.today())) {
             return ToolResult.failed("date 不能晚于今天。");
         }
         int window = intArg(args, "window", 20);
@@ -699,7 +701,7 @@ public final class PortfolioAbility implements com.jujin.agent.runtime.tool.Abil
     private List<Double> closesOf(String code, Market market) {
         var out = new ArrayList<Double>();
         try {
-            LocalDate to = LocalDate.now();
+            LocalDate to = MarketTime.today();
             LocalDate from = to.minusDays(HISTORY_DAYS * 2L);   // 留出非交易日
             List<KLineBar> bars = klines.query(code, market, from, to);
             for (var b : bars) {

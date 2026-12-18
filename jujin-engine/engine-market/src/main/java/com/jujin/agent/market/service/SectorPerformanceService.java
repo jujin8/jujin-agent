@@ -1,5 +1,7 @@
 package com.jujin.agent.market.service;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.port.MarketSnapshotPort;
 import com.jujin.agent.storage.port.SectorPerfPort;
 import com.jujin.agent.storage.port.SnapshotMatrix;
@@ -65,7 +67,7 @@ public final class SectorPerformanceService implements SectorPerfPort {
         if (maxDays < 1 || maxDays > MAX_HISTORY_DAYS) {
             throw new IllegalArgumentException("history 天数必须在 1–" + MAX_HISTORY_DAYS + " 之间。");
         }
-        LocalDate anchor = endOrNull != null ? endOrNull : LocalDate.now();
+        LocalDate anchor = endOrNull != null ? endOrNull : MarketTime.today();
         // 多取日历天，覆盖周末/长假；120 个收益日约 260 个自然日。
         int calendarDays = Math.max(30, maxDays * 2 + 15);
         Map<LocalDate, SnapshotMatrix> all;

@@ -1,5 +1,7 @@
 package com.jujin.agent.ledger;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.ledger.model.LedgerModels;
 import com.jujin.agent.storage.port.WriteGate;
 import com.jujin.agent.storage.port.Decision;
@@ -142,7 +144,7 @@ final class DecisionLedgerTable {
                 .bind("ret", ret)
                 .bind("excess", excess)
                 .bind("mae", mae)
-                .bind("at", java.time.LocalDateTime.now())
+                .bind("at", MarketTime.now())
                 .bind("account_id", accountId)
                 .bind("id", diagnosisId)
                 .execute());

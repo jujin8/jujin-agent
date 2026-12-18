@@ -1,5 +1,7 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.AiguQuantFactorSource;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.storage.StockIdentity;
@@ -41,7 +43,7 @@ public final class QuantAiguFactorSource implements AiguQuantFactorSource {
             if (id == null) return null;
             // ThreadLocal 标志（非全局）——并发诊断互不干扰；仅本地数据源
             engine.setCacheOnly(true);
-            StockFactors sf = engine.compute(id, LocalDate.now());
+            StockFactors sf = engine.compute(id, MarketTime.today());
             if (sf == null) return null;
             return format(sf, code);
         } catch (Exception e) {

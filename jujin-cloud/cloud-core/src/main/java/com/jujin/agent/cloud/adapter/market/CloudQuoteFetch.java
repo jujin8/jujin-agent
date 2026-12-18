@@ -13,6 +13,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import com.jujin.agent.storage.MarketTime;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -84,9 +85,10 @@ public final class CloudQuoteFetch implements QuoteFetchPort {
     public List<String[]> fetchDailyVolumes(String code, Market market, int days) {
         if (code == null || code.isBlank() || days <= 0) return List.of();
         try {
-            var to = LocalDate.now();
+            var m = market == null ? Market.CN : market;
+            var to = MarketTime.today(m);
             var from = to.minusDays(Math.max(days + 3, 8) * 2L);
-            var bars = klines.queryRaw(code, market == null ? Market.CN : market,
+            var bars = klines.queryRaw(code, m,
                 KlinePeriod.DAILY, from, to);
             if (bars == null || bars.isEmpty()) return List.of();
             int start = Math.max(0, bars.size() - days);
@@ -102,7 +104,7 @@ public final class CloudQuoteFetch implements QuoteFetchPort {
     }
 
     private GlobalQuote indexQuote(String code) {
-        var to = LocalDate.now();
+        var to = MarketTime.today();
         var bars = klines.queryIndex(code, Market.CN, KlinePeriod.DAILY,
             to.minusDays(30), to);
         if (bars == null || bars.isEmpty()) return null;

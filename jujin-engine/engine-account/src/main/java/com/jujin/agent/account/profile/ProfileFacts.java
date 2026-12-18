@@ -1,5 +1,7 @@
 package com.jujin.agent.account.profile;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.math.BigDecimal;
@@ -48,7 +50,7 @@ public final class ProfileFacts {
      */
     public InvestorProfile apply(String accountId, InvestorProfile patch) {
         var existing = store.load(accountId).orElse(null);
-        var now = LocalDateTime.now();
+        var now = MarketTime.now();
         var merged = new InvestorProfile(
             accountId,
             patch.riskTolerance() != null ? patch.riskTolerance()

@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.db;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.contract.FactorArchiveManifest;
 
 import com.jujin.agent.config.StoragePaths;
@@ -25,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class FactorArchiveTest {
 
-    private static final int Y = LocalDate.now().getYear();   // 2026
+    private static final int Y = MarketTime.today().getYear();   // 2026
     private static final int[] YEARS = {Y - 3, Y - 2, Y - 1, Y};
 
     private static Database open(Path file) throws Exception {

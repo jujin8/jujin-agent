@@ -1,5 +1,7 @@
 package com.jujin.agent.scheduler;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.event.NotifyEvent;
 import com.jujin.agent.market.client.WebhookClient;
 import com.jujin.freeway.ioc.Container;
@@ -84,7 +86,7 @@ public final class ScheduledTasks {
             // 跨账户聚合会把"别人的准确率"算进你的统计。
             var backfill = c.get(com.jujin.agent.judgment.LedgerBackfill.class);
             for (var account : c.get(com.jujin.agent.account.port.AccountDirectoryPort.class).list()) {
-                var summary = backfill.run(account.accountId(), java.time.LocalDate.now());
+                var summary = backfill.run(account.accountId(), MarketTime.today());
                 if (summary.filled() + summary.skippedNoData() > 0) {
                     LOG.info("[collect] ledger backfill({}): filled={} noData={} notMature={}",
                         account.accountId(), summary.filled(),

@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.db;
 
+import com.jujin.agent.storage.MarketTime;
+
 
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
@@ -60,7 +62,7 @@ public final class AdjustmentDriftDetector {
     public boolean hasDrift(String code) {
         // 次新股（上市不足 60 交易日）上市初期无涨跌停限制，跳空正常，跳过
         if (klineStore.recordCount(code, Market.CN, KlinePeriod.DAILY) < MIN_TRADING_DAYS) return false;
-        LocalDate to = LocalDate.now();
+        LocalDate to = MarketTime.today();
         var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
             to.minusDays(LOOKBACK_DAYS), to);
         return hasDrift(code, bars);

@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.store;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicCache;
 import com.jujin.agent.storage.Market;
@@ -65,7 +67,7 @@ public final class KlineTopicCache implements TopicCache {
                 : topic == DataTopic.KLINE_MONTHLY ? 2000 : 250;
 
             // Adjust asOfDate to last trading day (handle weekends/holidays)
-            var rawRef = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var rawRef = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var ref = TradingCalendar.adjustToLastTradingDay(rawRef, session.market());
 
             var bars = klineStore.query(session.code(), session.market(), period,
@@ -106,7 +108,7 @@ public final class KlineTopicCache implements TopicCache {
             case KLINE_WEEKLY -> WEEKLY_STALE;
             default -> MONTHLY_STALE;
         };
-        return Duration.between(latest.get().atStartOfDay(), LocalDate.now().atStartOfDay())
+        return Duration.between(latest.get().atStartOfDay(), MarketTime.today().atStartOfDay())
             .compareTo(limit) <= 0;
     }
 }

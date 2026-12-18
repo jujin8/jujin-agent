@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.support.dataops;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.port.DataCoveragePort;
 import com.jujin.agent.storage.port.DataCoveragePort.Coverage;
 import com.jujin.agent.storage.port.DataCoveragePort.Dataset;
@@ -34,7 +36,7 @@ public final class DataCoverage {
     /** 人读的覆盖度报告（给模型直接看）。 */
     public String report() {
         var sb = new StringBuilder("数据覆盖度：\n");
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
 
         // ── quote：行情 ──
         sb.append("\n【quote 行情】");

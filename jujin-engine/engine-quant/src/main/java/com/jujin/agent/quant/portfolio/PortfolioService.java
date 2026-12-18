@@ -1,5 +1,7 @@
 package com.jujin.agent.quant.portfolio;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.quant.backtest.BacktestConfig;
 import com.jujin.agent.quant.backtest.FeeModel;
@@ -128,7 +130,7 @@ public final class PortfolioService implements PortfolioPort {
         String name = intent.name() == null || intent.name().isBlank()
             ? code : intent.name().strip();
         String date = intent.date() == null || intent.date().isBlank()
-            ? LocalDate.now().toString() : intent.date().strip();
+            ? MarketTime.today().toString() : intent.date().strip();
         var normalized = new TradeIntent(date, code, name, intent.decision(),
             intent.positionPct(), intent.price(), intent.reason());
         Market effectiveMarket = market == null ? Market.detect(code) : market;
@@ -205,7 +207,7 @@ public final class PortfolioService implements PortfolioPort {
             cash = cash.subtract(cost);
             holdings.computeIfAbsent(code, k -> new ArrayList<>())
                 .add(new Holding(code, name, shares, price));
-            trade = new Trade(LocalDate.now().toString(), code, name, dec, 0, price, shares, fee, why);
+            trade = new Trade(MarketTime.today().toString(), code, name, dec, 0, price, shares, fee, why);
         } else {
             int held = totalShares(code);
             if (shares > held) {
@@ -215,7 +217,7 @@ public final class PortfolioService implements PortfolioPort {
             BigDecimal proceeds = price.multiply(BigDecimal.valueOf(shares)).subtract(fee);
             cash = cash.add(proceeds);
             reduceFifo(code, shares);
-            trade = new Trade(LocalDate.now().toString(), code, name, dec, 0, price, shares, fee, why);
+            trade = new Trade(MarketTime.today().toString(), code, name, dec, 0, price, shares, fee, why);
         }
         trades.add(trade);
         save();

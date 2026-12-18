@@ -1,5 +1,7 @@
 package com.jujin.agent.ledger;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.ledger.model.LedgerModels;
 import com.jujin.agent.storage.port.WriteGate;
 import com.jujin.agent.storage.port.RoleOpinion;
@@ -116,7 +118,7 @@ final class RoleVerdictTable {
                 .bind("tr", ctx == null ? null : ctx.trend20())
                 .bind("mtr", ctx == null ? null : ctx.mktTrend20())
                 .bind("vol", ctx == null ? null : ctx.vol20())
-                .bind("now", java.time.LocalDateTime.now())
+                .bind("now", MarketTime.now())
                 .bind("a", accountId).bind("d", diagnosisId).bind("r", role)
                 .execute());
         } catch (RuntimeException e) {

@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handlers.market;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.*;
 import com.jujin.agent.storage.port.KlineReadPort;
 import com.jujin.agent.indicators.IndicatorService;
@@ -212,7 +214,7 @@ public final class MarketQuoteHandlers {
             // 端口要求显式给市场与周期 —— 隐式默认在市场维度上是危险的。
             this.delegate = new KLineHandler((ctx, code) -> repo.query(code, Market.CN,
                 com.jujin.agent.storage.model.KlinePeriod.DAILY,
-                LocalDate.now().minusDays(intParam(ctx, "bars", 250)), LocalDate.now()));
+                MarketTime.today().minusDays(intParam(ctx, "bars", 250)), MarketTime.today()));
         }
         @Override public RouteHandler delegate() { return delegate; }
     }
@@ -253,7 +255,7 @@ public final class MarketQuoteHandlers {
         @Inject public CnIndicator(KlineReadPort repo) {
             this.delegate = new IndicatorHandler((ctx, code) -> repo.query(code, Market.CN,
                 com.jujin.agent.storage.model.KlinePeriod.DAILY,
-                LocalDate.now().minusDays(intParam(ctx, "days", 120)), LocalDate.now()));
+                MarketTime.today().minusDays(intParam(ctx, "days", 120)), MarketTime.today()));
         }
         @Override public RouteHandler delegate() { return delegate; }
     }

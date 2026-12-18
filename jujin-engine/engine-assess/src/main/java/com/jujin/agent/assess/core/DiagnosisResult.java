@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.core;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.StockInfo;
 
 import java.math.BigDecimal;
@@ -105,7 +107,7 @@ public record DiagnosisResult(
     public static DiagnosisResult failed(String ticker, String market, String error) {
         return new DiagnosisResult(
             ticker, ticker + "@" + market,
-            java.time.LocalDate.now().toString(),
+            MarketTime.today().toString(),
             Decision.HOLD, BigDecimal.ZERO,
             error != null ? "诊断失败: " + error : "诊断失败: 未知错误",
             List.of(), "", "", "", "", BigDecimal.ZERO, "", "", "", null, "[]", true, "诊断执行失败");

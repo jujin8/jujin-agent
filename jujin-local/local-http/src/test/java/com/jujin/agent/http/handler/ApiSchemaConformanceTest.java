@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handler;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.http.handlers.analysis.*;
 import com.jujin.agent.http.handlers.market.*;
 import com.jujin.agent.http.handlers.metrics.*;
@@ -366,7 +368,7 @@ class ApiSchemaConformanceTest {
         private final PlaybookEntry entry = new PlaybookEntry("pb-1", "technical", "CN",
             "BULLISH", "RSI 低位反转", "RSI<30 且放量 → 次日买入",
             12, 8, null, "", "candidate", 1, "", null, null,
-            java.time.LocalDateTime.now(), null, null);
+            com.jujin.agent.storage.MarketTime.now(), null, null);
 
         @Override public boolean createCandidate(String a, PlaybookEntry e) { return true; }
         @Override public void recordVerification(String a, String id, boolean pass, String note,

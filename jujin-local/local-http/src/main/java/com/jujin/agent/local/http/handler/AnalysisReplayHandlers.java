@@ -1,5 +1,7 @@
 package com.jujin.agent.local.http.handler;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.run.DiagnosisReplayRunService;
 import com.jujin.agent.account.port.WatchlistPort;
 import com.jujin.agent.runtime.run.RunHandle;
@@ -198,11 +200,11 @@ public final class AnalysisReplayHandlers {
     }
 
     private static LocalDate from(HttpExchange ctx) {
-        return dateParam(queryParam(ctx, "from"), LocalDate.now().minusMonths(1), "from");
+        return dateParam(queryParam(ctx, "from"), MarketTime.today().minusMonths(1), "from");
     }
 
     private static LocalDate to(HttpExchange ctx) {
-        return dateParam(queryParam(ctx, "to"), LocalDate.now(), "to");
+        return dateParam(queryParam(ctx, "to"), MarketTime.today(), "to");
     }
 
     private static Map<String, Object> runJson(RunHandle h) {

@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.adapter.cache;
 
+import com.jujin.agent.storage.MarketTime;
+
 
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicCache;
@@ -33,7 +35,7 @@ public final class CloudNewsTopicCache implements TopicCache {
     @Override
     public List<DataItem> load(DataSession session, DataTopic topic) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var lines = news.queryAll(session.code());
             if (lines.isEmpty()) return List.of();
             var sb = new StringBuilder();
@@ -54,6 +56,6 @@ public final class CloudNewsTopicCache implements TopicCache {
 
     private static Instant at(LocalDate date) {
         return date == null ? Instant.now()
-            : date.atStartOfDay(ZoneId.systemDefault()).toInstant();
+            : date.atStartOfDay(MarketTime.CN_ZONE).toInstant();
     }
 }

@@ -1,5 +1,7 @@
 package com.jujin.agent.command;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.judgment.LedgerBackfill;
 import com.jujin.agent.judgment.LedgerStats;
 import com.jujin.agent.runtime.command.CommandDescriptor;
@@ -52,7 +54,7 @@ public final class ExportAccuracyReportCommand implements CommandHandler {
     public CommandResult execute(AbilityContext context, Map<String, Object> args) {
         String source = LedgerCommandArgs.source(args);
         if (source == null) return CommandResult.failed("source 只能是 diagnosis / backtest");
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
         var s = stats.compute(context.accountId(), source);
         var pending = LedgerStats.SOURCE_DIAGNOSIS.equals(source)
             ? backfill.pendingView(context.accountId(), today, 500)

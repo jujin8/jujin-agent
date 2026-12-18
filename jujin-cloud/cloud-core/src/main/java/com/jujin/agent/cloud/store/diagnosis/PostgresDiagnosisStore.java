@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.store.diagnosis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.cloud.store.CloudDatabase;
 
 import com.jujin.agent.storage.port.SentimentStance;
@@ -36,7 +38,7 @@ public final class PostgresDiagnosisStore implements DiagnosisStorePort {
     public PostgresDiagnosisStore(CloudDatabase database, AttributionStorePort attribution, Clock clock) {
         this.db = database.db();
         this.attribution = attribution;
-        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
+        this.clock = clock == null ? Clock.system(MarketTime.CN_ZONE) : clock;
     }
 
     @Override

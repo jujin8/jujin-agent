@@ -176,7 +176,7 @@ public final class DataRootProbe {
         // 否则 readLayoutVersion() 永远返回 0，"版本过高拒绝启动"这道保护会一直失效。
         if (Files.isRegularFile(marker) && readLayoutVersion(dataRoot) > 0) return false;
         Files.writeString(marker, "layout=" + LAYOUT_VERSION + "\n"
-            + "created_at=" + java.time.OffsetDateTime.now() + "\n");
+            + "created_at=" + java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC) + "\n");
         return true;
     }
 

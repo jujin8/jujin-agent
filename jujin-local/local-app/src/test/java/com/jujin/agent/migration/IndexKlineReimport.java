@@ -1,5 +1,7 @@
 package com.jujin.agent.migration;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.KLineBar;
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.config.StoragePaths;
@@ -105,7 +107,7 @@ public final class IndexKlineReimport {
     /** 腾讯 fqkline 向后翻页抓取全历史（接口返回"截至 END 的最近 N 根"）。 */
     static List<KLineBar> fetchAll(HttpClient http, String symbol, LocalDate start) throws Exception {
         var all = new TreeMap<LocalDate, KLineBar>();
-        LocalDate cursor = LocalDate.now().plusDays(1);
+        LocalDate cursor = MarketTime.today().plusDays(1);
         int pages = 0;
         while (pages < 60) {
             String url = "https://ifzq.gtimg.cn/appstock/app/fqkline/get?param="

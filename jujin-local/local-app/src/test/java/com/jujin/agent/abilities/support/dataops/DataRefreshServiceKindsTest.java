@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.support.dataops;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.market.source.MarketDataRefreshService;
 import com.jujin.agent.market.port.EventBackfillPort;
@@ -57,7 +59,7 @@ class DataRefreshServiceKindsTest {
         var started = service.refreshResult("event", List.of(), 5);
         assertEquals(ToolStatus.OK, started.status());
         assertNotNull(events.started);
-        assertEquals(LocalDate.now().minusDays(5), events.started.from());
+        assertEquals(MarketTime.today().minusDays(5), events.started.from());
         assertTrue(started.text().contains("后台"));
     }
 

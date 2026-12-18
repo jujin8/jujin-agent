@@ -1,5 +1,7 @@
 package com.jujin.agent.market.source;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.port.EventBackfillPort;
 import com.jujin.agent.market.port.FundamentalsRefreshPort;
 import com.jujin.agent.market.port.MarketCollectionPort;
@@ -270,7 +272,7 @@ public final class MarketDataRefreshService {
     public EventRefresh refreshEvents(int maxAgeDays) {
         if (events == null) return null;
         int days = maxAgeDays > 0 ? maxAgeDays : 7;
-        var to = java.time.LocalDate.now();
+        var to = MarketTime.today();
         var progress = events.start(new EventBackfillPort.Options(
             to.minusDays(days), to, true, true, 0));
         return new EventRefresh(progress.phase(), progress.percent(), progress.message());

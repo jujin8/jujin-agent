@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.db;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
 import com.jujin.freeway.ioc.symbol.SymbolSpec;
@@ -83,7 +85,7 @@ class PayloadStoreTest {
     void unknownTableRejected(@TempDir Path dir) {
         var store = store(dir);
         assertThrows(IllegalArgumentException.class,
-            () -> store.upsert("news; DROP TABLE bars", "600519", LocalDate.now(), "{}"));
+            () -> store.upsert("news; DROP TABLE bars", "600519", MarketTime.today(), "{}"));
     }
 
     /** latest/earliest 走聚合，不做全量读。 */

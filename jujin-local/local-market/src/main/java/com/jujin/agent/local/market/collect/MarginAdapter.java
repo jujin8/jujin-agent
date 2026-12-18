@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.collect;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.client.MarginClient;
 import com.jujin.agent.market.port.MarginWritePort;
 import com.jujin.agent.storage.port.MarginPort;
@@ -57,7 +59,7 @@ public final class MarginAdapter implements SourceAdapter {
             var rows = client.fetchSince(code, after);
             if (rows.isEmpty()) {
                 // 无新数据时仍读本地最新文本，保证 API 语义稳定（MERGE 后不致于空）
-                var cached = marginReader.queryText(code, LocalDate.now());
+                var cached = marginReader.queryText(code, MarketTime.today());
                 return cached.isEmpty() ? List.of() : List.of(item(code, cached.get(cached.size() - 1)));
             }
             marginWriter.append(code, rows);

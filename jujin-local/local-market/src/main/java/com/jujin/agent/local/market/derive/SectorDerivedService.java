@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.derive;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.local.market.index.StockInfoIndex;
@@ -67,13 +69,13 @@ public final class SectorDerivedService {
         try {
             var concepts = derive("concept");
             if (!concepts.isEmpty()) {
-                sectorCache.append("derived", "concept", LocalDate.now(), concepts);
+                sectorCache.append("derived", "concept", MarketTime.today(), concepts);
                 total += concepts.size();
                 LOG.info("SectorDerivedService: stored {} derived concept sectors", concepts.size());
             }
             var industries = derive("industry");
             if (!industries.isEmpty()) {
-                sectorCache.append("derived", "industry", LocalDate.now(), industries);
+                sectorCache.append("derived", "industry", MarketTime.today(), industries);
                 total += industries.size();
                 LOG.info("SectorDerivedService: stored {} derived industry sectors", industries.size());
             }
@@ -115,7 +117,7 @@ public final class SectorDerivedService {
         for (String code : allCodes) {
             try {
                 var bars = klineStore.query(code, Market.CN, KlinePeriod.DAILY,
-                    LocalDate.now().minusDays(5), LocalDate.now());
+                    MarketTime.today().minusDays(5), MarketTime.today());
                 if (bars != null && bars.size() >= 2) {
                     double today = bars.get(bars.size()-1).close().doubleValue();
                     double yesterday = bars.get(bars.size()-2).close().doubleValue();

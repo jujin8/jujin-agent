@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.adapter.cache;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.cloud.adapter.market.CloudStockClassification;
 
 
@@ -39,7 +41,7 @@ public final class CloudIndustryTopicCache implements TopicCache {
     @Override
     public List<DataItem> load(DataSession session, DataTopic topic) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var profile = classification.profile(session.code()).orElse(null);
             var records = valuations.query(session.code(), ref);
             ValuationRecord latest = records.isEmpty() ? null : records.getLast();
@@ -63,7 +65,7 @@ public final class CloudIndustryTopicCache implements TopicCache {
             }
             return List.of(new DataItem(DataCategory.CONTEXT,
                 "industry", "cloud-industry", 7,
-                date.atStartOfDay(ZoneId.systemDefault()).toInstant(),
+                date.atStartOfDay(MarketTime.CN_ZONE).toInstant(),
                 session.code(), sb.toString()));
         } catch (RuntimeException e) {
             return List.of();

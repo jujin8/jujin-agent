@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.collect;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.collect.SectorBoardCollector;
 import com.jujin.agent.local.storage.db.SectorCache;
 import com.jujin.agent.storage.port.SectorWritePort;
@@ -47,7 +49,7 @@ public final class SectorCollector {
 
     /** Collect today's sector data from all available sources. */
     public int collectAll() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
         // 熔断只阻止“下一次运行”继续探测；同一次运行仍把行业和概念各试一遍，
         // 避免行业失败时误伤本来可能成功的概念接口。
         boolean circuitOpen = circuit.isOpen();

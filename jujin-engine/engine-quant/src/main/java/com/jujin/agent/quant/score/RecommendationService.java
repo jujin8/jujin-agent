@@ -1,5 +1,7 @@
 package com.jujin.agent.quant.score;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,7 +47,7 @@ public final class RecommendationService {
      * @return 荐股结果摘要
      */
     public DailyRecommendation generate(List<StockScore> scores) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
 
         if (scores == null || scores.isEmpty()) {
             scores = store.latestScores();

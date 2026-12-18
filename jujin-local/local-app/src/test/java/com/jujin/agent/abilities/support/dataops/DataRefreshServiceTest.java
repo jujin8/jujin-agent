@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.support.dataops;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.account.port.WatchlistPort;
 import com.jujin.agent.local.market.collect.DataCollector;
 import com.jujin.agent.local.market.index.StockInfoIndex;
@@ -598,12 +600,12 @@ class DataRefreshServiceTest {
      * 这里按"距最新交易日的自然日天数 + 1"取值，工作日仍是 1，语义不变。
      */
     private static int freshAgeDays() {
-        return (int) java.time.temporal.ChronoUnit.DAYS.between(lastTradingDay(), LocalDate.now()) + 1;
+        return (int) java.time.temporal.ChronoUnit.DAYS.between(lastTradingDay(), MarketTime.today()) + 1;
     }
 
-    /** 最新交易日：KlineStore 会丢弃周末/假日 bar，测试不能用 LocalDate.now() 直接造数据（周末会红）。 */
+    /** 最新交易日：KlineStore 会丢弃周末/假日 bar，测试不能用 MarketTime.today() 直接造数据（周末会红）。 */
     private static LocalDate lastTradingDay() {
-        var d = LocalDate.now();
+        var d = MarketTime.today();
         while (!com.jujin.agent.config.TradingCalendar.isTradingDay(d, Market.CN)) {
             d = d.minusDays(1);
         }

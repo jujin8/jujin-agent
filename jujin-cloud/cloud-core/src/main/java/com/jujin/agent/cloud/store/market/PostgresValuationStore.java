@@ -1,5 +1,7 @@
 package com.jujin.agent.cloud.store.market;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.cloud.store.CloudDatabase;
 
 import com.jujin.agent.market.client.ValuationClient;
@@ -61,7 +63,7 @@ public final class PostgresValuationStore extends ReferenceReadSupport
 
     /** 某日全市场估值横截面；无数据时回退到之前最近一份，并带出实际日期。 */
     public Optional<ValuationSnapshotPort.Snapshot> snapshot(LocalDate dateOrNull) {
-        var requested = dateOrNull != null ? dateOrNull : LocalDate.now();
+        var requested = dateOrNull != null ? dateOrNull : MarketTime.today();
         var id = active(CloudDatasets.VALUATION);
         if (id.isEmpty()) return Optional.empty();
         long revision = versions.liveRevision(id.get());

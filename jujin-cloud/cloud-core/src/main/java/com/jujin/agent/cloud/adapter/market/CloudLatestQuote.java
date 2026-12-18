@@ -16,6 +16,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import com.jujin.agent.storage.MarketTime;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -117,7 +118,7 @@ public final class CloudLatestQuote implements LatestQuotePort {
     }
 
     private List<KLineBar> recentBars(StockIdentity stock) {
-        var to = LocalDate.now();
+        var to = MarketTime.today(stock.market());
         var from = to.minusDays(30);
         var bars = IndexCatalog.isCnBenchmark(stock.code())
             ? klines.queryIndex(stock.code(), stock.market(), KlinePeriod.DAILY, from, to)

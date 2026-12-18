@@ -1,5 +1,6 @@
 package com.jujin.agent.scheduler;
 
+import com.jujin.agent.storage.MarketTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -157,7 +158,7 @@ public final class ScheduleManager {
     /** Return observable status for all registered tasks. */
     public List<Map<String, Object>> status() {
         var list = new ArrayList<Map<String, Object>>();
-        var now = LocalDateTime.now();
+        var now = LocalDateTime.now(MarketTime.CN_ZONE);
         for (var t : tasks) {
             var m = new LinkedHashMap<String, Object>();
             m.put("id", t.id);
@@ -232,7 +233,8 @@ public final class ScheduleManager {
      * 本类曾经自带一份完整解析（分/时/星期 + 钳位），已经和 CronDelay 分叉过（哨兵值都不同）。
      */
     static long computeDelay(String cron) {
-        long ms = com.jujin.agent.storage.cron.CronDelay.msUntilNext(cron, LocalDateTime.now());
+        long ms = com.jujin.agent.storage.cron.CronDelay.msUntilNext(
+            cron, java.time.Instant.ofEpochMilli(System.currentTimeMillis()), MarketTime.CN_ZONE);
         return ms < 0 ? Long.MIN_VALUE : ms;
     }
 
@@ -242,7 +244,7 @@ public final class ScheduleManager {
         long delay = computeDelay(cron);
         if (delay < 0) return "none"; // 含结构非法哨兵
         return now.plus(delay, ChronoUnit.MILLIS)
-            .atZone(ZoneId.systemDefault())
+            .atZone(MarketTime.CN_ZONE)
             .toInstant().toString();
     }
 

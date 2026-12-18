@@ -1,5 +1,7 @@
 package com.jujin.agent.local.adapters.quant;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.quant.backtest.BacktestResult;
 import com.jujin.agent.quant.backtest.BacktestResultRepository;
 import com.jujin.agent.config.AtomicFile;
@@ -72,7 +74,7 @@ public final class FileBacktestResultRepository implements BacktestResultReposit
             }
             var json = JsonUtils.toJson(body);
             var cfg = result.config();
-            var now = LocalDateTime.now().format(TS_FMT);
+            var now = MarketTime.now().format(TS_FMT);
             var metrics = result.metrics();
 
             // 并发保护：多个 virtual thread 同时写 log.jsonl / latest_*_result.json

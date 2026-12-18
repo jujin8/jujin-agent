@@ -1,8 +1,9 @@
 package com.jujin.agent.scheduler.rules;
 
+import com.jujin.agent.storage.MarketTime;
 import com.jujin.agent.storage.cron.CronDelay;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /** 用户调度器的纯策略：失败上限、退避、下一次 cron 触发时间。 */
 public final class SchedulerRules {
@@ -21,7 +22,7 @@ public final class SchedulerRules {
     }
 
     public static long nextFireAt(String cron, long nowMs) {
-        long delay = CronDelay.msUntilNext(cron, LocalDateTime.now());
+        long delay = CronDelay.msUntilNext(cron, Instant.ofEpochMilli(nowMs), MarketTime.CN_ZONE);
         return delay < 0 ? 0 : nowMs + delay;
     }
 }

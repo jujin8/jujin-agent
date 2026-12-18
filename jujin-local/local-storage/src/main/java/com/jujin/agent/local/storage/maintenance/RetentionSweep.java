@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.maintenance;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.local.storage.db.PayloadStore;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -71,7 +73,7 @@ public final class RetentionSweep implements com.jujin.agent.storage.maintenance
      * 而它们每天全市场写入，不清理会线性膨胀。
      */
     private int purgePayloadTables() {
-        var cutoff = LocalDate.now().minusDays(EVENT_RETENTION_DAYS);
+        var cutoff = MarketTime.today().minusDays(EVENT_RETENTION_DAYS);
         int rows = 0;
         try {
             for (String table : new String[]{"news", "announcements",

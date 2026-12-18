@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.store;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.store.DataSession;
 import com.jujin.agent.market.store.TopicCache;
 import com.jujin.agent.local.market.collect.MarginCache;
@@ -27,11 +29,11 @@ public final class MarginTopicCache implements TopicCache {
     @Override
     public List<DataItem> load(DataSession session, DataTopic topic) {
         try {
-            LocalDate ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            LocalDate ref = session.asOfDate() != null ? session.asOfDate() : MarketTime.today();
             var texts = marginCache.queryText(session.code(), ref);
             if (texts.isEmpty()) return List.of();
             return List.of(new DataItem(DataCategory.FLOW, "margin", "local-margin", 7,
-                ref.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant(),
+                ref.atStartOfDay(MarketTime.CN_ZONE).toInstant(),
                 session.code(), texts.get(texts.size() - 1)));
         } catch (Exception e) {
             return List.of();

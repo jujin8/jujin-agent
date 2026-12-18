@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.KEY;
 import com.jujin.agent.runtime.identity.LlmAccountContext;
 import com.jujin.agent.llm.ModelVersion;
@@ -186,7 +188,7 @@ final class AnalystRuntime {
         // 命中后跳过 LLM 调用。AnalystCache 现在会拒绝“暂不可用/retry exhausted/
         // confidence=0”等失败态（读和写都拒绝），历史脏缓存不会被当日复用。
         LocalDate asOfDate = ctx.getAs(KEY.BACKTEST_DATE);
-        if (asOfDate == null) asOfDate = LocalDate.now();
+        if (asOfDate == null) asOfDate = MarketTime.today();
         String accountId = ctx.getAs(KEY.ACCOUNT_ID);
         AnalystCache.Entry cached = accountId == null ? null
             : AnalystCache.load(accountId, code, market, owner.role(), asOfDate,

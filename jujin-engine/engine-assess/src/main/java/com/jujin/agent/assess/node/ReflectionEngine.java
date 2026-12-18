@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.node;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.render.DiagnosisPrompts;
 
 import com.jujin.agent.assess.store.DiagnosisMemory;
@@ -68,7 +70,7 @@ public final class ReflectionEngine {
         double rawReturn = priceNow.subtract(priceThen)
             .divide(priceThen, 4, RoundingMode.HALF_UP).doubleValue();
         double alphaReturn = rawReturn - fetchBenchmarkReturn(market, decisionDate);
-        int holdingDays = (int) ChronoUnit.DAYS.between(decisionDate, LocalDate.now());
+        int holdingDays = (int) ChronoUnit.DAYS.between(decisionDate, MarketTime.today());
 
         String style = investStyle != null ? investStyle : pending.investStyle();
         try {
@@ -115,7 +117,7 @@ public final class ReflectionEngine {
     private BigDecimal fetchCurrentPrice(String code, Market market) {
         try {
             var bars = klineRepo.query(code, market,
-                LocalDate.now().minusDays(5), LocalDate.now());
+                MarketTime.today().minusDays(5), MarketTime.today());
             return !bars.isEmpty() ? bars.get(bars.size() - 1).close() : null;
         } catch (Exception e) { return null; }
     }
@@ -146,7 +148,7 @@ public final class ReflectionEngine {
             BigDecimal thenPrice = indexCloseAt(benchCode, market,
                 fromDate.minusDays(5), fromDate.plusDays(1));
             BigDecimal nowPrice = indexCloseAt(benchCode, market,
-                LocalDate.now().minusDays(5), LocalDate.now());
+                MarketTime.today().minusDays(5), MarketTime.today());
             if (thenPrice == null || nowPrice == null || thenPrice.signum() == 0) return 0;
             return nowPrice.subtract(thenPrice).divide(thenPrice, 4, RoundingMode.HALF_UP).doubleValue();
         } catch (Exception e) {

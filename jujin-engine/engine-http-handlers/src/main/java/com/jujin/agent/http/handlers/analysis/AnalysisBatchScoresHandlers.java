@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handlers.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.quant.strategy.AiguPattern;
 import com.jujin.agent.quant.strategy.AiguSelectionService;
 import com.jujin.agent.quant.score.BatchScoreEngine;
@@ -50,7 +52,7 @@ public final class AnalysisBatchScoresHandlers {
             this.selection = selection;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
+            String dateStr = queryParam(ctx, "date", MarketTime.today().toString());
             int topN = intParam(ctx, "topN", 50);
             String rawStrategy = queryParam(ctx, "strategy");
             String strategy = rawStrategy == null || rawStrategy.isBlank()
@@ -59,7 +61,7 @@ public final class AnalysisBatchScoresHandlers {
                 throw new ApiException(400, "未知策略: " + rawStrategy + "（可选: "
                     + String.join(", ", service.strategyIds()) + "）");
             }
-            var date = dateParam(dateStr, LocalDate.now(), "date");
+            var date = dateParam(dateStr, MarketTime.today(), "date");
             var scores = service.queryScores(date, topN, strategy);
             var gate = selection.gateFor(date);
             var rows = scores.stream()
@@ -82,13 +84,13 @@ public final class AnalysisBatchScoresHandlers {
         private final AiguSelectionService selection;
         public AiguSelection(@Inject AiguSelectionService selection) { this.selection = selection; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
+            String dateStr = queryParam(ctx, "date", MarketTime.today().toString());
             int limit = intParam(ctx, "limit", 10);
             String mode = queryParam(ctx, "mode");
             if (mode != null && !mode.isBlank() && !"current".equalsIgnoreCase(mode.strip())) {
                 throw new ApiException(400, "门控模式已移除: " + mode + "（只保留现行门控）");
             }
-            var date = dateParam(dateStr, LocalDate.now(), "date");
+            var date = dateParam(dateStr, MarketTime.today(), "date");
             var sel = selection.select(date, limit);
             var gate = sel.gate();
             ctx.sendJson(200, new com.jujin.agent.http.dto.QuantViews.AiguSelection(
@@ -147,7 +149,7 @@ public final class AnalysisBatchScoresHandlers {
             }
 
             // 获取因子明细
-            var factors = factorEngine.compute(identity, java.time.LocalDate.now());
+            var factors = factorEngine.compute(identity, MarketTime.today());
 
             // 四策略综合分
             var scores = new com.jujin.agent.http.dto.QuantViews.StrategyScores(

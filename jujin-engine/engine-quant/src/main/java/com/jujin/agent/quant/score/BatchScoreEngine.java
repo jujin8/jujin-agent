@@ -1,5 +1,7 @@
 package com.jujin.agent.quant.score;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.StockIdentity;
 import com.jujin.agent.market.port.StockCatalogPort;
 import com.jujin.agent.quant.contract.UniverseFilter;
@@ -92,7 +94,7 @@ public final class BatchScoreEngine {
         var info = stockInfoIndex.getCore(stock);
         if (info == null) return null;
         String name = info.name();
-        var today = LocalDate.now();
+        var today = MarketTime.today();
         // 选股宇宙与回测 DefaultFilter 同口径：ST/上市≥60天/近20日均额>1000万。
         // 旧实现只查 ST 名 + 30 天新鲜度，次新/僵尸股可混入批量推荐（回测根本不会买）。
         var universe = UniverseFilter.defaultFilter();
@@ -101,11 +103,11 @@ public final class BatchScoreEngine {
         if (!universe.isLiquid(stock.code(), today, klineStore)) return null;
         String industry = info.industry();
 
-        StockFactors factors = loadFactors(stock, LocalDate.now());
+        StockFactors factors = loadFactors(stock, MarketTime.today());
 
         // 数据新鲜度: 最新K线距今>30自然日 → 可能停牌/退市, 排除
         var latestDate = klineStore.latestDate(stock.code(), stock.market(), KlinePeriod.DAILY);
-        if (latestDate.isPresent() && ChronoUnit.DAYS.between(latestDate.get(), LocalDate.now()) > 30) {
+        if (latestDate.isPresent() && ChronoUnit.DAYS.between(latestDate.get(), MarketTime.today()) > 30) {
             return null;
         }
 

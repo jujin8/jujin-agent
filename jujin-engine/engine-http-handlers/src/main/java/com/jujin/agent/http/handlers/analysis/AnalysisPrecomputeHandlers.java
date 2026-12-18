@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handlers.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.analysis.event.AnalysisEvents;
 import com.jujin.agent.quant.precompute.FactorPrecomputeService;
 import com.jujin.agent.quant.factor.PrecomputeGlobals;
@@ -40,7 +42,7 @@ public final class AnalysisPrecomputeHandlers {
         private final FactorPrecomputeService service;
         public PrecomputeReadiness(@Inject FactorPrecomputeService service) { this.service = service; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var today = LocalDate.now();
+            var today = MarketTime.today();
             String fromStr = queryParam(ctx, "from", today.minusYears(1).toString());
             String toStr = queryParam(ctx, "to", today.toString());
             var report = service.checkReadiness(dateParam(fromStr, null, "from"), dateParam(toStr, null, "to"));
@@ -98,8 +100,8 @@ public final class AnalysisPrecomputeHandlers {
             this.eventBus = eventBus;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
-            String toStr = queryParam(ctx, "to", LocalDate.now().toString());
+            String fromStr = queryParam(ctx, "from", MarketTime.today().minusYears(3).toString());
+            String toStr = queryParam(ctx, "to", MarketTime.today().toString());
             var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
             var p = precomputeService.getProgress();
             if (p.running()) { throw new ApiException(409, "预计算正在运行中"); }
@@ -122,8 +124,8 @@ public final class AnalysisPrecomputeHandlers {
             this.eventBus = eventBus;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String fromStr = queryParam(ctx, "from", LocalDate.now().minusYears(3).toString());
-            String toStr = queryParam(ctx, "to", LocalDate.now().toString());
+            String fromStr = queryParam(ctx, "from", MarketTime.today().minusYears(3).toString());
+            String toStr = queryParam(ctx, "to", MarketTime.today().toString());
             var from = dateParam(fromStr, null, "from"); var to = dateParam(toStr, null, "to");
             if (techPrecomputeService.isRunning()) {
                 throw new ApiException(409, "技术指标预计算正在运行中");

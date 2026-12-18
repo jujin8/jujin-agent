@@ -124,7 +124,7 @@ public final class TuiMain {
 
     /** `/new` 的本地 id；会话在第一条消息落盘前不需要服务端先建记录。 */
     static String newSessionId() {
-        String ts = java.time.LocalDateTime.now()
+        String ts = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))
             .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         return "tui-" + ts + "-" + java.util.UUID.randomUUID().toString().substring(0, 4);
     }

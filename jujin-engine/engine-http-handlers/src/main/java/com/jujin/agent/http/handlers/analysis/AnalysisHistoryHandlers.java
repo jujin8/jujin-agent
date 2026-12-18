@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handlers.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.engine.DiagnosisEngine;
 import com.jujin.agent.assess.store.DiagnosisStorePort;
 import com.jujin.agent.storage.Market;
@@ -35,8 +37,8 @@ public final class AnalysisHistoryHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String from = queryParam(ctx, "from"); String to = queryParam(ctx, "to");
-            LocalDate f = dateParam(from, LocalDate.now().minusDays(7), "from");
-            LocalDate t = dateParam(to, LocalDate.now(), "to");
+            LocalDate f = dateParam(from, MarketTime.today().minusDays(7), "from");
+            LocalDate t = dateParam(to, MarketTime.today(), "to");
             ctx.sendJson(200, store.queryRange(requestAccounts.id(), f, t, 50).stream()
                 .map(com.jujin.agent.http.dto.AnalysisViews::historyRow).toList());
         }

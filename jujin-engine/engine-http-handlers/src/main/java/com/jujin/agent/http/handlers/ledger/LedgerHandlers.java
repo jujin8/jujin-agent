@@ -1,4 +1,6 @@
 package com.jujin.agent.http.handlers.ledger;
+
+import com.jujin.agent.storage.MarketTime;
 import com.jujin.agent.ledger.port.AttributionStorePort;
 
 import com.jujin.agent.judgment.LedgerStats;
@@ -64,7 +66,7 @@ public final class LedgerHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String accountId = requestAccounts.id();
             var rows = new java.util.ArrayList<java.util.Map<String, Object>>();
-            for (var p : backfill.pendingView(accountId, java.time.LocalDate.now(), 500)) {
+            for (var p : backfill.pendingView(accountId, MarketTime.today(), 500)) {
                 var m = new java.util.LinkedHashMap<String, Object>();
                 m.put("diagnosisId", p.diagnosisId());
                 m.put("asOf", p.asOf().toString());
@@ -83,7 +85,7 @@ public final class LedgerHandlers {
                 rows.add(m);
             }
             ctx.sendJson(200, java.util.Map.of("account", accountId,
-                "today", java.time.LocalDate.now().toString(),
+                "today", MarketTime.today().toString(),
                 "count", rows.size(), "pending", rows));
         }
     }

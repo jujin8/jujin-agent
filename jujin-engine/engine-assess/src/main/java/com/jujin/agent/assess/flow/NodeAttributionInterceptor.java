@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.flow;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.NodeLabels;
 
 import com.jujin.agent.assess.core.KEY;
@@ -89,7 +91,7 @@ public final class NodeAttributionInterceptor implements FlowInterceptor {
                                              String market, String ticker, String style,
                                              long elapsedMs, String error) {
         return new NodeRun(
-            asOf == null ? LocalDate.now() : asOf,
+            asOf == null ? MarketTime.today() : asOf,
             market == null || market.isBlank() ? "CN" : market,
             ticker == null ? "" : ticker,
             style == null ? "" : style,
@@ -109,7 +111,7 @@ public final class NodeAttributionInterceptor implements FlowInterceptor {
                 return LocalDate.parse(s.length() > 10 ? s.substring(0, 10) : s);
             } catch (RuntimeException ignored) { }
         }
-        return LocalDate.now();
+        return MarketTime.today();
     }
 
     // ── helpers ─────────────────────────────────────────────

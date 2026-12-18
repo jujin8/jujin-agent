@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.diagnosis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.abilities.support.ToolArgs;
 
 import com.jujin.agent.assess.run.DiagnosisRunService;
@@ -441,7 +443,7 @@ public final class DiagnosisAbility implements com.jujin.agent.runtime.tool.Abil
             int days = intArg(args, "days", 30);
             if (days < 1) return ToolResult.failed("days 必须 >= 1。");
             if (days > 3650) days = 3650;
-            var to = LocalDate.now();
+            var to = MarketTime.today();
             rows = history.queryRange(actx.accountId(), to.minusDays(days), to, limit);
             if (style != null) {
                 String want = style.toLowerCase(Locale.ROOT);

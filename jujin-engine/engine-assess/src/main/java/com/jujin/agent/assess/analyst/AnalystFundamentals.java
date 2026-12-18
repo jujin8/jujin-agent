@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.analyst;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.AnalystRole;
 
 import com.jujin.agent.storage.*;
@@ -130,7 +132,7 @@ public final class AnalystFundamentals implements Analyst, AnalystHooks {
         try {
             // asOf 前视防护：回测/历史模式用诊断日（BACKTEST_DATE）而非今天取财报
             LocalDate asOf = flowCtx.getAs(KEY.BACKTEST_DATE);
-            if (asOf == null) asOf = LocalDate.now();
+            if (asOf == null) asOf = MarketTime.today();
             var lines = finDataStore.queryHistory(code, asOf, 90, 4);
             if (lines.size() < 2) return "";
             var latest = JsonUtils.parseObject(lines.get(0));

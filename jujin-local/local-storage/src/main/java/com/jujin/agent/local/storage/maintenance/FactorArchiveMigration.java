@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.maintenance;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import com.jujin.agent.local.storage.db.FactorArchive;
 import com.jujin.agent.storage.contract.FactorArchiveManifest;
@@ -41,7 +43,7 @@ public final class FactorArchiveMigration {
         if (!Files.isRegularFile(dbPath)) {
             throw new IllegalArgumentException("factor.db 不存在: " + dbPath);
         }
-        int currentYear = LocalDate.now().getYear();
+        int currentYear = MarketTime.today().getYear();
         System.out.println("== FactorArchiveMigration: " + dbPath);
         System.out.println("   归档目录: " + archiveDir + "，keepYears=" + keepYears
             + "，当前年=" + currentYear);

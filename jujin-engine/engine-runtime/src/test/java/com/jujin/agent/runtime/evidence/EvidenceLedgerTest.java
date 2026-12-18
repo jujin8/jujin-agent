@@ -1,5 +1,7 @@
 package com.jujin.agent.runtime.evidence;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.runtime.event.EventProtocol;
 import com.jujin.agent.storage.evidence.Evidence;
 import org.junit.jupiter.api.Test;
@@ -113,7 +115,7 @@ class EvidenceLedgerTest {
     void assignmentStillWorksAfterAddingRenderer() {
         var ledger = new EvidenceLedger();
         var evidence = new Evidence("web", "标题", "https://example.com/a", "正文",
-            LocalDate.now(), Instant.now(), null, "", false, "");
+            MarketTime.today(), Instant.now(), null, "", false, "");
         var assigned = ledger.assign(evidence);
         assertEquals("E1", assigned.id());
         assertEquals(1, ledger.lastSeq());

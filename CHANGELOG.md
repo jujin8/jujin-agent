@@ -3,6 +3,24 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 时间/时区一致性审计（2026-12-18）
+
+- 新增 `MarketTime`（默认 A 股业务时区 Asia/Shanghai，跨境标的按 CN/HK/US 市场时区），
+  全仓生产代码清零 `LocalDate.now()` / `LocalDateTime.now()` / `LocalTime.now()` /
+  `OffsetDateTime.now()` / `ZoneId.systemDefault()` 等默认时区调用，测试同步显式化。
+- 修复调度时区与基准 bug：`AgentWiring` / `ChatBackground` / `WatchService` / `WatchScanner` /
+  `FileDiagnosisStore` / `PostgresDiagnosisStore` 的 `Clock` 固定绑定或回落到 Asia/Shanghai；
+  `CronDelay` 增加显式 `ZoneId` 重载，`SchedulerRules.nextFireAt(cron, nowMs)` 不再忽略传入
+  `nowMs` 并改按 A 股时区计算，`ScheduleManager` 状态与 cron 计算同步改用显式时区。
+- 修复跨时区日期漂移：本地/云端主题缓存的 `atStartOfDay` 与今天判断、市场数据网关/云端行情/
+  `KlineStore`/腾讯 K 线适配器按标的所属市场时区取 today；报告对象键与归档日、会话 id 日期、
+  诊断日期/节点缓存、回测/批量评分/预计算日期、画像与账本/记忆/playbook 本地时间戳、
+  TUI 展示时间统一显式业务时区；`DataRootProbe` 标记时间显式 UTC。
+- 守卫：`scripts/check-packages.sh` 扩展全仓检查，禁止主源码使用默认时区日期/时间 API；
+  补充 cron 显式时区与 `nowMs` 回归测试。
+- 验证：`TZ=UTC mvn -o -DskipFrontend=true verify` 通过（本机外网不可达，仅排除
+  `HotMoneyOnlineFallbackTest` 与 `TencentQuoteClientTest` 两条真实外网测试）。
+
 ## 审计收尾：会话租约、异步收尾与版本/反思一致性（2026-12-16）
 
 - 会话生命周期：`ClearSession` / `PermanentDeleteSession` 与 `TurnRunner` 共用 `TurnLeaseStore` 会话租约，

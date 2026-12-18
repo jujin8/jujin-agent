@@ -1,5 +1,7 @@
 package com.jujin.agent.account.profile;
 
+import com.jujin.agent.storage.MarketTime;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
@@ -86,7 +88,7 @@ public record InvestorProfile(
      * 创建默认画像（保守型、长期、价值投资、100万）
      */
     public static InvestorProfile createDefault(String userId) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = MarketTime.now();
         return new InvestorProfile(
             userId,
             RiskTolerance.CONSERVATIVE,

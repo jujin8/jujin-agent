@@ -1,5 +1,7 @@
 package com.jujin.agent.local.storage.db;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.config.StoragePaths;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,7 +65,7 @@ public final class PurgeDelisted {
      * @return 被清理的 code → 最后交易日
      */
     public Map<String, LocalDate> cleanup(int staleDays, boolean dryRun, boolean keepRoster) {
-        var cutoff = LocalDate.now().minusDays(staleDays);
+        var cutoff = MarketTime.today().minusDays(staleDays);
         var victims = findStale(cutoff);
         LOG.info("[purge] 判定阈值 {}（{} 天未交易），命中 {} 只", cutoff, staleDays, victims.size());
         if (victims.isEmpty()) return victims;

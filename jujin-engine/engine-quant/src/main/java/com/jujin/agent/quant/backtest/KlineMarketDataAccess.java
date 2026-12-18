@@ -1,5 +1,7 @@
 package com.jujin.agent.quant.backtest;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.storage.Market;
 import com.jujin.agent.market.model.IndexCatalog;
 import com.jujin.agent.config.TradingCalendar;
@@ -220,7 +222,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
      */
     private List<com.jujin.agent.storage.KLineBar> loadBenchmarkSeries(String code) {
         var from = LocalDate.of(2000, 1, 1);
-        var to = LocalDate.now().plusDays(1);
+        var to = MarketTime.today().plusDays(1);
         var bars = klineStore.queryIndex(code, Market.CN, KlinePeriod.DAILY, from, to);
         if (!bars.isEmpty()) return bars;
         var fallback = klineStore.query(code, Market.CN, KlinePeriod.DAILY, from, to);

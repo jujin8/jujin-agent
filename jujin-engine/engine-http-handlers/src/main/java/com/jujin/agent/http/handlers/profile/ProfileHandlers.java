@@ -1,5 +1,7 @@
 package com.jujin.agent.http.handlers.profile;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.account.profile.*;
 import com.jujin.agent.http.support.ApiSupport;
 import com.jujin.freeway.http.HttpExchange;
@@ -79,7 +81,7 @@ public final class ProfileHandlers {
                 throw ApiSupport.badRequest("userId 非法");
             }
 
-            var now = LocalDateTime.now();
+            var now = MarketTime.now();
             var profile = new InvestorProfile(
                 userId,
                 parseEnum(InvestorProfile.RiskTolerance.class, body.get("riskTolerance"),

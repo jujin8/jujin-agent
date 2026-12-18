@@ -1,5 +1,7 @@
 package com.jujin.agent.assess.node;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.assess.core.KEY;
 
 import com.jujin.agent.assess.contract.CollectInput;
@@ -48,7 +50,7 @@ public final class DataAssembler {
 
     /** 当日缓存拉取实时估值；跨日自动失效。 */
     private GlobalQuote getQuoteCached(StockIdentity identity) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
         if (!today.equals(quoteCacheDate)) {
             quoteCache.clear();
             quoteCacheDate = today;

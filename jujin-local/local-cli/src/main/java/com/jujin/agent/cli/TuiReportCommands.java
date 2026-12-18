@@ -109,7 +109,7 @@ final class TuiReportCommands {
         }
         String strategy = a.length > 0 ? a[0] : "momentum";
         String start = a.length > 1 ? a[1] : "2024-01-01";
-        String end = a.length > 2 ? a[2] : java.time.LocalDate.now().toString();
+        String end = a.length > 2 ? a[2] : java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString();
         try {
             var req = owner.request("/api/backtest/run?strategy="
                     + strategy + "&start=" + start + "&end=" + end)

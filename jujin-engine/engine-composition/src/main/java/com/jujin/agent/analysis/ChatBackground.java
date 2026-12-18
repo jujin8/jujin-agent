@@ -1,5 +1,7 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.account.port.AccountDirectoryPort;
 import com.jujin.agent.account.profile.InvestorProfile;
 import com.jujin.agent.account.profile.UserProfilePort;
@@ -62,7 +64,7 @@ public final class ChatBackground implements ChatContextSource {
         this.accounts = accounts;
         this.profiles = profiles;
         this.memories = memories;
-        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
+        this.clock = clock == null ? Clock.system(MarketTime.CN_ZONE) : clock;
         this.extractor = extractor;
         this.inject = inject;
         this.extract = extract;

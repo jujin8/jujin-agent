@@ -1,5 +1,7 @@
 package com.jujin.agent.app.tools;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.local.storage.maintenance.FactorArchiveMigration;
 
 import java.nio.file.Path;
@@ -66,7 +68,7 @@ public final class FactorArchiveTool {
             : db.toAbsolutePath().getParent().resolve("factor-archive");
         System.out.println("== FactorArchiveTool: db=" + db + " archive=" + archive
             + " keepYears=" + keepYears + " verify=" + verify
-            + " currentYear=" + LocalDate.now().getYear());
+            + " currentYear=" + MarketTime.today().getYear());
         var report = FactorArchiveMigration.run(db, archive, keepYears, verify);
         if (!probes.isEmpty()) {
             FactorArchiveMigration.probe(db, archive, keepYears, probes);

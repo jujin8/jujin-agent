@@ -1,5 +1,7 @@
 package com.jujin.agent.local.market.adapter;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.local.storage.db.FundFlowCache;
 import com.jujin.agent.storage.port.FundFlowWritePort;
 
@@ -66,7 +68,7 @@ public final class VolumePriceFundFlowAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
-        LocalDate today = LocalDate.now();
+        LocalDate today = MarketTime.today();
         var bars = klineStore.query(code, market, KlinePeriod.DAILY,
             today.minusDays(VOL_LOOKBACK + 5), today);
         if (bars == null || bars.size() < 2) return List.of();

@@ -1,5 +1,7 @@
 package com.jujin.agent.abilities.support.dataops;
 
+import com.jujin.agent.storage.MarketTime;
+
 import com.jujin.agent.market.source.MarketDataRefreshService;
 import com.jujin.agent.market.source.SourceRouteProfile;
 import com.jujin.agent.quant.precompute.FactorPrecomputeService;
@@ -289,9 +291,9 @@ public class DataRefreshService {
                 "因子预计算**正在进行中**，不要重复触发。稍后用 data_status(view=coverage) 看 factor 库的 as_of 是否推进。");
         }
         java.time.LocalDate f = from == null || from.isBlank()
-            ? java.time.LocalDate.now().minusYears(3) : java.time.LocalDate.parse(from);
+            ? MarketTime.today().minusYears(3) : java.time.LocalDate.parse(from);
         java.time.LocalDate t = to == null || to.isBlank()
-            ? java.time.LocalDate.now() : java.time.LocalDate.parse(to);
+            ? MarketTime.today() : java.time.LocalDate.parse(to);
         long start = System.currentTimeMillis();
         try {
             var readiness = precompute.checkReadiness(f, t);
