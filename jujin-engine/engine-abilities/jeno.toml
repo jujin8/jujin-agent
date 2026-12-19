@@ -41,6 +41,7 @@ url = "https://dzb.github.io/freeway/"
 [test]
 jvmArgs = ["-javaagent:../../tools/jacoco/org.jacoco.agent-0.8.16-runtime.jar=destfile=target/jacoco.exec,append=true"]
 excludeTags = ["network"]
+rerunFailing = 1
 
 [test.env]
 JJ_HOME = "target/test-home"

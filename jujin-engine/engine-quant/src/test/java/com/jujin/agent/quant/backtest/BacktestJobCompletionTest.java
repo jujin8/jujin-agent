@@ -146,9 +146,11 @@ class BacktestJobCompletionTest {
             });
         var accepted = assertInstanceOf(BacktestJobService.Accepted.class, submitted);
 
+        // 状态在 listener.failed 之前写入；两者都到达终态后再断言，避免竞态。
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline
-                && svc.status(accepted.runId()).state() == BacktestJobService.State.RUNNING) {
+                && (svc.status(accepted.runId()).state() == BacktestJobService.State.RUNNING
+                    || !failedNotified.get())) {
             Thread.sleep(20);
         }
         var finished = svc.status(accepted.runId());

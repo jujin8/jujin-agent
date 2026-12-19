@@ -3,6 +3,14 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## CI 首跑修复：BacktestJobCompletionTest 时序与测试重试（2026-12-19）
+
+- 修复 `BacktestJobCompletionTest.setupFailureMarksRunFailedAndReleasesSlot` 的断言竞态：
+  `markRunFailed` 先写入 `FAILED` 状态再调用 `listener.failed`，测试只等状态变 `FAILED`
+  就断言回调已发生，CI 调度下偶发失败；改为同时等待终态与回调标志。
+- 30 个测试模块 `[test]` 增加 `rerunFailing = 1`，恢复原 Maven CI
+  `-Dsurefire.rerunFailingTestsCount=1` 的失败重跑语义。
+
 ## Jeno 0.3.22 原生 tests.jar 发布与消费（2026-12-19）
 
 - 升级到官方最新 Jeno 0.3.22，彻底移除 `vendor-maven` Maven 布局兼容层：
