@@ -101,30 +101,24 @@ if [ ! -f "$ROOT/jeno.ws.toml" ]; then
 fi
 
 
-# 测试共享类：Jeno 0.3.19 支持消费 Maven test-jar（classifier = tests），但不替
-# 生产者打包测试 jar。对会被其他模块测试依赖的两个模块，编译 src/test/java 并在
-# vendor 的 Maven 布局下生成 <artifact>-<version>-tests.jar 与最小 POM。jar 用固定
-# 时间戳，保证冷启动重复生成的 sha256 稳定（与提交的 jeno.lock 对齐）。
-build_maven_test_jar() {
-  local module="$1" artifact version cp src_list jarfile dest
+# 测试共享类：Jeno 0.3.21 起 `jeno package --test-jar` 会按 [test] 规则原生编译并
+# 打包 target/dist/<name>-<version>-tests.jar，不再需要手工 javac+jar。但 jeno publish
+# 只写 Jeno 原生布局描述符（不含 tests jar，也拒绝 Maven 布局/POM）；跨模块测试仍以
+# vendor-maven（classifier = tests）消费，因此在 vendor 的 Maven 布局下同步 tests jar、
+# 主 jar 与最小 POM，供 group:artifact:tests 解析。
+stage_maven_test_jar() {
+  local module="$1" artifact version dist dest pom
   artifact="$(sed -n 's/^name = "\(.*\)"/\1/p' "$ROOT/$module/jeno.toml" | head -1)"
   version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/$module/jeno.toml" | head -1)"
-  cd "$ROOT/$module"
-  rm -rf target/test-classes
-  mkdir -p target/test-classes
-  cp="$("$JENO" classpath --test)"
-  src_list="$PWD/target/jeno-test-sources.txt"
-  find src/test/java -name '*.java' | LC_ALL=C sort > "$src_list"
-  javac --release 25 -encoding UTF-8 -cp "$cp" -d target/test-classes @"$src_list"
-  rm -f "$src_list"
-  # Maven test-jar 会带上 src/test/resources（如 postgres-test.properties），保持一致。
-  if [ -d src/test/resources ]; then cp -R src/test/resources/. target/test-classes/; fi
-  jarfile="target/${artifact}-${version}-tests.jar"
-  jar --create --file "$jarfile" --date 2020-01-01T00:00:02Z -C target/test-classes .
+  dist="$ROOT/$module/target/dist"
+  if [ ! -f "$dist/${artifact}-${version}-tests.jar" ]; then
+    echo "缺少 ${dist}/${artifact}-${version}-tests.jar（jeno package --test-jar 未产出）" >&2
+    exit 1
+  fi
   dest="$VENDOR/com/jujin8/freeway/${artifact}/${version}"
   mkdir -p "$dest"
-  cp "$jarfile" "$dest/${artifact}-${version}-tests.jar"
-  cp "target/dist/${artifact}-${version}.jar" "$dest/${artifact}-${version}.jar"
+  cp "$dist/${artifact}-${version}-tests.jar" "$dest/${artifact}-${version}-tests.jar"
+  cp "$dist/${artifact}-${version}.jar" "$dest/${artifact}-${version}.jar"
   cat > "$dest/${artifact}-${version}.pom" <<POM
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -148,14 +142,17 @@ if [ "$RUN_BUILD" = 1 ]; then
     ( cd "$ROOT/$m"
       "$JENO" lock
       "$JENO" build
-      "$JENO" package
+      case "$m" in
+        jujin-engine/engine-market|jujin-cloud/cloud-core) "$JENO" package --test-jar ;;
+        *) "$JENO" package ;;
+      esac
       case "$m" in
         jujin-local/local-app|jujin-local/local-cli) ;;
         *) "$JENO" publish "local:$VENDOR" ;;
       esac
     )
     case "$m" in
-      jujin-engine/engine-market|jujin-cloud/cloud-core) build_maven_test_jar "$m" ;;
+      jujin-engine/engine-market|jujin-cloud/cloud-core) stage_maven_test_jar "$m" ;;
     esac
   done
   echo "==> jeno verify"

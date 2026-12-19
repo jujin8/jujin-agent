@@ -3,6 +3,20 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 最新 Jeno 0.3.21 构建验证与原生 test-jar（2026-12-19）
+
+- 当前官方最新发布为 Jeno 0.3.21（本机原先的 0.3.30 不是该 release）；`scripts/install-jeno.sh`
+  已安装 0.3.21，现有 jeno.toml / jeno.lock 无需改写，全新 clone 冷构建通过。
+- `scripts/build-jeno.sh` 改用 0.3.21 原生 `jeno package --test-jar` 打 engine-market /
+  cloud-core 测试 jar，移除手工 `javac` + `jar` 逻辑；`jeno publish` 仍只写 Jeno 原生描述符
+  （不含 tests jar，也拒绝 Maven 布局/POM），因此跨模块 `vendor-maven`（`:tests`）消费所需的
+  Maven 布局同步（tests jar + 主 jar + 最小 POM）保留；同步更新 cloud-ops / cloud-runner /
+  local-adapters 三处 jeno.lock 的 tests jar sha256。
+- 验证：`bash scripts/build-jeno.sh --lint --test --coverage --uber` 全量通过，20 个关键模块
+  覆盖率门槛通过。
+- Maven 兼容现状：Maven Central 仍无 `com.jujin8.freeway:*:2.0.6`（HTTP 404），干净 Maven
+  仓库构建仍需本地/私服提供 2.0.6；Jeno 0.3.21 不影响该问题。
+
 ## Jeno 构建门禁与 GitHub Actions 切换（2026-12-19）
 
 - 新增 `scripts/lint.sh`：补齐与 Maven verify 对齐的 11 项仓库级 lint/架构/契约/文档守卫，
