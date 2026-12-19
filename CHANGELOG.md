@@ -10,8 +10,8 @@
 - `scripts/build-jeno.sh` 改用 0.3.21 原生 `jeno package --test-jar` 打 engine-market /
   cloud-core 测试 jar，移除手工 `javac` + `jar` 逻辑；`jeno publish` 仍只写 Jeno 原生描述符
   （不含 tests jar，也拒绝 Maven 布局/POM），因此跨模块 `vendor-maven`（`:tests`）消费所需的
-  Maven 布局同步（tests jar + 主 jar + 最小 POM）保留；同步更新 cloud-ops / cloud-runner /
-  local-adapters 三处 jeno.lock 的 tests jar sha256。
+  Maven 布局同步仅保留 tests jar + 最小 POM（主 jar 仍走 Jeno 原生布局，不再复制到 Maven 布局）；
+  同步更新 cloud-ops / cloud-runner / local-adapters 三处 jeno.lock 的 tests jar sha256。
 - 验证：`bash scripts/build-jeno.sh --lint --test --coverage --uber` 全量通过，20 个关键模块
   覆盖率门槛通过。
 - Maven 兼容现状：Maven Central 仍无 `com.jujin8.freeway:*:2.0.6`（HTTP 404），干净 Maven

@@ -101,11 +101,11 @@ if [ ! -f "$ROOT/jeno.ws.toml" ]; then
 fi
 
 
-# 测试共享类：Jeno 0.3.21 起 `jeno package --test-jar` 会按 [test] 规则原生编译并
-# 打包 target/dist/<name>-<version>-tests.jar，不再需要手工 javac+jar。但 jeno publish
-# 只写 Jeno 原生布局描述符（不含 tests jar，也拒绝 Maven 布局/POM）；跨模块测试仍以
-# vendor-maven（classifier = tests）消费，因此在 vendor 的 Maven 布局下同步 tests jar、
-# 主 jar 与最小 POM，供 group:artifact:tests 解析。
+# 测试共享类：Jeno 0.3.21 支持 `jeno package --test-jar` 生成
+# target/dist/<name>-<version>-tests.jar，并支持从 Maven 布局仓库消费
+# group:artifact:tests（metadata 用生产方主 POM）。`jeno publish` 仍只发布 Jeno 原生
+# 描述符三件套（不带 tests jar，也拒绝 Maven 布局/POM），所以跨模块测试依赖在
+# vendor 的 Maven 布局下同步 tests jar 与最小 POM；主 jar 走 Jeno 原生布局，无需复制。
 stage_maven_test_jar() {
   local module="$1" artifact version dist dest pom
   artifact="$(sed -n 's/^name = "\(.*\)"/\1/p' "$ROOT/$module/jeno.toml" | head -1)"
@@ -118,7 +118,6 @@ stage_maven_test_jar() {
   dest="$VENDOR/com/jujin8/freeway/${artifact}/${version}"
   mkdir -p "$dest"
   cp "$dist/${artifact}-${version}-tests.jar" "$dest/${artifact}-${version}-tests.jar"
-  cp "$dist/${artifact}-${version}.jar" "$dest/${artifact}-${version}.jar"
   cat > "$dest/${artifact}-${version}.pom" <<POM
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
