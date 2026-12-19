@@ -50,7 +50,7 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
 bash scripts/install-jeno.sh             # 首次安装/升级 Jeno CLI
 bash scripts/lint.sh                     # 仓库守卫 + 前端检查/构建
 bash scripts/build-jeno.sh --test --uber # 全量构建 + 测试（JaCoCo agent）+ 打包
-bash scripts/jeno-coverage.sh --skip-tests # JaCoCo 报告 + 关键模块覆盖率门
+bash scripts/jeno-coverage.sh --skip-tests # 原生 jeno coverage 分模块报告 + aggregate/自定义门禁
 # 一键：bash scripts/build-jeno.sh --lint --test --coverage --uber
 bash scripts/smoke-agent.sh              # 真实进程冒烟（local）
 bash scripts/smoke-cloud.sh              # 真实进程冒烟（cloud，需 PostgreSQL，Jeno 优先）

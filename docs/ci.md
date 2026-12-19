@@ -8,7 +8,7 @@
 
 | workflow | 触发 | 内容 |
 |---|---|---|
-| `verify.yml` | 推 `v*` tag、手动 | Jeno 全量验证：`scripts/lint.sh`（仓库 lint/架构/契约/文档守卫 + 前端 Vitest/vue-tsc/API 类型与 fetch 守卫 + Vite build）→ `scripts/build-jeno.sh --test --uber`（全量构建 + PostgreSQL 测试 + BFF 全量测试 + uber-jar）→ `scripts/jeno-coverage.sh --skip-tests`（JaCoCo 报告 + 关键模块覆盖率门）→ TUI/local_dist/e2e 冒烟 |
+| `verify.yml` | 推 `v*` tag、手动 | Jeno 全量验证：`scripts/lint.sh`（仓库 lint/架构/契约/文档守卫 + 前端 Vitest/vue-tsc/API 类型与 fetch 守卫 + Vite build）→ `scripts/build-jeno.sh --test --uber`（全量构建 + PostgreSQL 测试 + BFF 全量测试 + uber-jar）→ `scripts/jeno-coverage.sh --skip-tests`（原生 `jeno coverage` 分模块报告 + aggregate supplement + 关键模块覆盖率门）→ TUI/local_dist/e2e 冒烟 |
 | `smoke.yml` | 推 `v*` tag、手动 | 真实进程冒烟：Jeno 打包后的 local Agent、Jeno `run` 启动的 Cloud Agent、生产 Nginx 配置 |
 | `cloud-e2e.yml` | **仅手动** | Jeno 构建并启动 CloudApp，跑真实 LLM 的 Cloud full 诊断；需要 Secrets，9–11 分钟 |
 | `package-local-dist.yml` | 推 `v*` tag、手动 | Jeno 构建前端内嵌 uber-jar → 组装 `local_dist`、跑闭环 E2E，上传分发 tar.gz 与 SHA256 |
@@ -22,7 +22,7 @@ bash scripts/lint.sh
 # Jeno 全量构建 + 测试（测试 fork 自动挂 tools/jacoco agent）+ uber 打包
 bash scripts/build-jeno.sh --test --uber
 
-# JaCoCo 报告与关键模块覆盖率门（等价原 Maven -Pcoverage + check-coverage.py）
+# 原生 jeno coverage 分模块报告 + aggregate supplement + 关键模块覆盖率门
 bash scripts/jeno-coverage.sh --skip-tests
 
 # 一键全量（lint + 测试 + 覆盖率门 + uber）
@@ -58,8 +58,9 @@ mvn -Pcoverage -DskipFrontend=true verify && python3 scripts/check-coverage.py
 | `jujin-local/local-market` | 30% |
 | `jujin-local/local-storage` | 58% |
 
-engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数据库集成测试留在
-`local-app`，仅该模块允许用 local-app aggregate 补充。
+分模块报告由各模块 `[coverage]` 配置驱动的原生 `jeno coverage --skip-tests` 生成；
+`AGGREGATE_SUPPLEMENT` 中的 15 个 engine 模块额外用全仓合并 exec 生成 aggregate supplement
+报告覆盖自身报告，非 engine 模块始终使用自身报告；最终由 `scripts/check-coverage.py` 按上表门槛判定。
 
 前端 Vitest 覆盖 `safeHttpUrl`、`escapeHtml`、`renderMarkdown`、引用渲染
 （`javascript:`/`data:`/相对路径退化、HTML 转义）；`npm run build` 与 Maven

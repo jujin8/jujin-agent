@@ -3,6 +3,16 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## 覆盖率收敛到原生 jeno coverage（2026-12-19）
+
+- 30 个测试模块的 `jeno.toml` 增加 `[coverage]`（agent/cli 指向 `tools/jacoco`，report 输出
+  `target/site/jacoco`）；`scripts/jeno-coverage.sh` 的分模块报告与 gate 解析改由原生
+  `jeno coverage --skip-tests` 完成，脚本只负责调度、合并全部 `target/jacoco.exec` 为
+  `AGGREGATE_SUPPLEMENT` 的 15 个 engine 模块生成 aggregate supplement 报告，以及调用
+  `scripts/check-coverage.py` 执行 20 个关键模块自定义门槛。
+- 验证：`bash scripts/jeno-coverage.sh --skip-tests` 全模块原生报告与扩展报告生成通过，
+  自定义覆盖率门槛全部通过；随后跑 `bash scripts/build-jeno.sh --lint --test --coverage --uber` 全量验证。
+
 ## CI 首跑修复：BacktestJobCompletionTest 时序与测试重试（2026-12-19）
 
 - 修复 `BacktestJobCompletionTest.setupFailureMarksRunFailedAndReleasesSlot` 的断言竞态：

@@ -111,7 +111,7 @@ flowchart TB
 bash scripts/install-jeno.sh           # 首次安装/升级 Jeno CLI
 bash scripts/lint.sh                   # 仓库级 lint/架构/契约/文档守卫 + 前端检查/构建
 bash scripts/build-jeno.sh --test --uber   # 全量构建 + 测试（带 JaCoCo agent）+ 打包
-bash scripts/jeno-coverage.sh --skip-tests # JaCoCo 报告 + 关键模块覆盖率门
+bash scripts/jeno-coverage.sh --skip-tests # 原生 jeno coverage 分模块报告 + aggregate/自定义门禁
 # 或一次跑完 lint + 测试 + 覆盖率 + uber：
 # bash scripts/build-jeno.sh --lint --test --coverage --uber
 # （cloud 测试需要 PostgreSQL；无 PostgreSQL 时只跑不依赖 PG 的模块测试）
