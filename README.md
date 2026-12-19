@@ -106,7 +106,7 @@ flowchart TB
 ## 构建与运行
 
 ```bash
-# Freeway 2.0.3 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
+# Freeway 2.0.6 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
 # 缓存齐全后可加 -o。
 # 后端-only 迭代（跳过 Vite bundle；前端 Vitest/vue-tsc/API 守卫仍需 npm）
 mvn -DskipFrontend=true verify           # 全量：编译 + 测试 + 五道架构断言（数量见输出）

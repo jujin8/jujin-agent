@@ -52,9 +52,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class CloudMarketReadTest {
 
     private static final String CODE = "600519";
-    private static final LocalDate D2 = LocalDate.of(2026, 12, 2);
-    private static final LocalDate D3 = LocalDate.of(2026, 12, 3);
-    private static final LocalDate D4 = LocalDate.of(2026, 12, 4);
+    // 报价/日成交量/缓存读取按 A 股最近交易日回溯：锚定最近交易日，避免固定样本跨日或遇周末
+    // 被查询窗口排除。
+    private static final LocalDate D4 = com.jujin.agent.config.TradingCalendar
+        .adjustToLastTradingDay(com.jujin.agent.storage.MarketTime.today(Market.CN), Market.CN);
+    private static final LocalDate D3 = D4.minusDays(1);
+    private static final LocalDate D2 = D4.minusDays(2);
 
     private CloudDatabase db;
     private CloudDataVersionStore versions;
@@ -178,7 +181,7 @@ class CloudMarketReadTest {
 
         var volumes = quotes.fetchDailyVolumes(CODE, Market.CN, 3);
         assertEquals(3, volumes.size());
-        assertEquals("2026-12-04", volumes.getLast()[0]);
+        assertEquals(D4.toString(), volumes.getLast()[0]);
         assertEquals("100", volumes.getLast()[1]);
     }
 

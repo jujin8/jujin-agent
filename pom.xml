@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>freeway-parent</artifactId>
-        <version>2.0.3</version>
+        <version>2.0.6</version>
     </parent>
 
     <artifactId>jujin-agent</artifactId>
@@ -32,7 +32,7 @@
         <skipFrontend>false</skipFrontend>
         <!-- 明确的整体跳过（无 npm 环境才用）；默认 false，不让检查静默变绿。 -->
         <skipFrontendChecks>false</skipFrontendChecks>
-        <freeway.version>2.0.3</freeway.version>
+        <freeway.version>2.0.6</freeway.version>
     </properties>
 
     <dependencyManagement>
@@ -192,7 +192,7 @@
              它是 agent 与 harness 之间的契约层，不得反向依赖领域模块 -->
     </modules>
 
-    <!-- Freeway 2.0.3 正式版发布在 Maven Central release 仓库；
+    <!-- Freeway 2.0.6 正式版发布在 Maven Central release 仓库；
          不再依赖 snapshot，干净本地仓库可以直接构建，无需先安装 freeway-core。 -->
 
     <build>

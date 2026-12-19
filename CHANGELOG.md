@@ -3,12 +3,27 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## Freeway 2.0.6 升级：恢复 local MetricsModule（2026-12-19）
+
+- Freeway 依赖 `freeway-parent` / `freeway.version` 由 2.0.3 升级到 2.0.6：上游 PR
+  `dzb/freeway#11` 将 `MetricsDefault`、`MetricsSnapshot`、`MetricsHandler` 与新的
+  `com.jujin.freeway.http.metrics.MetricsModule` 拆入 `freeway-http`，`ObserveModule` 通过
+  `@SubModule(MetricsModule.class)` 保留 metrics + tracing 组合。
+- local-app 装配 `MetricsModule`（只使用已有的 `freeway-http` 依赖，不引入 `freeway-cloud`）：
+  local `/metrics` 恢复真实 Prometheus HTTP 指标，uber-jar 仍无任何 `com.jujin.freeway.cloud` class。
+- 恢复 `ContainerWiringTest` 的 local `/metrics` 断言与 `smoke-agent.sh` 的 `/metrics` 校验，
+  更新 `docs/configuration.md` 指标口径。
+- 修复 `CloudMarketReadTest` 固定日期与系统日期耦合：样本日期改为锚定 A 股最近交易日，避免跨日
+  或周末被 `fetchDailyVolumes`/K 线缓存查询窗口排除。
+- 验证：`TZ=UTC mvn -o -DskipFrontend=true -Dtest='*,!HotMoneyOnlineFallbackTest,!TencentQuoteClientTest' -Dsurefire.failIfNoSpecifiedTests=false verify` 通过；`smoke-agent.sh` 与 `smoke-cloud.sh` 通过。
+
 ## 可观测性审计（2026-12-18）
 
 - Freeway HTTP 指标：cloud 的 `CloudModule` 已内含 `ObserveModule`，新增带内部 JWT 的 `/metrics`
   可读与无 token 401 回归断言，`smoke-cloud.sh` 增加 `/metrics` 校验。local 版不引入 `freeway-cloud`
   或 `ObserveModule`（避免把 cloud 整包带入 local 与 uber-jar）；local 暂不暴露 Prometheus `/metrics`，
-  继续通过 `/api/metrics` 提供业务指标，待 Freeway 通用 Metrics 模块拆入 `freeway-http` 后再接入。
+  继续通过 `/api/metrics` 提供业务指标，待 Freeway 通用 Metrics 模块拆入 `freeway-http` 后再接入
+  （随后已随 Freeway 2.0.6 恢复，见下条）。
 - `/api/metrics` 去假数据：`tokensUsed` 改读 `LlmUsageTracker` 进程级真实快照，删除无生产者的
   `LlmTokenUsage` 事件；没有进程级计价源时 `estimatedCost` 返回 `"-"`（不再伪造 `$0.00`）；
   `adapters` 直接读取 `HttpExecutor.latencyStats()` 的按 host 请求数/平均/最小/最大耗时，
