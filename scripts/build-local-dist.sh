@@ -46,11 +46,10 @@ if [ "$FORCE" = "1" ]; then
     echo "==> --force：只覆盖代码文件（bin/、runtime/、元文件），$OUT/data 保留"
 fi
 
-VERSION="$(cd "$ROOT" && mvn -q -DforceStdout help:evaluate -Dexpression=project.version 2>/dev/null | tail -1)"
-case "$VERSION" in
-    ""|*"BUILD FAILURE"*|*"ERROR"*)
-        VERSION="$(awk '/<artifactId>jujin-agent<\/artifactId>/{getline; if ($0 ~ /<version>/) {gsub(/.*<version>|<\/version>.*/, ""); print; exit}}' "$ROOT/pom.xml")" ;;
-esac
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/jujin-local/local-app/jeno.toml" 2>/dev/null | head -1)"
+if [ -z "$VERSION" ]; then
+    VERSION="$(awk '/<artifactId>jujin-agent<\/artifactId>/{getline; if ($0 ~ /<version>/) {gsub(/.*<version>|<\/version>.*/, ""); print; exit}}' "$ROOT/pom.xml")"
+fi
 [ -n "$VERSION" ] || { echo "ERROR: 无法读取项目版本" >&2; exit 1; }
 GIT_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then GIT_DIRTY=1; else GIT_DIRTY=0; fi

@@ -39,26 +39,33 @@ jujin-agent 工作指南。设计取舍见 [TASTE.md](TASTE.md)：默认接口 +
 - **命名**：工具名统一 lower_snake_case（推荐动词_对象），**不加 `tool_` 前缀**；角色 ID 统一 lower_snake_case 并带分类前缀（如 `analyst_technical`）。注册边界由 `NamingRules` 校验，禁止驼峰/短横线/空段。详见 `docs/naming-conventions.md`；角色目录见 `RoleCatalog`（`RoleSpec` / `RoleView`）。
 - 审查必须验证计算逻辑与失败语义，不只看命名。
 - 文档只描述已落地事实；历史实验和踩坑写 `CHANGELOG.md` / 研究文档，并标注是否退场。
-- 受控数字（模块数 / DAG 节点与类型 / 路由数 / 分析师数）由 `scripts/check-docs.py` 在 `mvn verify` 中比对；改代码后同步改 README/AGENTS。
+- 受控数字（模块数 / DAG 节点与类型 / 路由数 / 分析师数）由 `scripts/check-docs.py` 在 verify（Jeno `scripts/lint.sh` / Maven `mvn verify`）中比对；改代码后同步改 README/AGENTS。
 - **main source 不得出现 split package**：同一 Java package 只能属于一个 Maven 模块；
-  `scripts/check-split-packages.py` 在 `mvn verify` 中做零容忍校验。
+  `scripts/check-split-packages.py` 在 verify 中做零容忍校验。
 
 ## 构建与运行
 
 ```bash
-mvn -o -DskipFrontend=true verify        # 全量验证（跳过 Vite bundle；前端检查仍需 npm）
-mvn -o -DskipFrontend=true -DskipFrontendChecks=true verify  # 无 npm 环境显式跳过前端检查
+# CI / 主验证：Jeno（Freeway 2.0.6 走 Jeno 仓库；jenotml/jeno.lock 固定）
+bash scripts/install-jeno.sh             # 首次安装/升级 Jeno CLI
+bash scripts/lint.sh                     # 仓库守卫 + 前端检查/构建
+bash scripts/build-jeno.sh --test --uber # 全量构建 + 测试（JaCoCo agent）+ 打包
+bash scripts/jeno-coverage.sh --skip-tests # JaCoCo 报告 + 关键模块覆盖率门
+# 一键：bash scripts/build-jeno.sh --lint --test --coverage --uber
+bash scripts/smoke-agent.sh              # 真实进程冒烟（local）
+bash scripts/smoke-cloud.sh              # 真实进程冒烟（cloud，需 PostgreSQL，Jeno 优先）
+
+# Maven 兼容构建（需 Maven 仓库可解析 com.jujin8.freeway:*:2.0.6）
+mvn -o -DskipFrontend=true verify
 mvn -o -pl jujin-local/local-app -am install -DskipTests
-mvn -o -pl jujin-local/local-app test -Dtest=XxxTest    # 单项测试
+mvn -o -pl jujin-local/local-app test -Dtest=XxxTest
 mvn -pl jujin-local/local-app exec:java -Dexec.mainClass=com.jujin.agent.local.AgentApp   # local :8080
-bash scripts/smoke-agent.sh                      # 真实进程冒烟（local）
-bash scripts/smoke-cloud.sh                      # 真实进程冒烟（cloud，需 PostgreSQL）
-bash scripts/smoke-nginx.sh                      # 生产 Nginx 配置冒烟
 mvn -pl jujin-cloud/cloud-http exec:java -Dexec.mainClass=com.jujin.agent.cloud.http.CloudApp       # cloud API 入口
 mvn -pl jujin-cloud/cloud-runner exec:java -Dexec.mainClass=com.jujin.agent.cloud.runner.CloudRunnerApp # cloud runner
-bin/jujin.sh start|stop|status          # 开发后端管理
-bin/jujin-agent.sh start|stop|status      # 生产 uber-jar
-cd jujin-webui && npm run dev    # 前端 :3000
+bash scripts/smoke-nginx.sh              # 生产 Nginx 配置冒烟
+bin/jujin.sh start|stop|status           # 开发后端管理
+bin/jujin-agent.sh start|stop|status     # 生产 uber-jar
+cd jujin-webui && npm run dev            # 前端 :3000
 ```
 
 - **从仓库直接跑 jar/exec:java 必须设 `JJ_DATA`**，否则公开数据根落到

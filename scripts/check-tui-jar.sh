@@ -8,7 +8,7 @@ JAR="$(ls -t "$ROOT"/jujin-local/local-cli/target/jujin-local-cli-*.jar 2>/dev/n
     | grep -v -e sources -e javadoc -e original | head -1 || true)"
 
 if [ -z "$JAR" ] || [ ! -f "$JAR" ]; then
-    echo "ERROR: 未找到 jujin-local-cli shaded jar；先执行 mvn package" >&2
+    echo "ERROR: 未找到 jujin-local-cli shaded jar；先执行 Jeno/Maven 打包" >&2
     exit 1
 fi
 

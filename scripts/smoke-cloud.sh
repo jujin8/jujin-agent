@@ -3,7 +3,8 @@
 # 需要本机 PostgreSQL（默认 jujin8/dzb/root），不需要真实 LLM key。
 #
 # 用法：bash scripts/smoke-cloud.sh
-# 前置：mvn -pl jujin-cloud/cloud-http -am install -DskipTests -DskipFrontend=true
+# 前置：bash scripts/build-jeno.sh（或等价构建，确保 cloud-http 目标类已生成）
+# 环境变量：SMOKE_RUNNER=jeno|maven（默认 auto：有 jeno 用 jeno，否则 maven）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,13 +40,36 @@ if [ -z "${JAVA_HOME:-}" ] && [ -d /opt/homebrew/opt/openjdk@25/libexec/openjdk.
     export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 fi
 
-MVN_ARGS=(-q)
-if [ "${MVN_OFFLINE:-1}" = "1" ]; then MVN_ARGS+=(-o); fi
-echo "▶ cloud agent smoke :$PORT"
-(cd "$ROOT" && mvn "${MVN_ARGS[@]}" -pl jujin-cloud/cloud-http exec:java \
-    -Dexec.mainClass=com.jujin.agent.cloud.http.CloudApp \
-    -Dfreeway.http.server.port="$PORT") > "$LOG" 2>&1 &
-PID=$!
+JENO_BIN="${JENO:-$HOME/.jeno/bin/jeno}"
+if [ ! -x "$JENO_BIN" ] && command -v jeno >/dev/null 2>&1; then
+    JENO_BIN="$(command -v jeno)"
+fi
+RUNNER="${SMOKE_RUNNER:-auto}"
+if [ "$RUNNER" = "auto" ]; then
+    if [ -x "$JENO_BIN" ]; then RUNNER=jeno; else RUNNER=maven; fi
+fi
+echo "▶ cloud agent smoke :$PORT (runner=$RUNNER)"
+if [ "$RUNNER" = "jeno" ]; then
+    [ -x "$JENO_BIN" ] || { echo "✗ 找不到 jeno（JENO=$JENO_BIN）" >&2; exit 1; }
+    # 直接用 jeno 解析出的 classpath 启动 java，而不是 `jeno run`：后者会再 fork 一个
+    # 子 JVM，终止 wrapper 会留下孤儿进程继续占用端口。
+    CP="$(cd "$ROOT/jujin-cloud/cloud-http" && "$JENO_BIN" classpath --test \
+        | tr ':' '\n' | grep -v '/target/test-classes$' \
+        | awk 'BEGIN{first=1} {if(!first) printf ":"; printf "%s", $0; first=0}')"
+    (cd "$ROOT/jujin-cloud/cloud-http" && java -cp "$CP" com.jujin.agent.cloud.http.CloudApp \
+        "--freeway.http.server.port=$PORT") > "$LOG" 2>&1 &
+    PID=$!
+elif [ "$RUNNER" = "maven" ]; then
+    MVN_ARGS=(-q)
+    if [ "${MVN_OFFLINE:-1}" = "1" ]; then MVN_ARGS+=(-o); fi
+    (cd "$ROOT" && mvn "${MVN_ARGS[@]}" -pl jujin-cloud/cloud-http exec:java \
+        -Dexec.mainClass=com.jujin.agent.cloud.http.CloudApp \
+        -Dfreeway.http.server.port="$PORT") > "$LOG" 2>&1 &
+    PID=$!
+else
+    echo "✗ 未知 SMOKE_RUNNER=$RUNNER（支持 jeno|maven|auto）" >&2
+    exit 2
+fi
 
 for i in $(seq 1 90); do
     if curl -sf "$BASE/healthz" >/dev/null 2>&1; then break; fi

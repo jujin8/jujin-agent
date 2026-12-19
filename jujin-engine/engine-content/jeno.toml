@@ -32,3 +32,11 @@ url = "https://dzb.github.io/freeway/"
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
 "org.junit.jupiter:junit-jupiter-api" = "6.1.3"
 "org.junit.platform:junit-platform-launcher" = "6.1.3"
+
+[test]
+jvmArgs = ["-javaagent:../../tools/jacoco/org.jacoco.agent-0.8.16-runtime.jar=destfile=target/jacoco.exec,append=true"]
+excludeTags = ["network"]
+
+[test.env]
+JJ_HOME = "target/test-home"
+JJ_DATA = "target/test-data"

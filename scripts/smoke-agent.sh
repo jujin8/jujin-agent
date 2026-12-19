@@ -34,7 +34,7 @@ cleanup() {
 trap cleanup EXIT
 
 if [ ! -f "$JAR" ]; then
-    echo "✗ 缺少 ${JAR}；先跑：mvn -pl jujin-local/local-app -am package -DskipTests -DskipFrontend=true" >&2
+    echo "✗ 缺少 ${JAR}；先跑 scripts/build-jeno.sh --uber（或 Maven package）" >&2
     exit 2
 fi
 

@@ -1,6 +1,7 @@
 package com.jujin.agent.assess;
 
 import com.jujin.agent.assess.analyst.AnalystHotMoney;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,6 +28,7 @@ class HotMoneyOnlineFallbackTest {
 
     /** 两个客户端都不缺时才可能取到内容（这里只断言不炸、且是字符串）。 */
     @Test
+    @Tag("network")
     void fallbackReturnsTextWhenClientsPresent() throws Exception {
         var gw = new com.jujin.agent.market.client.DefaultHttpGateway(1, 200);
         var ff = new com.jujin.agent.market.client.FundFlowClient(gw,

@@ -8,10 +8,15 @@
 # jeno.toml / jeno.lock 入库。
 #
 # 用法:
-#   scripts/build-jeno.sh              构建、打包并发布到 vendor（不跑测试）
-#   scripts/build-jeno.sh --test       额外逐模块跑测试（需要本机 PostgreSQL）
-#   scripts/build-jeno.sh --uber       额外打 local-app / local-cli 的 uber jar
-#   scripts/build-jeno.sh --skip-build 跳过构建，直接执行 --test / --uber
+#   scripts/build-jeno.sh               构建、打包并发布到 vendor（不跑测试）
+#   scripts/build-jeno.sh --lint        先跑仓库级 lint + 前端检查/构建（scripts/lint.sh）
+#   scripts/build-jeno.sh --test        额外逐模块跑测试（带 JaCoCo agent；需要 Postgres）
+#   scripts/build-jeno.sh --coverage    测试后生成 JaCoCo 报告并执行覆盖率门禁
+#   scripts/build-jeno.sh --uber        额外打 local-app / local-cli 的 uber jar
+#   scripts/build-jeno.sh --skip-build  跳过构建，直接执行 --test / --coverage / --uber
+#
+# 完整验证（与 CI 等价）：
+#   scripts/build-jeno.sh --lint --test --coverage --uber
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -67,14 +72,33 @@ MODULES=(
 RUN_TESTS=0
 RUN_BUILD=1
 BUILD_UBER=0
+RUN_LINT=0
+RUN_COVERAGE=0
 for arg in "$@"; do
   case "$arg" in
+    --lint) RUN_LINT=1 ;;
     --test) RUN_TESTS=1 ;;
+    --coverage) RUN_COVERAGE=1 ;;
     --uber) BUILD_UBER=1 ;;
     --skip-build) RUN_BUILD=0 ;;
     *) echo "未知参数: $arg" >&2; exit 2 ;;
   esac
 done
+
+# 工作区文件是本机文件（gitignore）：干净 clone 首次构建时生成，供 jeno verify /
+# workspace 解析使用；不依赖上一级目录中可能存在的同名文件。
+if [ ! -f "$ROOT/jeno.ws.toml" ]; then
+  {
+    echo "[ws]"
+    printf 'modules = ['
+    first=1
+    for m in "${MODULES[@]}"; do
+      if [ "$first" = 1 ]; then first=0; else printf ', '; fi
+      printf '"%s"' "$m"
+    done
+    echo ']'
+  } > "$ROOT/jeno.ws.toml"
+fi
 
 
 # 测试共享类：Jeno 0.3.19 支持消费 Maven test-jar（classifier = tests），但不替
@@ -113,6 +137,11 @@ build_maven_test_jar() {
 POM
 }
 
+if [ "$RUN_LINT" = 1 ]; then
+  echo "==> lint + frontend"
+  bash "$ROOT/scripts/lint.sh"
+fi
+
 if [ "$RUN_BUILD" = 1 ]; then
   for m in "${MODULES[@]}"; do
     echo "==> $m"
@@ -129,6 +158,24 @@ if [ "$RUN_BUILD" = 1 ]; then
       jujin-engine/engine-market|jujin-cloud/cloud-core) build_maven_test_jar "$m" ;;
     esac
   done
+  echo "==> jeno verify"
+  ( cd "$ROOT" && "$JENO" verify >/dev/null )
+fi
+
+if [ "$RUN_TESTS" = 1 ]; then
+  for m in "${MODULES[@]}"; do
+    if [ ! -d "$ROOT/$m/src/test/java" ]; then continue; fi
+    echo "==> test $m"
+    ( cd "$ROOT/$m"
+      rm -f target/jacoco.exec
+      JJ_HOME="$PWD/target/test-home" JJ_DATA="$PWD/target/test-data" "$JENO" test
+    )
+  done
+fi
+
+if [ "$RUN_COVERAGE" = 1 ]; then
+  echo "==> coverage report + gate"
+  bash "$ROOT/scripts/jeno-coverage.sh" --skip-tests
 fi
 
 if [ "$BUILD_UBER" = 1 ]; then
@@ -151,15 +198,5 @@ if [ "$BUILD_UBER" = 1 ]; then
      "$ROOT/jujin-local/local-app/target/jujin-agent.jar"
   cp "$ROOT/jujin-local/local-cli/target/dist/jujin-local-cli-${VERSION}-uber.jar" \
      "$ROOT/jujin-local/local-cli/target/jujin-local-cli-${VERSION}.jar"
-fi
-
-if [ "$RUN_TESTS" = 1 ]; then
-  for m in "${MODULES[@]}"; do
-    if [ ! -d "$ROOT/$m/src/test/java" ]; then continue; fi
-    echo "==> test $m"
-    ( cd "$ROOT/$m"
-      JJ_HOME="$PWD/target/test-home" JJ_DATA="$PWD/target/test-data" "$JENO" test
-    )
-  done
 fi
 echo "✅ jeno build 完成"

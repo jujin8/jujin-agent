@@ -106,15 +106,21 @@ flowchart TB
 ## 构建与运行
 
 ```bash
-# Freeway 2.0.6：Jeno 构建从 https://dzb.github.io/freeway/ 解析（见各模块 jeno.toml / jeno.lock，
-# 可用 scripts/build-jeno.sh）；Maven 构建依赖 com.jujin8.freeway:*:2.0.6。首次构建需联网拉取依赖。
-# 后端-only 迭代（跳过 Vite bundle；前端 Vitest/vue-tsc/API 守卫仍需 npm）
-mvn -DskipFrontend=true verify           # 全量：编译 + 测试 + 五道架构断言（数量见输出）
-# 确实没有 npm 的环境需显式跳过前端检查：
-# mvn -DskipFrontend=true -DskipFrontendChecks=true verify
+# 主构建 / CI 使用 Jeno（Freeway 2.0.6 从 https://dzb.github.io/freeway/ 解析，
+# 版本由各模块 jeno.toml / jeno.lock 固定）；Maven POM 保留为兼容构建。
+bash scripts/install-jeno.sh           # 首次安装/升级 Jeno CLI
+bash scripts/lint.sh                   # 仓库级 lint/架构/契约/文档守卫 + 前端检查/构建
+bash scripts/build-jeno.sh --test --uber   # 全量构建 + 测试（带 JaCoCo agent）+ 打包
+bash scripts/jeno-coverage.sh --skip-tests # JaCoCo 报告 + 关键模块覆盖率门
+# 或一次跑完 lint + 测试 + 覆盖率 + uber：
+# bash scripts/build-jeno.sh --lint --test --coverage --uber
+# （cloud 测试需要 PostgreSQL；无 PostgreSQL 时只跑不依赖 PG 的模块测试）
+
+# Maven 兼容构建（本地 Maven 仓库需可解析 com.jujin8.freeway:*:2.0.6）
+mvn -DskipFrontend=true verify           # 全量：编译 + 测试 + 架构断言（数量见输出）
 
 # 单端口部署：构建并嵌入前端，再由同一个 8080 提供页面 + API
-mvn -pl jujin-local/local-app -am install -DskipTests
+bash scripts/build-jeno.sh --uber
 bin/jujin.sh start                     # 默认 http://127.0.0.1:8080
 
 # jujin.sh 的开发构建固定跳过前端；若 target 里没有前端产物，会优先从
@@ -221,7 +227,7 @@ cd local_dist
 
 ## 架构断言与质量门
 
-全部绑在 `mvn verify`，命中即构建失败：
+全部绑在 verify（Jeno 主路径：`bash scripts/lint.sh`；Maven 兼容路径：`mvn verify`），命中即构建失败：
 
 | 守卫 | 一句话 |
 |---|---|
@@ -232,7 +238,7 @@ cd local_dist
 | `check-unused-deps.sh` | 外部依赖声明了却不用（含未登记） |
 | `check-contracts.py` | local/cloud/external OpenAPI 与真实 Route/BffRoutes 对齐 |
 
-质量门（非架构断言，同样绑在 `mvn verify`）：
+质量门（非架构断言，Jeno 与 Maven verify 都会执行）：
 
 | 守卫 | 一句话 |
 |---|---|

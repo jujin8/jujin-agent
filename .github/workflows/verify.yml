@@ -1,13 +1,13 @@
 # 全量验证 —— 只在发布 tag（v*）或手动触发时运行，避免分支推送/PR 频繁跑 CI。
 #
-# 为什么需要：本项目所有质量保证都在 verify 里（全量测试 + 五道架构断言 +
-# 前端类型检查与打包），由 tag/手动触发作为发布前门禁。
+# 为什么需要：本项目所有质量保证都在这里（全量测试 + JaCoCo 覆盖率门禁 +
+# 仓库级 lint/架构断言 + 前端类型检查与打包），由 tag/手动触发作为发布前门禁。
 #
 # PostgreSQL：cloud/DB 测试直接连真实 PG，不用 H2。service 的库/账号/密码
 # 与 jujin-cloud/cloud-core/src/test/resources/postgres-test.properties 对齐。
 #
-# 依赖说明：Maven 构建使用 com.jujin8.freeway:* 2.0.6；Jeno 构建通过 jeno.lock
-# 固定 freeway:2.0.6（Freeway Jeno 仓库）。
+# 依赖说明：Jeno 构建通过 jeno.lock 固定 freeway:2.0.6（Freeway Jeno 仓库）；
+# 全流程不再依赖 Maven。
 name: verify
 
 on:
@@ -62,7 +62,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
 
       - name: Set up Node (前端构建)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -71,11 +70,22 @@ jobs:
           cache: npm
           cache-dependency-path: jujin-webui/package-lock.json
 
+      - name: Install Jeno
+        run: bash scripts/install-jeno.sh
+
+      - name: 安装前端依赖
+        working-directory: jujin-webui
+        run: npm ci --silent
+
       # 不跳过前端：SiteRecipes/SettingsView 这类界面的类型错误只有跑 vue-tsc 才能发现。
-      # TUI 的 dumb-terminal 输出和 PostgreSQL schema 测试曾在 CI 偶发时序/状态竞态；
-      # 允许一次重跑（Surefire 仍会记录第一次失败），避免偶发红灯；连续失败仍失败。
-      - name: mvn clean verify（生成覆盖率）
-        run: mvn -B -ntp -Pcoverage -Dsurefire.rerunFailingTestsCount=1 clean verify
+      - name: Jeno lint（仓库守卫 + 前端检查/构建）
+        run: bash scripts/lint.sh
+
+      - name: Jeno 构建、全量测试与打包（带 JaCoCo agent）
+        run: bash scripts/build-jeno.sh --test --uber
+
+      - name: 关键模块覆盖率门（JaCoCo）
+        run: bash scripts/jeno-coverage.sh --skip-tests
 
       - name: TUI jar / launcher smoke
         run: bash scripts/check-tui-jar.sh
@@ -89,15 +99,15 @@ jobs:
       - name: 单机闭环 E2E（启动 → setup → 对话/工具 → 回填）
         run: local_dist/bin/e2e-check.sh
 
-      - name: 关键模块覆盖率门
-        run: python3 scripts/check-coverage.py
-
-      - name: 失败时留下测试报告
+      - name: 失败时留下测试与覆盖率报告
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: surefire-reports
-          path: '**/target/surefire-reports/**'
+          name: test-reports
+          path: |
+            jujin-*/**/target/test-results/**
+            jujin-*/**/target/site/jacoco/**
+            target/coverage/**
           if-no-files-found: ignore
           retention-days: 7
 
@@ -146,7 +156,7 @@ jobs:
                   `Run: ${runUrl}`,
                   '',
                   '该失败每个 commit 只通知一次；同一 commit 的重跑不会重复创建 issue。',
-                  '测试报告在失败 run 的 `surefire-reports` artifact 中。',
+                  '测试报告与覆盖率在失败 run 的 `test-reports` artifact 中。',
                 ].join('\n'),
               });
               core.info(`Created: ${issue.data.html_url}`);

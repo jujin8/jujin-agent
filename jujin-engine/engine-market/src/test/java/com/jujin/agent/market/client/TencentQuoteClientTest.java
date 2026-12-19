@@ -6,6 +6,7 @@ import com.jujin.agent.storage.Market;
 
 import com.jujin.agent.market.client.TencentQuoteClient;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -15,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class TencentQuoteClientTest {
 
     @Test
+    @Tag("network")
     void fetchesMoutaiQuote() throws Exception {
         var client = new TencentQuoteClient();
         var q = client.fetchOne(StockIdentity.of("600519", Market.CN));
@@ -63,6 +65,7 @@ class TencentQuoteClientTest {
     }
 
     @Test
+    @Tag("network")
     void batchFetch() throws Exception {
         var client = new TencentQuoteClient();
         var results = client.fetch(List.of("600519", "000858", "688017"), Market.CN);

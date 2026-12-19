@@ -34,3 +34,11 @@ url = "../vendor"
 "org.apache.httpcomponents:httpcore" = "4.4.16"
 "org.apache.httpcomponents:httpmime" = "4.5.14"
 "org.bouncycastle:bcprov-jdk15on" = "1.70"
+
+[test]
+jvmArgs = ["-javaagent:../tools/jacoco/org.jacoco.agent-0.8.16-runtime.jar=destfile=target/jacoco.exec,append=true"]
+excludeTags = ["network"]
+
+[test.env]
+JJ_HOME = "target/test-home"
+JJ_DATA = "target/test-data"

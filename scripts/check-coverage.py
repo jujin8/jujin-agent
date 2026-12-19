@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """关键模块覆盖率门 —— **只对高风险模块设最低线**，不追求全仓一个数。
 
-用法：mvn -Pcoverage verify（会先生成各模块 target/site/jacoco/jacoco.csv）
+用法：bash scripts/jeno-coverage.sh（Jeno）或 mvn -Pcoverage verify（Maven），
+会先生成各模块 target/site/jacoco/jacoco.csv
 """
 import csv
 import glob
@@ -94,7 +95,7 @@ def main() -> int:
     missing = [m for m in MINIMUMS if m not in seen]
     if missing:
         print('❌ 缺少覆盖率报告：' + ', '.join(missing))
-        print('   请跑全量：mvn -Pcoverage -DskipFrontend=true verify')
+        print('   请跑全量：bash scripts/jeno-coverage.sh（或 mvn -Pcoverage -DskipFrontend=true verify）')
         return 1
 
     failed = []

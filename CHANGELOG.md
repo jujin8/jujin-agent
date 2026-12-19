@@ -3,6 +3,28 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
+## Jeno 构建门禁与 GitHub Actions 切换（2026-12-19）
+
+- 新增 `scripts/lint.sh`：补齐与 Maven verify 对齐的 11 项仓库级 lint/架构/契约/文档守卫，
+  并执行前端 `npm run build`（样式守卫、裸 fetch 守卫、API 类型检查、Vitest、`vue-tsc`、Vite 构建）。
+- JaCoCo 覆盖率：引入 `tools/jacoco` 0.8.16 agent + CLI（校验 sha256）；各模块 `jeno.toml`
+  增加 `[test]` 配置（挂 JaCoCo agent、隔离 `JJ_HOME/JJ_DATA`、`excludeTags=["network"]`），
+  补齐 `TencentQuoteClientTest` 与 `HotMoneyOnlineFallbackTest` 真实网络用例的 `@Tag("network")`；
+  新增 `scripts/jeno-coverage.sh`，生成分模块 JaCoCo 报告，并用合并 exec 为 engine 模块生成
+  aggregate supplement，复用 `scripts/check-coverage.py` 的 20 个关键模块覆盖率门槛。
+- `scripts/build-jeno.sh` 增加 `--lint` / `--coverage`，自动生成 gitignored `jeno.ws.toml`，
+  测试前清理 `target/jacoco.exec`，构建后执行 `jeno verify`。
+- GitHub Actions 四个 workflow 切换到 Jeno 构建：`verify.yml` 走 `scripts/lint.sh` →
+  `scripts/build-jeno.sh --test --uber` → `scripts/jeno-coverage.sh --skip-tests` → TUI/local_dist/E2E；
+  `smoke.yml`、`cloud-e2e.yml`、`package-local-dist.yml` 改用 Jeno 构建/运行；新增
+  `scripts/install-jeno.sh`；`smoke-cloud.sh` 支持 Jeno runner（默认优先 Jeno）；
+  `build-local-dist.sh` 不再调用 Maven 获取版本。
+- 文档更新 README/AGENTS/docs/ci.md；Maven POM 保留为兼容构建。
+- 验证：`bash scripts/build-jeno.sh --lint --test --coverage --uber` 全流程通过；
+  30 个模块测试 + 20 个关键模块 JaCoCo 覆盖率门全部通过；`scripts/check-tui-jar.sh`、
+  `build-local-dist.sh --skip-build`、`check-local-dist.sh`、`check-source-launcher.sh`、
+  `local_dist/bin/e2e-check.sh`、`smoke-agent.sh`、`smoke-cloud.sh`（Jeno runner）均通过。
+
 ## Freeway 2.0.6 升级：恢复 local MetricsModule（2026-12-19）
 
 - Freeway 依赖 `freeway-parent` / `freeway.version` 由 2.0.3 升级到 2.0.6：上游 PR

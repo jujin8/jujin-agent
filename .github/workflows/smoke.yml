@@ -30,9 +30,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
-      - name: Build app jar
-        run: mvn -B -ntp -pl jujin-local/local-app -am package -DskipTests -DskipFrontend=true
+      - name: Install Jeno
+        run: bash scripts/install-jeno.sh
+      - name: Build app jar (Jeno)
+        run: bash scripts/build-jeno.sh --uber
       - name: Local Agent smoke
         run: bash scripts/smoke-agent.sh
 
@@ -57,7 +58,6 @@ jobs:
       JJ_CLOUD_POSTGRES_URL: jdbc:postgresql://127.0.0.1:5432/jujin8
       JJ_CLOUD_POSTGRES_USERNAME: dzb
       JJ_CLOUD_POSTGRES_PASSWORD: root
-      MVN_OFFLINE: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -66,11 +66,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
-      - name: Build cloud classes
-        run: mvn -B -ntp -pl jujin-cloud/cloud-http -am install -DskipTests -DskipFrontend=true
+      - name: Install Jeno
+        run: bash scripts/install-jeno.sh
+      - name: Build cloud classes (Jeno)
+        run: bash scripts/build-jeno.sh
       - name: Cloud Agent smoke
-        run: bash scripts/smoke-cloud.sh
+        run: SMOKE_RUNNER=jeno bash scripts/smoke-cloud.sh
 
   nginx:
     runs-on: ubuntu-latest

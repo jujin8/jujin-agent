@@ -32,7 +32,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
 
       - name: Set up Node (前端构建)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -41,9 +40,18 @@ jobs:
           cache: npm
           cache-dependency-path: jujin-webui/package-lock.json
 
-      # package 阶段仍会编译测试；测试门由 verify workflow 负责。
-      - name: Build app + TUI jars
-        run: mvn -B -ntp -DskipTests package
+      - name: Install Jeno
+        run: bash scripts/install-jeno.sh
+
+      - name: 安装前端依赖并构建
+        working-directory: jujin-webui
+        run: |
+          npm ci --silent
+          npm run build
+
+      # 测试门由 verify workflow 负责；这里只需可发布的 uber-jar（含前端）。
+      - name: Build app + TUI jars (Jeno)
+        run: bash scripts/build-jeno.sh --uber
 
       - name: Assemble local_dist
         run: scripts/build-local-dist.sh --skip-build

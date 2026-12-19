@@ -1,62 +1,62 @@
 # CI 流水线与冒烟测试
 
-> 最后更新：2026-12-16。CI 只在推送 `v*` tag 或手动触发时运行，分支 push/PR 不自动触发；
+> 最后更新：2026-12-19。CI 只在推送 `v*` tag 或手动触发时运行，分支 push/PR 不自动触发；
 > CI 只做**可重复、无外部付费依赖**的事；真实 LLM 的完整诊断单独放手动 workflow。
+> 构建统一使用 Jeno（Freeway 2.0.6 来自 Freeway Jeno 仓库，Maven POM 保留为兼容构建）。
 
 ## 流水线矩阵
 
 | workflow | 触发 | 内容 |
 |---|---|---|
-| `verify.yml` | 推 `v*` tag、手动 | 全量 `mvn -Pcoverage clean verify`（含前端 Vitest、JaCoCo 关键模块覆盖率门、真实 PostgreSQL cloud 测试、架构/文档守卫，以及同仓 `jujin-bff` 模块的 BFF 全量测试与 BFF→stub Agent SSE 代理 E2E；BFF/Cloud 测试各自使用独立 schema，退出时清理）；失败测试允许一次重跑，连续失败仍失败 |
-| `smoke.yml` | 推 `v*` tag、手动 | 真实进程冒烟：local Agent、Cloud Agent、生产 Nginx 配置 |
-| `cloud-e2e.yml` | **仅手动** | 真实 LLM 的 Cloud full 诊断；需要 Secrets，9–11 分钟 |
-| `package-local-dist.yml` | 推 `v*` tag、手动 | 构建 `local_dist`、跑闭环 E2E，上传分发 tar.gz 与 SHA256 |
+| `verify.yml` | 推 `v*` tag、手动 | Jeno 全量验证：`scripts/lint.sh`（仓库 lint/架构/契约/文档守卫 + 前端 Vitest/vue-tsc/API 类型与 fetch 守卫 + Vite build）→ `scripts/build-jeno.sh --test --uber`（全量构建 + PostgreSQL 测试 + BFF 全量测试 + uber-jar）→ `scripts/jeno-coverage.sh --skip-tests`（JaCoCo 报告 + 关键模块覆盖率门）→ TUI/local_dist/e2e 冒烟 |
+| `smoke.yml` | 推 `v*` tag、手动 | 真实进程冒烟：Jeno 打包后的 local Agent、Jeno `run` 启动的 Cloud Agent、生产 Nginx 配置 |
+| `cloud-e2e.yml` | **仅手动** | Jeno 构建并启动 CloudApp，跑真实 LLM 的 Cloud full 诊断；需要 Secrets，9–11 分钟 |
+| `package-local-dist.yml` | 推 `v*` tag、手动 | Jeno 构建前端内嵌 uber-jar → 组装 `local_dist`、跑闭环 E2E，上传分发 tar.gz 与 SHA256 |
 
 ## 质量门
 
 ```bash
-# Java：全量测试 + 架构/文档守卫（快速迭代）
-# 注意：-DskipFrontend=true 只跳过 Vite bundle 构建与静态资源嵌入；
-# 前端 Vitest / vue-tsc / API 类型与 fetch 守卫仍会执行。
-# 确实没有 npm 的环境需显式 -DskipFrontendChecks=true（并说明原因），不要靠 skipFrontend 静默跳过检查。
+# 主路径（Jeno）：仓库 lint/文档/格式/契约/边界守卫 + 前端检查与 Vite 构建
+bash scripts/lint.sh
+
+# Jeno 全量构建 + 测试（测试 fork 自动挂 tools/jacoco agent）+ uber 打包
+bash scripts/build-jeno.sh --test --uber
+
+# JaCoCo 报告与关键模块覆盖率门（等价原 Maven -Pcoverage + check-coverage.py）
+bash scripts/jeno-coverage.sh --skip-tests
+
+# 一键全量（lint + 测试 + 覆盖率门 + uber）
+bash scripts/build-jeno.sh --lint --test --coverage --uber
+
+# Maven 兼容路径（需 Maven 仓库可解析 com.jujin8.freeway:*:2.0.6）
 mvn -o -DskipFrontend=true verify
-
-# 覆盖率门：关键模块最低线（CI 使用这两条）
-mvn -Pcoverage -DskipFrontend=true verify
-python3 scripts/check-coverage.py
-
-# 前端：样式守卫 + Vitest + vue-tsc + vite build
-cd jujin-webui && npm run build
-
-# 文档状态：受控数字 + 活跃文档链接 + 已实现状态 + 运行手册 -pl 模块路径
-python3 scripts/check-docs.py
-
-# 格式门：行尾空白 / EOF 换行 / Java 制表符
-python3 scripts/check-format.py
-
-# 依赖版本唯一来源：模块 pom 不得出现字面版本
-python3 scripts/check-pom-versions.py
+mvn -Pcoverage -DskipFrontend=true verify && python3 scripts/check-coverage.py
 ```
 
 覆盖率门只对高风险模块设最低线（不追求全仓一个数）：
 
 | 模块 | 最低行覆盖率 |
 |---|---|
-| `jujin-local/local-market` | 20% |
+| `jujin-cloud/cloud-core` | 64% |
+| `jujin-cloud/cloud-ops` | 55% |
 | `jujin-engine/engine-abilities` | 45% |
 | `jujin-engine/engine-account` | 45% |
-| `jujin-engine/engine-composition` | 12% |
 | `jujin-engine/engine-assess` | 50% |
+| `jujin-engine/engine-composition` | 12% |
 | `jujin-engine/engine-content` | 40% |
 | `jujin-engine/engine-harness` | 80% |
+| `jujin-engine/engine-http-support` | 64% |
 | `jujin-engine/engine-indicators` | 5% |
 | `jujin-engine/engine-judgment` | 40% |
 | `jujin-engine/engine-ledger` | 75% |
 | `jujin-engine/engine-market` | 55% |
 | `jujin-engine/engine-memory` | 85% |
 | `jujin-engine/engine-quant` | 48% |
-| `jujin-engine/engine-http-support` | 64% |
-| `jujin-cloud/cloud-core` | 64% |
+| `jujin-engine/engine-session` | 70% |
+| `jujin-local/local-adapters` | 50% |
+| `jujin-local/local-http` | 78% |
+| `jujin-local/local-market` | 30% |
+| `jujin-local/local-storage` | 58% |
 
 engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数据库集成测试留在
 `local-app`，仅该模块允许用 local-app aggregate 补充。
@@ -72,21 +72,20 @@ engine 模块以自己的 JaCoCo 报告为准；`engine-quant` 仍有少量数�
   原先 `smoke.yml` 的 `paths-ignore` 规则随分支/PR 触发一并移除。
 - 全量验证包含文档校验：`check-docs.py`（受控数字）与格式门在 verify 内，
   文档本身也需要校验。
-- 未引入 Maven 并行测试/构建并行，也未合并 reactor。实测数据与理由见
-  [`ci-speed-reactor-evaluation-2026-12-11.md`](ci-speed-reactor-evaluation-2026-12-11.md)：
-  本机全量 `test` 约 161 s（优化 `KlineWindowBackfillTest` 的退避等待后），其中测试占 ~87%；
-  37 个 reactor 的固定开销仅 14–40 s，合并收益不足以抵消模块边界与分模块覆盖率门的损失。
+- GitHub Actions 已切到 Jeno 构建：workflow 会安装最新 Jeno、执行 `scripts/lint.sh`、
+  `scripts/build-jeno.sh --test --uber` 与 `scripts/jeno-coverage.sh --skip-tests`；
+  Maven POM 保留为兼容构建。未引入 Maven 并行测试/构建并行，也未合并 reactor。
 
 ## 冒烟脚本（本地可直接跑）
 
 ```bash
 # 1) local Agent：起 jar，检查 health/sessions/scheduler/metrics/history
-mvn -pl jujin-local/local-app -am package -DskipTests -DskipFrontend=true
+bash scripts/build-jeno.sh --uber
 bash scripts/smoke-agent.sh
 
 # 2) cloud Agent：需要本机 PostgreSQL；检查 JWT 保护的 scheduler leader/recentRuns
-mvn -pl jujin-cloud/cloud-http -am install -DskipTests -DskipFrontend=true
-bash scripts/smoke-cloud.sh
+bash scripts/build-jeno.sh
+bash scripts/smoke-cloud.sh                # 默认优先 Jeno run；可设 SMOKE_RUNNER=maven
 
 # 3) Nginx 生产配置：临时证书 + stub BFF；检查 301/health/internal 404/SSE no-buffer
 bash scripts/smoke-nginx.sh

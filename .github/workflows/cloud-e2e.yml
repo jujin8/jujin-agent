@@ -70,7 +70,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      - name: Install Jeno
+        run: bash scripts/install-jeno.sh
 
       - name: 检查 Secrets
         run: |
@@ -81,17 +83,20 @@ jobs:
             fi
           done
 
-      - name: Build cloud module
-        run: mvn -B -ntp -pl jujin-cloud/cloud-http -am install -DskipTests -DskipFrontend=true
+      - name: Build cloud module (Jeno)
+        run: bash scripts/build-jeno.sh
 
       - name: Start CloudApp
         run: |
           mkdir -p "$RUNNER_TEMP/jj-home" "$RUNNER_TEMP/jj-data"
           export JJ_HOME="$RUNNER_TEMP/jj-home" JJ_DATA="$RUNNER_TEMP/jj-data"
           export JJ_ALLOW_DEV_DATA=1 FREEWAY_DATA_WARMUP_SKIP=true
-          nohup mvn -B -ntp -pl jujin-cloud/cloud-http exec:java \
-            -Dexec.mainClass=com.jujin.agent.cloud.http.CloudApp \
-            -Dfreeway.http.server.port=8082 > "$RUNNER_TEMP/cloud.log" 2>&1 &
+          cd jujin-cloud/cloud-http
+          CP="$("$HOME/.jeno/bin/jeno" classpath --test \
+            | tr ':' '\n' | grep -v '/target/test-classes$' \
+            | awk 'BEGIN{first=1} {if(!first) printf ":"; printf "%s", $0; first=0}')"
+          nohup java -cp "$CP" com.jujin.agent.cloud.http.CloudApp \
+            --freeway.http.server.port=8082 > "$RUNNER_TEMP/cloud.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/cloud.pid"
           for i in $(seq 1 120); do
             curl -sf http://127.0.0.1:8082/healthz >/dev/null && exit 0

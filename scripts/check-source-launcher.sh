@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 JAR="$ROOT/jujin-local/local-app/target/jujin-agent.jar"
 START="$ROOT/bin/jujin-agent.sh"
-[ -f "$JAR" ] || { echo "ERROR: 缺少 ${JAR}（先 mvn package）" >&2; exit 1; }
+[ -f "$JAR" ] || { echo "ERROR: 缺少 ${JAR}（先构建 local-app uber-jar）" >&2; exit 1; }
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/jujin-source-check.XXXXXX")"
 export JJ_HOME="$TMP/home"
