@@ -3,9 +3,22 @@
 > 最后更新: 2026-12-16 | jujin-agent v0.2.1
 > 只保留最近 17 轮（R50 及以后）；更早的轮次在 `docs/archive/CHANGELOG-2026-11-earlier.md`。
 
-## 最新 Jeno 0.3.21 构建验证与原生 test-jar（2026-12-19）
+## Jeno 0.3.22 原生 tests.jar 发布与消费（2026-12-19）
 
-- 当前官方最新发布为 Jeno 0.3.21（本机原先的 0.3.30 不是该 release）；`scripts/install-jeno.sh`
+- 升级到官方最新 Jeno 0.3.22，彻底移除 `vendor-maven` Maven 布局兼容层：
+  - `scripts/build-jeno.sh` 删除 `stage_maven_test_jar`、最小 POM 生成与 Maven 布局复制；
+    生产模块 `engine-market` / `cloud-core` 使用 `jeno package --test-jar` +
+    `jeno publish --test-jar local:$VENDOR` 发布原生 tests.jar 伴生（tests jar + tests.sha256）。
+  - `local-adapters` / `cloud-runner` / `cloud-ops` 删除 `[repos.vendor-maven]`，改为
+    `[deps-dev]` 原生 `"jujin-engine-market:tests" = "vendor:0.2.1"` /
+    `"jujin-cloud-core:tests" = "vendor:0.2.1"`；对应 `jeno.lock` 改为原生 `local:../vendor` tests 行。
+- 验证：`bash scripts/build-jeno.sh --lint --test --coverage --uber` 全量通过（30 个模块测试 +
+  20 个关键模块 JaCoCo 门槛）；全新 clone 冷构建通过，`vendor/` 无任何 Maven 布局/POM；
+  `local-adapters`、`cloud-runner`、`cloud-ops` 测试通过。
+
+## Jeno 0.3.21 构建验证与原生 test-jar（2026-12-19，已由 0.3.22 原生伴生取代）
+
+- 当时官方最新发布为 Jeno 0.3.21（本机原先的 0.3.30 不是该 release）；`scripts/install-jeno.sh`
   已安装 0.3.21，现有 jeno.toml / jeno.lock 无需改写，全新 clone 冷构建通过。
 - `scripts/build-jeno.sh` 改用 0.3.21 原生 `jeno package --test-jar` 打 engine-market /
   cloud-core 测试 jar，移除手工 `javac` + `jar` 逻辑；`jeno publish` 仍只写 Jeno 原生描述符

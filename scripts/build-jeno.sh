@@ -101,35 +101,10 @@ if [ ! -f "$ROOT/jeno.ws.toml" ]; then
 fi
 
 
-# 测试共享类：Jeno 0.3.21 支持 `jeno package --test-jar` 生成
-# target/dist/<name>-<version>-tests.jar，并支持从 Maven 布局仓库消费
-# group:artifact:tests（metadata 用生产方主 POM）。`jeno publish` 仍只发布 Jeno 原生
-# 描述符三件套（不带 tests jar，也拒绝 Maven 布局/POM），所以跨模块测试依赖在
-# vendor 的 Maven 布局下同步 tests jar 与最小 POM；主 jar 走 Jeno 原生布局，无需复制。
-stage_maven_test_jar() {
-  local module="$1" artifact version dist dest pom
-  artifact="$(sed -n 's/^name = "\(.*\)"/\1/p' "$ROOT/$module/jeno.toml" | head -1)"
-  version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/$module/jeno.toml" | head -1)"
-  dist="$ROOT/$module/target/dist"
-  if [ ! -f "$dist/${artifact}-${version}-tests.jar" ]; then
-    echo "缺少 ${dist}/${artifact}-${version}-tests.jar（jeno package --test-jar 未产出）" >&2
-    exit 1
-  fi
-  dest="$VENDOR/com/jujin8/freeway/${artifact}/${version}"
-  mkdir -p "$dest"
-  cp "$dist/${artifact}-${version}-tests.jar" "$dest/${artifact}-${version}-tests.jar"
-  cat > "$dest/${artifact}-${version}.pom" <<POM
-<?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0">
-  <modelVersion>4.0.0</modelVersion>
-  <groupId>com.jujin8.freeway</groupId>
-  <artifactId>${artifact}</artifactId>
-  <version>${version}</version>
-  <packaging>jar</packaging>
-</project>
-POM
-}
-
+# 测试共享类：Jeno 0.3.22 原生 tests.jar 伴生能力。生产方用
+# `jeno package --test-jar` 生成 tests jar，再用 `jeno publish --test-jar local:$VENDOR`
+# 把 tests jar 与其 sha256 一并发布到 Jeno 原生 vendor 布局；消费方在 [deps-dev]
+# 声明 "<native coordinate>:tests" = "vendor:0.2.1"（仅测试可见，生产方 [deps-dev] 不传递）。
 if [ "$RUN_LINT" = 1 ]; then
   echo "==> lint + frontend"
   bash "$ROOT/scripts/lint.sh"
@@ -147,12 +122,11 @@ if [ "$RUN_BUILD" = 1 ]; then
       esac
       case "$m" in
         jujin-local/local-app|jujin-local/local-cli) ;;
+        jujin-engine/engine-market|jujin-cloud/cloud-core)
+          "$JENO" publish "local:$VENDOR" --test-jar ;;
         *) "$JENO" publish "local:$VENDOR" ;;
       esac
     )
-    case "$m" in
-      jujin-engine/engine-market|jujin-cloud/cloud-core) stage_maven_test_jar "$m" ;;
-    esac
   done
   echo "==> jeno verify"
   ( cd "$ROOT" && "$JENO" verify >/dev/null )

@@ -17,15 +17,6 @@ sha256 = "4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a"
 meta-sha256 = "71a0680d277324bab46bec4b00f6f111c1b794a931d0d8cda79bcb9246982f92"
 depth = 3
 [[artifacts]]
-id = "com.jujin8.freeway:jujin-cloud-core:tests"
-version = "0.2.1"
-source = "maven:local:../vendor"
-url = "file:../vendor/com/jujin8/freeway/jujin-cloud-core/0.2.1/jujin-cloud-core-0.2.1-tests.jar"
-sha256 = "eb633290fcfc30a150c7a6fc4b3ce9d60d7f7954db26c1651431269112c20db6"
-meta-sha256 = "24b0f8f349701dcabd96a514c97dcb894401183621a8e7174f605f70ce82cf4c"
-depth = 1
-scope = "dev"
-[[artifacts]]
 id = "commons-logging:commons-logging"
 version = "1.4.0"
 source = "central"
@@ -97,6 +88,15 @@ url = "file:../vendor/jujin-cloud-core/0.2.1/jujin-cloud-core-0.2.1.jar"
 sha256 = "d1a79696711571f81d55886684e4ab757d2fbba49b4244218502bbe47a1a2b4a"
 meta-sha256 = "279af0acc6c6166fb8c2d9aa3ad9befa0b32dae21208cbd8850578e999482d03"
 depth = 1
+[[artifacts]]
+id = "jujin-cloud-core:tests"
+version = "0.2.1"
+source = "local:../vendor"
+url = "file:../vendor/jujin-cloud-core/0.2.1/jujin-cloud-core-0.2.1-tests.jar"
+sha256 = "eb633290fcfc30a150c7a6fc4b3ce9d60d7f7954db26c1651431269112c20db6"
+meta-sha256 = "279af0acc6c6166fb8c2d9aa3ad9befa0b32dae21208cbd8850578e999482d03"
+depth = 1
+scope = "dev"
 [[artifacts]]
 id = "jujin-engine-abilities"
 version = "0.2.1"

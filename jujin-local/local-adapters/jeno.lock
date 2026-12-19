@@ -17,15 +17,6 @@ sha256 = "4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a"
 meta-sha256 = "71a0680d277324bab46bec4b00f6f111c1b794a931d0d8cda79bcb9246982f92"
 depth = 3
 [[artifacts]]
-id = "com.jujin8.freeway:jujin-engine-market:tests"
-version = "0.2.1"
-source = "maven:local:../vendor"
-url = "file:../vendor/com/jujin8/freeway/jujin-engine-market/0.2.1/jujin-engine-market-0.2.1-tests.jar"
-sha256 = "55a377185a6c50d0abd5649a584974f92e1a40b989a4a434a0f3f8a790755256"
-meta-sha256 = "6b06ee0c6df9adb1b5a19ee6e2f37952bc0602fab7af6c790298ae2c2027e406"
-depth = 1
-scope = "dev"
-[[artifacts]]
 id = "commons-logging:commons-logging"
 version = "1.4.0"
 source = "central"
@@ -153,6 +144,15 @@ url = "file:../vendor/jujin-engine-market/0.2.1/jujin-engine-market-0.2.1.jar"
 sha256 = "52985be55699a0e89d1e8676af9848ae111a8bdffb16a8eb78147d91934b96e8"
 meta-sha256 = "0a5eceec4dbf36e42cd44501825ef4867d49aff92fa1a77528643c38fb408ff8"
 depth = 1
+[[artifacts]]
+id = "jujin-engine-market:tests"
+version = "0.2.1"
+source = "local:../vendor"
+url = "file:../vendor/jujin-engine-market/0.2.1/jujin-engine-market-0.2.1-tests.jar"
+sha256 = "55a377185a6c50d0abd5649a584974f92e1a40b989a4a434a0f3f8a790755256"
+meta-sha256 = "0a5eceec4dbf36e42cd44501825ef4867d49aff92fa1a77528643c38fb408ff8"
+depth = 1
+scope = "dev"
 [[artifacts]]
 id = "jujin-engine-memory"
 version = "0.2.1"
