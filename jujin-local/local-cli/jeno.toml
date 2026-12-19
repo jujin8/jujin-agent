@@ -17,7 +17,7 @@ type = "jeno"
 url = "https://dzb.github.io/freeway/"
 
 [deps]
-"freeway-commons" = "freeway:2.0.5"
+"freeway-commons" = "freeway:2.0.6"
 "org.jline:jline" = "4.7.0"
 
 [deps-dev]

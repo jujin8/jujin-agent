@@ -11,8 +11,11 @@
   `@SubModule(MetricsModule.class)` 保留 metrics + tracing 组合。
 - local-app 装配 `MetricsModule`（只使用已有的 `freeway-http` 依赖，不引入 `freeway-cloud`）：
   local `/metrics` 恢复真实 Prometheus HTTP 指标，uber-jar 仍无任何 `com.jujin.freeway.cloud` class。
+- Jeno 构建同步：全部 `jeno.toml` 的 Freeway 依赖由 2.0.5 升级到 2.0.6，重新生成各模块
+  `jeno.lock`（从 Freeway Jeno 仓库解析）；`scripts/build-jeno.sh` 全量构建通过。
 - 恢复 `ContainerWiringTest` 的 local `/metrics` 断言与 `smoke-agent.sh` 的 `/metrics` 校验，
-  更新 `docs/configuration.md` 指标口径。
+  更新 `docs/configuration.md` 指标口径；Jeno 构建下 local-app 459 项测试（458 通过 / 1 跳过）、
+  cloud-core 166 项、engine-composition 29 项均通过，uber-jar 下 `smoke-agent.sh` 通过。
 - 修复 `CloudMarketReadTest` 固定日期与系统日期耦合：样本日期改为锚定 A 股最近交易日，避免跨日
   或周末被 `fetchDailyVolumes`/K 线缓存查询窗口排除。
 - 验证：`TZ=UTC mvn -o -DskipFrontend=true -Dtest='*,!HotMoneyOnlineFallbackTest,!TencentQuoteClientTest' -Dsurefire.failIfNoSpecifiedTests=false verify` 通过；`smoke-agent.sh` 与 `smoke-cloud.sh` 通过。

@@ -2,18 +2,18 @@
 # jeno-lockfile-version: 4
 [[artifacts]]
 id = "freeway-commons"
-version = "2.0.5"
+version = "2.0.6"
 source = "https://dzb.github.io/freeway/"
-url = "https://dzb.github.io/freeway/freeway-commons/2.0.5/freeway-commons-2.0.5.jar"
-sha256 = "b3c82fee59d614d94189f4917c6ba98c2025ade960c569c9d5d1cf0dfe234b6f"
-meta-sha256 = "6c7c66c4b8afd1bdcd7310591befec659b2bf0bd9c83f957f5f77c258778e7d9"
+url = "https://dzb.github.io/freeway/freeway-commons/2.0.6/freeway-commons-2.0.6.jar"
+sha256 = "4d99a71755de85e6645f9a6c75520338a3d9bfd36df2b468d1bf773c14f2e24b"
+meta-sha256 = "b1f42a18aa785bb54cf8416001a6f20682996d949e4404d0d8c91d665585b4a3"
 depth = 1
 [[artifacts]]
 id = "jujin-engine-model"
 version = "0.2.1"
 source = "local:../vendor"
 url = "file:../vendor/jujin-engine-model/0.2.1/jujin-engine-model-0.2.1.jar"
-sha256 = "151c02bcd484c67a9bc69310e5dbce08c618bef807d96a03c1476ba20a389030"
+sha256 = "27c58e62cfc933d56faac4cc52947beb947bbe8d5890897f2635fdf703da04dc"
 meta-sha256 = "fed8d362a1bbab0e83fda7bca14dbd7b1146e0a816b5d6c4fb6dbdd2975a82c6"
 depth = 1
 [[artifacts]]

@@ -6,8 +6,8 @@
 # PostgreSQL：cloud/DB 测试直接连真实 PG，不用 H2。service 的库/账号/密码
 # 与 jujin-cloud/cloud-core/src/test/resources/postgres-test.properties 对齐。
 #
-# 依赖说明：com.jujin8.freeway:* 使用 2.0.6 正式版，发布在 Maven Central
-# release 仓库；无需 snapshot 仓库或私有凭据。
+# 依赖说明：Maven 构建使用 com.jujin8.freeway:* 2.0.6；Jeno 构建通过 jeno.lock
+# 固定 freeway:2.0.6（Freeway Jeno 仓库）。
 name: verify
 
 on:

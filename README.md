@@ -106,8 +106,8 @@ flowchart TB
 ## 构建与运行
 
 ```bash
-# Freeway 2.0.6 正式版在 Maven Central release 仓库；首次构建需联网拉取依赖，
-# 缓存齐全后可加 -o。
+# Freeway 2.0.6：Jeno 构建从 https://dzb.github.io/freeway/ 解析（见各模块 jeno.toml / jeno.lock，
+# 可用 scripts/build-jeno.sh）；Maven 构建依赖 com.jujin8.freeway:*:2.0.6。首次构建需联网拉取依赖。
 # 后端-only 迭代（跳过 Vite bundle；前端 Vitest/vue-tsc/API 守卫仍需 npm）
 mvn -DskipFrontend=true verify           # 全量：编译 + 测试 + 五道架构断言（数量见输出）
 # 确实没有 npm 的环境需显式跳过前端检查：

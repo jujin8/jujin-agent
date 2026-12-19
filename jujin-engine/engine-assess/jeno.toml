@@ -27,9 +27,9 @@ url = "https://dzb.github.io/freeway/"
 "jujin-engine-judgment" = "vendor:0.2.1"
 "jujin-engine-ledger" = "vendor:0.2.1"
 "jujin-engine-market" = "vendor:0.2.1"
-"freeway-commons" = "freeway:2.0.5"
-"freeway-ioc" = "freeway:2.0.5"
-"freeway-flow" = "freeway:2.0.5"
+"freeway-commons" = "freeway:2.0.6"
+"freeway-ioc" = "freeway:2.0.6"
+"freeway-flow" = "freeway:2.0.6"
 "org.slf4j:slf4j-api" = "2.0.18"
 
 [deps-dev]

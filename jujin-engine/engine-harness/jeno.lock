@@ -2,58 +2,58 @@
 # jeno-lockfile-version: 4
 [[artifacts]]
 id = "freeway-boot"
-version = "2.0.5"
+version = "2.0.6"
 source = "https://dzb.github.io/freeway/"
-url = "https://dzb.github.io/freeway/freeway-boot/2.0.5/freeway-boot-2.0.5.jar"
-sha256 = "bd81a6ccb67f37f90e19cfa46afa4b47af367e9c6786c74824366c6ad665d6cc"
-meta-sha256 = "520237990530ba4361006f96a8fae515d21efad601a8b41e4cb4ba430df25fdb"
+url = "https://dzb.github.io/freeway/freeway-boot/2.0.6/freeway-boot-2.0.6.jar"
+sha256 = "e8f5974ed62be02055fb229839143f79f715262f0f35f87fc3f96b7b93bbcca0"
+meta-sha256 = "477e64cbe1d01c2784bedc119c6e563296c2bca58fcb9b7968ff071b6e39ae2f"
 depth = 3
 [[artifacts]]
 id = "freeway-commons"
-version = "2.0.5"
+version = "2.0.6"
 source = "https://dzb.github.io/freeway/"
-url = "https://dzb.github.io/freeway/freeway-commons/2.0.5/freeway-commons-2.0.5.jar"
-sha256 = "b3c82fee59d614d94189f4917c6ba98c2025ade960c569c9d5d1cf0dfe234b6f"
-meta-sha256 = "6c7c66c4b8afd1bdcd7310591befec659b2bf0bd9c83f957f5f77c258778e7d9"
+url = "https://dzb.github.io/freeway/freeway-commons/2.0.6/freeway-commons-2.0.6.jar"
+sha256 = "4d99a71755de85e6645f9a6c75520338a3d9bfd36df2b468d1bf773c14f2e24b"
+meta-sha256 = "b1f42a18aa785bb54cf8416001a6f20682996d949e4404d0d8c91d665585b4a3"
 depth = 1
 [[artifacts]]
 id = "freeway-db"
-version = "2.0.5"
+version = "2.0.6"
 source = "https://dzb.github.io/freeway/"
-url = "https://dzb.github.io/freeway/freeway-db/2.0.5/freeway-db-2.0.5.jar"
-sha256 = "24c88a07b7c21f8224a40ba545d1876d277c4039efbc5c08af7f64fd5c7974f8"
-meta-sha256 = "8c87f1d7c96a01ab14f5f2fb1f953241be67c8566328951a6c3f2627f426f0b8"
+url = "https://dzb.github.io/freeway/freeway-db/2.0.6/freeway-db-2.0.6.jar"
+sha256 = "c79909e59bcd935450f4a1c921c763fda2a31568182e9d32d9aa930bec94fbfa"
+meta-sha256 = "ae289d6e3f91bb85a234f1dca13d19c61ddd4340a9a38c41e536f37b09b71d48"
 depth = 3
 [[artifacts]]
 id = "freeway-http"
-version = "2.0.5"
+version = "2.0.6"
 source = "https://dzb.github.io/freeway/"
-url = "https://dzb.github.io/freeway/freeway-http/2.0.5/freeway-http-2.0.5.jar"
-sha256 = "b89ce17fc1093789a3990ffd0099664a486c021511126e5f661202f05c4def3e"
-meta-sha256 = "1f34655dccdda886443e953f4e940d673686b5ff2f6ba3c5e86402debf8bbeea"
+url = "https://dzb.github.io/freeway/freeway-http/2.0.6/freeway-http-2.0.6.jar"
+sha256 = "e388cb38d3d77167a6bdb50ae71bd6bdbd3ab5ed9dc612553ef46efa01bd7e33"
+meta-sha256 = "6e9347ea21f08df012e21e3dab7009ca92ff8ad20e7f03b01170d82cfc3a5244"
 depth = 1
 [[artifacts]]
 id = "freeway-ioc"
-version = "2.0.5"
+version = "2.0.6"
 source = "https://dzb.github.io/freeway/"
-url = "https://dzb.github.io/freeway/freeway-ioc/2.0.5/freeway-ioc-2.0.5.jar"
-sha256 = "371213d66343cf70caf28ddab4de204a653191191f51156341c5ca5a3d3e3aef"
-meta-sha256 = "56ab2c94ac835edd8c0f78ff69930f5f234c866d10663c0e1e43e4167cf261a2"
+url = "https://dzb.github.io/freeway/freeway-ioc/2.0.6/freeway-ioc-2.0.6.jar"
+sha256 = "1ae2d069e0b2fe997cb02c0707451c1bd613c4d3af216444c87dc93e3da7a6d1"
+meta-sha256 = "89527d8d4d0812b462cbfa633e2e98faf0ce2285baff770babb380de1a4b0390"
 depth = 1
 [[artifacts]]
 id = "jujin-engine-config"
 version = "0.2.1"
 source = "local:../vendor"
 url = "file:../vendor/jujin-engine-config/0.2.1/jujin-engine-config-0.2.1.jar"
-sha256 = "08e0d0598377f3d864d0ea7f744d1e9d58c1d398894ceb033418ea24464a9758"
-meta-sha256 = "c8c67a95524fad2e9079953760a5ec805bcb719050748e3f8a5fddb0a96403ac"
+sha256 = "acad15785da86f80e15804831bdea439b315192551fb5ad816580f6bcf954079"
+meta-sha256 = "1d1c66d8edf6ed17895f950ec70726ea9244b388e1271af49df82ee70eee9a2b"
 depth = 2
 [[artifacts]]
 id = "jujin-engine-effects"
 version = "0.2.1"
 source = "local:../vendor"
 url = "file:../vendor/jujin-engine-effects/0.2.1/jujin-engine-effects-0.2.1.jar"
-sha256 = "fbbdd003d6212daa2e1022a109cfe41ad0f8c4eb32502abe5670ead07e72fa20"
+sha256 = "279c58ec7020606169a15654539086a2a2583deb7d8a281b42b26af34bcd0f1f"
 meta-sha256 = "c4b0fb4963292e6eade1c49fa32180b8c4454956668a3d502b077a5580968166"
 depth = 1
 [[artifacts]]
@@ -61,8 +61,8 @@ id = "jujin-engine-llm"
 version = "0.2.1"
 source = "local:../vendor"
 url = "file:../vendor/jujin-engine-llm/0.2.1/jujin-engine-llm-0.2.1.jar"
-sha256 = "39ce0982f580780529630da8a89992962670e7e9bd285967df18d8f1319f5694"
-meta-sha256 = "f3aa04817fc04a86ed72302f5a5ac212dd5bf92caf69f868381edd0768484a4b"
+sha256 = "bd6574b9a3318aae2f364bc09767c3a32e41e79a24cdf60d60e3c8598ff41905"
+meta-sha256 = "cf97cb7aa5aa80364e7e5a0412c9c91a5ba74d8597f04bc56f352acf3b5eecdd"
 depth = 1
 scope = "dev"
 [[artifacts]]
@@ -70,7 +70,7 @@ id = "jujin-engine-model"
 version = "0.2.1"
 source = "local:../vendor"
 url = "file:../vendor/jujin-engine-model/0.2.1/jujin-engine-model-0.2.1.jar"
-sha256 = "151c02bcd484c67a9bc69310e5dbce08c618bef807d96a03c1476ba20a389030"
+sha256 = "27c58e62cfc933d56faac4cc52947beb947bbe8d5890897f2635fdf703da04dc"
 meta-sha256 = "fed8d362a1bbab0e83fda7bca14dbd7b1146e0a816b5d6c4fb6dbdd2975a82c6"
 depth = 1
 [[artifacts]]
@@ -78,16 +78,16 @@ id = "jujin-engine-runtime"
 version = "0.2.1"
 source = "local:../vendor"
 url = "file:../vendor/jujin-engine-runtime/0.2.1/jujin-engine-runtime-0.2.1.jar"
-sha256 = "e669ce04d7c6ef0a47063ea63e75444500bc56608f8cf092cb85cff3a117124a"
-meta-sha256 = "70352e4b9e4161bacafa4167ac3c3411a29af1b9f3ea896abfd5d8357620852c"
+sha256 = "41e76c16f54623b59f60251381f7a7f0f584a906161d463a4169b5c38a86da86"
+meta-sha256 = "6ee3908ae8dbc1ccfaddad031676a0668d8e64dc4be4bd079f7eb230792d208f"
 depth = 1
 [[artifacts]]
 id = "jujin-engine-session"
 version = "0.2.1"
 source = "local:../vendor"
 url = "file:../vendor/jujin-engine-session/0.2.1/jujin-engine-session-0.2.1.jar"
-sha256 = "148132aa501b8df608654595bf1b69d69560bb0962405ceecf7431803d592a64"
-meta-sha256 = "9a1c8f28fd67242d50527439f7aff63530c4bce20d0e4023046101d110adb621"
+sha256 = "0cd7e8693f3bef44b21d3598ac913110a6b5d297f141422cc9d4caa44df8c67d"
+meta-sha256 = "4206cf44c89c772593dbbb79c35ed9eafcabf05f7d5a68fa18cb9258435a47f5"
 depth = 1
 [[artifacts]]
 id = "org.apiguardian:apiguardian-api"

@@ -17,10 +17,10 @@ url = "https://dzb.github.io/freeway/"
 
 [deps]
 "jujin-engine-model" = "vendor:0.2.1"
-"freeway-boot" = "freeway:2.0.5"
-"freeway-commons" = "freeway:2.0.5"
-"freeway-ioc" = "freeway:2.0.5"
-"freeway-db" = "freeway:2.0.5"
+"freeway-boot" = "freeway:2.0.6"
+"freeway-commons" = "freeway:2.0.6"
+"freeway-ioc" = "freeway:2.0.6"
+"freeway-db" = "freeway:2.0.6"
 "org.slf4j:slf4j-api" = "2.0.18"
 
 [deps-dev]

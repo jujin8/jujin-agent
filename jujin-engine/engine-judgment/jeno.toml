@@ -20,10 +20,10 @@ url = "https://dzb.github.io/freeway/"
 "jujin-engine-ports" = "vendor:0.2.1"
 "jujin-engine-ledger" = "vendor:0.2.1"
 "jujin-engine-quant" = "vendor:0.2.1"
-"freeway-ioc" = "freeway:2.0.5"
+"freeway-ioc" = "freeway:2.0.6"
 "org.slf4j:slf4j-api" = "2.0.18"
 
-"freeway-commons" = "freeway:2.0.5"
+"freeway-commons" = "freeway:2.0.6"
 [deps-dev]
 "org.junit.jupiter:junit-jupiter" = "6.1.3"
 "org.junit.jupiter:junit-jupiter-api" = "6.1.3"
